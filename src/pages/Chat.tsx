@@ -2,12 +2,12 @@ import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Badge, Skeleton } from '@/components/ui'
+import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
 import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen } from 'lucide-react'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical } from 'lucide-react'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -176,6 +176,10 @@ export default function Chat() {
     timeout90s: ReturnType<typeof setTimeout> | null
   }>({ messageCountWhenSent: 0, sessionKey: '', timeout10s: null, timeout90s: null })
   const [selectedPromptId, setSelectedPromptId] = useState<string>('')
+  // Mobile-only: more menu (⋯) and prompts dialog (P) visibility; prompt selection in P dialog
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
+  const [mobilePromptsOpen, setMobilePromptsOpen] = useState(false)
+  const [mobilePromptId, setMobilePromptId] = useState<string>('')
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -589,14 +593,14 @@ export default function Chat() {
     el.style.height = `${h}px`
   }, [message])
 
-  // Mobile layout: dropdowns, agent name + context stats, messages, send row. Desktop unchanged below.
+  // Mobile layout: single compact row (Agent, Session, ⋯, P), ⋯ menu (New, Memory, Memory + New), P opens prompts dialog. Desktop unchanged below.
   if (!isDesktop) {
-    const currentAgentName = agents.find((a) => a.id === selectedAgent)?.name ?? 'Unnamed'
     return (
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-        <div className="flex-shrink-0 p-3 border-b border-border bg-bg-secondary/50 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="text-xs text-text-tertiary sr-only">Agent</label>
+        {/* Single compact top row: agent, session, more menu (⋯), prompts (P) */}
+        <div className="flex-shrink-0 p-2 border-b border-border bg-bg-secondary/50 space-y-1">
+          <div className="flex items-center gap-1.5">
+            <label className="sr-only">Agent</label>
             <select
               value={selectedAgent}
               onChange={(e) => {
@@ -605,7 +609,7 @@ export default function Chat() {
                 setSelectedSession('')
                 updateUrl(v, '')
               }}
-              className="min-h-[44px] flex-1 min-w-0 max-w-[50%] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+              className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary"
               aria-label="Agent"
             >
               {agents.map((agent) => (
@@ -614,7 +618,7 @@ export default function Chat() {
                 </option>
               ))}
             </select>
-            <label className="text-xs text-text-tertiary sr-only">Conversation</label>
+            <label className="sr-only">Conversation</label>
             <select
               value={selectedSession}
               onChange={(e) => {
@@ -628,7 +632,7 @@ export default function Chat() {
                   updateUrl(selectedAgent, v)
                 }
               }}
-              className="min-h-[44px] flex-1 min-w-0 max-w-[50%] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+              className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary"
               aria-label="Conversation"
             >
               <option value="">New chat</option>
@@ -641,71 +645,105 @@ export default function Chat() {
                 </option>
               ))}
             </select>
+            {/* More menu (⋯): New, Memory, Memory + New */}
+            <div className="relative flex-shrink-0">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setMobileMoreOpen((o) => !o)}
+                disabled={sendMutation.isPending}
+                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
+                aria-expanded={mobileMoreOpen}
+                aria-haspopup="true"
+                aria-label="More actions"
+              >
+                <MoreVertical className="w-4 h-4" />
+              </Button>
+              {mobileMoreOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    aria-hidden="true"
+                    onClick={() => setMobileMoreOpen(false)}
+                  />
+                  <div
+                    className="absolute right-0 top-full mt-1 z-50 min-w-[10rem] rounded-md border border-border bg-bg-secondary shadow-lg py-1"
+                    role="menu"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleNewSession()
+                        setMobileMoreOpen(false)
+                      }}
+                      disabled={!selectedAgent || sendMutation.isPending}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
+                      role="menuitem"
+                    >
+                      <Plus className="w-4 h-4 flex-shrink-0" />
+                      New
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSaveToMemoryOnly()
+                        setMobileMoreOpen(false)
+                      }}
+                      disabled={!selectedSession || sendMutation.isPending}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
+                      role="menuitem"
+                      title="Log session and update memory"
+                    >
+                      <BookOpen className="w-4 h-4 flex-shrink-0" />
+                      Memory
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleSaveToMemoryAndNewChat()
+                        setMobileMoreOpen(false)
+                      }}
+                      disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
+                      role="menuitem"
+                      title="Log to memory, then start new chat"
+                    >
+                      <BookOpen className="w-4 h-4 flex-shrink-0" />
+                      Memory + New
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+            {/* P: open prompts dialog */}
             <Button
+              type="button"
               variant="secondary"
               size="sm"
-              onClick={handleNewSession}
-              disabled={!selectedAgent || sendMutation.isPending}
-              className="min-h-[44px] touch-manipulation"
+              onClick={() => setMobilePromptsOpen(true)}
+              disabled={!selectedSession || promptsLoading}
+              className="min-h-[40px] min-w-[40px] p-0 font-semibold text-sm touch-manipulation"
+              aria-label="Prompts"
+              title="Send a prompt"
             >
-              <Plus className="w-4 h-4" />
-              New
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleSaveToMemoryOnly}
-              disabled={!selectedSession || sendMutation.isPending}
-              title="Ask agent to log session and update memory"
-              className="min-h-[44px] touch-manipulation"
-            >
-              <BookOpen className="w-4 h-4" />
-              Memory
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={handleSaveToMemoryAndNewChat}
-              disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
-              title="Ask agent to log session to memory, then start a new chat after 10s"
-              className="min-h-[44px] touch-manipulation"
-            >
-              <BookOpen className="w-4 h-4" />
-              Memory + New
+              P
             </Button>
           </div>
-          {/* Agent name + context window stats */}
           {saveToMemoryAlert && (
-            <p className="text-xs text-accent-red font-medium" role="alert">
+            <p className="text-xs text-accent-red font-medium px-0.5" role="alert">
               {saveToMemoryAlert}
             </p>
-          )}
-          {selectedSession && (
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="text-text-primary font-medium truncate">{currentAgentName}</span>
-              <span className="text-text-tertiary flex-shrink-0">
-                {currentSession ? (
-                  <>
-                    {formatTokens(currentSession.tokenUsage?.total ?? 0)}
-                    {currentSession.contextTokens != null
-                      ? ` / ${formatTokens(currentSession.contextTokens)} tokens`
-                      : ' tokens'}
-                  </>
-                ) : (
-                  '—'
-                )}
-              </span>
-            </div>
           )}
         </div>
 
         <div
           ref={messagesScrollRef}
-          className="flex-1 overflow-auto p-4 space-y-4 min-h-0"
+          className="flex-1 overflow-auto p-3 space-y-3 min-h-0"
         >
           {!selectedSession ? (
             <div className="h-full flex items-center justify-center">
-              <p className="text-text-tertiary text-sm">Select a conversation or tap <strong>New</strong> to start.</p>
+              <p className="text-text-tertiary text-sm">Select a conversation or tap <strong>⋯</strong> → New to start.</p>
             </div>
           ) : messagesLoading ? (
             <div className="space-y-4">
@@ -771,7 +809,7 @@ export default function Chat() {
             <button
               type="button"
               onClick={scrollToBottom}
-              className="w-full flex items-center justify-center gap-2 py-2 min-h-[44px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation"
+              className="w-full flex items-center justify-center gap-2 py-1.5 min-h-[40px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation"
             >
               <MessageSquare className="w-4 h-4" />
               New messages
@@ -779,40 +817,7 @@ export default function Chat() {
           </div>
         )}
 
-        {selectedSession && (
-          <div className="flex-shrink-0 p-3 border-t border-border bg-bg-secondary/30 flex flex-wrap items-center gap-2">
-            <label className="text-xs text-text-tertiary sr-only">Send a prompt</label>
-            <select
-              value={selectedPromptId}
-              onChange={(e) => setSelectedPromptId(e.target.value)}
-              className="min-w-0 flex-1 min-h-[44px] rounded-md bg-bg-tertiary border border-border px-3 py-2 text-sm text-text-primary touch-manipulation"
-              aria-label="Choose prompt"
-              disabled={promptsLoading}
-            >
-              <option value="">
-                {promptsLoading ? 'Loading prompts…' : promptsError ? 'Failed to load prompts' : prompts.length === 0 ? 'No prompts' : 'Choose a prompt...'}
-              </option>
-              {prompts.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title} — {p.description || 'No description'}
-                </option>
-              ))}
-            </select>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={handleSendPrompt}
-              disabled={!selectedPromptId || sendMutation.isPending || promptsLoading}
-              className="min-h-[44px] touch-manipulation"
-              title="Send selected prompt"
-            >
-              Send prompt
-            </Button>
-          </div>
-        )}
-
-        <div className="flex-shrink-0 p-4 border-t border-border bg-bg-primary">
+        <div className="flex-shrink-0 p-3 border-t border-border bg-bg-primary">
           <input
             ref={fileInputRef}
             type="file"
@@ -822,7 +827,7 @@ export default function Chat() {
             onChange={handleFileChange}
           />
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 mb-2">
+            <div className="flex flex-wrap gap-1.5 mb-1.5">
               {attachments.map((att) => (
                 <div
                   key={att.id}
@@ -831,21 +836,21 @@ export default function Chat() {
                   <img
                     src={`data:${att.mimeType};base64,${att.data}`}
                     alt={att.name ?? 'Attachment'}
-                    className="w-14 h-14 object-cover"
+                    className="w-12 h-12 object-cover"
                   />
                   <button
                     type="button"
                     onClick={() => removeAttachment(att.id)}
-                    className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary min-h-[28px] min-w-[28px]"
+                    className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary min-h-[24px] min-w-[24px]"
                     aria-label="Remove attachment"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
             </div>
           )}
-          <div className="flex gap-2 items-end">
+          <div className="flex gap-1.5 items-end">
             <textarea
               ref={messageInputRef}
               value={message}
@@ -855,7 +860,7 @@ export default function Chat() {
               placeholder="Type a message... (paste image to attach)"
               disabled={!selectedSession || isStreaming}
               rows={1}
-              className="flex-1 min-w-0 min-h-[44px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
+              className="flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border border-border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
             />
             <Button
               type="button"
@@ -864,7 +869,7 @@ export default function Chat() {
               onClick={() => fileInputRef.current?.click()}
               disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
               title="Attach image"
-              className="min-h-[44px] min-w-[44px] touch-manipulation"
+              className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
             >
               <Paperclip className="w-4 h-4" />
             </Button>
@@ -872,7 +877,7 @@ export default function Chat() {
               <Button
                 variant="danger"
                 onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
-                className="min-h-[44px] min-w-[44px] touch-manipulation"
+                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
               >
                 <StopCircle className="w-4 h-4" />
               </Button>
@@ -880,13 +885,70 @@ export default function Chat() {
               <Button
                 onClick={handleSend}
                 disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-                className="min-h-[44px] min-w-[44px] touch-manipulation"
+                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
               >
                 <Send className="w-4 h-4" />
               </Button>
             )}
           </div>
         </div>
+
+        {/* Mobile prompts dialog: list + Send prompt */}
+        <Modal
+          open={mobilePromptsOpen}
+          onClose={() => {
+            setMobilePromptsOpen(false)
+            setMobilePromptId('')
+          }}
+          title="Prompts"
+        >
+          <div className="space-y-3">
+            {promptsLoading ? (
+              <p className="text-sm text-text-tertiary">Loading prompts…</p>
+            ) : promptsError ? (
+              <p className="text-sm text-accent-red">Failed to load prompts</p>
+            ) : prompts.length === 0 ? (
+              <p className="text-sm text-text-tertiary">No prompts</p>
+            ) : (
+              <>
+                <div className="max-h-48 overflow-y-auto rounded-md border border-border bg-bg-tertiary divide-y divide-border">
+                  {prompts.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setMobilePromptId(p.id)}
+                      className={`w-full flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors touch-manipulation ${
+                        mobilePromptId === p.id
+                          ? 'bg-accent-cyan/20 text-accent-cyan'
+                          : 'text-text-primary hover:bg-bg-secondary'
+                      }`}
+                    >
+                      <span className="font-medium">{p.title}</span>
+                      {p.description && (
+                        <span className="text-xs text-text-tertiary line-clamp-2">{p.description}</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    if (!selectedSession || !mobilePromptId || sendMutation.isPending) return
+                    const body = getPromptBody(mobilePromptId)
+                    if (!body) return
+                    sendMutation.mutate({ sessionKey: selectedSession, message: body })
+                    setMobilePromptsOpen(false)
+                    setMobilePromptId('')
+                  }}
+                  disabled={!mobilePromptId || sendMutation.isPending}
+                  className="w-full"
+                >
+                  Send prompt
+                </Button>
+              </>
+            )}
+          </div>
+        </Modal>
 
         {expandedImageUrl && (
           <div

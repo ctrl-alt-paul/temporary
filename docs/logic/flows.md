@@ -24,7 +24,8 @@ The prompt text is editable; the flow rules (detect "Memory Saved", 10s delay, t
 
 - Stored in **app folder**: `server/data/prompts.json`. Seeded with two fixed prompts (`save_to_memory`, `save_to_memory_and_new`) if missing.
 - **Prompts page** (`/prompts`): Table of prompts; add, edit, delete. Fixed prompts (used by Chat buttons) are editable but not deletable.
-- **Chat:** "Save to Memory" and "Save to Memory & Start a New chat" buttons use prompt body from server. Dropdown lists all prompts; "Send prompt" sends selected prompt body to current session. "New Chat" remains special-cased (sends `/new`), not from prompts file.
+- **Chat (desktop):** "Save to Memory" and "Save to Memory & Start a New chat" buttons; dropdown lists all prompts; "Send prompt" sends selected prompt body. "New Chat" sends `/new`, not from prompts file.
+- **Chat (mobile):** Single row: Agent, Session, ⋯ (menu: New, Memory, Memory + New), P (opens Prompts dialog with list + Send prompt). Same behaviour; layout only.
 
 ## New chat (/new)
 

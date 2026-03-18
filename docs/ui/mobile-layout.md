@@ -18,11 +18,11 @@ Responsive behaviour for viewports below 768px (Tailwind `md`). Desktop layout i
 
 ## Chat page (mobile)
 
-- **Agent** and **Session** are dropdowns (no left column). Session options show DD/MM/YYYY, HH:MM:SS am/pm via `formatDateTime(session.updatedAt)`.
-- **Header:** Agent name + context window stats (tokens). Buttons: New chat, Save to Memory (short label).
+- **Single compact top row:** Agent dropdown, Session dropdown, ⋯ (more menu), P (prompts). No second row; vertically concise.
+- **⋯ menu:** New, Memory, Memory + New. Tap outside or after action to close.
+- **P button:** Opens a dialog with scrollable prompts list and "Send prompt" button. Sends selected prompt to current session and closes.
+- **Messages + send row:** Same behaviour as desktop; tighter padding and 40px touch targets.
 - **Default when no session:** Main agent (id `main` or first) and that agent’s latest session.
-- **Messages + send row** same behaviour as desktop; touch targets ≥44px where relevant.
-
 ## Layout components
 
 - **MobileAppBar** (`src/components/layout/MobileAppBar.tsx`): Logo, title, nav dropdown. Rendered only on mobile in `App.tsx`.

@@ -74,6 +74,7 @@ export default function App() {
 
           <Routes>
             <Route path="/" element={isDesktop ? <Dashboard /> : <Navigate to="/chat" replace />} />
+            <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/activity" element={<Activity />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/sessions" element={<Sessions />} />

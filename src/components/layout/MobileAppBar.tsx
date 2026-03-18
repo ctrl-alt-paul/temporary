@@ -13,8 +13,9 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
+// Dashboard uses /dashboard on mobile so nav can open it; / redirects to /chat on mobile
 const navItems = [
-  { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/activity', icon: Activity, label: 'Activity' },
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
