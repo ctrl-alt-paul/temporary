@@ -13,6 +13,25 @@ const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 const MAX_ATTACHMENTS = 5
 
+// Save to Memory & New chat: prompt and completion signal (case-insensitive, optional trailing punctuation)
+const SAVE_TO_MEMORY_PROMPT =
+  'Log session and update memory. Once complete, please give me an overview of what you did and then send another message (by itself) saying only "Memory Saved".'
+const MEMORY_SAVED_MARKER = 'memory saved'
+
+/** True if the last assistant message contains "Memory Saved" (by itself or at end; case-insensitive, punctuation allowed). */
+function lastAssistantMessageHasMemorySaved(messages: { role: string; content: ContentBlock[] }[]): boolean {
+  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+  if (!lastAssistant?.content?.length) return false
+  const text = (lastAssistant.content as ContentBlock[])
+    .filter((b) => b.type === 'text' && b.text)
+    .map((b) => b.text ?? '')
+    .join('')
+    .trim()
+  if (!text) return false
+  const normalized = text.replace(/[.!?]+$/, '').trim().toLowerCase()
+  return normalized === MEMORY_SAVED_MARKER || normalized.endsWith(MEMORY_SAVED_MARKER)
+}
+
 interface PendingAttachment {
   id: string
   mimeType: string
@@ -146,8 +165,9 @@ export default function Chat() {
   // Refs for gateway chat event handler (avoids stale closure)
   const currentRunIdRef = useRef<string>('')
   const selectedSessionRef = useRef<string>('')
-  // Save to Memory & New chat: wait for agent response then 10s then /new
+  // Save to Memory & New chat: wait for "Memory Saved" then 10s then /new; alert if not found
   const [pendingLogAndNew, setPendingLogAndNew] = useState(false)
+  const [saveToMemoryAlert, setSaveToMemoryAlert] = useState<string | null>(null)
   const logAndNewRef = useRef<{
     messageCountWhenSent: number
     sessionKey: string
@@ -330,28 +350,30 @@ export default function Chat() {
     sendMutation.mutate({ sessionKey, message: '/new' })
   }
 
-  // Save to Memory & New chat: send log prompt, wait for assistant reply, 10s delay, then /new
+  // Save to Memory & New chat: send prompt, wait for "Memory Saved" in last assistant message, then 10s then /new
   const handleSaveToMemoryAndNewChat = () => {
     if (!selectedSession || sendMutation.isPending || pendingLogAndNew) return
+    setSaveToMemoryAlert(null)
     logAndNewRef.current.messageCountWhenSent = messages.length
     logAndNewRef.current.sessionKey = selectedSession
     if (logAndNewRef.current.timeout90s) clearTimeout(logAndNewRef.current.timeout90s)
     logAndNewRef.current.timeout90s = setTimeout(() => {
       logAndNewRef.current.timeout90s = null
       setPendingLogAndNew(false)
+      setSaveToMemoryAlert(
+        "Memory save did not complete: 'Memory Saved' was not received. Please try again or start a new chat manually."
+      )
     }, 90_000)
     setPendingLogAndNew(true)
-    sendMutation.mutate({ sessionKey: selectedSession, message: 'Log session and update memory' })
+    sendMutation.mutate({ sessionKey: selectedSession, message: SAVE_TO_MEMORY_PROMPT })
   }
 
-  // When agent replies after "Log session and update memory", wait 10s then send /new
+  // When last assistant message contains "Memory Saved", wait 10s then send /new (never send /new without it)
   useEffect(() => {
     if (!pendingLogAndNew || selectedSession !== logAndNewRef.current.sessionKey) return
     if (logAndNewRef.current.timeout10s != null) return
-    const { messageCountWhenSent, sessionKey } = logAndNewRef.current
-    if (messages.length <= messageCountWhenSent) return
-    const last = messages[messages.length - 1]
-    if (last?.role !== 'assistant') return
+    const { sessionKey } = logAndNewRef.current
+    if (!lastAssistantMessageHasMemorySaved(messages)) return
     if (logAndNewRef.current.timeout90s) {
       clearTimeout(logAndNewRef.current.timeout90s)
       logAndNewRef.current.timeout90s = null
@@ -364,9 +386,10 @@ export default function Chat() {
     }, 10_000)
   }, [pendingLogAndNew, selectedSession, messages, queryClient, sendMutation])
 
-  // Clear pending Save to Memory flow when session changes or unmount
+  // Clear pending Save to Memory flow and alert when session changes or unmount
   useEffect(() => {
     setPendingLogAndNew(false)
+    setSaveToMemoryAlert(null)
     if (logAndNewRef.current.timeout10s) clearTimeout(logAndNewRef.current.timeout10s)
     if (logAndNewRef.current.timeout90s) clearTimeout(logAndNewRef.current.timeout90s)
     logAndNewRef.current.timeout10s = null
@@ -569,7 +592,12 @@ export default function Chat() {
         <div className="flex-1 flex flex-col min-h-0">
           <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
             {selectedSession && (
-              <div className="flex-shrink-0 px-4 py-2 border-b border-border bg-bg-secondary/50">
+              <div className="flex-shrink-0 px-4 py-2 border-b border-border bg-bg-secondary/50 space-y-1">
+                {saveToMemoryAlert && (
+                  <p className="text-xs text-accent-red font-medium" role="alert">
+                    {saveToMemoryAlert}
+                  </p>
+                )}
                 <p className="text-xs text-text-tertiary">
                   Context window
                   {currentSession ? (
