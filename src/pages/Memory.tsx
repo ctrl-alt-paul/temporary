@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Tabs, TabsList, TabsTrigger, TabsContent, Badge, Input } from '@/components/ui'
+import { formatDate } from '@/services'
 import { BookOpen, Brain, Database, Search } from 'lucide-react'
 
 const placeholderJournals = [
@@ -23,7 +24,7 @@ function JournalEntry({ entry }: { entry: { id: string; date: string; content: s
   return (
     <div className="p-4 border-b border-border last:border-0">
       <div className="flex items-center justify-between mb-2">
-        <Badge variant="info">{entry.date}</Badge>
+        <Badge variant="info">{formatDate(entry.date) || entry.date}</Badge>
       </div>
       <p className="text-sm text-text-secondary">{entry.content}</p>
     </div>

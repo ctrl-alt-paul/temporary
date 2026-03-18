@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
 import { Users, Clock, Activity, AlertCircle, Terminal, Zap, WifiOff } from 'lucide-react'
-import { getAgents, listSessions, listCronJobs, tailLogs } from '@/services'
+import { getAgents, listSessions, listCronJobs, tailLogs, formatTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Agent, Session, CronJob, LogEntry } from '@/types'
 
@@ -214,7 +214,7 @@ function LogTailWidget({ logs, error }: { logs: LogEntry[]; error?: any }) {
               return (
                 <div key={i} className="px-4 py-1.5 hover:bg-bg-tertiary/50">
                   <span className="text-text-tertiary">
-                    {ts ? new Date(ts).toLocaleTimeString() : '--'}
+                    {formatTime(ts) || '--'}
                   </span>
                   <span className={`mx-2 ${levelColors[level] ?? levelColors.info}`}>
                     [{level.toUpperCase()}]
@@ -279,7 +279,7 @@ function TopIssues({ logs, error }: { logs: LogEntry[]; error?: any }) {
             <div key={i} className="px-4 py-3">
               <p className="text-sm text-text-primary">{log.message ?? ''}</p>
               <p className="text-xs text-text-tertiary mt-1">
-                {log.subsystem ?? ''} • {log.timestamp ? new Date(log.timestamp).toLocaleTimeString() : '--'}
+                {log.subsystem ?? ''} • {formatTime(log.timestamp) || '--'}
               </p>
             </div>
           ))}

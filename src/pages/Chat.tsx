@@ -1,12 +1,67 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Input, Badge, Skeleton } from '@/components/ui'
-import { getAgents, listSessions, sendMessage, getChatHistory, abortChat } from '@/services'
+import { Card, CardContent, Button, Badge, Skeleton } from '@/components/ui'
+import { getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import type { ContentBlock } from '@/types'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench } from 'lucide-react'
+import type { ContentBlock, ChatAttachmentPayload } from '@/types'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff } from 'lucide-react'
+
+// Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
+const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+const MAX_ATTACHMENTS = 5
+
+interface PendingAttachment {
+  id: string
+  mimeType: string
+  data: string
+  name?: string
+}
+
+// Normalise image block to a data URL for display (gateway may return raw base64 or full URL)
+function imageBlockToDataUrl(block: ContentBlock): string | null {
+  if (block.type !== 'image' || !block.data) return null
+  if (block.data.startsWith('data:')) return block.data
+  return `data:${block.mimeType || 'image/png'};base64,${block.data}`
+}
+
+// Image in message: thumbnail (click to expand) or placeholder when gateway stripped data
+function ImageBlock({
+  block,
+  onExpand,
+}: {
+  block: ContentBlock
+  onExpand: (dataUrl: string) => void
+}) {
+  const dataUrl = imageBlockToDataUrl(block)
+  if (dataUrl) {
+    return (
+      <div className="mt-1">
+        <button
+          type="button"
+          onClick={() => onExpand(dataUrl)}
+          className="block w-full text-left rounded overflow-hidden focus:outline-none focus:ring-2 focus:ring-accent-cyan/50"
+        >
+          <img src={dataUrl} alt="" className="max-w-full rounded max-h-48 object-contain cursor-pointer" />
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        title="Image not stored in history (gateway omits for size)"
+        className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-bg-tertiary/80 text-text-tertiary text-xs hover:bg-bg-tertiary transition-colors"
+      >
+        <ImageOff className="w-3.5 h-3.5" />
+        Image {block.bytes != null ? `(${(block.bytes / 1024).toFixed(1)} KB)` : ''}
+      </button>
+    </div>
+  )
+}
 
 // Expandable tool call row: show tool name, expand on click to show input/result
 function ToolCallBlock({ block, index }: { block: ContentBlock; index: number }) {
@@ -78,6 +133,15 @@ export default function Chat() {
   const [message, setMessage] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [currentRunId, setCurrentRunId] = useState<string>('')
+  const [isAtBottom, setIsAtBottom] = useState(true)
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([])
+  const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null)
+  const messagesScrollRef = useRef<HTMLDivElement>(null)
+  const messageInputRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  // Per-session draft (unsent message + attachments); persist when switching sessions
+  const draftsRef = useRef<Record<string, { message: string; attachments: PendingAttachment[] }>>({})
+  const prevSessionRef = useRef<string>(selectedSession)
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -106,12 +170,21 @@ export default function Chat() {
   const messages = messagesData?.messages ?? []
 
   const sendMutation = useMutation({
-    mutationFn: ({ sessionKey, message }: { sessionKey: string; message: string }) =>
-      sendMessage(sessionKey, message),
-    onSuccess: (data) => {
+    mutationFn: ({
+      sessionKey,
+      message,
+      attachments: att,
+    }: {
+      sessionKey: string
+      message: string
+      attachments?: ChatAttachmentPayload[]
+    }) => sendMessage(sessionKey, message, att),
+    onSuccess: (data, variables) => {
       setCurrentRunId(data.runId)
       setIsStreaming(true)
       setMessage('')
+      setAttachments([])
+      draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
     },
   })
 
@@ -133,6 +206,23 @@ export default function Chat() {
     if (urlSession) setSelectedSession(urlSession)
   }, [searchParams])
 
+  // Reset scroll state when switching conversation
+  useEffect(() => {
+    setIsAtBottom(true)
+  }, [selectedSession])
+
+  // Per-session draft: save current draft when switching away, load draft when switching to a session
+  useEffect(() => {
+    const prev = prevSessionRef.current
+    if (prev !== selectedSession) {
+      draftsRef.current[prev] = { message, attachments }
+    }
+    const nextDraft = draftsRef.current[selectedSession] ?? { message: '', attachments: [] }
+    setMessage(nextDraft.message)
+    setAttachments(nextDraft.attachments)
+    prevSessionRef.current = selectedSession
+  }, [selectedSession])
+
   // Default to first agent when none selected and no URL param
   useEffect(() => {
     const urlAgent = searchParams.get('agent')
@@ -142,7 +232,13 @@ export default function Chat() {
     }
   }, [agents, selectedAgent, searchParams])
 
-  const agentSessions = sessions.filter((s) => s.agentId === selectedAgent)
+  // Match by agentId or by session key prefix (agent:agentId:...) so we show all sessions for this agent
+  const agentSessions = sessions
+    .filter(
+      (s) =>
+        s.agentId === selectedAgent || (s.key && s.key.startsWith(`agent:${selectedAgent}:`))
+    )
+    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
 
   const updateUrl = (agent: string, session: string) => {
     const next = new URLSearchParams(searchParams)
@@ -154,8 +250,20 @@ export default function Chat() {
   }
 
   const handleSend = () => {
-    if (!message.trim() || !selectedSession || sendMutation.isPending) return
-    sendMutation.mutate({ sessionKey: selectedSession, message })
+    if (!selectedSession || sendMutation.isPending) return
+    const text = message.trim()
+    if (!text && attachments.length === 0) return
+    // Send mimeType + data; include data URL so gateway can use it if it expects url field
+    const payload = attachments.map(({ mimeType, data }) => ({
+      mimeType,
+      data,
+      url: `data:${mimeType};base64,${data}`,
+    }))
+    sendMutation.mutate({
+      sessionKey: selectedSession,
+      message: text || '(attachment)',
+      attachments: payload.length ? payload : undefined,
+    })
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -171,6 +279,91 @@ export default function Chat() {
     setSelectedSession(newKey)
     updateUrl(selectedAgent, newKey)
   }
+
+  // Read file as base64; reject if not image or over size limit
+  const addImageFile = (file: File, name?: string) => {
+    const mime = (file.type || '').toLowerCase()
+    if (!ALLOWED_IMAGE_TYPES.includes(mime) && !mime.startsWith('image/')) return
+    if (file.size > MAX_ATTACHMENT_BYTES) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const data = typeof reader.result === 'string' ? reader.result.replace(/^data:[^;]+;base64,/, '') : ''
+      if (!data) return
+      setAttachments((prev) => {
+        if (prev.length >= MAX_ATTACHMENTS) return prev
+        return [...prev, { id: crypto.randomUUID(), mimeType: mime || 'image/png', data, name: name ?? file.name }]
+      })
+    }
+    reader.readAsDataURL(file)
+  }
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files
+    if (!files?.length) return
+    for (let i = 0; i < files.length; i++) {
+      addImageFile(files[i])
+    }
+    e.target.value = ''
+  }
+
+  const handlePaste = (e: React.ClipboardEvent) => {
+    const items = e.clipboardData?.items
+    if (!items) return
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        e.preventDefault()
+        const file = item.getAsFile()
+        if (file) addImageFile(file, 'pasted.png')
+        break
+      }
+    }
+  }
+
+  const removeAttachment = (id: string) => {
+    setAttachments((prev) => prev.filter((a) => a.id !== id))
+  }
+
+  // Threshold (px) for considering user "at bottom" of messages
+  const SCROLL_BOTTOM_THRESHOLD = 80
+
+  const checkAtBottom = () => {
+    const el = messagesScrollRef.current
+    if (!el) return
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_BOTTOM_THRESHOLD
+    setIsAtBottom(atBottom)
+  }
+
+  useEffect(() => {
+    const el = messagesScrollRef.current
+    if (!el) return
+    el.addEventListener('scroll', checkAtBottom, { passive: true })
+    return () => el.removeEventListener('scroll', checkAtBottom)
+  }, [selectedSession])
+
+  // Auto-scroll to bottom when new content arrives and user was already at bottom
+  useEffect(() => {
+    if (!isAtBottom) return
+    const el = messagesScrollRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [messages.length, isStreaming, isAtBottom])
+
+  const scrollToBottom = () => {
+    messagesScrollRef.current?.scrollTo({ top: messagesScrollRef.current.scrollHeight, behavior: 'smooth' })
+    setIsAtBottom(true)
+  }
+
+  // Auto-grow message textarea height when content changes
+  const MIN_MESSAGE_HEIGHT_PX = 40
+  const MAX_MESSAGE_HEIGHT_PX = 200
+
+  useEffect(() => {
+    const el = messageInputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    const h = Math.min(Math.max(el.scrollHeight, MIN_MESSAGE_HEIGHT_PX), MAX_MESSAGE_HEIGHT_PX)
+    el.style.height = `${h}px`
+  }, [message])
 
   return (
     <PageContainer>
@@ -225,10 +418,11 @@ export default function Chat() {
               ) : agentSessions.length === 0 ? (
                 <p className="text-xs text-text-tertiary">No conversations yet. Click <strong>New chat</strong> above to start.</p>
               ) : (
-                <div className="space-y-1">
-                  {agentSessions.slice(0, 10).map((session) => (
+                <div className="space-y-1 max-h-[280px] overflow-y-auto">
+                  {agentSessions.map((session) => (
                     <button
                       key={session.key}
+                      type="button"
                       onClick={() => {
                         setSelectedSession(session.key)
                         updateUrl(selectedAgent, session.key)
@@ -246,7 +440,7 @@ export default function Chat() {
                         </Badge>
                       </div>
                       <p className="text-xs text-text-tertiary mt-1">
-                        {new Date(session.updatedAt).toLocaleDateString()}
+                        {formatDate(session.updatedAt) || '—'}
                       </p>
                     </button>
                   ))}
@@ -256,9 +450,12 @@ export default function Chat() {
           </Card>
         </div>
 
-        <div className="flex-1 flex flex-col">
-          <Card className="flex-1 flex flex-col">
-            <div className="flex-1 overflow-auto p-4 space-y-4">
+        <div className="flex-1 flex flex-col min-h-0">
+          <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            <div
+              ref={messagesScrollRef}
+              className="flex-1 overflow-auto p-4 space-y-4 min-h-0"
+            >
               {!selectedSession ? (
                 <div className="h-full flex items-center justify-center">
                   <p className="text-text-tertiary">Select a conversation or click <strong>New chat</strong> to begin.</p>
@@ -298,11 +495,13 @@ export default function Chat() {
                           if (block.type === 'tool_call') {
                             return <ToolCallBlock key={j} block={block} index={j} />
                           }
-                          if (block.type === 'image' && block.data) {
+                          if (block.type === 'image') {
                             return (
-                              <div key={j} className="mt-1">
-                                <img src={block.data} alt="" className="max-w-full rounded max-h-48 object-contain" />
-                              </div>
+                              <ImageBlock
+                                key={j}
+                                block={block}
+                                onExpand={setExpandedImageUrl}
+                              />
                             )
                           }
                           const text = block.text ?? ''
@@ -312,7 +511,7 @@ export default function Chat() {
                         )}
                       </div>
                       <p className="text-xs text-text-tertiary mt-1">
-                        {new Date(msg.timestamp).toLocaleTimeString()}
+                        {formatTime(msg.timestamp) || '—'}
                       </p>
                     </div>
                   </div>
@@ -320,15 +519,76 @@ export default function Chat() {
               )}
             </div>
 
-            <div className="p-4 border-t border-border">
-              <div className="flex gap-2">
-                <Input
+            {/* New Messages: show when user has scrolled up; click scrolls to bottom */}
+            {selectedSession && messages.length > 0 && !isAtBottom && (
+              <div className="flex-shrink-0 border-t border-border bg-bg-primary">
+                <button
+                  type="button"
+                  onClick={scrollToBottom}
+                  className="w-full flex items-center justify-center gap-2 py-2 text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors"
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  New messages
+                </button>
+              </div>
+            )}
+
+            {/* Send row: always fixed at bottom of chat panel */}
+            <div className="flex-shrink-0 p-4 border-t border-border bg-bg-primary">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                multiple
+                className="hidden"
+                onChange={handleFileChange}
+              />
+              {attachments.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {attachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="relative inline-flex rounded-lg border border-border overflow-hidden bg-bg-tertiary"
+                    >
+                      <img
+                        src={`data:${att.mimeType};base64,${att.data}`}
+                        alt={att.name ?? 'Attachment'}
+                        className="w-14 h-14 object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(att.id)}
+                        className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary"
+                        aria-label="Remove attachment"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2 items-end">
+                <textarea
+                  ref={messageInputRef}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
-                  placeholder="Type a message..."
+                  onPaste={handlePaste}
+                  placeholder="Type a message... (paste image to attach)"
                   disabled={!selectedSession || isStreaming}
+                  rows={1}
+                  className="flex-1 min-w-0 min-h-[40px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
                 />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
+                  title="Attach image"
+                >
+                  <Paperclip className="w-4 h-4" />
+                </Button>
                 {isStreaming ? (
                   <Button
                     variant="danger"
@@ -337,7 +597,10 @@ export default function Chat() {
                     <StopCircle className="w-4 h-4" />
                   </Button>
                 ) : (
-                  <Button onClick={handleSend} disabled={!selectedSession || !message.trim()}>
+                  <Button
+                    onClick={handleSend}
+                    disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
+                  >
                     <Send className="w-4 h-4" />
                   </Button>
                 )}
@@ -346,6 +609,32 @@ export default function Chat() {
           </Card>
         </div>
       </div>
+
+      {/* Expanded image overlay: click thumbnail in message to open */}
+      {expandedImageUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Expand image"
+          onClick={() => setExpandedImageUrl(null)}
+        >
+          <button
+            type="button"
+            onClick={() => setExpandedImageUrl(null)}
+            className="absolute top-4 right-4 p-2 rounded-full bg-bg-primary/90 text-text-primary hover:bg-bg-tertiary"
+            aria-label="Close"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={expandedImageUrl}
+            alt=""
+            className="max-w-full max-h-full object-contain rounded"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </PageContainer>
   )
 }

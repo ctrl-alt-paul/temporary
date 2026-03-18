@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Badge, Skeleton, Button } from '@/components/ui'
-import { tailLogs } from '@/services'
+import { tailLogs, formatDate, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { LogEntry } from '@/types'
 import { AlertCircle, Info, AlertTriangle, Bug, WifiOff } from 'lucide-react'
@@ -31,7 +31,7 @@ function ActivityItem({ entry }: { entry: LogEntry }) {
         <div className="flex items-center gap-2 mt-1 text-xs text-text-tertiary">
           <span>{entry.subsystem ?? ''}</span>
           <span>•</span>
-          <span>{entry.timestamp ? new Date(entry.timestamp).toLocaleString() : '--'}</span>
+          <span>{formatDateTime(entry.timestamp) || '--'}</span>
         </div>
       </div>
     </div>
@@ -68,7 +68,7 @@ export default function Activity() {
 
   const groupedLogs = logs.reduce((acc, log) => {
     const ts = log.timestamp
-    const date = ts ? new Date(ts).toLocaleDateString() : 'Unknown'
+    const date = ts ? formatDate(ts) : 'Unknown'
     if (!acc[date]) acc[date] = []
     acc[date].push(log)
     return acc

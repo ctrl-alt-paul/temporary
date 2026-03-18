@@ -29,11 +29,13 @@ function normalizeContent(raw: unknown): ContentBlock[] {
           input,
           result,
         })
-      } else if (blockType === 'image' && (it.data != null || it.mimeType != null)) {
+      } else if (blockType === 'image' && (it.data != null || it.mimeType != null || it.omitted === true)) {
         blocks.push({
           type: 'image',
           mimeType: it.mimeType as string | undefined,
           data: it.data as string | undefined,
+          omitted: it.omitted === true,
+          bytes: typeof it.bytes === 'number' ? it.bytes : undefined,
         })
       } else {
         const text = it.text ?? it.content ?? (typeof it === 'string' ? it : null)

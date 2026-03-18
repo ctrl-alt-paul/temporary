@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Badge, Button, Skeleton } from '@/components/ui'
-import { listSessions, abortSession } from '@/services'
+import { listSessions, abortSession, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Session } from '@/types'
 import { Play, Square, MessageSquare, Clock, Zap, WifiOff } from 'lucide-react'
@@ -47,7 +47,7 @@ function SessionRow({ session, onResume, onAbort }: { session: Session; onResume
       <td className="px-4 py-3">
         <div className="flex items-center gap-1 text-xs text-text-tertiary">
           <Clock className="w-3 h-3" />
-          {updatedAt ? new Date(updatedAt).toLocaleString() : '—'}
+          {formatDateTime(updatedAt) || '—'}
         </div>
       </td>
       <td className="px-4 py-3">

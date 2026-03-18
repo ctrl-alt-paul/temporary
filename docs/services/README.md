@@ -65,6 +65,20 @@ getHistory(sessionKey: string, limit?: number): Promise<ChatMessage[]>
 abort(sessionKey: string, runId: string): Promise<void>
 ```
 
+### dateTimeFormat
+
+**File:** `src/services/dateTimeFormat.ts`
+
+Central formatting for all user-visible dates and times. Uses the browser locale and timezone (e.g. Australia: DD/MM/YYYY, HH:MM:SS am/pm). Use these everywhere instead of `toLocaleDateString` / `toLocaleTimeString` / `toLocaleString`.
+
+```typescript
+formatDate(input): string   // date only, e.g. DD/MM/YYYY
+formatTime(input): string   // time only, e.g. HH:MM:SS am/pm
+formatDateTime(input): string  // date + time
+```
+
+Input: `string | number | Date | null | undefined`. Returns `''` for invalid/missing.
+
 ### MemoryService
 
 **File:** `src/services/MemoryService.ts`

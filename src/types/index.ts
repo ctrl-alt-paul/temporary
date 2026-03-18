@@ -48,6 +48,12 @@ export interface LogEntry {
 }
 
 // Chat types
+/** Payload for chat.send attachments. Gateway accepts image/* only (base64 data). */
+export interface ChatAttachmentPayload {
+  mimeType: string
+  data: string
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: ContentBlock[]
@@ -59,6 +65,9 @@ export interface ContentBlock {
   text?: string
   mimeType?: string
   data?: string
+  /** True when gateway stripped image data from history (payload size); no data to display */
+  omitted?: boolean
+  bytes?: number
   /** For type 'tool_call': tool name and optional input/result for expandable details */
   toolName?: string
   input?: unknown
