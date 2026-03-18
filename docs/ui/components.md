@@ -23,8 +23,8 @@ Reusable UI components for Mission Control.
 
 | Component | Description |
 |-----------|-------------|
-| `Sidebar` | Collapsible navigation sidebar |
-| `Header` | Top header bar |
+| `Sidebar` | Collapsible navigation sidebar (desktop) |
+| `MobileAppBar` | Logo + title; tap opens nav dropdown (mobile only) |
 | `PageContainer` | Page wrapper with padding |
 | `RightPanel` | Optional contextual panel |
 

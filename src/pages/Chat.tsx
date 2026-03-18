@@ -3,8 +3,9 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton } from '@/components/ui'
-import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime } from '@/services'
+import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
+import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
 import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen } from 'lucide-react'
 
@@ -83,7 +84,7 @@ function ImageBlock({
 }
 
 // Expandable tool call row: show tool name, expand on click to show input/result
-function ToolCallBlock({ block, index }: { block: ContentBlock; index: number }) {
+function ToolCallBlock({ block, index: _index }: { block: ContentBlock; index: number }) {
   const [expanded, setExpanded] = useState(false)
   const name = block.toolName ?? 'tool'
   const hasDetails = block.input !== undefined || block.result !== undefined
@@ -281,14 +282,37 @@ export default function Chat() {
     prevSessionRef.current = selectedSession
   }, [selectedSession])
 
-  // Default to first agent when none selected and no URL param
+  // Default to main agent (or first) when none selected and no URL param
   useEffect(() => {
     const urlAgent = searchParams.get('agent')
+    if (selectedAgent || urlAgent) return
+    const main = agents.find((a) => a.id === 'main')
     const first = agents[0]
-    if (first?.id && !selectedAgent && !urlAgent) {
-      setSelectedAgent(first.id)
-    }
+    const target = main ?? first
+    if (target?.id) setSelectedAgent(target.id)
   }, [agents, selectedAgent, searchParams])
+
+  const isDesktop = useIsDesktop()
+
+  // Mobile only: default to main agent's latest session when no session selected yet
+  useEffect(() => {
+    if (isDesktop) return
+    if (searchParams.get('session')) return
+    if (!selectedAgent || !sessions.length) return
+    if (selectedSession) return
+    const forAgent = sessions
+      .filter(
+        (s) =>
+          s.agentId === selectedAgent || (s.key && s.key.startsWith(`agent:${selectedAgent}:`))
+      )
+      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+    if (forAgent.length === 0) return
+    setSelectedSession(forAgent[0].key)
+    const next = new URLSearchParams(searchParams)
+    next.set('agent', selectedAgent)
+    next.set('session', forAgent[0].key)
+    setSearchParams(next, { replace: true })
+  }, [isDesktop, selectedAgent, sessions, selectedSession, searchParams, setSearchParams])
 
   // Match by agentId or by session key prefix (agent:agentId:...) so we show all sessions for this agent
   const agentSessions = sessions
@@ -487,6 +511,289 @@ export default function Chat() {
     el.style.height = `${h}px`
   }, [message])
 
+  // Mobile layout: dropdowns, agent name + context stats, messages, send row. Desktop unchanged below.
+  if (!isDesktop) {
+    const currentAgentName = agents.find((a) => a.id === selectedAgent)?.name ?? 'Unnamed'
+    return (
+      <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex-shrink-0 p-3 border-b border-border bg-bg-secondary/50 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs text-text-tertiary sr-only">Agent</label>
+            <select
+              value={selectedAgent}
+              onChange={(e) => {
+                const v = e.target.value
+                setSelectedAgent(v)
+                setSelectedSession('')
+                updateUrl(v, '')
+              }}
+              className="min-h-[44px] flex-1 min-w-0 max-w-[50%] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+              aria-label="Agent"
+            >
+              {agents.map((agent) => (
+                <option key={agent.id ?? agent.name} value={agent.id ?? ''}>
+                  {agent.name ?? 'Unnamed'}
+                </option>
+              ))}
+            </select>
+            <label className="text-xs text-text-tertiary sr-only">Conversation</label>
+            <select
+              value={selectedSession}
+              onChange={(e) => {
+                const v = e.target.value
+                if (v === '') {
+                  const newKey = selectedAgent ? `agent:${selectedAgent}:${crypto.randomUUID()}` : ''
+                  setSelectedSession(newKey)
+                  updateUrl(selectedAgent, newKey)
+                } else {
+                  setSelectedSession(v)
+                  updateUrl(selectedAgent, v)
+                }
+              }}
+              className="min-h-[44px] flex-1 min-w-0 max-w-[50%] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+              aria-label="Conversation"
+            >
+              <option value="">New chat</option>
+              {selectedSession && !agentSessions.some((s) => s.key === selectedSession) && (
+                <option value={selectedSession}>New conversation</option>
+              )}
+              {agentSessions.map((session) => (
+                <option key={session.key} value={session.key}>
+                  {formatDateTime(session.updatedAt) || session.channel || '—'}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleNewSession}
+              disabled={!selectedAgent || sendMutation.isPending}
+              className="min-h-[44px] touch-manipulation"
+            >
+              <Plus className="w-4 h-4" />
+              New
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSaveToMemoryAndNewChat}
+              disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+              title="Ask agent to log session to memory, then start a new chat after 10s"
+              className="min-h-[44px] touch-manipulation"
+            >
+              <BookOpen className="w-4 h-4" />
+              Save to Memory
+            </Button>
+          </div>
+          {/* Agent name + context window stats */}
+          {saveToMemoryAlert && (
+            <p className="text-xs text-accent-red font-medium" role="alert">
+              {saveToMemoryAlert}
+            </p>
+          )}
+          {selectedSession && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-text-primary font-medium truncate">{currentAgentName}</span>
+              <span className="text-text-tertiary flex-shrink-0">
+                {currentSession ? (
+                  <>
+                    {formatTokens(currentSession.tokenUsage?.total ?? 0)}
+                    {currentSession.contextTokens != null
+                      ? ` / ${formatTokens(currentSession.contextTokens)} tokens`
+                      : ' tokens'}
+                  </>
+                ) : (
+                  '—'
+                )}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div
+          ref={messagesScrollRef}
+          className="flex-1 overflow-auto p-4 space-y-4 min-h-0"
+        >
+          {!selectedSession ? (
+            <div className="h-full flex items-center justify-center">
+              <p className="text-text-tertiary text-sm">Select a conversation or tap <strong>New</strong> to start.</p>
+            </div>
+          ) : messagesLoading ? (
+            <div className="space-y-4">
+              {[...Array(3)].map((_, i) => (
+                <div key={i} className="flex gap-3">
+                  <Skeleton variant="circular" width={32} height={32} />
+                  <Skeleton variant="rectangular" width="60%" height={40} />
+                </div>
+              ))}
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="h-full flex items-center justify-center">
+              <p className="text-text-tertiary text-sm">Type a message below and send.</p>
+            </div>
+          ) : (
+            messages.map((msg, i) => (
+              <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div className={`p-2 rounded-lg flex-shrink-0 ${msg.role === 'user' ? 'bg-accent-cyan/20' : 'bg-bg-tertiary'}`}>
+                  {msg.role === 'user' ? (
+                    <User className="w-4 h-4 text-accent-cyan" />
+                  ) : (
+                    <Bot className="w-4 h-4 text-accent-purple" />
+                  )}
+                </div>
+                <div className={`flex-1 min-w-0 max-w-[85%] ${msg.role === 'user' ? 'text-right' : ''}`}>
+                  <div
+                    className={`inline-block text-left px-4 py-2 rounded-lg ${
+                      msg.role === 'user'
+                        ? 'bg-accent-cyan text-bg-primary'
+                        : 'bg-bg-tertiary text-text-primary'
+                    }`}
+                  >
+                    {Array.isArray(msg.content) ? msg.content.map((block, j) => {
+                      if (block.type === 'tool_call') {
+                        return <ToolCallBlock key={j} block={block} index={j} />
+                      }
+                      if (block.type === 'image') {
+                        return (
+                          <ImageBlock
+                            key={j}
+                            block={block}
+                            onExpand={setExpandedImageUrl}
+                          />
+                        )
+                      }
+                      const text = block.text ?? ''
+                      return text ? <p key={j} className="text-sm whitespace-pre-wrap break-words">{text}</p> : null
+                    }) : (
+                      <p className="text-sm">{String(msg.content ?? '')}</p>
+                    )}
+                  </div>
+                  <p className="text-xs text-text-tertiary mt-1">
+                    {formatTime(msg.timestamp) || '—'}
+                  </p>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {selectedSession && messages.length > 0 && !isAtBottom && (
+          <div className="flex-shrink-0 border-t border-border bg-bg-primary">
+            <button
+              type="button"
+              onClick={scrollToBottom}
+              className="w-full flex items-center justify-center gap-2 py-2 min-h-[44px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation"
+            >
+              <MessageSquare className="w-4 h-4" />
+              New messages
+            </button>
+          </div>
+        )}
+
+        <div className="flex-shrink-0 p-4 border-t border-border bg-bg-primary">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-2">
+              {attachments.map((att) => (
+                <div
+                  key={att.id}
+                  className="relative inline-flex rounded-lg border border-border overflow-hidden bg-bg-tertiary"
+                >
+                  <img
+                    src={`data:${att.mimeType};base64,${att.data}`}
+                    alt={att.name ?? 'Attachment'}
+                    className="w-14 h-14 object-cover"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeAttachment(att.id)}
+                    className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary min-h-[28px] min-w-[28px]"
+                    aria-label="Remove attachment"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex gap-2 items-end">
+            <textarea
+              ref={messageInputRef}
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder="Type a message... (paste image to attach)"
+              disabled={!selectedSession || isStreaming}
+              rows={1}
+              className="flex-1 min-w-0 min-h-[44px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="md"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
+              title="Attach image"
+              className="min-h-[44px] min-w-[44px] touch-manipulation"
+            >
+              <Paperclip className="w-4 h-4" />
+            </Button>
+            {isStreaming ? (
+              <Button
+                variant="danger"
+                onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
+                className="min-h-[44px] min-w-[44px] touch-manipulation"
+              >
+                <StopCircle className="w-4 h-4" />
+              </Button>
+            ) : (
+              <Button
+                onClick={handleSend}
+                disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
+                className="min-h-[44px] min-w-[44px] touch-manipulation"
+              >
+                <Send className="w-4 h-4" />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {expandedImageUrl && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Expand image"
+            onClick={() => setExpandedImageUrl(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setExpandedImageUrl(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-bg-primary/90 text-text-primary hover:bg-bg-tertiary min-h-[44px] min-w-[44px] touch-manipulation"
+              aria-label="Close"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={expandedImageUrl}
+              alt=""
+              className="max-w-full max-h-full object-contain rounded"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        )}
+      </div>
+    )
+  }
+
   return (
     <PageContainer>
       <PageHeader
@@ -502,7 +809,7 @@ export default function Chat() {
               title="Ask agent to log session to memory, then start a new chat after 10s"
             >
               <BookOpen className="w-4 h-4" />
-              Save to Memory & Start a New chat
+              Save to Memory
             </Button>
             <Button
               variant="secondary"

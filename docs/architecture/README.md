@@ -31,6 +31,7 @@ System design and component architecture for Mission Control.
 2. **Service abstraction** — Business logic lives in services, not components
 3. **Centralised theme** — All styling via tokens
 4. **Focused files** — One responsibility per file
+5. **Responsive shell** — At 768px: desktop uses Sidebar; mobile uses top bar + nav dropdown and defaults to Chat. See [Mobile layout](../ui/mobile-layout.md).
 
 ## Folder Structure
 

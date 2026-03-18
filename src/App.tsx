@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Routes, Route } from 'react-router-dom'
-import { Sidebar } from '@/components/layout'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import { Sidebar, MobileAppBar } from '@/components/layout'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { gateway } from '@/services'
 import Dashboard from '@/pages/Dashboard'
 import Activity from '@/pages/Activity'
@@ -14,6 +15,7 @@ import Settings from '@/pages/Settings'
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState(gateway.status)
+  const isDesktop = useIsDesktop()
 
   useEffect(() => {
     // Subscribe to connection status changes
@@ -36,16 +38,21 @@ export default function App() {
 
   const isConnected = connectionStatus === 'connected'
 
+  // Desktop: sidebar + main (unchanged). Mobile: column layout with app bar on top.
   return (
     <ErrorBoundary>
-      <div className="flex h-full bg-bg-primary">
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
-        />
-        <main className="flex-1 flex flex-col overflow-hidden">
+      <div className={isDesktop ? 'flex h-full bg-bg-primary' : 'flex flex-col h-full bg-bg-primary'}>
+        {isDesktop ? (
+          <Sidebar
+            collapsed={sidebarCollapsed}
+            onToggle={() => setSidebarCollapsed(!sidebarCollapsed)}
+          />
+        ) : (
+          <MobileAppBar />
+        )}
+        <main className="flex-1 flex flex-col overflow-hidden min-w-0">
           {/* Connection status bar */}
-          <div className="h-8 flex items-center px-4 bg-bg-secondary border-b border-border">
+          <div className="h-8 flex items-center px-4 bg-bg-secondary border-b border-border flex-shrink-0">
             <div className="flex items-center gap-2">
               <div
                 className={`w-2 h-2 rounded-full ${
@@ -65,7 +72,7 @@ export default function App() {
           </div>
 
           <Routes>
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={isDesktop ? <Dashboard /> : <Navigate to="/chat" replace />} />
             <Route path="/activity" element={<Activity />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/sessions" element={<Sessions />} />

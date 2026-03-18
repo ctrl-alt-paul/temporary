@@ -1,0 +1,99 @@
+import { useState, useRef, useEffect } from 'react'
+import { NavLink, useLocation } from 'react-router-dom'
+import {
+  LayoutDashboard,
+  Activity,
+  MessageSquare,
+  Layers,
+  BrainCircuit,
+  FolderKanban,
+  Settings,
+  ChevronDown,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+const navItems = [
+  { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/chat', icon: MessageSquare, label: 'Chat' },
+  { path: '/sessions', icon: Layers, label: 'Sessions' },
+  { path: '/memory', icon: BrainCircuit, label: 'Memory' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/settings', icon: Settings, label: 'Settings' },
+]
+
+/**
+ * Mobile-only top bar: logo + app title; tap opens dropdown with full app nav.
+ * Desktop layout uses Sidebar instead.
+ */
+export function MobileAppBar() {
+  const [open, setOpen] = useState(false)
+  const location = useLocation()
+  const ref = useRef<HTMLDivElement>(null)
+
+  // Close dropdown when route changes
+  useEffect(() => {
+    setOpen(false)
+  }, [location.pathname])
+
+  // Close on click outside
+  useEffect(() => {
+    if (!open) return
+    const handleClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('click', handleClick)
+    return () => document.removeEventListener('click', handleClick)
+  }, [open])
+
+  return (
+    <div ref={ref} className="relative flex-shrink-0 z-40">
+      <div className="h-14 flex items-center px-4 bg-bg-secondary border-b border-border">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-3 rounded-lg py-2 pr-2 text-left min-h-[44px] min-w-[44px] touch-manipulation"
+          aria-expanded={open}
+          aria-haspopup="true"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+        >
+          <div className="w-8 h-8 rounded-lg bg-accent-cyan flex items-center justify-center flex-shrink-0">
+            <span className="text-bg-primary font-bold text-sm">MC</span>
+          </div>
+          <span className="font-semibold text-text-primary">Mission Control</span>
+          <ChevronDown
+            className={cn('w-5 h-5 text-text-tertiary flex-shrink-0 transition-transform', open && 'rotate-180')}
+          />
+        </button>
+      </div>
+
+      {open && (
+        <div
+          className="absolute top-full left-0 right-0 mt-0 bg-bg-secondary border-b border-border border-t-0 shadow-lg max-h-[70vh] overflow-y-auto"
+          role="menu"
+        >
+          <nav className="py-2">
+            {navItems.map((item) => (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-3 px-4 py-3 text-sm font-medium transition-colors min-h-[44px] touch-manipulation',
+                    'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary',
+                    isActive && 'bg-bg-tertiary text-accent-cyan'
+                  )
+                }
+                onClick={() => setOpen(false)}
+                role="menuitem"
+              >
+                <item.icon size={20} className="flex-shrink-0" />
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+        </div>
+      )}
+    </div>
+  )
+}

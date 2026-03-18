@@ -74,13 +74,17 @@ src/components/
 │   └── Badge.tsx
 ├── layout/             # Layout
 │   ├── Sidebar.tsx
-│   ├── Header.tsx
-│   └── PageContainer.tsx
+│   ├── MobileAppBar.tsx
+│   ├── PageContainer.tsx
 └── features/           # Feature components
     ├── AgentCard.tsx
     ├── SessionRow.tsx
     └── LogEntry.tsx
 ```
+
+## Responsive / mobile
+
+Layout switches at 768px: sidebar on desktop, top bar + nav dropdown on mobile. Chat is the default mobile screen. See [Mobile layout](./mobile-layout.md).
 
 ## See Also
 
