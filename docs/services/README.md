@@ -1,105 +1,28 @@
 # Services
 
-Business logic and data services layer.
+Business logic and gateway communication. All in `src/services/`. Return shapes are `{ data, error? }` where `error` has `message` and optional `code`.
 
-## Overview
+## Gateway
 
-Services abstract gateway communication from UI components. All data fetching and business logic lives here.
+**GatewayService** (`GatewayService.ts`) — singleton `gateway`. WebSocket connection, RPC, auth. Use `gateway.connect()`, `gateway.request()`, `gateway.onEvent()`, `gateway.onStatusChange()`.
 
-## Core Services
+## Data services
 
-### GatewayService
+| Service | File | Main exports |
+|---------|------|--------------|
+| **AgentService** | `AgentService.ts` | `getAgents()` → `{ agents, error? }`, `getAgent(agentId)` → `{ agent, error? }` |
+| **SessionService** | `SessionService.ts` | `listSessions()` → `{ sessions, error? }`, `getSession(key)`, `abortSession(key, runId?)` |
+| **CronService** | `CronService.ts` | `listCronJobs()` → `{ jobs, error? }`, `getCronStatus()` → `{ status, error? }` |
+| **LogService** | `LogService.ts` | `tailLogs(lines?)` → `{ entries, error? }`, `subscribeToLogs(callback)` |
+| **ChatService** | `ChatService.ts` | `sendMessage(sessionKey, message, attachments?)`, `getChatHistory(sessionKey, limit?)` → `{ messages, error? }`, `abortChat(sessionKey, runId)` |
+| **PairingService** | `PairingService.ts` | `listPairingRequests()`, `approvePairing(requestId)`, `rejectPairing(requestId)` |
+| **dateTimeFormat** | `dateTimeFormat.ts` | `formatDate()`, `formatTime()`, `formatDateTime()` — en-AU, DD/MM/YYYY, HH:MM:SS am/pm |
 
-**File:** `src/services/GatewayService.ts`
+## Other
 
-- Manages WebSocket connection
-- Handles authentication
-- Provides RPC request/response
-- Emits events to subscribers
+- **deviceIdentity** — `signChallenge()` for gateway auth (used by GatewayService).
+- **index.ts** — Re-exports gateway, all service functions, and dateTimeFormat.
 
-### AgentService
+## Usage
 
-**File:** `src/services/AgentService.ts`
-
-```typescript
-getAgents(): Promise<Agent[]>
-getAgent(agentId: string): Promise<Agent>
-getAgentStats(agentId: string): Promise<AgentStats>
-```
-
-### SessionService
-
-**File:** `src/services/SessionService.ts`
-
-```typescript
-listSessions(): Promise<Session[]>
-getSession(sessionKey: string): Promise<Session>
-abortSession(sessionKey: string, runId?: string): Promise<void>
-```
-
-### CronService
-
-**File:** `src/services/CronService.ts`
-
-```typescript
-listJobs(): Promise<CronJob[]>
-getJobStatus(jobId: string): Promise<CronStatus>
-```
-
-### LogService
-
-**File:** `src/services/LogService.ts`
-
-```typescript
-tailLogs(lines: number, filter?: LogFilter): Promise<LogEntry[]>
-subscribeToLogs(callback: (entry: LogEntry) => void): Unsubscribe
-```
-
-### ChatService
-
-**File:** `src/services/ChatService.ts`
-
-```typescript
-sendMessage(sessionKey: string, message: string, attachments?: Attachment[]): Promise<string>
-getHistory(sessionKey: string, limit?: number): Promise<ChatMessage[]>
-abort(sessionKey: string, runId: string): Promise<void>
-```
-
-### dateTimeFormat
-
-**File:** `src/services/dateTimeFormat.ts`
-
-Central formatting for all user-visible dates and times. Uses the browser locale and timezone (e.g. Australia: DD/MM/YYYY, HH:MM:SS am/pm). Use these everywhere instead of `toLocaleDateString` / `toLocaleTimeString` / `toLocaleString`.
-
-```typescript
-formatDate(input): string   // date only, e.g. DD/MM/YYYY
-formatTime(input): string   // time only, e.g. HH:MM:SS am/pm
-formatDateTime(input): string  // date + time
-```
-
-Input: `string | number | Date | null | undefined`. Returns `''` for invalid/missing.
-
-### MemoryService
-
-**File:** `src/services/MemoryService.ts`
-
-```typescript
-getDailyJournals(): Promise<Journal[]>
-getAgentMemory(agentId: string): Promise<MemoryEntry[]>
-getLongTermMemory(): Promise<MemoryEntry[]>
-```
-
-## Service Pattern
-
-1. Services are classes instantiated once
-2. Use React Query for caching
-3. Return typed data
-4. Handle errors with typed exceptions
-
-## Adding a New Service
-
-1. Create `src/services/NewService.ts`
-2. Implement methods
-3. Export singleton instance
-4. Add to service barrel export
-5. Document here
+Use React Query in pages; call service functions inside `queryFn` / `mutationFn`. Handle `error` in returned objects for UI feedback.

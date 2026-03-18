@@ -15,7 +15,7 @@ System design and component architecture for Mission Control.
 │  Service Layer                                           │
 │  ├── GatewayService (WebSocket RPC)                     │
 │  ├── AgentService, SessionService, CronService          │
-│  └── LogService, MemoryService                         │
+│  └── LogService, ChatService, PairingService            │
 ├─────────────────────────────────────────────────────────┤
 │  State Layer (React Query + Context)                    │
 │  └── Query caches, UI state, auth state                  │
@@ -37,18 +37,14 @@ System design and component architecture for Mission Control.
 
 ```
 src/
-├── components/          # Reusable UI components
-│   ├── ui/            # Primitive components (Button, Card, Modal)
-│   ├── layout/        # Layout components (Sidebar, Header)
-│   └── features/      # Feature-specific components
-├── pages/             # Route pages
-├── services/          # Business logic & gateway communication
-├── hooks/             # Custom React hooks
-├── stores/            # React Context / state
-├── types/             # TypeScript interfaces
-├── utils/             # Helpers
-├── theme/             # Design tokens
-└── App.tsx            # Entry point
+├── components/     # ui/, layout/, ErrorBoundary
+├── pages/          # Route pages
+├── services/       # Gateway, Agent, Session, Cron, Log, Chat, Pairing, dateTimeFormat
+├── hooks/          # useGatewayStatus, useMediaQuery
+├── types/          # TypeScript interfaces
+├── lib/            # utils (cn)
+├── theme/          # Design tokens
+└── App.tsx
 ```
 
 ## Data Flow
@@ -61,6 +57,7 @@ src/
 
 ## See Also
 
-- [UI Architecture](./ui/README.md)
-- [API Communication](./api/README.md)
-- [Services](./services/README.md)
+- [UI](../ui/README.md)
+- [API](../api/README.md)
+- [Services](../services/README.md)
+- [Pages](../pages/README.md)

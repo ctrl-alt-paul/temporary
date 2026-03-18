@@ -1,77 +1,40 @@
 # Component Library
 
-Reusable UI components for Mission Control.
+Reusable UI components. All live under `src/components/`. Feature-specific UI (e.g. agent cards, session rows) is inline in pages, not in a separate features folder.
 
-## Primitive Components (`src/components/ui/`)
+## Primitive components (`src/components/ui/`)
 
 | Component | Description |
 |-----------|-------------|
-| `Button` | Primary, secondary, ghost variants |
-| `Card` | Glassmorphism card container |
-| `Modal` | Dialog/modal component |
-| `Sheet` | Slide-out panel |
+| `Button` | Primary, secondary, ghost, danger; sizes sm/md/lg |
+| `Card` | Container; optional `hoverable`, `glass`. Subcomponents: `CardHeader`, `CardContent`, `CardTitle`, `CardDescription` |
+| `Modal` | Dialog with optional title; `open`, `onClose`, `title`, `children` |
 | `Input` | Text input with label |
-| `Select` | Dropdown selector |
-| `Badge` | Status badges |
-| `Skeleton` | Loading skeleton |
-| `Avatar` | Agent/user avatar |
-| `Tabs` | Tab navigation |
-| `Table` | Data table |
-| `Toast` | Notification toasts |
+| `Badge` | Status badges (default, success, warning, error, info) |
+| `Skeleton` | Loading placeholder; `CardSkeleton` for card shape |
+| `Tabs` | Tab navigation: `Tabs`, `TabsList`, `TabsTrigger`, `TabsContent` |
 
-## Layout Components (`src/components/layout/`)
+## Layout (`src/components/layout/`)
 
 | Component | Description |
 |-----------|-------------|
-| `Sidebar` | Collapsible navigation sidebar (desktop) |
+| `Sidebar` | Collapsible nav sidebar (desktop) |
 | `MobileAppBar` | Logo + title; tap opens nav dropdown (mobile only) |
-| `PageContainer` | Page wrapper with padding |
-| `RightPanel` | Optional contextual panel |
+| `PageContainer` | Page wrapper with padding and entrance animation |
+| `PageHeader` | Title, optional description, optional actions row |
 
-## Feature Components (`src/components/features/`)
+## Other
 
 | Component | Description |
 |-----------|-------------|
-| `AgentCard` | Agent summary card |
-| `AgentList` | List of agents |
-| `SessionRow` | Session table row |
-| `LogEntry` | Single log entry |
-| `CronJobRow` | Cron job list item |
-| `PairingRequest` | Pairing request card |
+| `ErrorBoundary` | `src/components/ErrorBoundary.tsx` — catches render errors, shows fallback and reload |
 
-## Component Patterns
+## Patterns
 
-### Button
+**Button:** `variant="primary"|"secondary"|"ghost"|"danger"`, `size="sm"|"md"|"lg"`.
 
-```tsx
-<Button variant="primary" size="md">
-  Action
-</Button>
-```
+**Card:** Use `Card`, `CardHeader`, `CardTitle`, `CardContent` (and optionally `CardDescription`).
 
-### Card
+**Modal:** `<Modal open={open} onClose={() => setOpen(false)} title="Title">content</Modal>` — no separate header/body/footer components.
 
-```tsx
-<Card hoverable>
-  <CardHeader>Title</CardHeader>
-  <CardContent>Content</CardContent>
-</Card>
-```
-
-### Modal
-
-```tsx
-<Modal open={open} onClose={() => setOpen(false)}>
-  <ModalHeader>Title</ModalHeader>
-  <ModalBody>Content</ModalBody>
-  <ModalFooter>Actions</ModalFooter>
-</Modal>
-```
-
-## Guidelines
-
-- All components use theme tokens
-- Support dark mode (default)
-- Have consistent prop patterns
-- Extract to separate file when substantial
-- Document props with JSDoc
+**Tabs:** Wrap list and panels in `Tabs`; use `TabsList` + `TabsTrigger` and `TabsContent` with matching `value`.

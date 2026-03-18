@@ -61,26 +61,15 @@ border: 1px solid rgba(255, 255, 255, 0.05);
 - Keep props clean and predictable
 - Support dark mode (default)
 
-## File Structure
+## File structure
 
 ```
 src/components/
-├── ui/                 # Primitives
-│   ├── Button.tsx
-│   ├── Card.tsx
-│   ├── Modal.tsx
-│   ├── Input.tsx
-│   ├── Skeleton.tsx
-│   └── Badge.tsx
-├── layout/             # Layout
-│   ├── Sidebar.tsx
-│   ├── MobileAppBar.tsx
-│   ├── PageContainer.tsx
-└── features/           # Feature components
-    ├── AgentCard.tsx
-    ├── SessionRow.tsx
-    └── LogEntry.tsx
+├── ui/           # Primitives (Button, Card, Modal, Input, Badge, Skeleton, Tabs)
+├── layout/       # Sidebar, MobileAppBar, PageContainer (+ PageHeader)
+└── ErrorBoundary.tsx
 ```
+Feature UI (agent cards, session rows, etc.) is inline in pages.
 
 ## Responsive / mobile
 
@@ -88,5 +77,6 @@ Layout switches at 768px: sidebar on desktop, top bar + nav dropdown on mobile. 
 
 ## See Also
 
-- [Theme Tokens](../types/README.md)
-- [Component Library](./components.md)
+- [Theme tokens](./theme.md)
+- [Component library](./components.md)
+- [Mobile layout](./mobile-layout.md)

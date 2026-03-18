@@ -71,5 +71,6 @@ Token sent in connect payload:
 
 ## See Also
 
-- [GatewayService](../services/README.md)
+- [OpenClaw](../openclaw/README.md) — Connection, auth, proxy
+- [Services](../services/README.md)
 - [Types](../types/README.md)

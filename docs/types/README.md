@@ -1,113 +1,33 @@
 # Types
 
-Shared TypeScript interfaces and contracts.
+Shared TypeScript interfaces in `src/types/index.ts`. Used by services and pages.
 
-## Core Types
+## Core
 
-### Agent
+- **Agent** — id, name, avatar?, status, sessionCount, tokenUsage, lastActiveAt
+- **TokenUsage** — input, output, total
+- **Session** — key, agentId, channel, createdAt, updatedAt, status, messageCount, tokenUsage, **contextTokens?** (max context window from gateway)
+- **CronJob** — id, name, schedule, enabled, lastRun?, nextRun?, status
+- **LogEntry** — timestamp, level, subsystem, message, raw?, data?
 
-```typescript
-interface Agent {
-  id: string
-  name: string
-  avatar?: string
-  status: 'active' | 'idle' | 'offline'
-  sessionCount: number
-  tokenUsage: TokenUsage
-  lastActiveAt: string
-}
-```
+## Chat
 
-### Session
+- **ChatMessage** — role, content (ContentBlock[]), timestamp
+- **ContentBlock** — type: `'text' | 'image' | 'tool_call'`; text?, mimeType?, data?; for tool_call: **toolName?, input?, result?**; omitted?, bytes?
+- **ChatAttachmentPayload** — mimeType, data (for send)
+- **ChatEventPayload** — runId, sessionKey, state (delta|final|aborted|error), message?, errorMessage?, usage?, stopReason?
 
-```typescript
-interface Session {
-  key: string
-  agentId: string
-  channel: string
-  createdAt: string
-  updatedAt: string
-  status: 'active' | 'idle' | 'completed'
-  messageCount: number
-  tokenUsage: TokenUsage
-}
-```
+## Pairing & memory
 
-### CronJob
+- **PairingRequest** — id, deviceId, displayName, platform, requestedAt
+- **JournalEntry** — id, date, content, agentId?
+- **MemoryEntry** — id, key, content, createdAt, agentId?
 
-```typescript
-interface CronJob {
-  id: string
-  name: string
-  schedule: string
-  enabled: boolean
-  lastRun?: string
-  nextRun?: string
-  status: 'ok' | 'error' | 'disabled'
-}
-```
+## Gateway
 
-### LogEntry
+- **GatewayHealth** — ok, agents, sessions, timestamp
+- **GatewayEvent** — event, payload?
 
-```typescript
-interface LogEntry {
-  timestamp: string
-  level: 'debug' | 'info' | 'warn' | 'error'
-  subsystem: string
-  message: string
-  data?: object
-}
-```
+## Theme
 
-### ChatMessage
-
-```typescript
-interface ChatMessage {
-  role: 'user' | 'assistant' | 'system'
-  content: ContentBlock[]
-  timestamp: number
-}
-
-interface ContentBlock {
-  type: 'text' | 'image'
-  text?: string
-  mimeType?: string
-  data?: string
-}
-```
-
-### PairingRequest
-
-```typescript
-interface PairingRequest {
-  id: string
-  deviceId: string
-  displayName: string
-  platform: string
-  requestedAt: string
-}
-```
-
-## Theme Tokens
-
-```typescript
-interface ThemeTokens {
-  colors: {
-    bgPrimary: string
-    bgSecondary: string
-    textPrimary: string
-    textSecondary: string
-    accentCyan: string
-    accentPurple: string
-    accentGreen: string
-    accentRed: string
-  }
-  spacing: { xs: number; sm: number; md: number; lg: number; xl: number }
-  radius: { sm: number; md: number; lg: number; full: number }
-}
-```
-
-## See Also
-
-- [API](../api/README.md)
-- [Theme](./theme.md)
+Design tokens live in `src/theme/tokens.ts`. See [UI theme](../ui/theme.md).

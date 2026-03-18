@@ -8,11 +8,16 @@ A premium, fast command centre for monitoring agents, sessions, cron jobs, logs,
 
 ## Sections
 
-- [Architecture](./architecture/README.md) — System design, components, data flow
-- [UI](./ui/README.md) — Theme system, components, styling
-- [API](./api/README.md) — Gateway communication, WebSocket protocol
+- [Architecture](./architecture/README.md) — System design, data flow
+- [UI](./ui/README.md) — Theme, components, mobile layout
+- [Pages](./pages/README.md) — Route screens (Dashboard, Chat, etc.)
+- [OpenClaw](./openclaw/README.md) — How the app communicates with OpenClaw (connection, auth, RPC, events)
+- [API](./api/README.md) — Gateway WebSocket, RPC methods
+- [Commands](./commands/README.md) — OpenClaw slash commands
+- [Logic](./logic/README.md) — Application logic, defaults, key flows
 - [Services](./services/README.md) — Business logic, data services
 - [Types](./types/README.md) — Shared contracts and schemas
+- [Shared](./shared/README.md) — Hooks, utils
 - [Phase Docs](./phase_docs/README.md) — Development phases and milestones
 
 ## Tech Stack
