@@ -29,7 +29,7 @@ function renderMessageBlocks(
       elements.push(
         <div
           key={`msg-text-${keyCounter++}`}
-          className="chat-assistant-content text-[13px] leading-[1.35] whitespace-normal break-words
+          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
             [&_strong]:font-bold [&_em]:italic
             [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
             [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
