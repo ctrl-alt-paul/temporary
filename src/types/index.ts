@@ -115,3 +115,14 @@ export interface GatewayEvent {
   event: string
   payload?: unknown
 }
+
+/** Payload for gateway 'chat' event. When state is final/aborted/error, the run is done. */
+export interface ChatEventPayload {
+  runId: string
+  sessionKey: string
+  state: 'delta' | 'final' | 'aborted' | 'error'
+  message?: unknown
+  errorMessage?: string
+  usage?: unknown
+  stopReason?: string
+}

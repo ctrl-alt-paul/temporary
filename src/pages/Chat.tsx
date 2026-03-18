@@ -1,12 +1,12 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton } from '@/components/ui'
-import { getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime } from '@/services'
+import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import type { ContentBlock, ChatAttachmentPayload } from '@/types'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff } from 'lucide-react'
+import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen } from 'lucide-react'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -126,6 +126,7 @@ function ToolCallBlock({ block, index }: { block: ContentBlock; index: number })
 }
 
 export default function Chat() {
+  const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const { isConnected } = useGatewayStatus()
   const [selectedAgent, setSelectedAgent] = useState<string>(() => searchParams.get('agent') ?? '')
@@ -142,6 +143,17 @@ export default function Chat() {
   // Per-session draft (unsent message + attachments); persist when switching sessions
   const draftsRef = useRef<Record<string, { message: string; attachments: PendingAttachment[] }>>({})
   const prevSessionRef = useRef<string>(selectedSession)
+  // Refs for gateway chat event handler (avoids stale closure)
+  const currentRunIdRef = useRef<string>('')
+  const selectedSessionRef = useRef<string>('')
+  // Save to Memory & New chat: wait for agent response then 10s then /new
+  const [pendingLogAndNew, setPendingLogAndNew] = useState(false)
+  const logAndNewRef = useRef<{
+    messageCountWhenSent: number
+    sessionKey: string
+    timeout10s: ReturnType<typeof setTimeout> | null
+    timeout90s: ReturnType<typeof setTimeout> | null
+  }>({ messageCountWhenSent: 0, sessionKey: '', timeout10s: null, timeout90s: null })
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -185,6 +197,10 @@ export default function Chat() {
       setMessage('')
       setAttachments([])
       draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
+      if (variables.message === '/new') {
+        queryClient.invalidateQueries({ queryKey: ['chatHistory', variables.sessionKey] })
+        setIsStreaming(false)
+      }
     },
   })
 
@@ -197,6 +213,28 @@ export default function Chat() {
       refetchMessages()
     },
   })
+
+  // Keep refs in sync so gateway chat handler always sees current run/session
+  currentRunIdRef.current = currentRunId
+  selectedSessionRef.current = selectedSession
+
+  // Subscribe to gateway chat events: re-enable input when agent finishes (final/aborted/error)
+  useEffect(() => {
+    const unsubscribe = gateway.onEvent((ev) => {
+      if (ev.event !== 'chat' || !ev.payload) return
+      const payload = ev.payload as ChatEventPayload
+      const done = payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error'
+      if (!done) return
+      if (payload.runId !== currentRunIdRef.current || payload.sessionKey !== selectedSessionRef.current) return
+      setIsStreaming(false)
+      setCurrentRunId('')
+      queryClient.invalidateQueries({ queryKey: ['chatHistory', payload.sessionKey] })
+      if (payload.state === 'error' && payload.errorMessage) {
+        console.error('[Chat] Run error:', payload.errorMessage)
+      }
+    })
+    return unsubscribe
+  }, [queryClient])
 
   // Apply URL params when navigating from Sessions (Resume) or on load
   useEffect(() => {
@@ -281,12 +319,65 @@ export default function Chat() {
     }
   }
 
-  // New chat: use session key format agent:<agentId>:<uuid> so first send creates the session
+  // New chat (Option A): send /new to current session so gateway resets context in-place (same key)
   const handleNewSession = () => {
-    const newKey = selectedAgent ? `agent:${selectedAgent}:${crypto.randomUUID()}` : ''
-    setSelectedSession(newKey)
-    updateUrl(selectedAgent, newKey)
+    const sessionKey = selectedSession || (selectedAgent ? `agent:${selectedAgent}:main` : '')
+    if (!sessionKey) return
+    if (!selectedSession) {
+      setSelectedSession(sessionKey)
+      updateUrl(selectedAgent, sessionKey)
+    }
+    sendMutation.mutate({ sessionKey, message: '/new' })
   }
+
+  // Save to Memory & New chat: send log prompt, wait for assistant reply, 10s delay, then /new
+  const handleSaveToMemoryAndNewChat = () => {
+    if (!selectedSession || sendMutation.isPending || pendingLogAndNew) return
+    logAndNewRef.current.messageCountWhenSent = messages.length
+    logAndNewRef.current.sessionKey = selectedSession
+    if (logAndNewRef.current.timeout90s) clearTimeout(logAndNewRef.current.timeout90s)
+    logAndNewRef.current.timeout90s = setTimeout(() => {
+      logAndNewRef.current.timeout90s = null
+      setPendingLogAndNew(false)
+    }, 90_000)
+    setPendingLogAndNew(true)
+    sendMutation.mutate({ sessionKey: selectedSession, message: 'Log session and update memory' })
+  }
+
+  // When agent replies after "Log session and update memory", wait 10s then send /new
+  useEffect(() => {
+    if (!pendingLogAndNew || selectedSession !== logAndNewRef.current.sessionKey) return
+    if (logAndNewRef.current.timeout10s != null) return
+    const { messageCountWhenSent, sessionKey } = logAndNewRef.current
+    if (messages.length <= messageCountWhenSent) return
+    const last = messages[messages.length - 1]
+    if (last?.role !== 'assistant') return
+    if (logAndNewRef.current.timeout90s) {
+      clearTimeout(logAndNewRef.current.timeout90s)
+      logAndNewRef.current.timeout90s = null
+    }
+    logAndNewRef.current.timeout10s = setTimeout(() => {
+      logAndNewRef.current.timeout10s = null
+      sendMutation.mutate({ sessionKey, message: '/new' })
+      queryClient.invalidateQueries({ queryKey: ['chatHistory', sessionKey] })
+      setPendingLogAndNew(false)
+    }, 10_000)
+  }, [pendingLogAndNew, selectedSession, messages, queryClient, sendMutation])
+
+  // Clear pending Save to Memory flow when session changes or unmount
+  useEffect(() => {
+    setPendingLogAndNew(false)
+    if (logAndNewRef.current.timeout10s) clearTimeout(logAndNewRef.current.timeout10s)
+    if (logAndNewRef.current.timeout90s) clearTimeout(logAndNewRef.current.timeout90s)
+    logAndNewRef.current.timeout10s = null
+    logAndNewRef.current.timeout90s = null
+    return () => {
+      if (logAndNewRef.current.timeout10s) clearTimeout(logAndNewRef.current.timeout10s)
+      if (logAndNewRef.current.timeout90s) clearTimeout(logAndNewRef.current.timeout90s)
+      logAndNewRef.current.timeout10s = null
+      logAndNewRef.current.timeout90s = null
+    }
+  }, [selectedSession])
 
   // Read file as base64; reject if not image or over size limit
   const addImageFile = (file: File, name?: string) => {
@@ -379,10 +470,27 @@ export default function Chat() {
         title="Chat"
         description="Talk to your agents"
         actions={
-          <Button variant="secondary" size="sm" onClick={handleNewSession}>
-            <Plus className="w-4 h-4" />
-            New Chat
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleSaveToMemoryAndNewChat}
+              disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+              title="Ask agent to log session to memory, then start a new chat after 10s"
+            >
+              <BookOpen className="w-4 h-4" />
+              Save to Memory & Start a New chat
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleNewSession}
+              disabled={!selectedAgent || sendMutation.isPending}
+            >
+              <Plus className="w-4 h-4" />
+              New Chat
+            </Button>
+          </div>
         }
       />
 
