@@ -1,9 +1,10 @@
 import gateway from './GatewayService'
 import type { Agent } from '@/types'
 
-// OpenClaw agents.list returns id, identityName (display name), identityEmoji, etc.
+// Gateway RPC agents.list returns minimal { id, name }; CLI may expose identityName, identityEmoji, etc.
 interface GatewayAgentRaw {
   id: string
+  name?: string
   identityName?: string
   identityEmoji?: string
   workspace?: string
@@ -16,7 +17,7 @@ interface GatewayAgentRaw {
 function mapGatewayAgentToAgent(raw: GatewayAgentRaw): Agent {
   return {
     id: raw.id ?? '',
-    name: raw.identityName ?? raw.id ?? 'Unnamed',
+    name: raw.name ?? raw.identityName ?? raw.id ?? 'Unnamed',
     avatar: raw.identityEmoji,
     status: 'offline', // gateway doesn't return live status
     sessionCount: 0, // would need to aggregate from sessions.list

@@ -46,6 +46,8 @@ export interface LogEntry {
   level: 'debug' | 'info' | 'warn' | 'error'
   subsystem: string
   message: string
+  /** Full raw log line (JSON string or original) for expand view */
+  raw?: string
   data?: Record<string, unknown>
 }
 

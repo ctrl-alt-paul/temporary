@@ -1,15 +1,180 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
-import { Users, Clock, Activity, AlertCircle, Terminal, Zap, WifiOff } from 'lucide-react'
-import { getAgents, listSessions, listCronJobs, tailLogs, formatTime } from '@/services'
+import { Users, Clock, Activity, AlertCircle, Terminal, Zap, WifiOff, ChevronDown, ChevronRight, Copy, Check } from 'lucide-react'
+import { getAgents, listSessions, listCronJobs, tailLogs, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Agent, Session, CronJob, LogEntry } from '@/types'
+
+// Derive agentId from session when gateway omits it (e.g. key "agent:main:main" -> agentId "main")
+function sessionAgentId(session: Session): string {
+  if (session.agentId) return session.agentId
+  if (session.key?.startsWith('agent:')) return session.key.split(':')[1] ?? ''
+  return ''
+}
+
+// Derive agent session count, status, and token usage from sessions (gateway agents.list does not return these)
+function enrichAgentsWithSessions(agents: Agent[], sessions: Session[]): Agent[] {
+  return agents.map((agent) => {
+    const agentSessions = sessions.filter((s) => sessionAgentId(s) === agent.id)
+    const sessionCount = agentSessions.length
+    const hasActive = agentSessions.some((s) => s.status === 'active')
+    const hasIdle = agentSessions.some((s) => s.status === 'idle')
+    const status: Agent['status'] = hasActive ? 'active' : hasIdle ? 'idle' : 'offline'
+    const tokenUsage = agentSessions.reduce(
+      (acc, s) => ({
+        input: acc.input + (s.tokenUsage?.input ?? 0),
+        output: acc.output + (s.tokenUsage?.output ?? 0),
+        total: acc.total + (s.tokenUsage?.total ?? 0),
+      }),
+      { input: 0, output: 0, total: 0 }
+    )
+    return { ...agent, sessionCount, status, tokenUsage }
+  })
+}
 
 function formatTokens(value: number): string {
   if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
   if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
   return value.toString()
+}
+
+// Pretty-print JSON log messages for legibility; fallback to raw string
+function formatLogMessage(message: string): string {
+  const trimmed = (message ?? '').trim()
+  if (!trimmed) return ''
+  if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+    try {
+      return JSON.stringify(JSON.parse(trimmed), null, 2)
+    } catch {
+      // not valid JSON, show as-is
+    }
+  }
+  return trimmed
+}
+
+// Extract errorMessage from gateway format: "… errorMessage=Either key, sessionId… conn=…" or "… errorMessage=…"
+function extractErrorMessage(msg: string): string {
+  const m = msg.match(/errorMessage=(.+?)(?=\s+[a-z]+=|\s*$)/i)
+  const s = m?.[1]?.trim()
+  return s ? s.replace(/\s+(conn|id)=.*$/i, '').trim() : ''
+}
+
+// One-line human-readable summary; handles gateway "0"/"1" message format and errorMessage= / "Gateway call failed:"
+function formatLogSummary(entry: LogEntry): string {
+  const msg = (entry.message ?? '').trim()
+  if (!msg) return 'No message'
+  // Already human: "Gateway call failed: ..."
+  if (msg.startsWith('Gateway call failed:')) return msg.length > 140 ? `${msg.slice(0, 140)}…` : msg
+  // Gateway line with errorCode= / errorMessage= (e.g. "⇄ res ✗ sessions.resolve 1ms errorCode=INVALID_REQUEST errorMessage=...")
+  const errorMsg = extractErrorMessage(msg)
+  const codeMatch = msg.match(/errorCode=(\S+)/i)
+  const errorCode = codeMatch?.[1] ?? ''
+  const methodMatch = msg.match(/res\s+[✓✗]\s+(\S+)/) || msg.match(/(\w+\.\w+)\s+\d+ms/)
+  const method = methodMatch?.[1] ?? ''
+  if (errorCode || errorMsg) {
+    const parts: string[] = []
+    if (method) parts.push(`${method} failed`)
+    if (errorCode) parts.push(errorCode)
+    if (errorMsg) parts.push(errorMsg)
+    return parts.join(' — ')
+  }
+  // JSON blob (legacy)
+  if (msg.startsWith('{')) {
+    try {
+      const obj = JSON.parse(msg) as Record<string, unknown>
+      const em = obj.errorMessage != null ? String(obj.errorMessage) : ''
+      const ec = obj.errorCode != null ? String(obj.errorCode) : ''
+      if (em || ec) return [ec, em].filter(Boolean).join(' — ')
+      const inner = obj.message != null ? String(obj.message) : msg.slice(0, 100)
+      return inner.length > 120 ? `${inner.slice(0, 120)}…` : inner
+    } catch {
+      return msg.length > 120 ? `${msg.slice(0, 120)}…` : msg
+    }
+  }
+  return msg.length > 120 ? `${msg.slice(0, 120)}…` : msg
+}
+
+// Shared level styling so INFO/ERROR etc. are clearly identified
+const LOG_LEVEL_STYLES: Record<string, string> = {
+  error: 'bg-accent-red/20 text-accent-red border-accent-red/40',
+  warn: 'bg-accent-yellow/20 text-accent-yellow border-accent-yellow/40',
+  info: 'bg-accent-cyan/20 text-accent-cyan border-accent-cyan/40',
+  debug: 'bg-bg-tertiary text-text-tertiary border-border',
+}
+
+// Single log row: date/time, level badge, subsystem, summary; expand to show full message. Used by Gateway Logs and Issues.
+function LogEntryRow({
+  log,
+  isExpanded,
+  onToggle,
+}: {
+  log: LogEntry
+  isExpanded: boolean
+  onToggle: () => void
+}) {
+  const [copied, setCopied] = useState(false)
+  const level = (log.level ?? 'info') as keyof typeof LOG_LEVEL_STYLES
+  const levelStyle = LOG_LEVEL_STYLES[level] ?? LOG_LEVEL_STYLES.info
+  const dateTime = formatDateTime(log.timestamp ?? '') || formatTime(log.timestamp) || '—'
+  const summary = formatLogSummary(log)
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const raw = log.raw ?? log.message ?? ''
+    if (!raw) return
+    const text = formatLogMessage(raw)
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+
+  return (
+    <div className="w-full min-w-0 border-b border-border last:border-b-0">
+      <div className="flex items-stretch w-full min-w-0">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex-1 min-w-0 text-left px-4 py-2 hover:bg-bg-tertiary/50 cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:ring-inset"
+        >
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <span className="shrink-0 text-text-tertiary" aria-hidden="true">
+              {isExpanded ? <ChevronDown className="w-3.5 h-3.5 inline" /> : <ChevronRight className="w-3.5 h-3.5 inline" />}
+            </span>
+            <span className="shrink-0 font-medium text-text-primary" title={log.timestamp || undefined}>
+              {dateTime}
+            </span>
+            <span className={`shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold border ${levelStyle}`}>
+              {(level ?? 'info').toUpperCase()}
+            </span>
+            {log.subsystem && (
+              <span className="shrink-0 text-text-tertiary text-xs">{log.subsystem}</span>
+            )}
+          </div>
+          <p className="mt-1 text-text-secondary break-words w-full min-w-0 text-xs">{summary}</p>
+        </button>
+        <button
+          type="button"
+          onClick={handleCopy}
+          aria-label={copied ? 'Copied' : 'Copy log to clipboard'}
+          title={copied ? 'Copied' : 'Copy log to clipboard'}
+          className="shrink-0 flex items-center justify-center px-3 text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary/50 focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:ring-inset"
+        >
+          {copied ? <Check className="w-4 h-4 text-accent-green" /> : <Copy className="w-4 h-4" />}
+        </button>
+      </div>
+      {isExpanded && (
+        <div className="w-full min-w-0 overflow-auto max-h-64 rounded border border-border bg-bg-tertiary/50 px-4 py-2 mb-2 font-mono text-xs">
+          <pre className="whitespace-pre-wrap break-words text-text-secondary min-w-0">
+            {formatLogMessage(log.raw ?? log.message ?? '') || '—'}
+          </pre>
+        </div>
+      )}
+    </div>
+  )
 }
 
 function AgentOverview({ agents, error }: { agents: Agent[]; error?: any }) {
@@ -140,7 +305,19 @@ function SessionCount({ sessions, error }: { sessions: Session[]; error?: any })
   )
 }
 
+// Sort agents: active first, then idle, then offline; within each group by session count descending
+function sortAgentsByActiveThenSessions(agents: Agent[]): Agent[] {
+  const order: Record<string, number> = { active: 0, idle: 1, offline: 2 }
+  return [...agents].sort((a, b) => {
+    const statusA = order[a.status ?? 'offline'] ?? 2
+    const statusB = order[b.status ?? 'offline'] ?? 2
+    if (statusA !== statusB) return statusA - statusB
+    return (b.sessionCount ?? 0) - (a.sessionCount ?? 0)
+  })
+}
+
 function AgentListWidget({ agents, error }: { agents: Agent[]; error?: any }) {
+  const sorted = sortAgentsByActiveThenSessions(agents)
   return (
     <Card>
       <CardHeader>
@@ -153,8 +330,8 @@ function AgentListWidget({ agents, error }: { agents: Agent[]; error?: any }) {
             {error.message}
           </div>
         ) : (
-          <div className="divide-y divide-border">
-            {agents.slice(0, 5).map((agent) => {
+          <div className="divide-y divide-border max-h-[28rem] overflow-auto">
+            {sorted.map((agent) => {
               const name = agent.name ?? 'Unnamed'
               const initial = name.charAt(0).toUpperCase()
               const status = agent.status ?? 'offline'
@@ -183,46 +360,35 @@ function AgentListWidget({ agents, error }: { agents: Agent[]; error?: any }) {
   )
 }
 
-function LogTailWidget({ logs, error }: { logs: LogEntry[]; error?: any }) {
-  const levelColors = {
-    debug: 'text-text-tertiary',
-    info: 'text-accent-cyan',
-    warn: 'text-accent-yellow',
-    error: 'text-accent-red',
-  }
+// Shared scroll area height so Gateway Logs and Issues cards match
+const LOG_LIST_MAX_H = 'max-h-[28rem]'
 
+function LogTailWidget({ logs, error }: { logs: LogEntry[]; error?: any }) {
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
   return (
-    <Card>
+    <Card className="w-full min-w-0">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Terminal className="w-4 h-4" />
+          <Terminal className="w-4 h-4 shrink-0" />
           Gateway Logs
         </CardTitle>
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent className="p-0 w-full min-w-0">
         {error ? (
           <div className="flex items-center gap-2 p-4 text-accent-red">
-            <WifiOff className="w-4 h-4" />
+            <WifiOff className="w-4 h-4 shrink-0" />
             {error.message}
           </div>
         ) : (
-          <div className="h-48 overflow-auto font-mono text-xs">
-            {logs.slice(0, 20).map((log, i) => {
-              const ts = log.timestamp ?? ''
-              const level = log.level ?? 'info'
-              const message = log.message ?? ''
-              return (
-                <div key={i} className="px-4 py-1.5 hover:bg-bg-tertiary/50">
-                  <span className="text-text-tertiary">
-                    {formatTime(ts) || '--'}
-                  </span>
-                  <span className={`mx-2 ${levelColors[level] ?? levelColors.info}`}>
-                    [{level.toUpperCase()}]
-                  </span>
-                  <span className="text-text-secondary">{message}</span>
-                </div>
-              )
-            })}
+          <div className={`${LOG_LIST_MAX_H} w-full min-w-0 overflow-auto`}>
+            {logs.slice(0, 20).map((log, i) => (
+              <LogEntryRow
+                key={i}
+                log={log}
+                isExpanded={expandedIndex === i}
+                onToggle={() => setExpandedIndex(expandedIndex === i ? null : i)}
+              />
+            ))}
           </div>
         )}
       </CardContent>
@@ -231,6 +397,8 @@ function LogTailWidget({ logs, error }: { logs: LogEntry[]; error?: any }) {
 }
 
 function TopIssues({ logs, error }: { logs: LogEntry[]; error?: any }) {
+  const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
+
   if (error) {
     return (
       <Card className="p-4">
@@ -247,7 +415,12 @@ function TopIssues({ logs, error }: { logs: LogEntry[]; error?: any }) {
     )
   }
 
-  const errors = logs.filter((l) => (l.level ?? '') === 'error').slice(0, 5)
+  // Treat as issue: log level error, or gateway-style error in message (e.g. errorCode=, errorMessage= at INFO level)
+  const isIssue = (l: LogEntry) =>
+    (l.level ?? '') === 'error' ||
+    /errorCode=|errorMessage=/i.test(l.message ?? '')
+
+  const errors = logs.filter(isIssue)
 
   if (errors.length === 0) {
     return (
@@ -266,22 +439,22 @@ function TopIssues({ logs, error }: { logs: LogEntry[]; error?: any }) {
   }
 
   return (
-    <Card>
+    <Card className="w-full min-w-0">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-accent-red">
-          <AlertCircle className="w-4 h-4" />
-          Top Issues
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          Issues
         </CardTitle>
       </CardHeader>
-      <CardContent className="p-0">
-        <div className="divide-y divide-border">
+      <CardContent className="p-0 w-full min-w-0">
+        <div className={`${LOG_LIST_MAX_H} w-full min-w-0 overflow-auto`}>
           {errors.map((log, i) => (
-            <div key={i} className="px-4 py-3">
-              <p className="text-sm text-text-primary">{log.message ?? ''}</p>
-              <p className="text-xs text-text-tertiary mt-1">
-                {log.subsystem ?? ''} • {formatTime(log.timestamp) || '--'}
-              </p>
-            </div>
+            <LogEntryRow
+              key={i}
+              log={log}
+              isExpanded={expandedIndex === i}
+              onToggle={() => setExpandedIndex(expandedIndex === i ? null : i)}
+            />
           ))}
         </div>
       </CardContent>
@@ -329,6 +502,7 @@ export default function Dashboard() {
   const logs = logsData?.entries ?? []
   const logsError = logsData?.error
 
+  const enrichedAgents = enrichAgentsWithSessions(agents, sessions)
   const isLoading = agentsLoading || sessionsLoading || cronLoading || logsLoading
 
   return (
@@ -347,15 +521,15 @@ export default function Dashboard() {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <AgentOverview agents={agents} error={agentsError} />
-          <TokenUsage agents={agents} />
+          <AgentOverview agents={enrichedAgents} error={agentsError} />
+          <TokenUsage agents={enrichedAgents} />
           <CronStatus jobs={cronJobs} error={cronError} />
           <SessionCount sessions={sessions} error={sessionsError} />
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {!agentsLoading && <AgentListWidget agents={agents} error={agentsError} />}
+        {!agentsLoading && <AgentListWidget agents={enrichedAgents} error={agentsError} />}
         {!logsLoading && <LogTailWidget logs={logs} error={logsError} />}
         {!logsLoading && <TopIssues logs={logs} error={logsError} />}
       </div>

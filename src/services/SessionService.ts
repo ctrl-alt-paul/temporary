@@ -55,9 +55,14 @@ export async function listSessions(): Promise<{ sessions: Session[]; error?: { m
   }
 }
 
+// Gateway sessions.resolve takes { key }, returns { ok, key } (minimal); full session from sessions.list
 export async function getSession(sessionKey: string): Promise<{ session: Session | null; error?: { message: string; code?: string } }> {
+  if (!sessionKey?.trim()) return { session: null }
   try {
-    const session = await gateway.request<Session>('sessions.resolve', { sessionKey })
+    const resolved = await gateway.request<{ ok?: boolean; key?: string }>('sessions.resolve', { key: sessionKey.trim() })
+    if (!resolved?.ok) return { session: null }
+    const { sessions } = await listSessions()
+    const session = sessions.find((s) => s.key === sessionKey) ?? null
     return { session }
   } catch (error: any) {
     const serviceError = {
