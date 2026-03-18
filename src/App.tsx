@@ -10,6 +10,7 @@ import Chat from '@/pages/Chat'
 import Sessions from '@/pages/Sessions'
 import Memory from '@/pages/Memory'
 import Projects from '@/pages/Projects'
+import Prompts from '@/pages/Prompts'
 import Settings from '@/pages/Settings'
 
 export default function App() {
@@ -78,6 +79,7 @@ export default function App() {
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/memory" element={<Memory />} />
             <Route path="/projects" element={<Projects />} />
+            <Route path="/prompts" element={<Prompts />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>
         </main>

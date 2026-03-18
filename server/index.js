@@ -1,12 +1,13 @@
 /**
  * Gateway WebSocket proxy — browser connects here; we connect to OpenClaw (with device auth).
- * Avoids browser Origin requirement so Mission Control can run on plain http://localhost.
+ * Also serves HTTP API for prompts and app-state (settings + chat last). All under app folder.
  */
 
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
 import { signChallenge } from './deviceIdentity.js'
+import * as data from './dataLayer.js'
 
 const PORT = 9091
 const SCOPE_LIST = ['operator.admin', 'operator.approvals', 'operator.pairing', 'operator.read']
@@ -29,12 +30,121 @@ function sendConnect(ws, token, nonce) {
   ws.send(JSON.stringify({ type: 'req', id, method: 'connect', params }))
 }
 
-const server = http.createServer((req, res) => {
+// Collect JSON body for API requests
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      const buf = Buffer.concat(chunks).toString('utf-8')
+      if (!buf.trim()) return resolve({})
+      try {
+        resolve(JSON.parse(buf))
+      } catch (e) {
+        reject(e)
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function sendCors(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, PUT, PATCH, POST, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  })
+  res.end(JSON.stringify(data))
+}
+
+// Use noServer so we own all HTTP; only hand upgrade to ws for /gateway-ws (avoids ws swallowing /api requests)
+const wss = new WebSocketServer({ noServer: true })
+
+const server = http.createServer(async (req, res) => {
+  const rawUrl = req.url || ''
+  // req.url can be path-only (/api/prompts) or absolute (http://127.0.0.1:9091/api/prompts); normalize to path
+  const url = rawUrl.startsWith('http://') || rawUrl.startsWith('https://')
+    ? new URL(rawUrl).pathname
+    : rawUrl.split('?')[0]
+  const method = req.method || 'GET'
+
+  // CORS preflight
+  if (method === 'OPTIONS' && url.startsWith('/api/')) {
+    res.writeHead(204, {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, PUT, PATCH, POST, DELETE, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
+    })
+    res.end()
+    return
+  }
+
+  // API routes — handle first so they never fall through
+  if (url.startsWith('/api/')) {
+    // slice(5) = after "/api/"; slice(4) would leave a leading slash so "app-state" never matches
+    const apiPath = (url.slice(5).replace(/\?.*$/, '').replace(/\/$/, '') || '').trim()
+    const pathParts = apiPath.split('/').filter(Boolean)
+
+    try {
+      if (apiPath === 'health' && method === 'GET') {
+        return sendCors(res, 200, { ok: true })
+      }
+      if (apiPath === 'prompts' && method === 'GET') {
+        const list = data.getPrompts()
+        return sendCors(res, 200, { prompts: list })
+      }
+      if (pathParts[0] === 'prompts' && pathParts.length === 2 && method === 'PATCH') {
+        const id = decodeURIComponent(pathParts[1])
+        const body = await readBody(req)
+        const result = data.updatePrompt(id, body)
+        if (!result.ok) return sendCors(res, 400, { error: result.error })
+        return sendCors(res, 200, result.prompt)
+      }
+      if (apiPath === 'prompts' && method === 'POST') {
+        const body = await readBody(req)
+        const result = data.addPrompt(body)
+        return sendCors(res, 201, result.prompt)
+      }
+      if (pathParts[0] === 'prompts' && pathParts.length === 2 && method === 'DELETE') {
+        const id = decodeURIComponent(pathParts[1])
+        const result = data.deletePrompt(id)
+        if (!result.ok) return sendCors(res, 400, { error: result.error })
+        return sendCors(res, 200, {})
+      }
+      if (apiPath === 'app-state' && method === 'GET') {
+        const state = data.getAppState()
+        return sendCors(res, 200, state)
+      }
+      if (apiPath === 'app-state' && method === 'PUT') {
+        const body = await readBody(req)
+        const state = data.putAppState(body)
+        return sendCors(res, 200, state)
+      }
+      sendCors(res, 404, { error: 'Not found' })
+    } catch (err) {
+      console.error('[Mission Control API]', err)
+      sendCors(res, 500, { error: err.message || 'Internal error' })
+    }
+    return
+  }
+
+  // Non-API HTTP
   res.writeHead(404)
   res.end()
 })
 
-const wss = new WebSocketServer({ server, path: '/gateway-ws' })
+// Handle only WebSocket upgrade for /gateway-ws
+server.on('upgrade', (request, socket, head) => {
+  const pathname = request.url?.split('?')[0] || ''
+  if (pathname === '/gateway-ws') {
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request)
+    })
+  } else {
+    socket.destroy()
+  }
+})
 
 wss.on('error', (err) => {
   console.error('[Mission Control proxy] WebSocket server error:', err.message)
@@ -109,4 +219,5 @@ wss.on('connection', (clientWs, req) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log(`[Mission Control proxy] WebSocket proxy on ws://127.0.0.1:${PORT}/gateway-ws`)
+  console.log(`[Mission Control proxy] HTTP API on http://127.0.0.1:${PORT}/api/ (prompts, app-state, health)`)
 })

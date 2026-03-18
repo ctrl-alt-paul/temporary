@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton } from '@/components/ui'
-import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, formatDate, formatTime, formatDateTime } from '@/services'
+import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
@@ -14,9 +14,9 @@ const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 const MAX_ATTACHMENTS = 5
 
-// Save to Memory & New chat: prompt and completion signal (case-insensitive, optional trailing punctuation)
-const SAVE_TO_MEMORY_PROMPT =
-  'Log session and update memory. Once complete, please give me an overview of what you did and then send another message (by itself) saying only "Memory Saved".'
+// Fixed prompt IDs for Chat buttons (body from server prompts; fallback if API unavailable)
+const PROMPT_ID_SAVE_TO_MEMORY = 'save_to_memory'
+const PROMPT_ID_SAVE_TO_MEMORY_AND_NEW = 'save_to_memory_and_new'
 const MEMORY_SAVED_MARKER = 'memory saved'
 
 /** True if the last assistant message contains "Memory Saved" (by itself or at end; case-insensitive, punctuation allowed). */
@@ -175,6 +175,7 @@ export default function Chat() {
     timeout10s: ReturnType<typeof setTimeout> | null
     timeout90s: ReturnType<typeof setTimeout> | null
   }>({ messageCountWhenSent: 0, sessionKey: '', timeout10s: null, timeout90s: null })
+  const [selectedPromptId, setSelectedPromptId] = useState<string>('')
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -201,6 +202,14 @@ export default function Chat() {
   })
 
   const messages = messagesData?.messages ?? []
+
+  const { data: promptsData, isLoading: promptsLoading, isError: promptsError } = useQuery({
+    queryKey: ['prompts'],
+    queryFn: getPrompts,
+    staleTime: 60_000,
+  })
+
+  const prompts = promptsData?.prompts ?? []
 
   const sendMutation = useMutation({
     mutationFn: ({
@@ -265,6 +274,44 @@ export default function Chat() {
     if (urlSession) setSelectedSession(urlSession)
   }, [searchParams])
 
+  // First time (no URL params): restore last agent/session from server app-state, or default to agent "main"
+  useEffect(() => {
+    const urlAgent = searchParams.get('agent')
+    if (urlAgent) return
+    getAppState()
+      .then((state) => {
+        const stored = state.chatLast
+        if (stored?.agent) {
+          setSelectedAgent(stored.agent)
+          setSelectedSession(stored.session ?? '')
+          const next = new URLSearchParams(searchParams)
+          next.set('agent', stored.agent)
+          if (stored.session) next.set('session', stored.session)
+          else next.delete('session')
+          setSearchParams(next, { replace: true })
+          return
+        }
+        setSelectedAgent('main')
+        const next = new URLSearchParams(searchParams)
+        next.set('agent', 'main')
+        next.delete('session')
+        setSearchParams(next, { replace: true })
+      })
+      .catch(() => {
+        setSelectedAgent('main')
+        const next = new URLSearchParams(searchParams)
+        next.set('agent', 'main')
+        next.delete('session')
+        setSearchParams(next, { replace: true })
+      })
+  }, [searchParams, setSearchParams])
+
+  // Persist agent/session to server app-state so returning to Chat restores selection
+  useEffect(() => {
+    if (!selectedAgent || !selectedSession) return
+    putAppState({ chatLast: { agent: selectedAgent, session: selectedSession } }).catch(() => {})
+  }, [selectedAgent, selectedSession])
+
   // Reset scroll state when switching conversation
   useEffect(() => {
     setIsAtBottom(true)
@@ -294,12 +341,10 @@ export default function Chat() {
 
   const isDesktop = useIsDesktop()
 
-  // Mobile only: default to main agent's latest session when no session selected yet
+  // First time (no session in URL): default to that agent's most recent session (desktop and mobile)
   useEffect(() => {
-    if (isDesktop) return
     if (searchParams.get('session')) return
-    if (!selectedAgent || !sessions.length) return
-    if (selectedSession) return
+    if (!selectedAgent || !sessions.length || selectedSession) return
     const forAgent = sessions
       .filter(
         (s) =>
@@ -312,7 +357,7 @@ export default function Chat() {
     next.set('agent', selectedAgent)
     next.set('session', forAgent[0].key)
     setSearchParams(next, { replace: true })
-  }, [isDesktop, selectedAgent, sessions, selectedSession, searchParams, setSearchParams])
+  }, [selectedAgent, sessions, selectedSession, searchParams, setSearchParams])
 
   // Match by agentId or by session key prefix (agent:agentId:...) so we show all sessions for this agent
   const agentSessions = sessions
@@ -363,6 +408,15 @@ export default function Chat() {
     }
   }
 
+  // Send selected prompt from dropdown to current session
+  const handleSendPrompt = () => {
+    if (!selectedSession || sendMutation.isPending || !selectedPromptId) return
+    const body = getPromptBody(selectedPromptId)
+    if (!body) return
+    sendMutation.mutate({ sessionKey: selectedSession, message: body })
+    setSelectedPromptId('')
+  }
+
   // New chat (Option A): send /new to current session so gateway resets context in-place (same key)
   const handleNewSession = () => {
     const sessionKey = selectedSession || (selectedAgent ? `agent:${selectedAgent}:main` : '')
@@ -374,9 +428,33 @@ export default function Chat() {
     sendMutation.mutate({ sessionKey, message: '/new' })
   }
 
-  // Save to Memory & New chat: send prompt, wait for "Memory Saved" in last assistant message, then 10s then /new
+  // Prompt title for button label (desktop); fallback when prompts not loaded
+  const getPromptTitle = (id: string, fallback: string): string =>
+    prompts.find((p) => p.id === id)?.title?.trim() || fallback
+
+  // Resolve prompt body by id; fallback for save-to-memory when prompts API unavailable
+  const getPromptBody = (id: string): string => {
+    const p = prompts.find((x) => x.id === id)
+    if (p?.body?.trim()) return p.body.trim()
+    if (id === PROMPT_ID_SAVE_TO_MEMORY || id === PROMPT_ID_SAVE_TO_MEMORY_AND_NEW) {
+      return 'Log session and update memory. Once complete, please give me an overview of what you did and then send another message (by itself) saying only "Memory Saved".'
+    }
+    return ''
+  }
+
+  // Save to Memory only: send prompt body from server (fallback if not loaded)
+  const handleSaveToMemoryOnly = () => {
+    if (!selectedSession || sendMutation.isPending) return
+    const body = getPromptBody(PROMPT_ID_SAVE_TO_MEMORY)
+    if (!body) return
+    sendMutation.mutate({ sessionKey: selectedSession, message: body })
+  }
+
+  // Save to Memory & New chat: send prompt, wait for "Memory Saved", then 10s then /new
   const handleSaveToMemoryAndNewChat = () => {
     if (!selectedSession || sendMutation.isPending || pendingLogAndNew) return
+    const body = getPromptBody(PROMPT_ID_SAVE_TO_MEMORY_AND_NEW)
+    if (!body) return
     setSaveToMemoryAlert(null)
     logAndNewRef.current.messageCountWhenSent = messages.length
     logAndNewRef.current.sessionKey = selectedSession
@@ -389,7 +467,7 @@ export default function Chat() {
       )
     }, 90_000)
     setPendingLogAndNew(true)
-    sendMutation.mutate({ sessionKey: selectedSession, message: SAVE_TO_MEMORY_PROMPT })
+    sendMutation.mutate({ sessionKey: selectedSession, message: body })
   }
 
   // When last assistant message contains "Memory Saved", wait 10s then send /new (never send /new without it)
@@ -576,13 +654,24 @@ export default function Chat() {
             <Button
               variant="secondary"
               size="sm"
+              onClick={handleSaveToMemoryOnly}
+              disabled={!selectedSession || sendMutation.isPending}
+              title="Ask agent to log session and update memory"
+              className="min-h-[44px] touch-manipulation"
+            >
+              <BookOpen className="w-4 h-4" />
+              Memory
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={handleSaveToMemoryAndNewChat}
               disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
               title="Ask agent to log session to memory, then start a new chat after 10s"
               className="min-h-[44px] touch-manipulation"
             >
               <BookOpen className="w-4 h-4" />
-              Save to Memory
+              Memory + New
             </Button>
           </div>
           {/* Agent name + context window stats */}
@@ -687,6 +776,39 @@ export default function Chat() {
               <MessageSquare className="w-4 h-4" />
               New messages
             </button>
+          </div>
+        )}
+
+        {selectedSession && (
+          <div className="flex-shrink-0 p-3 border-t border-border bg-bg-secondary/30 flex flex-wrap items-center gap-2">
+            <label className="text-xs text-text-tertiary sr-only">Send a prompt</label>
+            <select
+              value={selectedPromptId}
+              onChange={(e) => setSelectedPromptId(e.target.value)}
+              className="min-w-0 flex-1 min-h-[44px] rounded-md bg-bg-tertiary border border-border px-3 py-2 text-sm text-text-primary touch-manipulation"
+              aria-label="Choose prompt"
+              disabled={promptsLoading}
+            >
+              <option value="">
+                {promptsLoading ? 'Loading prompts…' : promptsError ? 'Failed to load prompts' : prompts.length === 0 ? 'No prompts' : 'Choose a prompt...'}
+              </option>
+              {prompts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title} — {p.description || 'No description'}
+                </option>
+              ))}
+            </select>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleSendPrompt}
+              disabled={!selectedPromptId || sendMutation.isPending || promptsLoading}
+              className="min-h-[44px] touch-manipulation"
+              title="Send selected prompt"
+            >
+              Send prompt
+            </Button>
           </div>
         )}
 
@@ -804,12 +926,22 @@ export default function Chat() {
             <Button
               variant="secondary"
               size="sm"
+              onClick={handleSaveToMemoryOnly}
+              disabled={!selectedSession || sendMutation.isPending}
+              title="Ask agent to log session and update memory"
+            >
+              <BookOpen className="w-4 h-4" />
+              {getPromptTitle(PROMPT_ID_SAVE_TO_MEMORY, 'Save to Memory')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={handleSaveToMemoryAndNewChat}
               disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
               title="Ask agent to log session to memory, then start a new chat after 10s"
             >
               <BookOpen className="w-4 h-4" />
-              Save to Memory
+              {getPromptTitle(PROMPT_ID_SAVE_TO_MEMORY_AND_NEW, 'Save to Memory & Start a New chat')}
             </Button>
             <Button
               variant="secondary"
@@ -1013,6 +1145,39 @@ export default function Chat() {
                   <MessageSquare className="w-4 h-4" />
                   New messages
                 </button>
+              </div>
+            )}
+
+            {/* Prompts: dropdown + send (sends prompt body to current session); always show when session selected */}
+            {selectedSession && (
+              <div className="flex-shrink-0 px-4 py-2 border-t border-border bg-bg-secondary/30 flex flex-wrap items-center gap-2">
+                <label className="text-xs text-text-tertiary sr-only">Send a prompt</label>
+                <select
+                  value={selectedPromptId}
+                  onChange={(e) => setSelectedPromptId(e.target.value)}
+                  className="min-w-0 flex-1 max-w-md min-h-[36px] rounded-md bg-bg-tertiary border border-border px-3 py-1.5 text-sm text-text-primary"
+                  aria-label="Choose prompt"
+                  disabled={promptsLoading}
+                >
+                  <option value="">
+                    {promptsLoading ? 'Loading prompts…' : promptsError ? 'Failed to load prompts' : prompts.length === 0 ? 'No prompts' : 'Choose a prompt...'}
+                  </option>
+                  {prompts.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} — {p.description || 'No description'}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleSendPrompt}
+                  disabled={!selectedPromptId || sendMutation.isPending || promptsLoading}
+                  title="Send selected prompt to this conversation"
+                >
+                  Send prompt
+                </Button>
               </div>
             )}
 

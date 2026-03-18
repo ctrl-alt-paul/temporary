@@ -15,7 +15,8 @@ System design and component architecture for Mission Control.
 │  Service Layer                                           │
 │  ├── GatewayService (WebSocket RPC)                     │
 │  ├── AgentService, SessionService, CronService          │
-│  └── LogService, ChatService, PairingService            │
+│  ├── LogService, ChatService, PairingService            │
+│  └── PromptsService, AppStateService (HTTP /api)        │
 ├─────────────────────────────────────────────────────────┤
 │  State Layer (React Query + Context)                    │
 │  └── Query caches, UI state, auth state                  │

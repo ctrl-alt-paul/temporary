@@ -7,6 +7,7 @@ import {
   Layers,
   BrainCircuit,
   FolderKanban,
+  FileText,
   ChevronLeft,
   ChevronRight,
   Settings,
@@ -20,6 +21,7 @@ const navItems = [
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/prompts', icon: FileText, label: 'Prompts' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 

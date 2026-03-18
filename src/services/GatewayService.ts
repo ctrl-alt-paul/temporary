@@ -1,20 +1,21 @@
 import type { GatewayEvent } from '@/types'
 import { signChallenge } from './deviceIdentity'
-
-const STORAGE_KEYS = {
-  gatewayUrl: 'mission_control_gateway_url',
-  token: 'mission_control_token',
-}
+import { getAppState, putAppState } from './AppStateService'
 
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
 
-function getGatewayUrl(): string {
-  return localStorage.getItem(STORAGE_KEYS.gatewayUrl) || DEFAULT_GATEWAY_URL
-}
-
-function getToken(): string {
-  return localStorage.getItem(STORAGE_KEYS.token) || DEFAULT_TOKEN
+/** Resolve gateway URL and token from server app-state; fallback to defaults if API fails. */
+async function getGatewayConfig(): Promise<{ gatewayUrl: string; token: string }> {
+  try {
+    const state = await getAppState()
+    return {
+      gatewayUrl: state.gatewayUrl || DEFAULT_GATEWAY_URL,
+      token: state.token || DEFAULT_TOKEN,
+    }
+  } catch {
+    return { gatewayUrl: DEFAULT_GATEWAY_URL, token: DEFAULT_TOKEN }
+  }
 }
 
 /**
@@ -53,7 +54,7 @@ function getProxyWsUrl(): string {
   return `${protocol}//${window.location.host}/gateway-ws`
 }
 
-/** Optional overrides when connecting (e.g. from Settings). When provided, values are persisted to localStorage. */
+/** Optional overrides when connecting (e.g. from Settings). When provided, values are persisted to server app-state. */
 export interface ConnectOptions {
   gatewayUrl?: string
   token?: string
@@ -82,6 +83,8 @@ class GatewayClient {
   /** When true, we connected via proxy; first 'res' ok is the connect handshake. */
   private useProxy = false
   private waitingForConnectRes = false
+  /** Token used for this connection (for connect.challenge response). */
+  private currentToken = ''
 
   get connected(): boolean {
     return this._connected
@@ -102,29 +105,34 @@ class GatewayClient {
   }
 
   async connect(options?: ConnectOptions): Promise<void> {
-    // Prevent multiple simultaneous connection attempts
     if (this._status === 'connecting' || this._connected) {
       console.log('[Gateway] Already connected or connecting')
       return
     }
 
-    // Use overrides when provided; always persist so saved URL is never lost
-    const url = (options?.gatewayUrl !== undefined && options.gatewayUrl !== '')
-      ? options.gatewayUrl
-      : getGatewayUrl()
-    const token = (options?.token !== undefined && options.token !== '')
-      ? options.token
-      : getToken()
-
-    if (options !== undefined) {
-      if (options.gatewayUrl !== undefined) {
-        localStorage.setItem(STORAGE_KEYS.gatewayUrl, options.gatewayUrl || DEFAULT_GATEWAY_URL)
+    // Resolve URL and token from server app-state; persist overrides when provided
+    let url: string
+    let token: string
+    if (options?.gatewayUrl !== undefined || options?.token !== undefined) {
+      const state = await getGatewayConfig()
+      const next = {
+        gatewayUrl: options.gatewayUrl !== undefined ? options.gatewayUrl || DEFAULT_GATEWAY_URL : state.gatewayUrl,
+        token: options.token !== undefined ? options.token || DEFAULT_TOKEN : state.token,
       }
-      if (options.token !== undefined) {
-        localStorage.setItem(STORAGE_KEYS.token, options.token || DEFAULT_TOKEN)
+      try {
+        await putAppState(next)
+      } catch (e) {
+        console.warn('[Gateway] Failed to persist app-state:', e)
       }
+      url = next.gatewayUrl
+      token = next.token
+    } else {
+      const state = await getGatewayConfig()
+      url = state.gatewayUrl
+      token = state.token
     }
 
+    this.currentToken = token
     this.setStatus('connecting')
     this.useProxy = !isGatewayLocal(url)
     this.waitingForConnectRes = this.useProxy
@@ -346,7 +354,7 @@ class GatewayClient {
           const nonce = message.payload?.nonce as string | undefined
           if (nonce) {
             console.log('[Gateway] Received connect.challenge, responding with device auth')
-            this.sendConnect(getToken(), nonce).then(
+            this.sendConnect(this.currentToken, nonce).then(
               () => {
                 if (this.connectResolve) {
                   this.connectResolve()

@@ -3,30 +3,27 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Button, Input } from '@/components/ui'
 import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import { gateway } from '@/services/GatewayService'
+import { getAppState, putAppState } from '@/services/AppStateService'
 
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
 
-const STORAGE_KEYS = {
-  gatewayUrl: 'mission_control_gateway_url',
-  token: 'mission_control_token',
-}
-
-function getStoredSetting(key: string, defaultValue: string): string {
-  const stored = localStorage.getItem(key)
-  return stored || defaultValue
-}
-
 export default function SettingsPage() {
-  const [gatewayUrl, setGatewayUrl] = useState(() => 
-    getStoredSetting(STORAGE_KEYS.gatewayUrl, DEFAULT_GATEWAY_URL)
-  )
-  const [token, setToken] = useState(() => 
-    getStoredSetting(STORAGE_KEYS.token, DEFAULT_TOKEN)
-  )
+  const [gatewayUrl, setGatewayUrl] = useState(DEFAULT_GATEWAY_URL)
+  const [token, setToken] = useState(DEFAULT_TOKEN)
   const [connectionStatus, setConnectionStatus] = useState(gateway.status)
   const [isReconnecting, setIsReconnecting] = useState(false)
   const [saveMessage, setSaveMessage] = useState<string | null>(null)
+
+  // Load settings from server app-state
+  useEffect(() => {
+    getAppState()
+      .then((state) => {
+        setGatewayUrl(state.gatewayUrl || DEFAULT_GATEWAY_URL)
+        setToken(state.token || DEFAULT_TOKEN)
+      })
+      .catch(() => {})
+  }, [])
 
   // Subscribe to gateway status changes
   useEffect(() => {
@@ -37,12 +34,14 @@ export default function SettingsPage() {
   }, [])
 
   const handleSave = useCallback(async () => {
-    const url = gatewayUrl.trim()
-    const savedToken = token.trim()
+    const url = gatewayUrl.trim() || DEFAULT_GATEWAY_URL
+    const savedToken = token.trim() || DEFAULT_TOKEN
 
-    // Persist to localStorage immediately so values are saved even if reconnect fails
-    localStorage.setItem(STORAGE_KEYS.gatewayUrl, url || DEFAULT_GATEWAY_URL)
-    localStorage.setItem(STORAGE_KEYS.token, savedToken || DEFAULT_TOKEN)
+    try {
+      await putAppState({ gatewayUrl: url, token: savedToken })
+    } catch (err) {
+      console.error('[Settings] Failed to save app-state:', err)
+    }
 
     setSaveMessage('Settings saved!')
     setTimeout(() => setSaveMessage(null), 2000)
@@ -52,10 +51,7 @@ export default function SettingsPage() {
     await new Promise((resolve) => setTimeout(resolve, 300))
 
     try {
-      await gateway.connect({
-        gatewayUrl: url || DEFAULT_GATEWAY_URL,
-        token: savedToken || DEFAULT_TOKEN,
-      })
+      await gateway.connect({ gatewayUrl: url, token: savedToken })
     } catch (err) {
       console.error('[Settings] Reconnect failed:', err)
     }
@@ -207,7 +203,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-text-tertiary">Data Storage</span>
-                <span className="text-text-primary">Local (localStorage)</span>
+                <span className="text-text-primary">App folder (server)</span>
               </div>
             </div>
           </CardContent>

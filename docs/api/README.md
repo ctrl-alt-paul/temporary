@@ -69,8 +69,24 @@ Token sent in connect payload:
 - Request errors throw with code and message
 - Auth errors prompt reconnection
 
+## HTTP API (server)
+
+The Node server (port 9091) exposes HTTP endpoints. The frontend uses relative `/api`; in dev Vite proxies `/api` to the backend.
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/prompts` | GET | List prompts (seed fixed prompts if missing) |
+| `/api/prompts/:id` | PATCH | Update one prompt |
+| `/api/prompts` | POST | Add prompt |
+| `/api/prompts/:id` | DELETE | Delete prompt (rejected for fixed) |
+| `/api/app-state` | GET | Settings (gatewayUrl, token) and chatLast (agent, session) |
+| `/api/app-state` | PUT | Merge and save app-state (partial) |
+
+Data is stored under `server/data/` (prompts.json, app-state.json). No user data in browser localStorage; all persistence in app folder.
+
 ## See Also
 
 - [OpenClaw](../openclaw/README.md) — Connection, auth, proxy
+- [Logic flows](../logic/flows.md) — Prompts, chat last
 - [Services](../services/README.md)
 - [Types](../types/README.md)

@@ -126,3 +126,19 @@ export interface ChatEventPayload {
   usage?: unknown
   stopReason?: string
 }
+
+// Prompts (server-backed; app folder)
+export interface Prompt {
+  id: string
+  title: string
+  description: string
+  body: string
+  fixed?: boolean
+}
+
+// App state (settings + chat last; server-backed)
+export interface AppState {
+  gatewayUrl: string
+  token: string
+  chatLast: { agent: string; session: string }
+}

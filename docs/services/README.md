@@ -15,6 +15,8 @@ Business logic and gateway communication. All in `src/services/`. Return shapes 
 | **CronService** | `CronService.ts` | `listCronJobs()` → `{ jobs, error? }`, `getCronStatus()` → `{ status, error? }` |
 | **LogService** | `LogService.ts` | `tailLogs(lines?)` → `{ entries, error? }`, `subscribeToLogs(callback)` |
 | **ChatService** | `ChatService.ts` | `sendMessage(sessionKey, message, attachments?)`, `getChatHistory(sessionKey, limit?)` → `{ messages, error? }`, `abortChat(sessionKey, runId)` |
+| **PromptsService** | `PromptsService.ts` | `getPrompts()` → `{ prompts }`, `updatePrompt(id, payload)`, `addPrompt(payload)`, `deletePrompt(id)` — server `/api/prompts` |
+| **AppStateService** | `AppStateService.ts` | `getAppState()` → `{ gatewayUrl, token, chatLast }`, `putAppState(partial)` — server `/api/app-state` (no localStorage) |
 | **PairingService** | `PairingService.ts` | `listPairingRequests()`, `approvePairing(requestId)`, `rejectPairing(requestId)` |
 | **dateTimeFormat** | `dateTimeFormat.ts` | `formatDate()`, `formatTime()`, `formatDateTime()` — en-AU, DD/MM/YYYY, HH:MM:SS am/pm |
 
