@@ -1,10 +1,19 @@
 import gateway from './GatewayService'
 import type { Agent } from '@/types'
 
-// Gateway RPC agents.list returns minimal { id, name }; CLI may expose identityName, identityEmoji, etc.
+// Gateway agents.list returns { id, name?, identity: { name, emoji, theme, avatar } }; legacy top-level identityName/identityEmoji supported
+interface GatewayIdentityRaw {
+  name?: string
+  emoji?: string
+  theme?: string
+  avatar?: string
+  [key: string]: unknown
+}
+
 interface GatewayAgentRaw {
   id: string
   name?: string
+  identity?: GatewayIdentityRaw
   identityName?: string
   identityEmoji?: string
   workspace?: string
@@ -15,14 +24,28 @@ interface GatewayAgentRaw {
 }
 
 function mapGatewayAgentToAgent(raw: GatewayAgentRaw): Agent {
+  const identity = raw.identity
+  const name =
+    identity?.name ?? raw.name ?? raw.identityName ?? raw.id ?? 'Unnamed'
+  const avatar =
+    identity?.avatar ?? identity?.emoji ?? raw.identityEmoji
   return {
     id: raw.id ?? '',
-    name: raw.name ?? raw.identityName ?? raw.id ?? 'Unnamed',
-    avatar: raw.identityEmoji,
+    name,
+    avatar: typeof avatar === 'string' ? avatar : undefined,
     status: 'offline', // gateway doesn't return live status
     sessionCount: 0, // would need to aggregate from sessions.list
     tokenUsage: { input: 0, output: 0, total: 0 },
     lastActiveAt: '',
+    defaultModel: typeof raw.model === 'string' ? raw.model : undefined,
+    identity: identity
+      ? {
+          name: identity.name,
+          emoji: identity.emoji,
+          theme: identity.theme,
+          avatar: identity.avatar,
+        }
+      : undefined,
   }
 }
 

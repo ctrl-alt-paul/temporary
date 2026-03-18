@@ -1,4 +1,12 @@
 // Agent types
+/** Identity from gateway agents.list (human-readable name, emoji, theme, avatar). */
+export interface AgentIdentity {
+  name?: string
+  emoji?: string
+  theme?: string
+  avatar?: string
+}
+
 export interface Agent {
   id: string
   name: string
@@ -7,6 +15,10 @@ export interface Agent {
   sessionCount: number
   tokenUsage: TokenUsage
   lastActiveAt: string
+  /** Default model for this agent (from gateway agents.list). */
+  defaultModel?: string
+  /** Full identity from gateway (name, emoji, theme, avatar) for display and future use. */
+  identity?: AgentIdentity
 }
 
 export interface TokenUsage {
@@ -27,6 +39,8 @@ export interface Session {
   tokenUsage: TokenUsage
   /** Max context window for this session's model (from gateway sessions.list) */
   contextTokens?: number
+  /** Model id for this session (per-session; from gateway sessions.list). */
+  model?: string
 }
 
 // Cron types
@@ -58,10 +72,21 @@ export interface ChatAttachmentPayload {
   data: string
 }
 
+/** Per-message token usage from gateway (chat.history assistant messages). */
+export interface MessageUsage {
+  input: number
+  output: number
+  totalTokens: number
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: ContentBlock[]
   timestamp: number
+  /** Token usage for this turn (assistant messages from gateway). */
+  usage?: MessageUsage
+  /** Model id/name for this turn (assistant messages from gateway). */
+  model?: string
 }
 
 export interface ContentBlock {
@@ -134,6 +159,14 @@ export interface Prompt {
   description: string
   body: string
   fixed?: boolean
+}
+
+// Model (from gateway models.list)
+export interface Model {
+  id: string
+  name?: string
+  tags?: string[]
+  [key: string]: unknown
 }
 
 // App state (settings + chat last; server-backed)

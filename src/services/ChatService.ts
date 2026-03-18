@@ -1,5 +1,5 @@
 import gateway from './GatewayService'
-import type { ChatMessage, ContentBlock } from '@/types'
+import type { ChatMessage, ContentBlock, MessageUsage } from '@/types'
 
 /** Gateway may return different shapes; normalize to ContentBlock[] and filter debug noise */
 function normalizeContent(raw: unknown): ContentBlock[] {
@@ -167,7 +167,28 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage | null {
     }
     return b
   })
-  return { role: role as 'user' | 'assistant' | 'system', content: finalBlocks, timestamp }
+
+  // Preserve usage and model for assistant messages (gateway chat.history shape)
+  let usage: MessageUsage | undefined
+  const rawUsage = raw.usage
+  if (rawUsage != null && typeof rawUsage === 'object' && role === 'assistant') {
+    const u = rawUsage as Record<string, unknown>
+    const input = typeof u.input === 'number' ? u.input : typeof u.inputTokens === 'number' ? u.inputTokens : 0
+    const output = typeof u.output === 'number' ? u.output : typeof u.outputTokens === 'number' ? u.outputTokens : 0
+    const totalTokens = typeof u.totalTokens === 'number' ? u.totalTokens : input + output
+    if (input > 0 || output > 0 || totalTokens > 0) {
+      usage = { input, output, totalTokens }
+    }
+  }
+  const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim() : undefined
+
+  return {
+    role: role as 'user' | 'assistant' | 'system',
+    content: finalBlocks,
+    timestamp,
+    ...(usage && { usage }),
+    ...(model && { model }),
+  }
 }
 
 export async function sendMessage(

@@ -3,11 +3,11 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
-import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime } from '@/services'
+import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
-import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check } from 'lucide-react'
+import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown } from 'lucide-react'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -22,6 +22,17 @@ const MEMORY_SAVED_MARKER = 'memory saved'
 /** Whether to send immediately or enqueue; used so send-vs-enqueue logic can be unit-tested. */
 export function getSendMode(isStreaming: boolean, isPending: boolean): 'send' | 'enqueue' {
   return !isStreaming && !isPending ? 'send' : 'enqueue'
+}
+
+/** Effective model for display: session model, else agent default, else first available model id. */
+export function getEffectiveModel(
+  sessionModel?: string | null,
+  agentDefaultModel?: string | null,
+  firstModelId?: string
+): string {
+  const session = sessionModel?.trim()
+  const agent = agentDefaultModel?.trim()
+  return session || agent || firstModelId || ''
 }
 
 /** True if the last assistant message contains "Memory Saved" (by itself or at end; case-insensitive, punctuation allowed). */
@@ -157,6 +168,61 @@ function ToolCallBlock({ block, index: _index }: { block: ContentBlock; index: n
   )
 }
 
+// Stats row under assistant messages: agent name, time, input/output tokens, ctx %, model (ctx red when ≥100%)
+function AssistantMessageStats({
+  message,
+  agentDisplayName,
+  contextTokens,
+  formatTokens,
+}: {
+  message: ChatMessage
+  agentDisplayName: string
+  contextTokens: number | undefined
+  formatTokens: (value: number) => string
+}) {
+  const time = formatTime(message.timestamp) || '—'
+  const input = message.usage?.input ?? undefined
+  const output = message.usage?.output ?? undefined
+  const totalTokens = message.usage?.totalTokens
+  const ctxPct =
+    totalTokens != null && contextTokens != null && contextTokens > 0
+      ? Math.round((totalTokens / contextTokens) * 100)
+      : undefined
+  const isCtxMax = ctxPct != null && ctxPct >= 100
+  const model = message.model?.trim() || '—'
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs text-text-tertiary">
+      <span className="font-medium text-text-secondary">{agentDisplayName}</span>
+      <span>{time}</span>
+      {input !== undefined ? (
+        <span className="inline-flex items-center gap-0.5">
+          <ArrowUp className="w-3 h-3 shrink-0" aria-hidden />
+          {formatTokens(input)}
+        </span>
+      ) : (
+        <span>↑ —</span>
+      )}
+      {output !== undefined ? (
+        <span className="inline-flex items-center gap-0.5">
+          <ArrowDown className="w-3 h-3 shrink-0" aria-hidden />
+          {formatTokens(output)}
+        </span>
+      ) : (
+        <span>↓ —</span>
+      )}
+      {ctxPct !== undefined ? (
+        <span className={isCtxMax ? 'text-accent-red font-medium' : undefined}>
+          {ctxPct}% ctx
+        </span>
+      ) : (
+        <span>— ctx</span>
+      )}
+      <span className="px-1.5 py-0.5 rounded bg-bg-tertiary text-text-secondary">{model}</span>
+    </div>
+  )
+}
+
 export default function Chat() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -197,6 +263,8 @@ export default function Chat() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const [mobilePromptsOpen, setMobilePromptsOpen] = useState(false)
   const [mobilePromptId, setMobilePromptId] = useState<string>('')
+  // Optimistic model override per session so dropdown doesn't revert when refetch returns stale/missing model
+  const [modelOverrideBySession, setModelOverrideBySession] = useState<Record<string, string>>({})
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -214,6 +282,15 @@ export default function Chat() {
   })
 
   const sessions = sessionsData?.sessions ?? []
+
+  const { data: modelsData, isLoading: modelsLoading } = useQuery({
+    queryKey: ['models'],
+    queryFn: listModels,
+    enabled: isConnected,
+  })
+
+  const models = modelsData?.models ?? []
+  const modelsError = modelsData?.error
 
   const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
     queryKey: ['chatHistory', selectedSession],
@@ -267,6 +344,21 @@ export default function Chat() {
       setIsStreaming(false)
       setCurrentRunId('')
       refetchMessages()
+    },
+  })
+
+  const patchSessionMutation = useMutation({
+    mutationFn: ({ sessionKey, model }: { sessionKey: string; model: string }) =>
+      patchSession(sessionKey, { model }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['sessions', selectedAgent] })
+    },
+    onError: (_err, variables) => {
+      setModelOverrideBySession((prev) => {
+        const next = { ...prev }
+        delete next[variables.sessionKey]
+        return next
+      })
     },
   })
 
@@ -432,6 +524,13 @@ export default function Chat() {
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
 
   const currentSession = selectedSession ? agentSessions.find((s) => s.key === selectedSession) : null
+  const selectedAgentObj = agents.find((a) => a.id === selectedAgent) ?? null
+  const effectiveModelFromServer = getEffectiveModel(
+    currentSession?.model,
+    selectedAgentObj?.defaultModel,
+    models.length > 0 ? models[0].id : undefined
+  )
+  const effectiveModel = modelOverrideBySession[selectedSession] ?? effectiveModelFromServer
 
   function formatTokens(value: number): string {
     if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
@@ -827,6 +926,38 @@ export default function Chat() {
               P
             </Button>
           </div>
+          <div className="flex items-center gap-1.5">
+            <label className="sr-only">Model</label>
+            {modelsLoading ? (
+              <Skeleton variant="text" className="min-h-[40px] flex-1 rounded-md" />
+            ) : modelsError ? (
+              <p className="text-xs text-accent-red flex-1">Could not load models.</p>
+            ) : (
+              <select
+                value={effectiveModel}
+                onChange={(e) => {
+                  const v = e.target.value
+                  if (selectedSession && v && v !== effectiveModel) {
+                    setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
+                    patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
+                  }
+                }}
+                disabled={!selectedSession || patchSessionMutation.isPending}
+                className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary disabled:opacity-50"
+                aria-label="Model"
+              >
+                {models.length === 0 && <option value="">No models</option>}
+                {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
+                  <option value={effectiveModel}>{effectiveModel}</option>
+                )}
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name ?? m.id}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
           {saveToMemoryAlert && (
             <p className="text-xs text-accent-red font-medium px-0.5" role="alert">
               {saveToMemoryAlert}
@@ -892,9 +1023,18 @@ export default function Chat() {
                       <p className="text-sm">{String(msg.content ?? '')}</p>
                     )}
                   </div>
-                  <p className="text-xs text-text-tertiary mt-1">
-                    {formatTime(msg.timestamp) || '—'}
-                  </p>
+                  {msg.role === 'assistant' ? (
+                    <AssistantMessageStats
+                      message={msg}
+                      agentDisplayName={(selectedAgentObj?.name || selectedAgent || '—').trim() || '—'}
+                      contextTokens={currentSession?.contextTokens}
+                      formatTokens={formatTokens}
+                    />
+                  ) : (
+                    <p className="text-xs text-text-tertiary mt-1">
+                      {formatTime(msg.timestamp) || '—'}
+                    </p>
+                  )}
                 </div>
               </div>
             ))
@@ -1190,6 +1330,44 @@ export default function Chat() {
 
           <Card>
             <CardContent className="p-3">
+              <label className="text-xs text-text-tertiary mb-2 block">Model</label>
+              {modelsLoading ? (
+                <Skeleton variant="text" />
+              ) : modelsError ? (
+                <p className="text-xs text-accent-red">Could not load models.</p>
+              ) : (
+                <select
+                  value={effectiveModel}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (selectedSession && v && v !== effectiveModel) {
+                      setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
+                      patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
+                    }
+                  }}
+                  disabled={!selectedSession || patchSessionMutation.isPending}
+                  className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
+                  aria-label="Model"
+                >
+                  {models.length === 0 && <option value="">No models</option>}
+                  {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
+                    <option value={effectiveModel}>{effectiveModel}</option>
+                  )}
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name ?? m.id}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {!selectedSession && (
+                <p className="text-xs text-text-tertiary mt-1.5">Select a conversation to change model.</p>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent className="p-3">
               <label className="text-xs text-text-tertiary mb-2 block">Conversations</label>
               {sessionsLoading ? (
                 <Skeleton variant="text" />
@@ -1327,9 +1505,18 @@ export default function Chat() {
                           <p className="text-sm">{String(msg.content ?? '')}</p>
                         )}
                       </div>
-                      <p className="text-xs text-text-tertiary mt-1">
-                        {formatTime(msg.timestamp) || '—'}
-                      </p>
+                      {msg.role === 'assistant' ? (
+                        <AssistantMessageStats
+                          message={msg}
+                          agentDisplayName={(selectedAgentObj?.name || selectedAgent || '—').trim() || '—'}
+                          contextTokens={currentSession?.contextTokens}
+                          formatTokens={formatTokens}
+                        />
+                      ) : (
+                        <p className="text-xs text-text-tertiary mt-1">
+                          {formatTime(msg.timestamp) || '—'}
+                        </p>
+                      )}
                     </div>
                   </div>
                 ))
