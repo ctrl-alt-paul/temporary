@@ -20,6 +20,7 @@ Build chat interface with agent selection and session management.
 - **Model selector:** Choose LLM provider/model
 - **Session list:** Recent sessions for selected agent
 - **Message input:** Text input, Enter to send
+- **Message queue:** When the agent is replying, Send enqueues; queued messages send in order when each run finishes. Queue list above input: edit (inline) or remove. See [Key flows](../logic/flows.md#message-queue-chat).
 - **Response streaming:** Real-time token display
 - **History:** Paginated message history
 

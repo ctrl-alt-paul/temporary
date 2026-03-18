@@ -7,7 +7,7 @@ import { gateway, getAgents, listSessions, sendMessage, getChatHistory, abortCha
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical } from 'lucide-react'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check } from 'lucide-react'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -18,6 +18,11 @@ const MAX_ATTACHMENTS = 5
 const PROMPT_ID_SAVE_TO_MEMORY = 'save_to_memory'
 const PROMPT_ID_SAVE_TO_MEMORY_AND_NEW = 'save_to_memory_and_new'
 const MEMORY_SAVED_MARKER = 'memory saved'
+
+/** Whether to send immediately or enqueue; used so send-vs-enqueue logic can be unit-tested. */
+export function getSendMode(isStreaming: boolean, isPending: boolean): 'send' | 'enqueue' {
+  return !isStreaming && !isPending ? 'send' : 'enqueue'
+}
 
 /** True if the last assistant message contains "Memory Saved" (by itself or at end; case-insensitive, punctuation allowed). */
 function lastAssistantMessageHasMemorySaved(messages: { role: string; content: ContentBlock[] }[]): boolean {
@@ -38,6 +43,13 @@ interface PendingAttachment {
   mimeType: string
   data: string
   name?: string
+}
+
+/** Queued message (sent when current run finishes); supports edit/remove before send. */
+interface QueuedMessage {
+  id: string
+  message: string
+  attachments?: PendingAttachment[]
 }
 
 // Normalise image block to a data URL for display (gateway may return raw base64 or full URL)
@@ -166,6 +178,7 @@ export default function Chat() {
   // Refs for gateway chat event handler (avoids stale closure)
   const currentRunIdRef = useRef<string>('')
   const selectedSessionRef = useRef<string>('')
+  const drainInProgressRef = useRef(false)
   // Save to Memory & New chat: wait for "Memory Saved" then 10s then /new; alert if not found
   const [pendingLogAndNew, setPendingLogAndNew] = useState(false)
   const [saveToMemoryAlert, setSaveToMemoryAlert] = useState<string | null>(null)
@@ -176,6 +189,10 @@ export default function Chat() {
     timeout90s: ReturnType<typeof setTimeout> | null
   }>({ messageCountWhenSent: 0, sessionKey: '', timeout10s: null, timeout90s: null })
   const [selectedPromptId, setSelectedPromptId] = useState<string>('')
+  // Message queue: when streaming, Send enqueues; when run finishes, head is sent automatically
+  const [messageQueue, setMessageQueue] = useState<QueuedMessage[]>([])
+  const [editingQueueId, setEditingQueueId] = useState<string | null>(null)
+  const [editingQueueText, setEditingQueueText] = useState('')
   // Mobile-only: more menu (⋯) and prompts dialog (P) visibility; prompt selection in P dialog
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const [mobilePromptsOpen, setMobilePromptsOpen] = useState(false)
@@ -220,17 +237,22 @@ export default function Chat() {
       sessionKey,
       message,
       attachments: att,
+      fromQueue,
     }: {
       sessionKey: string
       message: string
       attachments?: ChatAttachmentPayload[]
+      fromQueue?: boolean
     }) => sendMessage(sessionKey, message, att),
     onSuccess: (data, variables) => {
       setCurrentRunId(data.runId)
       setIsStreaming(true)
-      setMessage('')
-      setAttachments([])
-      draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
+      // Only clear compose draft when send was from user input, not from queue drain
+      if (!variables.fromQueue) {
+        setMessage('')
+        setAttachments([])
+        draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
+      }
       if (variables.message === '/new') {
         queryClient.invalidateQueries({ queryKey: ['chatHistory', variables.sessionKey] })
         setIsStreaming(false)
@@ -269,6 +291,44 @@ export default function Chat() {
     })
     return unsubscribe
   }, [queryClient])
+
+  // Drain queue: when run finishes and queue has items, send the first (then next when that run finishes)
+  useEffect(() => {
+    if (drainInProgressRef.current || isStreaming || messageQueue.length === 0 || sendMutation.isPending || !selectedSession) return
+    const [head, ...rest] = messageQueue
+    drainInProgressRef.current = true
+    setMessageQueue(rest)
+    const attPayload: ChatAttachmentPayload[] | undefined = head.attachments?.length
+      ? head.attachments.map(({ mimeType, data }) => ({
+          mimeType,
+          data,
+          url: `data:${mimeType};base64,${data}`,
+        }))
+      : undefined
+    sendMutation.mutate(
+      {
+        sessionKey: selectedSession,
+        message: head.message.trim() || '(attachment)',
+        attachments: attPayload,
+        fromQueue: true,
+      },
+      {
+        onError: () => {
+          // Re-insert failed message at front so user can retry or edit
+          setMessageQueue((q) => [head, ...q])
+        },
+        onSettled: () => {
+          drainInProgressRef.current = false
+        },
+      }
+    )
+  }, [isStreaming, messageQueue, selectedSession, sendMutation.isPending])
+
+  // Clear queue when switching session so queue is always for current conversation
+  useEffect(() => {
+    setMessageQueue([])
+    setEditingQueueId(null)
+  }, [selectedSession])
 
   // Apply URL params when navigating from Sessions (Resume) or on load
   useEffect(() => {
@@ -389,20 +449,31 @@ export default function Chat() {
   }
 
   const handleSend = () => {
-    if (!selectedSession || sendMutation.isPending) return
+    if (!selectedSession) return
     const text = message.trim()
     if (!text && attachments.length === 0) return
-    // Send mimeType + data; include data URL so gateway can use it if it expects url field
     const payload = attachments.map(({ mimeType, data }) => ({
       mimeType,
       data,
       url: `data:${mimeType};base64,${data}`,
     }))
-    sendMutation.mutate({
-      sessionKey: selectedSession,
-      message: text || '(attachment)',
-      attachments: payload.length ? payload : undefined,
-    })
+    const canSendNow = getSendMode(isStreaming, sendMutation.isPending) === 'send'
+    if (canSendNow) {
+      sendMutation.mutate({
+        sessionKey: selectedSession,
+        message: text || '(attachment)',
+        attachments: payload.length ? payload : undefined,
+      })
+    } else {
+      // Queue for sending when current run finishes
+      setMessageQueue((q) => [
+        ...q,
+        { id: crypto.randomUUID(), message: text || '(attachment)', attachments: attachments.length ? [...attachments] : undefined },
+      ])
+      setMessage('')
+      setAttachments([])
+      draftsRef.current[selectedSession] = { message: '', attachments: [] }
+    }
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -410,6 +481,32 @@ export default function Chat() {
       e.preventDefault()
       handleSend()
     }
+  }
+
+  const handleRemoveQueued = (id: string) => {
+    setMessageQueue((q) => q.filter((it) => it.id !== id))
+    if (editingQueueId === id) {
+      setEditingQueueId(null)
+      setEditingQueueText('')
+    }
+  }
+
+  const handleStartEditQueued = (item: QueuedMessage) => {
+    setEditingQueueId(item.id)
+    setEditingQueueText(item.message)
+  }
+
+  const handleSaveEditQueued = () => {
+    if (!editingQueueId) return
+    const text = editingQueueText.trim()
+    setMessageQueue((q) => q.map((it) => (it.id === editingQueueId ? { ...it, message: text || it.message } : it)))
+    setEditingQueueId(null)
+    setEditingQueueText('')
+  }
+
+  const handleCancelEditQueued = () => {
+    setEditingQueueId(null)
+    setEditingQueueText('')
   }
 
   // Send selected prompt from dropdown to current session
@@ -826,6 +923,48 @@ export default function Chat() {
             className="hidden"
             onChange={handleFileChange}
           />
+          {messageQueue.length > 0 && (
+            <div className="mb-2 rounded-md border border-border bg-bg-secondary/80 overflow-hidden">
+              <p className="px-2 py-1.5 text-xs text-text-tertiary border-b border-border">Queued ({messageQueue.length})</p>
+              <ul className="max-h-24 overflow-y-auto divide-y divide-border">
+                {messageQueue.map((item) => (
+                  <li key={item.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                    {editingQueueId === item.id ? (
+                      <>
+                        <input
+                          type="text"
+                          value={editingQueueText}
+                          onChange={(e) => setEditingQueueText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveEditQueued()
+                            if (e.key === 'Escape') handleCancelEditQueued()
+                          }}
+                          className="flex-1 min-w-0 py-1 px-2 rounded bg-bg-tertiary border border-border text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-cyan/50"
+                          autoFocus
+                        />
+                        <Button type="button" variant="secondary" size="sm" onClick={handleSaveEditQueued} className="min-w-[32px] p-0" aria-label="Save edit">
+                          <Check className="w-4 h-4" />
+                        </Button>
+                        <Button type="button" variant="secondary" size="sm" onClick={handleCancelEditQueued} className="min-w-[32px] p-0" aria-label="Cancel edit">
+                          <X className="w-4 h-4" />
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex-1 min-w-0 truncate text-text-secondary">{item.message.length > 60 ? `${item.message.slice(0, 60)}…` : item.message}</span>
+                        <button type="button" onClick={() => handleStartEditQueued(item)} className="p-1 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary" aria-label="Edit">
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button type="button" onClick={() => handleRemoveQueued(item.id)} className="p-1 rounded text-text-tertiary hover:text-accent-red hover:bg-bg-tertiary" aria-label="Remove from queue">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-1.5">
               {attachments.map((att) => (
@@ -857,8 +996,8 @@ export default function Chat() {
               onChange={(e) => setMessage(e.target.value)}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder="Type a message... (paste image to attach)"
-              disabled={!selectedSession || isStreaming}
+              placeholder={isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message... (paste image to attach)'}
+              disabled={!selectedSession}
               rows={1}
               className="flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border border-border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
             />
@@ -867,29 +1006,30 @@ export default function Chat() {
               variant="secondary"
               size="md"
               onClick={() => fileInputRef.current?.click()}
-              disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
+              disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
               title="Attach image"
               className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
             >
               <Paperclip className="w-4 h-4" />
             </Button>
-            {isStreaming ? (
+            {isStreaming && (
               <Button
                 variant="danger"
                 onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
                 className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
+                title="Stop reply"
               >
                 <StopCircle className="w-4 h-4" />
               </Button>
-            ) : (
-              <Button
-                onClick={handleSend}
-                disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-              >
-                <Send className="w-4 h-4" />
-              </Button>
             )}
+            <Button
+              onClick={handleSend}
+              disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
+              className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
+              title={isStreaming ? 'Add to queue' : 'Send'}
+            >
+              <Send className="w-4 h-4" />
+            </Button>
           </div>
         </div>
 
@@ -1253,6 +1393,48 @@ export default function Chat() {
                 className="hidden"
                 onChange={handleFileChange}
               />
+              {messageQueue.length > 0 && (
+                <div className="mb-2 rounded-md border border-border bg-bg-secondary/80 overflow-hidden">
+                  <p className="px-2 py-1.5 text-xs text-text-tertiary border-b border-border">Queued ({messageQueue.length})</p>
+                  <ul className="max-h-24 overflow-y-auto divide-y divide-border">
+                    {messageQueue.map((item) => (
+                      <li key={item.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                        {editingQueueId === item.id ? (
+                          <>
+                            <input
+                              type="text"
+                              value={editingQueueText}
+                              onChange={(e) => setEditingQueueText(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleSaveEditQueued()
+                                if (e.key === 'Escape') handleCancelEditQueued()
+                              }}
+                              className="flex-1 min-w-0 py-1 px-2 rounded bg-bg-tertiary border border-border text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-cyan/50"
+                              autoFocus
+                            />
+                            <Button type="button" variant="secondary" size="sm" onClick={handleSaveEditQueued} className="min-w-[32px] p-0" aria-label="Save edit">
+                              <Check className="w-4 h-4" />
+                            </Button>
+                            <Button type="button" variant="secondary" size="sm" onClick={handleCancelEditQueued} className="min-w-[32px] p-0" aria-label="Cancel edit">
+                              <X className="w-4 h-4" />
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <span className="flex-1 min-w-0 truncate text-text-secondary">{item.message.length > 60 ? `${item.message.slice(0, 60)}…` : item.message}</span>
+                            <button type="button" onClick={() => handleStartEditQueued(item)} className="p-1 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary" aria-label="Edit">
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button type="button" onClick={() => handleRemoveQueued(item.id)} className="p-1 rounded text-text-tertiary hover:text-accent-red hover:bg-bg-tertiary" aria-label="Remove from queue">
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               {attachments.length > 0 && (
                 <div className="flex flex-wrap gap-2 mb-2">
                   {attachments.map((att) => (
@@ -1284,8 +1466,8 @@ export default function Chat() {
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
-                  placeholder="Type a message... (paste image to attach)"
-                  disabled={!selectedSession || isStreaming}
+                  placeholder={isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message... (paste image to attach)'}
+                  disabled={!selectedSession}
                   rows={1}
                   className="flex-1 min-w-0 min-h-[40px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
                 />
@@ -1294,26 +1476,27 @@ export default function Chat() {
                   variant="secondary"
                   size="md"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
+                  disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
                   title="Attach image"
                 >
                   <Paperclip className="w-4 h-4" />
                 </Button>
-                {isStreaming ? (
+                {isStreaming && (
                   <Button
                     variant="danger"
                     onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
+                    title="Stop reply"
                   >
                     <StopCircle className="w-4 h-4" />
                   </Button>
-                ) : (
-                  <Button
-                    onClick={handleSend}
-                    disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-                  >
-                    <Send className="w-4 h-4" />
-                  </Button>
                 )}
+                <Button
+                  onClick={handleSend}
+                  disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
+                  title={isStreaming ? 'Add to queue' : 'Send'}
+                >
+                  <Send className="w-4 h-4" />
+                </Button>
               </div>
             </div>
           </Card>

@@ -30,3 +30,11 @@ The prompt text is editable; the flow rules (detect "Memory Saved", 10s delay, t
 ## New chat (/new)
 
 Sending message `/new` to a session tells the gateway to clear context for that session (same key, new conversation). Used by "New chat" and after Save to Memory completes.
+
+## Message queue (Chat)
+
+- **When the agent is replying (streaming):** Send adds the message to a queue instead of sending immediately. Input stays enabled; placeholder indicates "Type to queue…".
+- **When the current run finishes:** The first queued message is sent automatically; each subsequent run completion sends the next until the queue is empty.
+- **Queue UI:** A "Queued (n)" list appears above the input. Each item can be edited (inline) or removed. Queue is cleared when switching session.
+- **Send vs enqueue:** If not streaming and mutation not pending, Send sends immediately; otherwise the message is queued.
+- **Failure:** If a queued send fails (e.g. network error), that message is re-inserted at the front of the queue so the user can retry or edit.
