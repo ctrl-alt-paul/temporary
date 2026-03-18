@@ -11,7 +11,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 9093",
     "lint": "eslint .",
-    "test": "echo \"Tests not configured\" && exit 0"
+    "test": "vitest",
+    "test:run": "vitest run"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.0.0",
@@ -25,17 +26,22 @@
     "ws": "^8.19.0"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/node": "^25.5.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.0",
     "autoprefixer": "^10.4.18",
     "concurrently": "^9.2.1",
+    "jsdom": "^24.0.0",
     "postcss": "^8.4.35",
     "selfsigned": "^5.5.0",
     "tailwindcss": "^3.4.1",
     "typescript": "^5.4.0",
     "vite": "^5.4.0",
+    "vitest": "^2.0.0",
     "wait-on": "^8.0.1"
   }
 }

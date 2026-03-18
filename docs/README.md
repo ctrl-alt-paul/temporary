@@ -15,6 +15,7 @@ A premium, fast command centre for monitoring agents, sessions, cron jobs, logs,
 - [API](./api/README.md) — Gateway WebSocket, RPC methods
 - [Commands](./commands/README.md) — OpenClaw slash commands
 - [Logic](./logic/README.md) — Application logic, defaults, key flows
+- [Testing](./testing/README.md) — Test stack, how to run tests, where to add them
 - [Services](./services/README.md) — Business logic, data services
 - [Types](./types/README.md) — Shared contracts and schemas
 - [Shared](./shared/README.md) — Hooks, utils

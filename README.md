@@ -94,6 +94,13 @@ npm run preview
 
 Frontend: default `http://localhost:9090`. API and WebSocket proxy: `http://localhost:9091`. In dev, Vite proxies `/api` to the backend.
 
+## Testing
+
+- **Run tests (watch):** `npm run test`
+- **Run tests once:** `npm run test:run`
+
+Stack: Vitest, jsdom, React Testing Library. Use tests to verify app logic, flows, and OpenClaw communication (e.g. gateway RPC, message handling) without a live gateway. See [docs/testing](docs/testing/README.md).
+
 ## Documentation
 
 Detailed docs live under **[docs/](docs/README.md)**:
@@ -105,3 +112,4 @@ Detailed docs live under **[docs/](docs/README.md)**:
 - [API](docs/api/README.md) — Gateway WebSocket, RPC methods, HTTP API
 - [Commands](docs/commands/README.md) — OpenClaw slash commands
 - [Logic](docs/logic/README.md) — Key flows (sessions, prompts, Save to Memory, etc.)
+- [Testing](docs/testing/README.md) — Test stack, running tests, where to add tests
