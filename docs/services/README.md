@@ -10,8 +10,9 @@ Business logic and gateway communication. All in `src/services/`. Return shapes 
 
 | Service | File | Main exports |
 |---------|------|--------------|
-| **AgentService** | `AgentService.ts` | `getAgents()` → `{ agents, error? }`, `getAgent(agentId)` → `{ agent, error? }` |
-| **SessionService** | `SessionService.ts` | `listSessions()` → `{ sessions, error? }`, `getSession(key)`, `abortSession(key, runId?)` |
+| **AgentService** | `AgentService.ts` | `getAgents()` → `{ agents, error? }` (each agent has optional `defaultModel`), `getAgent(agentId)` → `{ agent, error? }` |
+| **SessionService** | `SessionService.ts` | `listSessions()` → `{ sessions, error? }` (each session has optional `model`), `getSession(key)`, `abortSession(key, runId?)`, `patchSession(key, { model? })` |
+| **ModelService** | `ModelService.ts` | `listModels()` → `{ models, error? }` (gateway `models.list`; for Chat model dropdown) |
 | **CronService** | `CronService.ts` | `listCronJobs()` → `{ jobs, error? }`, `getCronStatus()` → `{ status, error? }` |
 | **LogService** | `LogService.ts` | `tailLogs(lines?)` → `{ entries, error? }`, `subscribeToLogs(callback)` |
 | **ChatService** | `ChatService.ts` | `sendMessage(sessionKey, message, attachments?)`, `getChatHistory(sessionKey, limit?)` → `{ messages, error? }`, `abortChat(sessionKey, runId)` |

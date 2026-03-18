@@ -24,7 +24,7 @@ Implemented in `src/services/GatewayService.ts`. Reconnect with backoff on disco
 
 ## Methods (summary)
 
-Agents, sessions, cron, logs, chat (send, history, abort), device pairing. See [API](../api/README.md).
+Agents, sessions (list, resolve, patch for model), models list, cron, logs, chat (send, history, abort), device pairing. See [API](../api/README.md).
 
 ## Events (summary)
 

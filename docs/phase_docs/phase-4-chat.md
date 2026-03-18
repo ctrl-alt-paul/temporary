@@ -6,7 +6,7 @@ Build chat interface with agent selection and session management.
 
 - [ ] Chat page at `/chat`
 - [ ] Agent selector dropdown
-- [ ] Model/LLM selector
+- [x] Model/LLM selector (dropdown under agent panel; uses `models.list`, `sessions.patch`)
 - [ ] Message input with attachment support (future)
 - [ ] Message history display
 - [ ] Streaming response display
@@ -41,7 +41,8 @@ src/components/features/chat/
 ## State
 
 - `selectedAgent`: Current agent ID
-- `selectedModel`: Current model string
-- `currentSession`: Active session key
+- `selectedSession`: Current session key
+- `effectiveModel`: Derived (session.model ?? agent.defaultModel ?? first model id); displayed in model dropdown; changes via `sessions.patch`
+- `currentSession`: Resolved session object from sessions list (or null for new session)
 - `messages`: Chat message array
 - `isStreaming`: Loading state

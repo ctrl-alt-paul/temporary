@@ -36,6 +36,7 @@ function mapGatewaySessionToSession(raw: GatewaySessionRaw): Session {
       total: raw.totalTokens ?? 0,
     },
     contextTokens: typeof raw.contextTokens === 'number' ? raw.contextTokens : undefined,
+    model: typeof raw.model === 'string' ? raw.model : undefined,
   }
 }
 
@@ -84,6 +85,27 @@ export async function abortSession(sessionKey: string, runId?: string): Promise<
       code: error?.code,
     }
     console.error('[SessionService] Failed to abort session:', serviceError)
+    return { success: false, error: serviceError }
+  }
+}
+
+/** Patch session (e.g. set model). Uses gateway sessions.patch. */
+export async function patchSession(
+  sessionKey: string,
+  params: { model?: string }
+): Promise<{ success: boolean; error?: { message: string; code?: string } }> {
+  if (!sessionKey?.trim()) {
+    return { success: false, error: { message: 'Session key is required' } }
+  }
+  try {
+    await gateway.request('sessions.patch', { key: sessionKey.trim(), ...params })
+    return { success: true }
+  } catch (error: any) {
+    const serviceError = {
+      message: error?.message || 'Failed to update session',
+      code: error?.code,
+    }
+    console.error('[SessionService] Failed to patch session:', serviceError)
     return { success: false, error: serviceError }
   }
 }

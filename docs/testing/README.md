@@ -11,7 +11,7 @@ How tests are set up and where they live. Use this to run tests and to add tests
 ## Contents
 
 - [Running tests](./running.md) — npm scripts, watch vs single run, coverage
-- Test code: `tests/` (e.g. `setup.test.ts`, `chat.test.ts` for message-queue send-vs-enqueue) and optionally `src/**/*.test.{ts,tsx}` (colocated)
+- Test code: `tests/` (e.g. `setup.test.ts`, `chat.test.ts` for send-vs-enqueue and `getEffectiveModel`, `session.test.ts` for `patchSession`) and optionally `src/**/*.test.{ts,tsx}` (colocated)
 
 ## Stack
 

@@ -18,7 +18,8 @@ Responsive behaviour for viewports below 768px (Tailwind `md`). Desktop layout i
 
 ## Chat page (mobile)
 
-- **Single compact top row:** Agent dropdown, Session dropdown, ⋯ (more menu), P (prompts). No second row; vertically concise.
+- **First row:** Agent dropdown, Session dropdown, ⋯ (more menu), P (prompts).
+- **Second row:** Model dropdown (same as desktop; disabled when no session). Options from gateway `models.list`; change calls `sessions.patch`.
 - **⋯ menu:** New, Memory, Memory + New. Tap outside or after action to close.
 - **P button:** Opens a dialog with scrollable prompts list and "Send prompt" button. Sends selected prompt to current session and closes.
 - **Messages + send row:** Same behaviour as desktop; tighter padding and 40px touch targets.

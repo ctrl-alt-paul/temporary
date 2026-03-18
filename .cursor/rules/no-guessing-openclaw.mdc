@@ -1,0 +1,31 @@
+# No guessing — ask OpenClaw
+
+This app is designed to work with OpenClaw. OpenClaw is the source of truth for config, code, and behaviour.
+
+## 1) Do not guess
+
+- Do not assume or infer config values, API contracts, schemas, or behaviour.
+- Do not invent defaults, endpoints, or data shapes without explicit confirmation.
+- If the correct answer is not in the codebase or in user-provided context, do not guess.
+
+## 2) Surface questions for OpenClaw
+
+When you lack the information needed to proceed correctly:
+
+- State clearly what is missing or ambiguous.
+- Formulate specific questions the user can pass to OpenClaw.
+- Do not proceed with an implementation that depends on unconfirmed assumptions.
+
+## 3) When to ask
+
+Ask (via questions for OpenClaw) when the uncertainty affects:
+
+- Correctness
+- Config or environment
+- API or data contracts
+- Integration behaviour with OpenClaw
+- Security or safety
+
+## 4) End goal
+
+Ensure the agent never guesses; instead it defers to OpenClaw by having the user ask OpenClaw and then using the answers.

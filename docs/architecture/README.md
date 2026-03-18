@@ -14,7 +14,7 @@ System design and component architecture for Mission Control.
 ├─────────────────────────────────────────────────────────┤
 │  Service Layer                                           │
 │  ├── GatewayService (WebSocket RPC)                     │
-│  ├── AgentService, SessionService, CronService          │
+│  ├── AgentService, SessionService, ModelService, CronService │
 │  ├── LogService, ChatService, PairingService            │
 │  └── PromptsService, AppStateService (HTTP /api)        │
 ├─────────────────────────────────────────────────────────┤
@@ -40,7 +40,7 @@ System design and component architecture for Mission Control.
 src/
 ├── components/     # ui/, layout/, ErrorBoundary
 ├── pages/          # Route pages
-├── services/       # Gateway, Agent, Session, Cron, Log, Chat, Pairing, dateTimeFormat
+├── services/       # Gateway, Agent, Session, Model, Cron, Log, Chat, Pairing, dateTimeFormat
 ├── hooks/          # useGatewayStatus, useMediaQuery
 ├── types/          # TypeScript interfaces
 ├── lib/            # utils (cn)

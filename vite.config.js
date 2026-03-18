@@ -11,9 +11,23 @@ export default defineConfig({
     server: {
         port: 9090,
         host: true,
+        // Proxy gateway WebSocket to our backend (backend holds OpenClaw connection; no browser Origin issue)
+        proxy: {
+            '/gateway-ws': {
+                target: 'http://127.0.0.1:9091',
+                ws: true,
+                changeOrigin: true,
+                secure: false,
+            },
+            '/api': {
+                target: 'http://127.0.0.1:9091',
+                changeOrigin: true,
+                secure: false,
+            },
+        },
     },
     preview: {
-        port: 9091,
+        port: 9093,
         host: true,
     },
 });

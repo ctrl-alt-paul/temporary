@@ -27,6 +27,12 @@ The prompt text is editable; the flow rules (detect "Memory Saved", 10s delay, t
 - **Chat (desktop):** "Save to Memory" and "Save to Memory & Start a New chat" buttons; dropdown lists all prompts; "Send prompt" sends selected prompt body. "New Chat" sends `/new`, not from prompts file.
 - **Chat (mobile):** Single row: Agent, Session, ⋯ (menu: New, Memory, Memory + New), P (opens Prompts dialog with list + Send prompt). Same behaviour; layout only.
 
+## Model selection (Chat)
+
+- **Per-session:** Each session has its own model (from gateway `sessions.list` → `session.model`). New sessions inherit the agent default (`agents.list` → `agent.model`).
+- **Chat UI:** Model dropdown under the agent panel (desktop and mobile). Options from `models.list`. Display value: session model if set, else agent default, else first available model.
+- **On change:** App calls `sessions.patch({ key: sessionKey, model: selectedModelId })`; sessions query is invalidated so the UI updates. Dropdown is disabled when no session is selected. No request is sent if the user selects the same model.
+
 ## New chat (/new)
 
 Sending message `/new` to a session tells the gateway to clear context for that session (same key, new conversation). Used by "New chat" and after Save to Memory completes.

@@ -36,9 +36,11 @@ Token sent in connect payload:
 
 | Method | Description |
 |--------|-------------|
-| `agents.list` | List all agents |
-| `sessions.list` | List active sessions |
+| `agents.list` | List all agents (each has optional `model` for default) |
+| `sessions.list` | List active sessions (each has optional `model` per session) |
 | `sessions.resolve` | Get session details |
+| `sessions.patch` | Patch session (e.g. `{ key, model }` to set session model) |
+| `models.list` | List configured models (for model selector dropdown) |
 | `cron.list` | List cron jobs |
 | `cron.status` | Cron status |
 | `logs.tail` | Fetch log entries |

@@ -13,6 +13,7 @@ Mission Control sends messages via `chat.send`. Any message starting with `/` (a
 ## Usage in Mission Control
 
 - **New Chat:** Sends `/new` to the current session via `chat.send` (resets context in-place; same session key).
+- **Model selector (Chat):** The Chat page has a Model dropdown under the agent panel; changing it calls `sessions.patch` (no slash command). You can also type `/model list`, `/model <id>` in the message box to list or set model via command.
 - **User-typed commands:** You can type e.g. `/status`, `/model list`, `/help` in the message box and send; the gateway handles them and does not pass them to the model.
 - Commands are gateway-controlled; enable/disable and allowlists are in OpenClaw config (`commands.*`).
 

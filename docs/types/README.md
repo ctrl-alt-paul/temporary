@@ -4,9 +4,10 @@ Shared TypeScript interfaces in `src/types/index.ts`. Used by services and pages
 
 ## Core
 
-- **Agent** — id, name, avatar?, status, sessionCount, tokenUsage, lastActiveAt
+- **Agent** — id, name, avatar?, status, sessionCount, tokenUsage, lastActiveAt, **defaultModel?** (from gateway agents.list)
 - **TokenUsage** — input, output, total
-- **Session** — key, agentId, channel, createdAt, updatedAt, status, messageCount, tokenUsage, **contextTokens?** (max context window from gateway)
+- **Session** — key, agentId, channel, createdAt, updatedAt, status, messageCount, tokenUsage, **contextTokens?** (max context window), **model?** (per-session model from gateway)
+- **Model** — id, name?, tags? (from gateway models.list; for model selector)
 - **CronJob** — id, name, schedule, enabled, lastRun?, nextRun?, status
 - **LogEntry** — timestamp, level, subsystem, message, raw?, data?
 
