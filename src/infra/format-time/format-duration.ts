@@ -1,3 +1,5 @@
+// Duration formatting helpers used across the app for human-friendly timing.
+
 export type FormatDurationSecondsOptions = {
   decimals?: number;
   unit?: "s" | "seconds";
@@ -8,6 +10,7 @@ export type FormatDurationCompactOptions = {
   spaced?: boolean;
 };
 
+// Format milliseconds as a seconds string with configurable decimals.
 export function formatDurationSeconds(
   ms: number,
   options: FormatDurationSecondsOptions = {},
@@ -101,3 +104,4 @@ export function formatDurationHuman(ms?: number | null, fallback = "n/a"): strin
   const day = Math.round(hr / 24);
   return `${day}d`;
 }
+

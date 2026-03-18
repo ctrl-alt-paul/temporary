@@ -1,10 +1,4 @@
-/**
- * Centralized date/time formatting utilities.
- *
- * All formatters are timezone-aware, using Intl.DateTimeFormat.
- * Consolidates duplicated formatUtcTimestamp / formatZonedTimestamp / resolveExplicitTimezone
- * that previously lived in envelope.ts and session-updates.ts.
- */
+// Centralised date/time formatting utilities for UTC and zoned timestamps.
 
 /**
  * Validate an IANA timezone string. Returns the string if valid, undefined otherwise.
@@ -96,3 +90,4 @@ export function formatZonedTimestamp(
     return undefined;
   }
 }
+

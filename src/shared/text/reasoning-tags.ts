@@ -1,4 +1,6 @@
-import { findCodeRegions, isInsideCode } from "./code-regions.js";
+import { findCodeRegions, isInsideCode } from "./code-regions";
+
+// Modes control how much reasoning content we keep when stripping tags.
 export type ReasoningTagMode = "strict" | "preserve";
 export type ReasoningTagTrim = "none" | "start" | "both";
 
@@ -6,6 +8,7 @@ const QUICK_TAG_RE = /<\s*\/?\s*(?:think(?:ing)?|thought|antthinking|final)\b/i;
 const FINAL_TAG_RE = /<\s*\/?\s*final\b[^<>]*>/gi;
 const THINKING_TAG_RE = /<\s*(\/?)\s*(?:think(?:ing)?|thought|antthinking)\b[^<>]*>/gi;
 
+// Apply trimming strategy after tag stripping.
 function applyTrim(value: string, mode: ReasoningTagTrim): string {
   if (mode === "none") {
     return value;
@@ -16,6 +19,7 @@ function applyTrim(value: string, mode: ReasoningTagTrim): string {
   return value.trim();
 }
 
+// Strip <think>, <final>, etc. tags while respecting code regions and options.
 export function stripReasoningTagsFromText(
   text: string,
   options?: {
@@ -90,3 +94,4 @@ export function stripReasoningTagsFromText(
 
   return applyTrim(result, trimMode);
 }
+

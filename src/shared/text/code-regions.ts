@@ -1,8 +1,11 @@
+// Detects inline and fenced code regions in markdown-like text so we can
+// avoid stripping or transforming content inside code when cleaning tags.
 export interface CodeRegion {
   start: number;
   end: number;
 }
 
+// Find both fenced (``` / ~~~) and inline (`like this`) code regions.
 export function findCodeRegions(text: string): CodeRegion[] {
   const regions: CodeRegion[] = [];
 
@@ -26,6 +29,8 @@ export function findCodeRegions(text: string): CodeRegion[] {
   return regions;
 }
 
+// True if the given character offset is inside any discovered code region.
 export function isInsideCode(pos: number, regions: CodeRegion[]): boolean {
   return regions.some((r) => pos >= r.start && pos < r.end);
 }
+

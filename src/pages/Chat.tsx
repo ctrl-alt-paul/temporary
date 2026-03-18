@@ -7,7 +7,90 @@ import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHisto
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
+import { formatTokens } from '@/ui/format'
+import { renderAssistantMarkdown } from '@/ui/markdown'
 import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown } from 'lucide-react'
+
+// Render a chat message's content blocks, concatenating text for assistant messages
+// so markdown and tables can be parsed across the whole message.
+function renderMessageBlocks(
+  msg: ChatMessage,
+  setExpandedImageUrl: (url: string | null) => void,
+): JSX.Element[] {
+  const elements: JSX.Element[] = []
+  let textBuffer: string[] = []
+  let keyCounter = 0
+
+  const flushText = () => {
+    if (textBuffer.length === 0) return
+    const text = textBuffer.join('\n\n')
+    if (msg.role === 'assistant') {
+      const html = renderAssistantMarkdown(text)
+      elements.push(
+        <div
+          key={`msg-text-${keyCounter++}`}
+          className="chat-assistant-content text-[13px] leading-[1.35] whitespace-normal break-words
+            [&_strong]:font-bold [&_em]:italic
+            [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
+            [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
+            [&_code]:font-mono [&_code]:text-[0.78rem]
+            [&_code]:inline-flex [&_code]:items-center
+            [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
+            [&_code]:bg-bg-tertiary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
+            [&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3
+            [&_pre_code]:text-xs
+            [&_table]:border-collapse [&_table]:mt-2
+            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
+            [&_th]:px-3 [&_td]:px-3 [&_th]:py-1 [&_td]:py-1"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />,
+      )
+    } else {
+      elements.push(
+        <p
+          key={`msg-text-${keyCounter++}`}
+          className="text-sm whitespace-pre-wrap break-words"
+        >
+          {text}
+        </p>,
+      )
+    }
+    textBuffer = []
+  }
+
+  (msg.content ?? []).forEach((block, index) => {
+    if (block.type === 'text') {
+      const text = block.text ?? ''
+      if (text) {
+        textBuffer.push(text)
+      }
+      return
+    }
+
+    flushText()
+
+    if (block.type === 'tool_call') {
+      elements.push(
+        <ToolCallBlock key={`tool-${index}`} block={block as ContentBlock} index={index} />,
+      )
+      return
+    }
+
+    if (block.type === 'image') {
+      elements.push(
+        <ImageBlock
+          key={`img-${index}`}
+          block={block as ContentBlock}
+          onExpand={(url) => setExpandedImageUrl(url)}
+        />,
+      )
+    }
+  })
+
+  flushText()
+
+  return elements
+}
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -1004,22 +1087,7 @@ export default function Chat() {
                         : 'bg-bg-tertiary text-text-primary'
                     }`}
                   >
-                    {Array.isArray(msg.content) ? msg.content.map((block, j) => {
-                      if (block.type === 'tool_call') {
-                        return <ToolCallBlock key={j} block={block} index={j} />
-                      }
-                      if (block.type === 'image') {
-                        return (
-                          <ImageBlock
-                            key={j}
-                            block={block}
-                            onExpand={setExpandedImageUrl}
-                          />
-                        )
-                      }
-                      const text = block.text ?? ''
-                      return text ? <p key={j} className="text-sm whitespace-pre-wrap break-words">{text}</p> : null
-                    }) : (
+                    {Array.isArray(msg.content) ? renderMessageBlocks(msg, setExpandedImageUrl) : (
                       <p className="text-sm">{String(msg.content ?? '')}</p>
                     )}
                   </div>
@@ -1486,24 +1554,11 @@ export default function Chat() {
                             : 'bg-bg-tertiary text-text-primary'
                         }`}
                       >
-                        {Array.isArray(msg.content) ? msg.content.map((block, j) => {
-                          if (block.type === 'tool_call') {
-                            return <ToolCallBlock key={j} block={block} index={j} />
-                          }
-                          if (block.type === 'image') {
-                            return (
-                              <ImageBlock
-                                key={j}
-                                block={block}
-                                onExpand={setExpandedImageUrl}
-                              />
-                            )
-                          }
-                          const text = block.text ?? ''
-                          return text ? <p key={j} className="text-sm whitespace-pre-wrap break-words">{text}</p> : null
-                        }) : (
-                          <p className="text-sm">{String(msg.content ?? '')}</p>
-                        )}
+                        {Array.isArray(msg.content)
+                          ? renderMessageBlocks(msg, setExpandedImageUrl)
+                          : (
+                            <p className="text-sm">{String(msg.content ?? '')}</p>
+                          )}
                       </div>
                       {msg.role === 'assistant' ? (
                         <AssistantMessageStats

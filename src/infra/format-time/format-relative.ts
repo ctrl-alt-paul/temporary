@@ -1,12 +1,4 @@
-/**
- * Centralized relative-time formatting utilities.
- *
- * Consolidates 7+ scattered implementations (formatAge, formatAgeShort, formatAgo,
- * formatRelativeTime, formatElapsedTime) into two functions:
- *
- * - `formatTimeAgo(durationMs)` — format a duration as "5m ago" / "5m" (for known elapsed time)
- * - `formatRelativeTimestamp(epochMs)` — format an epoch timestamp relative to now (handles future)
- */
+// Relative time helpers for "5m ago" / "in 5m" style displays.
 
 export type FormatTimeAgoOptions = {
   /** Append "ago" suffix. Default: true. When false, returns bare unit: "5m", "2h" */
@@ -99,7 +91,7 @@ export function formatRelativeTimestamp(
     return isPast ? `${day}d ago` : `in ${day}d`;
   }
 
-  // Fall back to short date display for old timestamps
+  // Fall back to short date display for old timestamps.
   try {
     return new Intl.DateTimeFormat("en-US", {
       month: "short",
@@ -110,3 +102,4 @@ export function formatRelativeTimestamp(
     return `${day}d ago`;
   }
 }
+

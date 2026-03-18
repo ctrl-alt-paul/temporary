@@ -1,9 +1,10 @@
-import { findCodeRegions, isInsideCode } from "./code-regions.js";
-import { stripReasoningTagsFromText } from "./reasoning-tags.js";
+import { findCodeRegions, isInsideCode } from "./code-regions";
+import { stripReasoningTagsFromText } from "./reasoning-tags";
 
 const MEMORY_TAG_RE = /<\s*(\/?)\s*relevant[-_]memories\b[^<>]*>/gi;
 const MEMORY_TAG_QUICK_RE = /<\s*\/?\s*relevant[-_]memories\b/i;
 
+// Strip <relevant_memories> wrapper tags from visible text, skipping code.
 function stripRelevantMemoriesTags(text: string): string {
   if (!text || !MEMORY_TAG_QUICK_RE.test(text)) {
     return text;
@@ -41,7 +42,10 @@ function stripRelevantMemoriesTags(text: string): string {
   return result;
 }
 
+// Public helper to strip internal assistant scaffolding (reasoning + memories)
+// while preserving visible content and code formatting.
 export function stripAssistantInternalScaffolding(text: string): string {
   const withoutReasoning = stripReasoningTagsFromText(text, { mode: "preserve", trim: "start" });
   return stripRelevantMemoriesTags(withoutReasoning).trimStart();
 }
+
