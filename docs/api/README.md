@@ -37,9 +37,9 @@ Token sent in connect payload:
 | Method | Description |
 |--------|-------------|
 | `agents.list` | List all agents (each has optional `model` for default) |
-| `sessions.list` | List active sessions (each has optional `model` per session) |
+| `sessions.list` | List active sessions. Params (optional): `includeGlobal`, `includeUnknown`, `limit`. Each session has `key`, `label`, `displayName`, `model`, token fields. |
 | `sessions.resolve` | Get session details |
-| `sessions.patch` | Patch session (e.g. `{ key, model }` to set session model) |
+| `sessions.patch` | Patch session: `{ key, model? }` or `{ key, label? }` (set/clear session model or human-readable label) |
 | `models.list` | List configured models (for model selector dropdown) |
 | `cron.list` | List cron jobs |
 | `cron.status` | Cron status |

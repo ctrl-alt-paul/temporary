@@ -1,7 +1,7 @@
 import gateway from './GatewayService'
 import type { Session } from '@/types'
 
-// OpenClaw sessions.list returns this shape per item (key, agentId, kind, token fields, contextTokens, etc.)
+// OpenClaw sessions.list returns this shape per item (key, label, displayName, kind, etc.)
 interface GatewaySessionRaw {
   key: string
   agentId?: string
@@ -9,6 +9,8 @@ interface GatewaySessionRaw {
   ageMs?: number
   kind?: string
   model?: string
+  label?: string | null
+  displayName?: string | null
   inputTokens?: number
   outputTokens?: number
   totalTokens?: number
@@ -37,12 +39,36 @@ function mapGatewaySessionToSession(raw: GatewaySessionRaw): Session {
     },
     contextTokens: typeof raw.contextTokens === 'number' ? raw.contextTokens : undefined,
     model: typeof raw.model === 'string' ? raw.model : undefined,
+    label: raw.label != null ? raw.label : undefined,
+    displayName: raw.displayName != null ? raw.displayName : undefined,
   }
 }
 
-export async function listSessions(): Promise<{ sessions: Session[]; error?: { message: string; code?: string } }> {
+/** Optional params for sessions.list (includeGlobal, includeUnknown, limit). */
+export interface ListSessionsParams {
+  includeGlobal?: boolean
+  includeUnknown?: boolean
+  limit?: number
+}
+
+// Build only gateway-allowed params so we never forward React Query context (queryKey, signal, client)
+function buildSessionsListParams(params?: ListSessionsParams): Record<string, unknown> {
+  if (params == null || typeof params !== 'object' || 'queryKey' in params || 'signal' in params) {
+    return {}
+  }
+  const out: Record<string, unknown> = {}
+  if (typeof params.includeGlobal === 'boolean') out.includeGlobal = params.includeGlobal
+  if (typeof params.includeUnknown === 'boolean') out.includeUnknown = params.includeUnknown
+  if (typeof params.limit === 'number') out.limit = params.limit
+  return out
+}
+
+export async function listSessions(
+  params?: ListSessionsParams
+): Promise<{ sessions: Session[]; error?: { message: string; code?: string } }> {
   try {
-    const result = await gateway.request<{ sessions?: GatewaySessionRaw[] }>('sessions.list', {})
+    const requestParams = buildSessionsListParams(params)
+    const result = await gateway.request<{ sessions?: GatewaySessionRaw[] }>('sessions.list', requestParams)
     const rawList = result?.sessions ?? []
     const sessions = rawList.map(mapGatewaySessionToSession)
     return { sessions }
@@ -89,10 +115,10 @@ export async function abortSession(sessionKey: string, runId?: string): Promise<
   }
 }
 
-/** Patch session (e.g. set model). Uses gateway sessions.patch. */
+/** Patch session (e.g. set model or label). Uses gateway sessions.patch. */
 export async function patchSession(
   sessionKey: string,
-  params: { model?: string }
+  params: { model?: string; label?: string | null }
 ): Promise<{ success: boolean; error?: { message: string; code?: string } }> {
   if (!sessionKey?.trim()) {
     return { success: false, error: { message: 'Session key is required' } }

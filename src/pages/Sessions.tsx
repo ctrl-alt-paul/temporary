@@ -13,11 +13,20 @@ function formatTokens(value: number): string {
   return value.toString()
 }
 
+// Session display name: label or displayName when set, otherwise "—"
+function getSessionName(session: Session): string {
+  const name = session.label ?? session.displayName
+  return typeof name === 'string' && name.trim() ? name.trim() : '—'
+}
+
 function SessionRow({ session, onResume, onAbort }: { session: Session; onResume: () => void; onAbort: () => void }) {
   const status = session.status ?? 'completed'
   const updatedAt = session.updatedAt ?? ''
   return (
     <tr className="border-b border-border hover:bg-bg-tertiary/50 transition-colors">
+      <td className="px-4 py-3 text-sm text-text-primary">
+        {getSessionName(session)}
+      </td>
       <td className="px-4 py-3">
         <div className="flex items-center gap-3">
           <div className="p-2 bg-bg-tertiary rounded-lg">
@@ -168,6 +177,7 @@ export default function Sessions() {
               <table className="w-full">
                 <thead>
                   <tr className="border-b border-border text-left">
+                    <th className="px-4 py-3 text-xs font-medium text-text-tertiary uppercase">Name</th>
                     <th className="px-4 py-3 text-xs font-medium text-text-tertiary uppercase">Session</th>
                     <th className="px-4 py-3 text-xs font-medium text-text-tertiary uppercase">Channel</th>
                     <th className="px-4 py-3 text-xs font-medium text-text-tertiary uppercase">Status</th>

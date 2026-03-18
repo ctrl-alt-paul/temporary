@@ -41,6 +41,10 @@ export interface Session {
   contextTokens?: number
   /** Model id for this session (per-session; from gateway sessions.list). */
   model?: string
+  /** User-set session name; writable via sessions.patch. */
+  label?: string | null
+  /** Read-only display name derived by gateway (e.g. from label). */
+  displayName?: string | null
 }
 
 // Cron types

@@ -24,8 +24,13 @@ The prompt text is editable; the flow rules (detect "Memory Saved", 10s delay, t
 
 - Stored in **app folder**: `server/data/prompts.json`. Seeded with two fixed prompts (`save_to_memory`, `save_to_memory_and_new`) if missing.
 - **Prompts page** (`/prompts`): Table of prompts; add, edit, delete. Fixed prompts (used by Chat buttons) are editable but not deletable.
-- **Chat (desktop):** "Save to Memory" and "Save to Memory & Start a New chat" buttons; dropdown lists all prompts; "Send prompt" sends selected prompt body. "New Chat" sends `/new`, not from prompts file.
-- **Chat (mobile):** Single row: Agent, Session, ⋯ (menu: New, Memory, Memory + New), P (opens Prompts dialog with list + Send prompt). Same behaviour; layout only.
+- **Chat (desktop):** "Save to Memory", "Save to Memory & Start a New chat", "New Chat", and Edit session label (pencil) buttons; dropdown lists all prompts; "Send prompt" sends selected prompt body. "New Chat" sends `/new`, not from prompts file.
+- **Chat (mobile):** Single row: Agent, Session, ⋯ (menu: New, Memory, Memory + New, Edit label), P (opens Prompts dialog). Same behaviour; layout only.
+
+## Session label
+
+- **Display:** Sessions have optional `label` (writable) and read-only `displayName` from the gateway. Conversations list and session dropdown show label or displayName when set, otherwise channel (e.g. "direct").
+- **Edit:** Chat header has an "Edit session label" button (pencil icon); mobile ⋯ menu includes "Edit label". Opens a dialog; saving calls `sessions.patch({ key, label })`; clearing sends `label: null`.
 
 ## Model selection (Chat)
 

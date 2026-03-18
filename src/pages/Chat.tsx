@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
+import { EditSessionLabelDialog } from '@/components/EditSessionLabelDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
@@ -96,6 +97,12 @@ function renderMessageBlocks(
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
 const MAX_ATTACHMENTS = 5
+
+// Display name for a session: label or displayName when set, otherwise channel (e.g. "direct")
+function getSessionDisplayName(session: { label?: string | null; displayName?: string | null; channel?: string }): string {
+  const name = session.label ?? session.displayName ?? session.channel
+  return typeof name === 'string' && name.trim() ? name.trim() : session.channel ?? 'direct'
+}
 
 // Fixed prompt IDs for Chat buttons (body from server prompts; fallback if API unavailable)
 const PROMPT_ID_SAVE_TO_MEMORY = 'save_to_memory'
@@ -346,6 +353,8 @@ export default function Chat() {
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false)
   const [mobilePromptsOpen, setMobilePromptsOpen] = useState(false)
   const [mobilePromptId, setMobilePromptId] = useState<string>('')
+  // Edit session label dialog (same row as Save to Memory / New chat)
+  const [editLabelOpen, setEditLabelOpen] = useState(false)
   // Optimistic model override per session so dropdown doesn't revert when refetch returns stale/missing model
   const [modelOverrideBySession, setModelOverrideBySession] = useState<Record<string, string>>({})
 
@@ -431,17 +440,27 @@ export default function Chat() {
   })
 
   const patchSessionMutation = useMutation({
-    mutationFn: ({ sessionKey, model }: { sessionKey: string; model: string }) =>
-      patchSession(sessionKey, { model }),
-    onSuccess: (_data, variables) => {
+    mutationFn: ({
+      sessionKey,
+      model,
+      label,
+    }: {
+      sessionKey: string
+      model?: string
+      label?: string | null
+    }) => patchSession(sessionKey, { model, label }),
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['sessions', selectedAgent] })
     },
     onError: (_err, variables) => {
-      setModelOverrideBySession((prev) => {
-        const next = { ...prev }
-        delete next[variables.sessionKey]
-        return next
-      })
+      // Only clear optimistic model override when we were patching model
+      if (variables.model !== undefined) {
+        setModelOverrideBySession((prev) => {
+          const next = { ...prev }
+          delete next[variables.sessionKey]
+          return next
+        })
+      }
     },
   })
 
@@ -920,7 +939,7 @@ export default function Chat() {
               )}
               {agentSessions.map((session) => (
                 <option key={session.key} value={session.key}>
-                  {formatDateTime(session.updatedAt) || session.channel || '—'}
+                  {getSessionDisplayName(session) || formatDateTime(session.updatedAt) || '—'}
                 </option>
               ))}
             </select>
@@ -990,6 +1009,20 @@ export default function Chat() {
                     >
                       <BookOpen className="w-4 h-4 flex-shrink-0" />
                       Memory + New
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditLabelOpen(true)
+                        setMobileMoreOpen(false)
+                      }}
+                      disabled={!selectedSession || patchSessionMutation.isPending}
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
+                      role="menuitem"
+                      title="Edit session label"
+                    >
+                      <Pencil className="w-4 h-4 flex-shrink-0" />
+                      Edit label
                     </button>
                   </div>
                 </>
@@ -1362,8 +1395,29 @@ export default function Chat() {
               <Plus className="w-4 h-4" />
               New Chat
             </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setEditLabelOpen(true)}
+              disabled={!selectedSession || patchSessionMutation.isPending}
+              title="Edit session label"
+              aria-label="Edit session label"
+            >
+              <Pencil className="w-4 h-4" />
+            </Button>
           </div>
         }
+      />
+
+      <EditSessionLabelDialog
+        open={editLabelOpen}
+        onClose={() => setEditLabelOpen(false)}
+        sessionKey={selectedSession}
+        currentLabel={currentSession?.label}
+        onSave={(label) => {
+          patchSessionMutation.mutate({ sessionKey: selectedSession, label })
+        }}
+        isPending={patchSessionMutation.isPending}
       />
 
       <div className="flex gap-6 h-[calc(100vh-180px)]">
@@ -1460,7 +1514,7 @@ export default function Chat() {
                       }`}
                     >
                       <div className="flex items-center justify-between">
-                        <span className="truncate">{session.channel}</span>
+                        <span className="truncate">{getSessionDisplayName(session)}</span>
                         <Badge variant={session.status === 'active' ? 'success' : 'default'}>
                           {session.status}
                         </Badge>
