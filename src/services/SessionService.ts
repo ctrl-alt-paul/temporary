@@ -1,17 +1,19 @@
 import gateway from './GatewayService'
 import type { Session } from '@/types'
 
-// OpenClaw sessions.list returns this shape per item (key, agentId, kind, token fields, etc.)
+// OpenClaw sessions.list returns this shape per item (key, agentId, kind, token fields, contextTokens, etc.)
 interface GatewaySessionRaw {
   key: string
   agentId?: string
   updatedAt?: number
   ageMs?: number
   kind?: string
+  model?: string
   inputTokens?: number
   outputTokens?: number
   totalTokens?: number
   totalTokensFresh?: boolean
+  contextTokens?: number
   [key: string]: unknown
 }
 
@@ -33,6 +35,7 @@ function mapGatewaySessionToSession(raw: GatewaySessionRaw): Session {
       output: raw.outputTokens ?? 0,
       total: raw.totalTokens ?? 0,
     },
+    contextTokens: typeof raw.contextTokens === 'number' ? raw.contextTokens : undefined,
   }
 }
 

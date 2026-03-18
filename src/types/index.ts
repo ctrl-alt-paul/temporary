@@ -25,6 +25,8 @@ export interface Session {
   status: 'active' | 'idle' | 'completed'
   messageCount: number
   tokenUsage: TokenUsage
+  /** Max context window for this session's model (from gateway sessions.list) */
+  contextTokens?: number
 }
 
 // Cron types

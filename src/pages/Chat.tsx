@@ -164,7 +164,7 @@ export default function Chat() {
     queryKey: ['chatHistory', selectedSession],
     queryFn: () => getChatHistory(selectedSession, 50),
     enabled: isConnected && !!selectedSession,
-    refetchInterval: isStreaming ? 2000 : false,
+    refetchInterval: isStreaming ? 2000 : (selectedSession ? 5000 : false),
   })
 
   const messages = messagesData?.messages ?? []
@@ -239,6 +239,14 @@ export default function Chat() {
         s.agentId === selectedAgent || (s.key && s.key.startsWith(`agent:${selectedAgent}:`))
     )
     .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
+
+  const currentSession = selectedSession ? agentSessions.find((s) => s.key === selectedSession) : null
+
+  function formatTokens(value: number): string {
+    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+    if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
+    return String(value)
+  }
 
   const updateUrl = (agent: string, session: string) => {
     const next = new URLSearchParams(searchParams)
@@ -452,6 +460,38 @@ export default function Chat() {
 
         <div className="flex-1 flex flex-col min-h-0">
           <Card className="flex-1 flex flex-col min-h-0 overflow-hidden">
+            {selectedSession && (
+              <div className="flex-shrink-0 px-4 py-2 border-b border-border bg-bg-secondary/50">
+                <p className="text-xs text-text-tertiary">
+                  Context window
+                  {currentSession ? (
+                    <>
+                      {' '}
+                      <span className="text-text-secondary font-medium">
+                        {formatTokens(currentSession.tokenUsage?.total ?? 0)}
+                        {currentSession.contextTokens != null
+                          ? ` / ${formatTokens(currentSession.contextTokens)}`
+                          : ''}{' '}
+                        tokens
+                      </span>
+                      {currentSession.contextTokens != null &&
+                        currentSession.contextTokens > 0 && (
+                          <span className="text-text-tertiary">
+                            {' '}
+                            (
+                            {Math.round(
+                              ((currentSession.tokenUsage?.total ?? 0) / currentSession.contextTokens) * 100
+                            )}
+                            %)
+                          </span>
+                        )}
+                    </>
+                  ) : (
+                    <span className="text-text-tertiary"> —</span>
+                  )}
+                </p>
+              </div>
+            )}
             <div
               ref={messagesScrollRef}
               className="flex-1 overflow-auto p-4 space-y-4 min-h-0"
@@ -582,7 +622,7 @@ export default function Chat() {
                 <Button
                   type="button"
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={!selectedSession || isStreaming || attachments.length >= MAX_ATTACHMENTS}
                   title="Attach image"
