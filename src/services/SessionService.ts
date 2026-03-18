@@ -1,0 +1,81 @@
+import gateway from './GatewayService'
+import type { Session } from '@/types'
+
+// OpenClaw sessions.list returns this shape per item (key, agentId, kind, token fields, etc.)
+interface GatewaySessionRaw {
+  key: string
+  agentId?: string
+  updatedAt?: number
+  ageMs?: number
+  kind?: string
+  inputTokens?: number
+  outputTokens?: number
+  totalTokens?: number
+  totalTokensFresh?: boolean
+  [key: string]: unknown
+}
+
+function mapGatewaySessionToSession(raw: GatewaySessionRaw): Session {
+  const updatedAtMs = typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now()
+  const ageMs = typeof raw.ageMs === 'number' ? raw.ageMs : 0
+  const createdAtMs = updatedAtMs - ageMs
+  const status = raw.totalTokensFresh === true ? 'active' : (ageMs < 5 * 60 * 1000 ? 'idle' : 'completed')
+  return {
+    key: raw.key ?? '',
+    agentId: raw.agentId ?? '',
+    channel: raw.kind ?? 'direct',
+    createdAt: new Date(createdAtMs).toISOString(),
+    updatedAt: new Date(updatedAtMs).toISOString(),
+    status,
+    messageCount: 0, // not returned by gateway
+    tokenUsage: {
+      input: raw.inputTokens ?? 0,
+      output: raw.outputTokens ?? 0,
+      total: raw.totalTokens ?? 0,
+    },
+  }
+}
+
+export async function listSessions(): Promise<{ sessions: Session[]; error?: { message: string; code?: string } }> {
+  try {
+    const result = await gateway.request<{ sessions?: GatewaySessionRaw[] }>('sessions.list', {})
+    const rawList = result?.sessions ?? []
+    const sessions = rawList.map(mapGatewaySessionToSession)
+    return { sessions }
+  } catch (error: any) {
+    const serviceError = {
+      message: error?.message || 'Failed to list sessions',
+      code: error?.code,
+    }
+    console.error('[SessionService] Failed to list sessions:', serviceError)
+    return { sessions: [], error: serviceError }
+  }
+}
+
+export async function getSession(sessionKey: string): Promise<{ session: Session | null; error?: { message: string; code?: string } }> {
+  try {
+    const session = await gateway.request<Session>('sessions.resolve', { sessionKey })
+    return { session }
+  } catch (error: any) {
+    const serviceError = {
+      message: error?.message || 'Failed to get session',
+      code: error?.code,
+    }
+    console.error('[SessionService] Failed to get session:', serviceError)
+    return { session: null, error: serviceError }
+  }
+}
+
+export async function abortSession(sessionKey: string, runId?: string): Promise<{ success: boolean; error?: { message: string; code?: string } }> {
+  try {
+    await gateway.request('chat.abort', { sessionKey, runId })
+    return { success: true }
+  } catch (error: any) {
+    const serviceError = {
+      message: error?.message || 'Failed to abort session',
+      code: error?.code,
+    }
+    console.error('[SessionService] Failed to abort session:', serviceError)
+    return { success: false, error: serviceError }
+  }
+}

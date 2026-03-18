@@ -1,0 +1,7 @@
+export { default as Dashboard } from './Dashboard'
+export { default as Activity } from './Activity'
+export { default as Chat } from './Chat'
+export { default as Sessions } from './Sessions'
+export { default as Memory } from './Memory'
+export { default as Projects } from './Projects'
+export { default as Settings } from './Settings'

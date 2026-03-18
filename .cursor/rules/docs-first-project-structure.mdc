@@ -1,0 +1,104 @@
+---
+description: "Keep documentation simple, concise, and correctly structured. docs/ is the documentation container. README.md files are indexes only."
+alwaysApply: true
+---
+
+Documentation rules:
+
+- ALL DOCS MUST BE CONCISE AND TO THE POINT.
+- Do not write bloated documentation.
+- Do not write long prose when a short clear summary will do.
+
+Project structure rules:
+
+- If `docs/` does not exist, create it.
+- `docs/` is the container for documentation.
+- Do not place detailed documentation loosely in the root of `docs/` unless it is the main `docs/README.md` index.
+
+Ensure the project can accommodate and maintain the following docs subfolders where relevant to the project (under `docs/`, not at project root):
+
+- `docs/architecture`
+- `docs/api`
+- `docs/backend`
+- `docs/engine`
+- `docs/services`
+- `docs/ui`
+- `docs/shared`
+- `docs/types`
+- `docs/phase_docs`
+- `docs/dev_only`
+- `scripts` (at root — run scripts)
+- `tests` (at root — test code)
+
+README rules:
+
+- `docs/README.md` must be the main index for documentation.
+- Any `README.md` inside a docs subfolder must be an index for that docs subfolder.
+- A `README.md` must only:
+  - briefly state purpose
+  - briefly state what is inside
+  - link or point to deeper docs if needed
+
+- A `README.md` must NOT:
+  - contain full detailed documentation for components, services, features, or systems
+  - become a catch-all dump
+  - become long
+
+Detailed docs rules:
+
+- Detailed docs must be placed in the correct docs subfolder.
+- Examples:
+  - `docs/ui/components.md`
+  - `docs/backend/services.md`
+  - `docs/architecture/state-management.md`
+
+- Do not create documentation files in code folders for this purpose.
+- Do not use `ui/README.md`, `backend/README.md`, `api/README.md`, or similar as documentation indexes unless explicitly requested.
+- Documentation indexes belong under `docs/`.
+
+Correct pattern example:
+
+- `docs/README.md` → main docs index
+- `docs/ui/README.md` → UI docs index
+- `docs/ui/components.md` → detailed UI components doc
+- `docs/backend/README.md` → backend docs index
+- `docs/backend/services.md` → detailed backend doc
+- `docs/architecture/README.md` → architecture docs index
+
+Wrong pattern examples:
+
+- putting detailed component docs inside `docs/README.md`
+- putting detailed service docs inside a folder `README.md`
+- creating `ui/README.md` or `backend/README.md` as the main documentation location
+- scattering docs outside `docs/` without explicit instruction
+
+When updating docs:
+
+- keep every doc concise and to the point
+- update the relevant docs index if needed
+- put substantial detail in a dedicated doc under the correct `docs/` subfolder
+- do not over-explain
+
+After implementation and validation, update or create documentation in `docs/` and other relevant documentation locations as needed.
+
+Update documentation when changes affect:
+- architecture
+- API behaviour
+- backend behaviour
+- engine or service logic
+- user-facing behaviour
+- interfaces or contracts
+- data models or schemas
+- workflows
+- setup steps
+- scripts or tooling
+- folder structure
+- testing approach
+- phased rollout or handoff details
+
+End goal:
+
+- `docs/` contains the documentation structure
+- `README.md` files are indexes only
+- detailed docs live in the correct docs subfolder
+- all docs stay concise and to the point

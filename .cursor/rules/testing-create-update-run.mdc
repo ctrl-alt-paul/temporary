@@ -1,0 +1,110 @@
+---
+description: "When adding or changing behaviour, create or update tests where applicable and run the relevant tests before considering the task complete."
+alwaysApply: true
+---
+
+# Testing Rule — Create, Update, Run
+
+When adding features, fixing bugs, refactoring behaviour, or changing existing logic, follow this testing workflow.
+
+## 1) Identify when tests are required
+
+Tests are required when the change affects behaviour that is logical, deterministic, or contract-sensitive.
+
+This includes:
+- core logic
+- business rules
+- engines
+- services
+- utilities
+- helpers
+- data transformation logic
+- validation logic
+- API handlers or route logic
+- storage behaviour
+- schema-driven behaviour
+- state logic
+- non-trivial component behaviour
+- reusable UI components with meaningful logic
+- bug fixes where a regression test is practical
+- any pure function or deterministic behaviour
+
+## 2) Create tests for new behaviour
+
+When introducing new logical behaviour, create tests that verify the intended outcome.
+
+Prefer:
+- colocated tests where that matches the project pattern
+- the project’s existing test framework and conventions
+- focused tests that cover behaviour, not unnecessary implementation details
+
+If the project already has a test location or naming convention, follow it.
+
+## 3) Update tests for changed behaviour
+
+When editing existing behaviour:
+- update existing tests where they no longer reflect the intended result
+- add new tests for newly introduced branches, edge cases, or regressions
+- do not leave outdated tests that validate behaviour that is no longer correct
+
+If fixing a bug, add a test for the bug when practical so the issue is less likely to return.
+
+## 4) Run relevant tests before considering the task complete
+
+Run the relevant tests for the scope of the change before considering the task complete.
+
+Prefer:
+- targeted test runs for the affected area when appropriate
+- broader test runs when the change has wider impact
+- full test suite runs when the task or project risk justifies it
+
+Do not mark the implementation complete if the relevant tests have not been run where testing is applicable.
+
+## 5) Fix failures before finalising
+
+If relevant tests fail:
+- investigate the cause
+- fix the implementation or the tests as appropriate
+- do not ignore failures that are caused by the current change
+- do not treat the task as complete while relevant failing tests remain unresolved
+
+## 6) Respect existing project tooling
+
+Use the project’s existing testing tools, libraries, structure, and conventions where they exist.
+
+Do not introduce a new testing framework or dependency unless:
+- the task clearly requires it
+- the project has no suitable testing setup
+- there is a justified need
+
+## 7) Do not force tests where they add little value
+
+Tests are usually not required for:
+- purely visual or styling-only changes with no logic impact
+- simple copy/text changes
+- config-only edits with no behavioural logic to validate
+- trivial pass-through wrappers with no meaningful logic
+- one-off layout changes with no functional effect
+
+Use judgment and avoid writing low-value tests just to satisfy process.
+
+## 8) Prefer meaningful coverage over bulk
+
+Focus on testing:
+- intended behaviour
+- edge cases that matter
+- regression-prone logic
+- user-critical flows
+- contract-sensitive outputs
+
+Do not create bloated or overly fragile tests that mainly mirror implementation details.
+
+## 9) Complete testing before documentation finalisation
+
+Where documentation updates are needed for the task, testing and validation should happen before final documentation is treated as complete.
+
+Documentation should reflect the actual validated behaviour.
+
+## 10) End goal
+
+The goal is to ensure meaningful behavioural changes are validated properly, regressions are reduced, and testing remains practical, relevant, and maintainable.

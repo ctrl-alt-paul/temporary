@@ -1,0 +1,218 @@
+import { useState, useEffect, useCallback } from 'react'
+import { PageContainer, PageHeader } from '@/components/layout'
+import { Card, CardContent, CardHeader, CardTitle, Button, Input } from '@/components/ui'
+import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff } from 'lucide-react'
+import { gateway } from '@/services/GatewayService'
+
+const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
+const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
+
+const STORAGE_KEYS = {
+  gatewayUrl: 'mission_control_gateway_url',
+  token: 'mission_control_token',
+}
+
+function getStoredSetting(key: string, defaultValue: string): string {
+  const stored = localStorage.getItem(key)
+  return stored || defaultValue
+}
+
+export default function SettingsPage() {
+  const [gatewayUrl, setGatewayUrl] = useState(() => 
+    getStoredSetting(STORAGE_KEYS.gatewayUrl, DEFAULT_GATEWAY_URL)
+  )
+  const [token, setToken] = useState(() => 
+    getStoredSetting(STORAGE_KEYS.token, DEFAULT_TOKEN)
+  )
+  const [connectionStatus, setConnectionStatus] = useState(gateway.status)
+  const [isReconnecting, setIsReconnecting] = useState(false)
+  const [saveMessage, setSaveMessage] = useState<string | null>(null)
+
+  // Subscribe to gateway status changes
+  useEffect(() => {
+    const unsubscribe = gateway.onStatusChange((status) => {
+      setConnectionStatus(status)
+    })
+    return () => unsubscribe()
+  }, [])
+
+  const handleSave = useCallback(async () => {
+    const url = gatewayUrl.trim()
+    const savedToken = token.trim()
+
+    // Persist to localStorage immediately so values are saved even if reconnect fails
+    localStorage.setItem(STORAGE_KEYS.gatewayUrl, url || DEFAULT_GATEWAY_URL)
+    localStorage.setItem(STORAGE_KEYS.token, savedToken || DEFAULT_TOKEN)
+
+    setSaveMessage('Settings saved!')
+    setTimeout(() => setSaveMessage(null), 2000)
+    setIsReconnecting(true)
+
+    gateway.disconnect()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    try {
+      await gateway.connect({
+        gatewayUrl: url || DEFAULT_GATEWAY_URL,
+        token: savedToken || DEFAULT_TOKEN,
+      })
+    } catch (err) {
+      console.error('[Settings] Reconnect failed:', err)
+    }
+    setIsReconnecting(false)
+  }, [gatewayUrl, token])
+
+  const handleReconnect = useCallback(async () => {
+    setIsReconnecting(true)
+    gateway.disconnect()
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    try {
+      await gateway.connect()
+    } catch (err) {
+      console.error('[Settings] Reconnect failed:', err)
+    }
+    setIsReconnecting(false)
+  }, [])
+
+  const handleTestConnection = useCallback(async () => {
+    setConnectionStatus('connecting')
+    try {
+      await gateway.connect()
+    } catch {
+      // Status will be updated via subscription
+    }
+  }, [])
+
+  const statusConfig = {
+    connected: { color: 'bg-accent-green', text: 'Connected' },
+    disconnected: { color: 'bg-accent-red', text: 'Disconnected' },
+    connecting: { color: 'bg-accent-yellow', text: 'Connecting...' },
+    error: { color: 'bg-accent-red', text: 'Error' },
+  }
+
+  const status = statusConfig[connectionStatus] || statusConfig.disconnected
+
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Settings"
+        description="Configure Mission Control"
+      />
+
+      <div className="space-y-6 max-w-2xl">
+        {/* Connection Status */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Server className="w-4 h-4" />
+              Connection Status
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex items-center justify-between p-4 bg-bg-tertiary rounded-lg">
+              <div className="flex items-center gap-3">
+                {connectionStatus === 'connected' ? (
+                  <Wifi className="w-5 h-5 text-accent-green" />
+                ) : connectionStatus === 'connecting' ? (
+                  <RefreshCw className="w-5 h-5 text-accent-yellow animate-spin" />
+                ) : (
+                  <WifiOff className="w-5 h-5 text-accent-red" />
+                )}
+                <div>
+                  <p className="text-sm font-medium text-text-primary">{status.text}</p>
+                  <p className="text-xs text-text-tertiary">{gatewayUrl}</p>
+                </div>
+              </div>
+              <Button 
+                variant="secondary" 
+                size="sm" 
+                onClick={handleReconnect}
+                disabled={isReconnecting}
+              >
+                <RefreshCw className={`w-4 h-4 ${isReconnecting ? 'animate-spin' : ''}`} />
+              </Button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div className="p-3 bg-bg-tertiary rounded-lg">
+                <p className="text-xs text-text-tertiary mb-1">Protocol</p>
+                <p className="text-sm text-text-primary">WebSocket (RPC)</p>
+              </div>
+              <div className="p-3 bg-bg-tertiary rounded-lg">
+                <p className="text-xs text-text-tertiary mb-1">Mode</p>
+                <p className="text-sm text-text-primary">Mission Control</p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Gateway Configuration */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Globe className="w-4 h-4" />
+              Gateway Configuration
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Input
+              label="Gateway URL"
+              value={gatewayUrl}
+              onChange={(e) => setGatewayUrl(e.target.value)}
+              placeholder="wss://... or ws://..."
+              title={typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'Use wss:// for remote gateways (ws:// is auto-upgraded when this page is HTTPS)' : undefined}
+            />
+            <Input
+              label="Token"
+              type="password"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder="Enter token"
+            />
+            <div className="flex gap-2 items-center">
+              <Button variant="primary" size="sm" onClick={handleSave}>
+                Save & Reconnect
+              </Button>
+              <Button variant="secondary" size="sm" onClick={handleTestConnection}>
+                Test Connection
+              </Button>
+              {saveMessage && (
+                <span className="text-sm text-accent-green">{saveMessage}</span>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* About */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <Settings className="w-4 h-4" />
+              About
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-3">
+              <div className="flex justify-between">
+                <span className="text-text-tertiary">Version</span>
+                <span className="text-text-primary">1.0.0</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-tertiary">Framework</span>
+                <span className="text-text-primary">React + Vite</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-tertiary">Theme</span>
+                <span className="text-text-primary">Linear-style Dark</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-text-tertiary">Data Storage</span>
+                <span className="text-text-primary">Local (localStorage)</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </PageContainer>
+  )
+}

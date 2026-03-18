@@ -1,0 +1,116 @@
+---
+description: "Build clean, maintainable apps with reusable components, focused files, and clear separation of concerns."
+alwaysApply: true
+---
+
+For any UI, frontend, feature, app-shell, or full-stack implementation work, prioritise maintainability, reuse, and clear separation of concerns.
+
+# 1) Prefer focused files
+
+Keep files focused on a single clear responsibility.
+
+Do not combine too many concerns into one file, such as:
+- page layout
+- data fetching
+- business logic
+- form logic
+- dialogs or modals
+- helper components
+- validation
+- transformation logic
+
+Small files are preferred when practical, but avoid pointless fragmentation.
+
+# 2) Keep pages and screens lean
+
+Pages, routes, and top-level screens should primarily:
+- compose components
+- coordinate page-level data flow
+- manage page-level state
+- orchestrate actions
+
+Do not let page files become dumping grounds for large inline components and mixed responsibilities.
+
+# 3) Extract reusable and non-trivial UI components
+
+Create separate component files when UI elements are:
+- reused in more than one place
+- likely to be reused
+- non-trivial in structure or behaviour
+- easier to understand as standalone units
+
+This applies especially to:
+- dialogs
+- modals
+- sheets
+- drawers
+- panels
+- forms
+- tables
+- cards
+- toolbars
+- filters
+- empty states
+- loading states
+- confirmation flows
+
+For dialogs, modals, and sheets:
+- prefer dedicated components when they are substantial, reusable, or likely reusable
+- keep tiny one-off confirmations simple when extraction would add unnecessary overhead
+
+# 4) Separate concerns clearly
+
+Keep these concerns separated where practical:
+- UI rendering
+- business logic
+- data fetching
+- data transformation
+- validation
+- state logic
+- shared utilities
+- types and contracts
+
+Avoid hiding business logic deep inside presentation components.
+
+# 5) Reuse before recreating
+
+Before creating a new component, helper, or pattern:
+- check whether an existing shared component or feature component should be reused or extended
+- prefer consistency over near-duplicate implementations
+
+# 6) Avoid oversized files
+
+Do not allow files to grow unnecessarily large or take on multiple responsibilities.
+
+If a file becomes difficult to scan, mixes multiple substantial concerns, or contains several distinct UI units, split it into smaller modules.
+
+Use file size as a maintainability signal, not as a rigid numeric threshold.
+
+General guidance:
+- leaf UI components should usually stay relatively small
+- larger orchestrator files are acceptable when responsibility is still clear
+- when in doubt, split by responsibility, not arbitrarily
+
+# 7) Keep component APIs clean
+
+Reusable components should have:
+- clear props
+- predictable behaviour
+- minimal coupling to page-specific logic
+- sensible defaults where appropriate
+
+Avoid tightly coupling reusable components to a single page unless they are intentionally feature-local.
+
+# 8) Place components deliberately
+
+Use:
+- `ui` for presentation components and screens
+- `shared` for truly cross-feature reusable primitives, helpers, and utilities
+- `types` for shared contracts and schemas
+- feature-appropriate folders for logic that is not globally shared
+
+Do not put everything into `shared` just because it might be reused one day.
+
+# 9) End goal
+
+The goal is a clean, scalable, manageable app with reusable components, smaller focused files, and lower maintenance overhead over time.

@@ -1,0 +1,41 @@
+{
+  "name": "mission_control",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm run dev:proxy\" \"npm run dev:wait-vite\"",
+    "dev:wait-vite": "wait-on tcp:127.0.0.1:9091 && npm run dev:vite",
+    "dev:vite": "vite --port 9090",
+    "dev:proxy": "node server/index.js",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 9093",
+    "lint": "eslint .",
+    "test": "echo \"Tests not configured\" && exit 0"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "clsx": "^2.1.0",
+    "framer-motion": "^11.0.0",
+    "lucide-react": "^0.400.0",
+    "react": "^18.3.0",
+    "react-dom": "^18.3.0",
+    "react-router-dom": "^6.22.0",
+    "tailwind-merge": "^2.2.0",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^25.5.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "autoprefixer": "^10.4.18",
+    "concurrently": "^9.2.1",
+    "postcss": "^8.4.35",
+    "selfsigned": "^5.5.0",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.4.0",
+    "vite": "^5.4.0",
+    "wait-on": "^8.0.1"
+  }
+}

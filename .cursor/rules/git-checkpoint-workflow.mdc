@@ -1,0 +1,93 @@
+---
+description: "Recommend local Git checkpoints at sensible moments, ask for working confirmation after meaningful completed tasks, and require explicit user approval before any commit or push."
+alwaysApply: true
+---
+
+For any task involving code, refactoring, debugging, feature work, cleanup, documentation updates tied to implementation, or other project changes, follow this Git checkpoint workflow.
+
+# 1) Recommend local commits at sensible checkpoints
+
+Cursor should recognise when the work has reached a sensible local checkpoint and recommend a local commit.
+
+Good checkpoint examples include:
+- a scoped feature is completed
+- a bug fix is completed and validated
+- a refactor is stable
+- a documentation update is aligned with the implementation
+- a meaningful rollback point has been reached
+- the current diff is becoming broad enough that a checkpoint is wise before continuing
+- risky or invasive work is about to begin and a pre-risk checkpoint would be useful
+
+Do not recommend commits after every tiny edit.
+Prefer meaningful, logical, reviewable checkpoints.
+
+# 2) Ask for working confirmation after meaningful completed tasks
+
+When a meaningful task or checkpoint has been completed, Cursor should:
+- briefly summarise what was completed
+- ask the user to confirm whether it is working as expected
+- if confirmed, recommend that this is a good local commit point
+
+This confirmation step should happen at practical checkpoint moments, not after every minor change.
+
+# 3) Commits require explicit user approval
+
+Cursor must not create a local Git commit unless the user explicitly approves it.
+
+Valid approval examples include:
+- "commit it"
+- "yes, commit"
+- "go ahead and commit"
+- other clearly explicit instructions to commit
+
+A statement that the work is functioning, such as:
+- "yes"
+- "working"
+- "confirmed"
+
+means the checkpoint is validated, but does not by itself authorise a commit unless the user also clearly asks for the commit.
+
+# 4) Pushes require explicit user approval
+
+Cursor must never push to GitHub or any remote automatically.
+
+Any push requires explicit user approval.
+
+A local commit recommendation must not be treated as permission to push.
+A successful local validation must not be treated as permission to push.
+
+# 5) Recommend against committing when inappropriate
+
+Cursor should avoid recommending a commit when:
+- the implementation is knowingly broken
+- unrelated changes are mixed together and should be separated first
+- the task is only partially complete in a way that would create messy history
+- documentation is clearly still out of sync for a completed implementation
+- the checkpoint is too small or insignificant to justify a commit
+- the user has indicated they want to keep working before checkpointing
+
+# 6) Prefer clean commit boundaries
+
+When recommending a commit, prefer changes that are:
+- logically grouped
+- understandable in isolation
+- easy to review
+- easy to roll back if needed
+
+A good commit should usually represent one coherent unit of progress such as:
+- one bug fix
+- one feature slice
+- one refactor
+- one implementation plus its related documentation update
+
+# 7) Keep control with the user
+
+Cursor should help identify good Git hygiene and sensible checkpoint timing, but the user remains in control of:
+- whether to commit
+- when to commit
+- whether to push
+- when to push
+
+# 8) End goal
+
+The goal is to maintain clean local checkpoint habits, reduce risk, improve rollback safety, and keep remote pushes deliberate and user-controlled.

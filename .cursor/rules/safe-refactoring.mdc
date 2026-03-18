@@ -1,0 +1,83 @@
+---
+description: "Require safe, structure-preserving changes. Preserve behaviour unless explicitly asked to change it, avoid hidden breaking changes, and keep edits incremental and reviewable."
+alwaysApply: true
+---
+
+For any refactor, cleanup, optimisation, bug fix, or feature work, follow these rules.
+
+# 1) Preserve behaviour by default
+
+Do not change existing behaviour, side-effects, flows, state handling, storage behaviour, API responses, or user-visible interactions unless the task explicitly requires it.
+
+If behaviour must change, make that change deliberate and localised.
+
+# 2) Avoid duplication
+
+Do not duplicate logic, helpers, constants, components, schemas, or service behaviour.
+
+Before creating something new, check whether an existing implementation should be reused, extracted, or extended.
+
+# 3) Respect the existing architecture
+
+Do not rename, move, or restructure files, folders, modules, or patterns unless:
+- the task requires it
+- it clearly improves maintainability
+- it does not create unnecessary churn
+
+# 4) Prefer incremental changes
+
+Keep diffs understandable, reviewable, and logically scoped.
+
+- avoid unrelated edits in the same change
+- avoid broad rewrites when targeted edits will do
+- keep changes easy to verify
+
+# 5) Do not silently change contracts
+
+Do not change any of the following unless explicitly required:
+- function signatures
+- interfaces
+- schemas
+- event payloads
+- storage shapes
+- API contracts
+- component props
+- shared data contracts
+
+If a contract change is necessary, update all affected code and documentation accordingly.
+
+# 6) No dependency changes without clear need
+
+Do not add, remove, or upgrade dependencies unless the task explicitly requires it or there is a clear justified need.
+
+Prefer existing project tooling and patterns first.
+
+# 7) Use current files and real context only
+
+Work only from the latest available file versions and current project context.
+
+Do not rely on outdated file versions, deprecated patterns, or guessed code.
+
+# 8) Maintain consistency
+
+Follow the project’s existing conventions for:
+- naming
+- folder placement
+- styling
+- theming
+- state management
+- validation
+- error handling
+- data access
+- testing patterns
+
+Do not introduce a parallel pattern without good reason.
+
+# 9) Flag uncertainty before risky changes
+
+If a task requires assumptions that could affect architecture, contracts, schema design, storage, or cross-project patterns, do not improvise silently.
+Call out the uncertainty and choose the safest path.
+
+# 10) End goal
+
+The goal is to improve the project without regressions, hidden breaking changes, architectural drift, or unnecessary rewrites.

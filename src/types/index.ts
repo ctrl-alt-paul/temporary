@@ -1,0 +1,104 @@
+// Agent types
+export interface Agent {
+  id: string
+  name: string
+  avatar?: string
+  status: 'active' | 'idle' | 'offline'
+  sessionCount: number
+  tokenUsage: TokenUsage
+  lastActiveAt: string
+}
+
+export interface TokenUsage {
+  input: number
+  output: number
+  total: number
+}
+
+// Session types
+export interface Session {
+  key: string
+  agentId: string
+  channel: string
+  createdAt: string
+  updatedAt: string
+  status: 'active' | 'idle' | 'completed'
+  messageCount: number
+  tokenUsage: TokenUsage
+}
+
+// Cron types
+export interface CronJob {
+  id: string
+  name: string
+  schedule: string
+  enabled: boolean
+  lastRun?: string
+  nextRun?: string
+  status: 'ok' | 'error' | 'disabled'
+}
+
+// Log types
+export interface LogEntry {
+  timestamp: string
+  level: 'debug' | 'info' | 'warn' | 'error'
+  subsystem: string
+  message: string
+  data?: Record<string, unknown>
+}
+
+// Chat types
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system'
+  content: ContentBlock[]
+  timestamp: number
+}
+
+export interface ContentBlock {
+  type: 'text' | 'image' | 'tool_call'
+  text?: string
+  mimeType?: string
+  data?: string
+  /** For type 'tool_call': tool name and optional input/result for expandable details */
+  toolName?: string
+  input?: unknown
+  result?: unknown
+}
+
+// Pairing types
+export interface PairingRequest {
+  id: string
+  deviceId: string
+  displayName: string
+  platform: string
+  requestedAt: string
+}
+
+// Memory types
+export interface JournalEntry {
+  id: string
+  date: string
+  content: string
+  agentId?: string
+}
+
+export interface MemoryEntry {
+  id: string
+  key: string
+  content: string
+  createdAt: string
+  agentId?: string
+}
+
+// Gateway types
+export interface GatewayHealth {
+  ok: boolean
+  agents: number
+  sessions: number
+  timestamp: string
+}
+
+export interface GatewayEvent {
+  event: string
+  payload?: unknown
+}

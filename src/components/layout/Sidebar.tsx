@@ -1,0 +1,101 @@
+import { NavLink } from 'react-router-dom'
+import { motion } from 'framer-motion'
+import {
+  LayoutDashboard,
+  Activity,
+  MessageSquare,
+  Layers,
+  BrainCircuit,
+  FolderKanban,
+  ChevronLeft,
+  ChevronRight,
+  Settings,
+} from 'lucide-react'
+import { cn } from '@/lib/utils'
+
+const navItems = [
+  { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/chat', icon: MessageSquare, label: 'Chat' },
+  { path: '/sessions', icon: Layers, label: 'Sessions' },
+  { path: '/memory', icon: BrainCircuit, label: 'Memory' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/settings', icon: Settings, label: 'Settings' },
+]
+
+interface SidebarProps {
+  collapsed?: boolean
+  onToggle?: () => void
+}
+
+export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
+  return (
+    <motion.aside
+      className="flex flex-col h-full bg-bg-secondary border-r border-border"
+      animate={{ width: collapsed ? 64 : 200 }}
+      transition={{ duration: 0.2 }}
+    >
+      {/* Logo */}
+      <div className="flex items-center h-14 px-4 border-b border-border">
+        <div className="flex items-center gap-3">
+          <div className="w-8 h-8 rounded-lg bg-accent-cyan flex items-center justify-center">
+            <span className="text-bg-primary font-bold text-sm">MC</span>
+          </div>
+          {!collapsed && (
+            <motion.span
+              className="font-semibold text-text-primary"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.1 }}
+            >
+              Mission Control
+            </motion.span>
+          )}
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <nav className="flex-1 py-4 px-2 space-y-1">
+        {navItems.map((item) => (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors',
+                'text-text-secondary hover:text-text-primary hover:bg-bg-tertiary',
+                isActive && 'bg-bg-tertiary text-accent-cyan'
+              )
+            }
+          >
+            <item.icon size={20} className="flex-shrink-0" />
+            {!collapsed && (
+              <motion.span
+                className="text-sm font-medium"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: 0.1 }}
+              >
+                {item.label}
+              </motion.span>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      {/* Footer */}
+      <div className="p-2 border-t border-border">
+        <button
+          onClick={onToggle}
+          className={cn(
+            'flex items-center gap-3 w-full px-3 py-2.5 rounded-lg',
+            'text-text-tertiary hover:text-text-secondary hover:bg-bg-tertiary transition-colors'
+          )}
+        >
+          {collapsed ? <ChevronRight size={20} /> : <ChevronLeft size={20} />}
+          {!collapsed && <span className="text-sm">Collapse</span>}
+        </button>
+      </div>
+    </motion.aside>
+  )
+}

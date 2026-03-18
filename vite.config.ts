@@ -1,0 +1,29 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import path from 'path'
+
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@': path.resolve(__dirname, './src'),
+    },
+  },
+  server: {
+    port: 9090,
+    host: true,
+    // Proxy gateway WebSocket to our backend (backend holds OpenClaw connection; no browser Origin issue)
+    proxy: {
+      '/gateway-ws': {
+        target: 'http://127.0.0.1:9091',
+        ws: true,
+        changeOrigin: true,
+        secure: false,
+      },
+    },
+  },
+  preview: {
+    port: 9093,
+    host: true,
+  },
+})

@@ -1,0 +1,141 @@
+---
+description: "Require all UI styling to use a central theme/token system for shared design values so styling stays consistent, reusable, and easy to change globally."
+alwaysApply: true
+---
+
+For any UI, frontend, design-system, or component styling work, use the project’s theme or token system for all shared design values.
+
+# 1) Use theme tokens for shared styling
+
+All shared styling values should come from the project’s central theme or token system rather than being hardcoded inside components.
+
+This includes:
+
+- colours
+  - text
+  - background
+  - surface
+  - border
+  - semantic states such as success, warning, error, and info
+- spacing
+  - padding
+  - margin
+  - gap
+  - section spacing
+- radius
+  - small
+  - medium
+  - large
+  - pill
+  - full
+- shadows
+- gradients
+- focus ring and outline styles
+- typography
+  - font families
+  - font sizes
+  - font weights
+  - line heights
+- sizing
+  - common control heights
+  - icon sizes
+  - container widths
+  - common button and input heights
+- z-index layers
+  - dropdown
+  - sticky header
+  - modal
+  - toast
+  - overlay
+- motion
+  - durations
+  - easing
+  - standard transitions
+
+# 2) Do not hardcode shared design values
+
+Do not hardcode shared visual values in components, stylesheets, or inline styles when those values should be controlled centrally.
+
+Avoid hardcoding:
+- hex, rgb, rgba, hsl, or hsla colours
+- ad hoc background, surface, text, or border colours
+- one-off shadow values
+- one-off gradient values
+- random focus ring values
+- repeated padding, margin, gap, or radius values that should be standard
+- repeated font sizes, weights, or line heights that should be standard
+- repeated control heights, widths, or z-index values that should be standard
+- repeated motion timings or easing values that should be standard
+
+# 3) Add tokens centrally before use
+
+If a needed shared design value does not already exist:
+- create a new descriptive token in the central theme or token system
+- define it in the correct shared location
+- add values for all supported themes or modes before using it
+- then reference that token from the component
+
+Do not solve a missing shared style value by hardcoding it locally.
+
+# 4) Use practical judgement
+
+Tokenise values that are:
+- visually consistent across the app
+- reused across many components
+- likely to change globally later
+- tied to branding, identity, or design-system consistency
+
+Literal values are still acceptable for:
+- one-off layout adjustments
+- highly component-specific geometry
+- unique animation choreography
+- temporary experiment-level positioning
+- component-specific structure where a token would add no real reuse or design-system value
+
+Do not over-tokenise every single width, transform, animation detail, layout rule, or flex/grid choice.
+
+# 5) Prefer semantic and reusable token names
+
+Use descriptive, reusable token names based on purpose rather than raw appearance.
+
+Prefer names like:
+- text-primary
+- surface-card
+- border-muted
+- space-md
+- radius-lg
+- shadow-sm
+- font-body
+- size-control-md
+- z-modal
+- motion-fast
+
+Avoid token names based only on raw values when a semantic name would be clearer.
+
+# 6) Keep components theme-safe
+
+Components should adapt correctly to the project’s supported themes, colour modes, and visual system.
+
+When adding or changing UI:
+- ensure text remains legible
+- ensure contrast remains appropriate
+- ensure surfaces and borders remain consistent
+- ensure states such as hover, active, disabled, focus, and error follow the theme system
+- ensure new components inherit theme behaviour correctly
+
+# 7) Reuse existing theme patterns first
+
+Before introducing new styling patterns:
+- check whether an existing token, utility, primitive, or themed component already solves the problem
+- prefer extending the existing design system over creating near-duplicate styling patterns
+
+# 8) Scope
+
+This rule applies to shared design-system and styling values.
+It does not require every implementation detail to be tokenised.
+
+The goal is centralised control without unnecessary bloat.
+
+# 9) End goal
+
+The goal is to keep styling centralised, globally changeable, consistent across the app, and easy to maintain without widespread component rewrites.
