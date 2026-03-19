@@ -29,3 +29,7 @@ Agents, sessions (list, resolve, patch for model), models list, cron, logs, chat
 ## Events (summary)
 
 `chat` (streaming/result), `agent`, `session`, `exec.approval.requested`. See [API](../api/README.md).
+
+## Shared formatting (Chat)
+
+Assistant message text uses the same tag-stripping and markdown pipeline as OpenClaw Control UI: `shared/text` (code-regions, reasoning-tags, assistant-visible-text) + `ui/markdown` (marked). Strips `<think>`, `<final>`, `<relevant_memories>` outside code; renders tables, lists, bold, inline code.

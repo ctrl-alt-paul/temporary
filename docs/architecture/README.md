@@ -45,6 +45,13 @@ src/
 ├── types/          # TypeScript interfaces
 ├── lib/            # utils (cn)
 ├── theme/          # Design tokens
+├── shared/         # Cross-feature shared code
+│   └── text/       # code-regions, reasoning-tags, assistant-visible-text (OpenClaw pipeline)
+├── infra/          # Infrastructure utilities
+│   └── format-time/ # format-duration, format-relative, format-datetime
+├── ui/             # UI-level format/markdown helpers
+│   ├── format.ts   # stripThinkingTags, formatTokens, formatCost, etc.
+│   └── markdown.ts # renderAssistantMarkdown (marked + stripThinkingTags)
 └── App.tsx
 ```
 

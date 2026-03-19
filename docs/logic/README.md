@@ -4,7 +4,7 @@ Application and business logic: rules, defaults, and key flows. Not UI.
 
 ## Contents
 
-- [Key flows](./flows.md) — Session keys, default agent/session, Save to Memory & New chat, message queue (Chat)
+- [Key flows](./flows.md) — Session keys, session label (display, edit), default agent/session, Save to Memory & New chat, message queue (Chat)
 
 ## Where logic lives
 

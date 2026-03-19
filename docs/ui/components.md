@@ -28,6 +28,7 @@ Reusable UI components. All live under `src/components/`. Feature-specific UI (e
 | Component | Description |
 |-----------|-------------|
 | `ErrorBoundary` | `src/components/ErrorBoundary.tsx` — catches render errors, shows fallback and reload |
+| `EditSessionLabelDialog` | `src/components/EditSessionLabelDialog.tsx` — modal to set or clear session label (sessions.patch); used on Chat |
 
 ## Patterns
 
