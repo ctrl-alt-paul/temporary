@@ -5,7 +5,7 @@ import { Card, CardContent, Badge, Button } from '@/components/ui'
 import {
   FolderKanban, Play, Square, RefreshCw, ChevronDown, ChevronRight,
   GitBranch, ExternalLink, Terminal, Loader2, AlertCircle, WifiOff,
-  GitPullRequest, Clock, FileWarning,
+  GitPullRequest, Clock, FileWarning, ArrowDownToLine,
 } from 'lucide-react'
 
 // ---- Types ----
@@ -27,6 +27,8 @@ interface GitStatus {
   lastCommitMessage: string | null
   lastCommitAge: string | null
   uncommitted: number
+  behindBy: number
+  aheadBy: number
   openPRs: PR[]
   error: string | null
 }
@@ -212,10 +214,27 @@ function ProjectCard({ project }: { project: Project }) {
           <div>
             <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Branch</p>
             {git?.branch ? (
-              <span className="inline-flex items-center gap-1.5 text-xs text-text-primary">
-                <GitBranch className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
-                <span className="font-mono">{git.branch}</span>
-              </span>
+              <div className="flex flex-col gap-1">
+                <span className="inline-flex items-center gap-1.5 text-xs text-text-primary">
+                  <GitBranch className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+                  <span className="font-mono">{git.branch}</span>
+                </span>
+                {(git.behindBy ?? 0) > 0 && (
+                  <span className="flex items-center gap-1 text-xs text-accent-yellow">
+                    <ArrowDownToLine className="w-3 h-3 shrink-0" />
+                    {git.behindBy} commit{git.behindBy !== 1 ? 's' : ''} behind main
+                  </span>
+                )}
+                {(git.aheadBy ?? 0) > 0 && (
+                  <span className="flex items-center gap-1 text-xs text-accent-cyan">
+                    <ArrowDownToLine className="w-3 h-3 shrink-0 rotate-180" />
+                    {git.aheadBy} commit{git.aheadBy !== 1 ? 's' : ''} ahead of main
+                  </span>
+                )}
+                {(git.behindBy ?? 0) === 0 && (git.aheadBy ?? 0) === 0 && (
+                  <span className="text-xs text-accent-green">Up to date with main</span>
+                )}
+              </div>
             ) : (
               <p className="text-xs text-text-tertiary">—</p>
             )}
