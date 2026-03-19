@@ -10,7 +10,9 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy } from 'lucide-react'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, MicOff, Volume2, VolumeX } from 'lucide-react'
+import { useVoiceInput } from '@/hooks/useVoiceInput'
+import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
 // Extract text from message content blocks for clipboard (markdown for assistant, plain for user)
 function getMessageCopyText(msg: ChatMessage): string {
@@ -716,6 +718,46 @@ export default function Chat() {
     setSearchParams(next, { replace: true })
   }
 
+  // ---- Voice input & TTS ----
+  const [ttsEnabled, setTtsEnabled] = useState(false)
+  const voice = useVoiceInput((finalText) => {
+    setMessage(finalText)
+  })
+  const tts = useVoiceTTS()
+
+  // When TTS is enabled and a new assistant message arrives (not streaming), speak it
+  const lastSpokenRef = useRef<string>('')
+  useEffect(() => {
+    if (!ttsEnabled || !tts.isSupported) return
+    const msgs = messages
+    if (!msgs.length) return
+    const last = msgs[msgs.length - 1]
+    if (last.role !== 'assistant') return
+    const text = getMessageCopyText(last)
+    if (!text || text === lastSpokenRef.current) return
+    lastSpokenRef.current = text
+    tts.speak(text)
+  }, [messages, ttsEnabled, tts])
+
+  const handleVoiceToggle = () => {
+    if (voice.isListening) {
+      voice.stop()
+    } else {
+      voice.reset()
+      voice.start()
+    }
+  }
+
+  const handleVoiceSend = () => {
+    const text = (message || voice.transcript).trim()
+    if (!text) return
+    setMessage(text)
+    voice.stop()
+    voice.reset()
+    // slight delay to let setMessage flush before send
+    setTimeout(() => handleSend(), 50)
+  }
+
   const handleSend = () => {
     if (!selectedSession) return
     const text = message.trim()
@@ -1300,18 +1342,54 @@ export default function Chat() {
               ))}
             </div>
           )}
+          {/* Voice interim transcript */}
+          {voice.isListening && voice.interimTranscript && (
+            <div className="px-3 py-1.5 rounded-md bg-accent-cyan/10 border border-accent-cyan/30 text-xs text-accent-cyan italic">
+              {voice.interimTranscript}…
+            </div>
+          )}
+          {voice.error && (
+            <div className="px-3 py-1 text-xs text-accent-red">{voice.error}</div>
+          )}
           <div className="flex gap-1.5 items-end">
             <textarea
               ref={messageInputRef}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)}
+              value={message || (voice.isListening ? voice.transcript : '')}
+              onChange={(e) => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message... (paste image to attach)'}
+              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message… or tap mic to speak'}
               disabled={!selectedSession}
               rows={1}
-              className="flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border border-border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
+              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
             />
+            {/* Mic button */}
+            {voice.isSupported && (
+              <Button
+                type="button"
+                variant={voice.isListening ? 'primary' : 'secondary'}
+                size="md"
+                onClick={handleVoiceToggle}
+                disabled={!selectedSession}
+                title={voice.isListening ? 'Stop listening' : 'Voice input'}
+                className={`min-h-[40px] min-w-[40px] p-0 touch-manipulation ${voice.isListening ? 'animate-pulse' : ''}`}
+              >
+                {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+              </Button>
+            )}
+            {/* TTS toggle */}
+            {tts.isSupported && (
+              <Button
+                type="button"
+                variant={ttsEnabled ? 'primary' : 'secondary'}
+                size="md"
+                onClick={() => { setTtsEnabled(v => !v); if (tts.isSpeaking) tts.stop() }}
+                title={ttsEnabled ? 'Mute voice responses' : 'Speak responses aloud'}
+                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
+              >
+                {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" /> }
+              </Button>
+            )}
             <Button
               type="button"
               variant="secondary"
@@ -1334,10 +1412,10 @@ export default function Chat() {
               </Button>
             )}
             <Button
-              onClick={handleSend}
-              disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
+              onClick={voice.isListening ? handleVoiceSend : handleSend}
+              disabled={!selectedSession || (!message.trim() && !voice.transcript && attachments.length === 0)}
               className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-              title={isStreaming ? 'Add to queue' : 'Send'}
+              title={voice.isListening ? 'Send voice' : isStreaming ? 'Add to queue' : 'Send'}
             >
               <Send className="w-4 h-4" />
             </Button>
