@@ -99,6 +99,34 @@ async function getServiceLogs(service, lines = 30) {
   }
 }
 
+// Get git status for a project by its location path
+async function getGitStatus(locationPath, repo) {
+  try {
+    const dir = locationPath.replace(/^~/, process.env.HOME || '')
+    const [branchRes, logRes, statusRes, prRes] = await Promise.all([
+      execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 }).catch(() => null),
+      execAsync('git log -1 --format="%h|||%s|||%ar" 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
+      execAsync('git status --short 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
+      repo
+        ? execAsync(`gh pr list --repo ${repo} --state open --json number,title,url --limit 5 2>/dev/null`, { cwd: dir, timeout: 5000 }).catch(() => null)
+        : Promise.resolve(null),
+    ])
+    const branch = branchRes?.stdout?.trim() || null
+    const logParts = logRes?.stdout?.trim().split('|||') || []
+    const lastCommitHash = logParts[0] || null
+    const lastCommitMessage = logParts[1] || null
+    const lastCommitAge = logParts[2] || null
+    const uncommitted = (statusRes?.stdout?.trim() || '').split('\n').filter(Boolean).length
+    let openPRs = []
+    if (prRes?.stdout) {
+      try { openPRs = JSON.parse(prRes.stdout.trim()) } catch {}
+    }
+    return { branch, lastCommitHash, lastCommitMessage, lastCommitAge, uncommitted, openPRs, error: null }
+  } catch (err) {
+    return { branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, openPRs: [], error: err.message }
+  }
+}
+
 // Collect JSON body for API requests
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -194,9 +222,12 @@ const server = http.createServer(async (req, res) => {
       if (apiPath === 'projects' && method === 'GET') {
         const results = await Promise.all(
           PROJECTS.map(async (p) => {
-            const { output } = await systemctlUser('status', p.service)
+            const [{ output }, git] = await Promise.all([
+              systemctlUser('status', p.service),
+              getGitStatus(p.location, p.repo),
+            ])
             const state = parseServiceState(output)
-            return { ...p, state }
+            return { ...p, state, git }
           })
         )
         return sendCors(res, 200, { projects: results })

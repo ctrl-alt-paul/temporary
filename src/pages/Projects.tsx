@@ -1,18 +1,34 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardHeader, CardContent, CardTitle, Badge, Button } from '@/components/ui'
+import { Card, CardContent, Badge, Button } from '@/components/ui'
 import {
   FolderKanban, Play, Square, RefreshCw, ChevronDown, ChevronRight,
-  GitBranch, ExternalLink, Terminal, Loader2, AlertCircle, WifiOff
+  GitBranch, ExternalLink, Terminal, Loader2, AlertCircle, WifiOff,
+  GitPullRequest, Clock, FileWarning,
 } from 'lucide-react'
-import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 
 // ---- Types ----
 
 interface Port {
   label: string
   port: number
+}
+
+interface PR {
+  number: number
+  title: string
+  url: string
+}
+
+interface GitStatus {
+  branch: string | null
+  lastCommitHash: string | null
+  lastCommitMessage: string | null
+  lastCommitAge: string | null
+  uncommitted: number
+  openPRs: PR[]
+  error: string | null
 }
 
 interface Project {
@@ -25,6 +41,7 @@ interface Project {
   location: string
   repo: string | null
   state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'unknown'
+  git?: GitStatus
 }
 
 // ---- API ----
@@ -54,29 +71,31 @@ async function serviceAction(id: string, action: 'start' | 'stop' | 'restart'): 
   return res.json()
 }
 
-// ---- State badge ----
-
-function StateBadge({ state }: { state: Project['state'] }) {
-  const map: Record<Project['state'], { variant: 'success' | 'error' | 'warning' | 'default'; label: string }> = {
-    running:       { variant: 'success', label: 'Running' },
-    stopped:       { variant: 'default', label: 'Stopped' },
-    failed:        { variant: 'error',   label: 'Failed' },
-    'not-installed': { variant: 'warning', label: 'Not installed' },
-    unknown:       { variant: 'warning', label: 'Unknown' },
-  }
-  const { variant, label } = map[state] ?? map.unknown
-  return <Badge variant={variant}>{label}</Badge>
-}
+// ---- Helpers ----
 
 function StateIndicator({ state }: { state: Project['state'] }) {
-  const colours: Record<Project['state'], string> = {
-    running:         'bg-accent-green animate-pulse',
-    stopped:         'bg-text-tertiary',
-    failed:          'bg-accent-red',
-    'not-installed': 'bg-accent-yellow',
-    unknown:         'bg-accent-yellow',
+  const map: Record<Project['state'], { colour: string; label: string; pulse: boolean }> = {
+    running:         { colour: 'bg-accent-green',  label: 'Running',       pulse: true },
+    stopped:         { colour: 'bg-text-tertiary',  label: 'Stopped',       pulse: false },
+    failed:          { colour: 'bg-accent-red',     label: 'Failed',        pulse: false },
+    'not-installed': { colour: 'bg-accent-yellow',  label: 'Not installed', pulse: false },
+    unknown:         { colour: 'bg-accent-yellow',  label: 'Unknown',       pulse: false },
   }
-  return <span className={`inline-block w-2 h-2 rounded-full ${colours[state] ?? colours.unknown}`} />
+  const { colour, label, pulse } = map[state] ?? map.unknown
+  return (
+    <span className="flex items-center gap-2">
+      <span className={`inline-block w-2.5 h-2.5 rounded-full ${colour} ${pulse ? 'animate-pulse' : ''}`} />
+      <span className="text-sm font-medium text-text-primary">{label}</span>
+    </span>
+  )
+}
+
+function StateBadge({ state }: { state: Project['state'] }) {
+  const map: Record<Project['state'], 'success' | 'error' | 'warning' | 'default'> = {
+    running: 'success', stopped: 'default', failed: 'error',
+    'not-installed': 'warning', unknown: 'warning',
+  }
+  return <Badge variant={map[state] ?? 'default'}>{state === 'not-installed' ? 'Not installed' : state.charAt(0).toUpperCase() + state.slice(1)}</Badge>
 }
 
 // ---- Logs panel ----
@@ -89,11 +108,11 @@ function LogsPanel({ projectId }: { projectId: string }) {
   })
 
   return (
-    <div className="mt-4 border-t border-border pt-4">
+    <div className="border-t border-border pt-4">
       <div className="flex items-center justify-between mb-2">
-        <span className="flex items-center gap-2 text-xs font-medium text-text-secondary">
+        <span className="flex items-center gap-2 text-xs font-medium text-text-secondary uppercase tracking-wide">
           <Terminal className="w-3.5 h-3.5" />
-          Recent logs
+          Service logs
         </span>
         <Button variant="ghost" size="sm" onClick={() => refetch()}>
           <RefreshCw className="w-3 h-3" />
@@ -101,14 +120,14 @@ function LogsPanel({ projectId }: { projectId: string }) {
       </div>
       {isLoading ? (
         <div className="flex items-center gap-2 text-xs text-text-tertiary py-2">
-          <Loader2 className="w-3 h-3 animate-spin" /> Loading logs...
+          <Loader2 className="w-3 h-3 animate-spin" /> Loading...
         </div>
       ) : error ? (
         <div className="flex items-center gap-2 text-xs text-accent-red">
           <AlertCircle className="w-3 h-3" /> Failed to load logs
         </div>
       ) : (
-        <pre className="text-xs font-mono text-text-secondary bg-bg-tertiary rounded-lg p-3 max-h-48 overflow-auto whitespace-pre-wrap break-words">
+        <pre className="text-xs font-mono text-text-secondary bg-bg-tertiary rounded-lg p-3 max-h-52 overflow-auto whitespace-pre-wrap break-words leading-relaxed">
           {data?.logs || 'No logs available'}
         </pre>
       )}
@@ -136,28 +155,133 @@ function ProjectCard({ project }: { project: Project }) {
   const isRunning = project.state === 'running'
   const isNotInstalled = project.state === 'not-installed'
   const isPending = mutation.isPending
+  const git = project.git
 
   return (
     <Card className="flex flex-col">
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
+      <CardContent className="pt-5 pb-4 flex flex-col gap-5">
+
+        {/* Header row */}
+        <div className="flex items-start justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 bg-bg-tertiary rounded-lg shrink-0">
+            <div className="p-2.5 bg-bg-tertiary rounded-xl shrink-0">
               <FolderKanban className="w-5 h-5 text-text-secondary" />
             </div>
             <div className="min-w-0">
-              <CardTitle className="flex items-center gap-2">
-                <StateIndicator state={project.state} />
-                <span className="truncate">{project.name}</span>
-              </CardTitle>
-              <p className="text-xs text-text-tertiary mt-0.5 truncate">{project.description}</p>
+              <h3 className="text-base font-semibold text-text-primary truncate">{project.name}</h3>
+              <p className="text-xs text-text-tertiary mt-0.5">{project.description}</p>
             </div>
           </div>
           <StateBadge state={project.state} />
         </div>
-      </CardHeader>
 
-      <CardContent className="flex flex-col gap-4 flex-1">
+        {/* Two-column info grid */}
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm border border-border rounded-lg p-4 bg-bg-tertiary/40">
+
+          {/* Service status */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Service</p>
+            <StateIndicator state={project.state} />
+            <p className="text-xs text-text-tertiary mt-1 font-mono">{project.service}</p>
+          </div>
+
+          {/* Ports */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Ports</p>
+            {project.ports.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {project.ports.map(p => (
+                  <a
+                    key={p.port}
+                    href={`http://localhost:${p.port}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 text-xs text-accent-cyan hover:underline"
+                  >
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                    {p.label} — port {p.port}
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-text-tertiary">—</p>
+            )}
+          </div>
+
+          {/* Branch */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Branch</p>
+            {git?.branch ? (
+              <span className="inline-flex items-center gap-1.5 text-xs text-text-primary">
+                <GitBranch className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+                <span className="font-mono">{git.branch}</span>
+              </span>
+            ) : (
+              <p className="text-xs text-text-tertiary">—</p>
+            )}
+          </div>
+
+          {/* Last commit */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Last commit</p>
+            {git?.lastCommitHash ? (
+              <div className="flex flex-col gap-0.5">
+                <span className="text-xs font-mono text-accent-cyan">{git.lastCommitHash}</span>
+                {git.lastCommitMessage && (
+                  <span className="text-xs text-text-secondary truncate" title={git.lastCommitMessage}>
+                    {git.lastCommitMessage}
+                  </span>
+                )}
+                {git.lastCommitAge && (
+                  <span className="flex items-center gap-1 text-xs text-text-tertiary">
+                    <Clock className="w-3 h-3" />{git.lastCommitAge}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <p className="text-xs text-text-tertiary">—</p>
+            )}
+          </div>
+
+          {/* Uncommitted changes */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Uncommitted</p>
+            {(git?.uncommitted ?? 0) > 0 ? (
+              <span className="flex items-center gap-1.5 text-xs text-accent-yellow">
+                <FileWarning className="w-3.5 h-3.5 shrink-0" />
+                {git!.uncommitted} file{git!.uncommitted !== 1 ? 's' : ''} changed
+              </span>
+            ) : (
+              <span className="text-xs text-accent-green">Clean</span>
+            )}
+          </div>
+
+          {/* Open PRs */}
+          <div>
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Open PRs</p>
+            {git?.openPRs && git.openPRs.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {git.openPRs.map(pr => (
+                  <a
+                    key={pr.number}
+                    href={pr.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex items-center gap-1.5 text-xs text-accent-cyan hover:underline truncate"
+                    title={pr.title}
+                  >
+                    <GitPullRequest className="w-3 h-3 shrink-0" />
+                    #{pr.number} {pr.title}
+                  </a>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-text-tertiary">None</span>
+            )}
+          </div>
+
+        </div>
+
         {/* Tech stack */}
         <div className="flex flex-wrap gap-1.5">
           {project.tech.map(t => (
@@ -165,75 +289,37 @@ function ProjectCard({ project }: { project: Project }) {
               {t}
             </span>
           ))}
-        </div>
-
-        {/* Ports */}
-        {project.ports.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {project.ports.map(p => (
-              <a
-                key={p.port}
-                href={`http://localhost:${p.port}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center gap-1 text-xs text-accent-cyan hover:underline"
-              >
-                <ExternalLink className="w-3 h-3" />
-                {p.label} :{p.port}
-              </a>
-            ))}
-          </div>
-        )}
-
-        {/* Repo */}
-        {project.repo && (
-          <div className="flex items-center gap-1.5 text-xs text-text-tertiary">
-            <GitBranch className="w-3.5 h-3.5 shrink-0" />
+          {project.repo && (
             <a
               href={`https://github.com/${project.repo}`}
               target="_blank"
               rel="noreferrer"
-              className="hover:text-text-primary hover:underline truncate"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-bg-tertiary text-accent-cyan border border-border hover:underline"
             >
-              {project.repo}
+              <ExternalLink className="w-3 h-3" />
+              GitHub
             </a>
-          </div>
-        )}
+          )}
+        </div>
 
         {/* Service controls */}
-        <div className="flex items-center gap-2 mt-auto pt-2 border-t border-border">
+        <div className="flex items-center gap-2 pt-1 border-t border-border">
           {isNotInstalled ? (
-            <span className="text-xs text-text-tertiary">Service not installed</span>
+            <span className="text-xs text-text-tertiary">Service not installed — run setup first</span>
           ) : (
             <>
-              {!isRunning && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => mutation.mutate({ action: 'start' })}
-                  disabled={isPending}
-                >
+              {!isRunning ? (
+                <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'start' })} disabled={isPending}>
                   {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
                   Start
                 </Button>
-              )}
-              {isRunning && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => mutation.mutate({ action: 'stop' })}
-                  disabled={isPending}
-                >
+              ) : (
+                <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'stop' })} disabled={isPending}>
                   {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Square className="w-3.5 h-3.5" />}
                   Stop
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => mutation.mutate({ action: 'restart' })}
-                disabled={isPending}
-              >
+              <Button variant="ghost" size="sm" onClick={() => mutation.mutate({ action: 'restart' })} disabled={isPending}>
                 {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 Restart
               </Button>
@@ -243,10 +329,10 @@ function ProjectCard({ project }: { project: Project }) {
           <button
             type="button"
             onClick={() => setLogsOpen(v => !v)}
-            className="ml-auto flex items-center gap-1 text-xs text-text-tertiary hover:text-text-primary"
+            className="ml-auto flex items-center gap-1.5 text-xs text-text-tertiary hover:text-text-primary transition-colors"
           >
             {logsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            Logs
+            {logsOpen ? 'Hide logs' : 'Show logs'}
           </button>
         </div>
 
@@ -259,6 +345,7 @@ function ProjectCard({ project }: { project: Project }) {
 
         {/* Logs panel */}
         {logsOpen && <LogsPanel projectId={project.id} />}
+
       </CardContent>
     </Card>
   )
@@ -267,7 +354,6 @@ function ProjectCard({ project }: { project: Project }) {
 // ---- Page ----
 
 export default function Projects() {
-  const { isConnected } = useGatewayStatus()
   const queryClient = useQueryClient()
 
   const { data, isLoading, error } = useQuery({
@@ -311,15 +397,15 @@ export default function Projects() {
           </CardContent>
         </Card>
       ) : isLoading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex flex-col gap-4">
           {[0, 1].map(i => (
             <Card key={i} className="animate-pulse">
-              <CardContent className="py-10" />
+              <CardContent className="py-20" />
             </Card>
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex flex-col gap-4">
           {projects.map(project => (
             <ProjectCard key={project.id} project={project} />
           ))}
