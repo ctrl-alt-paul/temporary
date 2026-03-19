@@ -10,7 +10,42 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown } from 'lucide-react'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy } from 'lucide-react'
+
+// Extract text from message content blocks for clipboard (markdown for assistant, plain for user)
+function getMessageCopyText(msg: ChatMessage): string {
+  if (!Array.isArray(msg.content)) return String(msg.content ?? '')
+  return (msg.content as ContentBlock[])
+    .filter((b) => b.type === 'text' && b.text)
+    .map((b) => b.text ?? '')
+    .join('\n\n')
+}
+
+// Small copy-to-clipboard button; shows Check briefly after copy
+function CopyMessageButton({ text, className = '' }: { text: string; className?: string }) {
+  const [copied, setCopied] = useState(false)
+  const handleCopy = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!text.trim()) return
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  if (!text.trim()) return null
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      aria-label={copied ? 'Copied' : 'Copy to clipboard'}
+      title={copied ? 'Copied' : 'Copy to clipboard'}
+      className={`p-1 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-secondary/80 transition-colors focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 ${className}`}
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-accent-green" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  )
+}
 
 // Render a chat message's content blocks, concatenating text for assistant messages
 // so markdown and tables can be parsed across the whole message.
@@ -196,6 +231,23 @@ function ImageBlock({
   )
 }
 
+// Format tool call block for clipboard (tool name + input + result)
+function formatToolCallForCopy(block: ContentBlock): string {
+  const name = block.toolName ?? 'tool'
+  const formatJson = (v: unknown) => {
+    if (v === undefined || v === null) return '—'
+    try {
+      return typeof v === 'string' ? v : JSON.stringify(v, null, 2)
+    } catch {
+      return String(v)
+    }
+  }
+  const parts: string[] = [`[Tool: ${name}]`]
+  if (block.input !== undefined) parts.push(`Input:\n${formatJson(block.input)}`)
+  if (block.result !== undefined) parts.push(`Result:\n${formatJson(block.result)}`)
+  return parts.join('\n\n')
+}
+
 // Expandable tool call row: show tool name, expand on click to show input/result
 function ToolCallBlock({ block, index: _index }: { block: ContentBlock; index: number }) {
   const [expanded, setExpanded] = useState(false)
@@ -235,7 +287,10 @@ function ToolCallBlock({ block, index: _index }: { block: ContentBlock; index: n
         )}
       </button>
       {expanded && hasDetails && (
-        <div className="px-3 py-2 border-t border-border space-y-2 text-xs font-mono text-text-secondary bg-bg-primary/50">
+        <div className="relative px-3 py-2 border-t border-border space-y-2 text-xs font-mono text-text-secondary bg-bg-primary/50">
+          <div className="absolute top-2 right-2">
+            <CopyMessageButton text={formatToolCallForCopy(block)} />
+          </div>
           {block.input !== undefined && (
             <div>
               <p className="text-text-tertiary mb-0.5">Input</p>
@@ -1114,12 +1169,15 @@ export default function Chat() {
                 </div>
                 <div className={`flex-1 min-w-0 max-w-[85%] ${msg.role === 'user' ? 'text-right' : ''}`}>
                   <div
-                    className={`inline-block text-left px-4 py-2 rounded-lg ${
+                    className={`relative inline-block text-left px-4 py-2 rounded-lg ${
                       msg.role === 'user'
                         ? 'bg-accent-cyan text-bg-primary'
                         : 'bg-bg-tertiary text-text-primary'
                     }`}
                   >
+                    <div className="absolute top-1 right-1">
+                      <CopyMessageButton text={getMessageCopyText(msg)} />
+                    </div>
                     {Array.isArray(msg.content) ? renderMessageBlocks(msg, setExpandedImageUrl) : (
                       <p className="text-sm">{String(msg.content ?? '')}</p>
                     )}
@@ -1602,12 +1660,15 @@ export default function Chat() {
                     </div>
                     <div className={`flex-1 min-w-0 max-w-[70%] ${msg.role === 'user' ? 'text-right' : ''}`}>
                       <div
-                        className={`inline-block text-left px-4 py-2 rounded-lg ${
+                        className={`relative inline-block text-left px-4 py-2 rounded-lg ${
                           msg.role === 'user'
                             ? 'bg-accent-cyan text-bg-primary'
                             : 'bg-bg-tertiary text-text-primary'
                         }`}
                       >
+                        <div className="absolute top-1 right-1">
+                          <CopyMessageButton text={getMessageCopyText(msg)} />
+                        </div>
                         {Array.isArray(msg.content)
                           ? renderMessageBlocks(msg, setExpandedImageUrl)
                           : (
