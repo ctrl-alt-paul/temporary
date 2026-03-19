@@ -145,6 +145,18 @@ const PROMPT_ID_SAVE_TO_MEMORY_AND_NEW = 'save_to_memory_and_new'
 const MEMORY_SAVED_MARKER = 'memory saved'
 
 /** Whether to send immediately or enqueue; used so send-vs-enqueue logic can be unit-tested. */
+
+// UUID generation with fallback for non-secure contexts (plain HTTP on LAN)
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16)
+  })
+}
+
 export function getSendMode(isStreaming: boolean, isPending: boolean): 'send' | 'enqueue' {
   return !isStreaming && !isPending ? 'send' : 'enqueue'
 }
@@ -724,7 +736,7 @@ export default function Chat() {
       // Queue for sending when current run finishes
       setMessageQueue((q) => [
         ...q,
-        { id: crypto.randomUUID(), message: text || '(attachment)', attachments: attachments.length ? [...attachments] : undefined },
+        { id: generateId(), message: text || '(attachment)', attachments: attachments.length ? [...attachments] : undefined },
       ])
       setMessage('')
       setAttachments([])
@@ -872,7 +884,7 @@ export default function Chat() {
       if (!data) return
       setAttachments((prev) => {
         if (prev.length >= MAX_ATTACHMENTS) return prev
-        return [...prev, { id: crypto.randomUUID(), mimeType: mime || 'image/png', data, name: name ?? file.name }]
+        return [...prev, { id: generateId(), mimeType: mime || 'image/png', data, name: name ?? file.name }]
       })
     }
     reader.readAsDataURL(file)
@@ -977,7 +989,7 @@ export default function Chat() {
               onChange={(e) => {
                 const v = e.target.value
                 if (v === '') {
-                  const newKey = selectedAgent ? `agent:${selectedAgent}:${crypto.randomUUID()}` : ''
+                  const newKey = selectedAgent ? `agent:${selectedAgent}:${generateId()}` : ''
                   setSelectedSession(newKey)
                   updateUrl(selectedAgent, newKey)
                 } else {
