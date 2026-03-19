@@ -194,12 +194,12 @@ wss.on('connection', (clientWs, req) => {
             if (clientWs.readyState === WebSocket.OPEN) {
               // 1004, 1005, 1006 are reserved and cannot be sent in a close frame; use 1011 for abnormal closure
               const safeCode = (typeof code === 'number' && ![1004, 1005, 1006].includes(code)) ? code : 1011
-              clientWs.close(safeCode, reason)
+              const safeReason = reason ? Buffer.from(reason.toString()).slice(0, 123) : ""; clientWs.close(safeCode, safeReason)
             }
           })
           ocWs.on('error', (err) => {
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close(1011, err.message)
+              const safeMsg = err.message ? err.message.slice(0, 123) : "error"; clientWs.close(1011, safeMsg)
             }
           })
           return
@@ -219,7 +219,7 @@ wss.on('connection', (clientWs, req) => {
   })
 })
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[Mission Control proxy] WebSocket proxy on ws://127.0.0.1:${PORT}/gateway-ws`)
-  console.log(`[Mission Control proxy] HTTP API on http://127.0.0.1:${PORT}/api/ (prompts, app-state, health)`)
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[Mission Control proxy] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)
+  console.log(`[Mission Control proxy] HTTP API on http://0.0.0.0:${PORT}/api/ (prompts, app-state, health)`)
 })

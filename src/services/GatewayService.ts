@@ -5,6 +5,18 @@ import { getAppState, putAppState } from './AppStateService'
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
 
+// UUID generation with fallback for non-secure contexts (plain HTTP on LAN)
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16)
+  })
+}
+
+
 /** Resolve gateway URL and token from server app-state; fallback to defaults if API fails. */
 async function getGatewayConfig(): Promise<{ gatewayUrl: string; token: string }> {
   try {
@@ -35,22 +47,35 @@ function ensureWebSocketUrl(url: string): string {
   }
 }
 
-/** True if gateway is local (direct connect). Remote gateways go via proxy to avoid browser Origin requirement. */
+/** True if gateway is local (direct connect — no proxy needed).
+ * Only returns true when ALL of:
+ *   1. The browser is on localhost/127.0.0.1 (remote browsers must use proxy)
+ *   2. The stored gateway URL uses ws:// or wss:// scheme (http:// URLs must use proxy)
+ *   3. The gateway hostname is localhost or 127.0.0.1
+ */
 function isGatewayLocal(url: string): boolean {
+  if (typeof window !== 'undefined') {
+    const h = window.location.hostname
+    if (h !== 'localhost' && h !== '127.0.0.1') return false // browser is remote → always use proxy
+  }
+  // Only ws:// or wss:// URLs can be direct — http:// URLs must go via proxy
+  if (!url.startsWith('ws://') && !url.startsWith('wss://')) return false
   try {
-    const u = new URL(url.startsWith('ws') ? url : 'ws://' + url)
+    const u = new URL(url)
     return u.hostname === 'localhost' || u.hostname === '127.0.0.1'
   } catch {
     return false
   }
 }
 
-/** WebSocket URL for the local proxy (backend holds OpenClaw connection; no HTTPS required). */
+/** WebSocket URL for the local proxy (backend holds OpenClaw connection; no HTTPS required).
+ * In dev, use window.location.hostname so remote browsers (e.g. 192.168.1.110) hit the
+ * proxy on the correct host instead of hardcoded localhost.
+ */
 function getProxyWsUrl(): string {
   if (typeof window === 'undefined') return 'ws://localhost:9091/gateway-ws'
-  // In dev, connect directly to proxy (9091); Vite's WS proxy does not reliably forward to it
-  if (import.meta.env.DEV) return 'ws://localhost:9091/gateway-ws'
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  if (import.meta.env.DEV) return `${protocol}//${window.location.hostname}:9091/gateway-ws`
   return `${protocol}//${window.location.host}/gateway-ws`
 }
 
@@ -328,7 +353,7 @@ class GatewayClient {
       throw new Error('Gateway not connected')
     }
 
-    const id = crypto.randomUUID()
+    const id = generateId()
     const message = { type: 'req', id, method, params }
 
     return new Promise((resolve, reject) => {

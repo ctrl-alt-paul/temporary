@@ -191,13 +191,25 @@ function normalizeMessage(raw: Record<string, unknown>): ChatMessage | null {
   }
 }
 
+
+// UUID generation with fallback for non-secure contexts (plain HTTP on LAN)
+function generateId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = Math.random() * 16 | 0
+    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16)
+  })
+}
+
 export async function sendMessage(
   sessionKey: string,
   message: string,
   attachments?: unknown[]
 ): Promise<{ runId: string; error?: { message: string; code?: string } }> {
   try {
-    const idempotencyKey = crypto.randomUUID()
+    const idempotencyKey = generateId()
     const result = await gateway.request<{ runId: string }>('chat.send', {
       sessionKey,
       message,
