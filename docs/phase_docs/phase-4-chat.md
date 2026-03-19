@@ -23,6 +23,8 @@ Build chat interface with agent selection and session management.
 - **Message queue:** When the agent is replying, Send enqueues; queued messages send in order when each run finishes. Queue list above input: edit (inline) or remove. See [Key flows](../logic/flows.md#message-queue-chat).
 - **Response streaming:** Real-time token display
 - **History:** Paginated message history
+- **Assistant message stats row:** Under each assistant message: agent name, time (AM/PM), input/output tokens, ctx %, model; ctx in red when ≥100%. Data from chat.history (usage, model) and session contextTokens.
+- **Markdown rendering:** Assistant text uses `marked` (GFM, tables, code blocks). Internal tags (`<think>`, `<final>`, `<relevant_memories>`) stripped via `shared/text` + `ui/markdown`. See [OpenClaw](../openclaw/communication.md).
 
 ## Components
 

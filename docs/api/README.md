@@ -36,7 +36,7 @@ Token sent in connect payload:
 
 | Method | Description |
 |--------|-------------|
-| `agents.list` | List all agents (each has optional `model` for default) |
+| `agents.list` | List all agents (each: id, name?, model?, identity?: { name, emoji, theme, avatar }) |
 | `sessions.list` | List active sessions. Params (optional): `includeGlobal`, `includeUnknown`, `limit`. Each session has `key`, `label`, `displayName`, `model`, token fields. |
 | `sessions.resolve` | Get session details |
 | `sessions.patch` | Patch session: `{ key, model? }` or `{ key, label? }` (set/clear session model or human-readable label) |
@@ -45,7 +45,7 @@ Token sent in connect payload:
 | `cron.status` | Cron status |
 | `logs.tail` | Fetch log entries |
 | `chat.send` | Send chat message |
-| `chat.history` | Get chat history |
+| `chat.history` | Get chat history (assistant messages may include usage, model) |
 | `chat.abort` | Abort running chat |
 | `device.pair.list` | List pairing requests |
 
