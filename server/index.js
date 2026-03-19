@@ -6,8 +6,12 @@
 import http from 'node:http'
 import { WebSocketServer } from 'ws'
 import WebSocket from 'ws'
+import { exec as execChild } from 'node:child_process'
+import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
 import * as data from './dataLayer.js'
+
+const execAsync = promisify(execChild)
 
 const PORT = 9091
 const SCOPE_LIST = ['operator.admin', 'operator.approvals', 'operator.pairing', 'operator.read']
@@ -28,6 +32,103 @@ function sendConnect(ws, token, nonce) {
   const id = `mc-connect-${Date.now()}`
   ws.connectId = id
   ws.send(JSON.stringify({ type: 'req', id, method: 'connect', params }))
+}
+
+
+// Projects registry — defines all known projects and their systemd service names
+const PROJECTS = [
+  {
+    id: 'mission-control',
+    name: 'Mission Control',
+    description: 'Lightweight dashboard for managing OpenClaw',
+    tech: ['React', 'Vite', 'TypeScript', 'Tailwind'],
+    service: 'mission-control-dev',
+    ports: [{ label: 'UI', port: 9090 }, { label: 'Proxy', port: 9091 }],
+    location: '~/.openclaw/workspace/projects/mission-control',
+    repo: 'ctrl-alt-paul/Mission-Control',
+  },
+  {
+    id: 'bankaroo',
+    name: 'Bankaroo',
+    description: 'CDR-first bill and cashflow manager',
+    tech: ['TBD'],
+    service: 'bankaroo-dev',
+    ports: [],
+    location: '~/.openclaw/workspace/projects/bankaroo',
+    repo: null,
+  },
+]
+
+// Run a systemctl --user command safely; returns { ok, output, error }
+async function systemctlUser(action, service) {
+  const allowed = ['start', 'stop', 'restart', 'status']
+  if (!allowed.includes(action)) return { ok: false, error: 'Invalid action' }
+  try {
+    const { stdout, stderr } = await execAsync(
+      `systemctl --user ${action} ${service} --no-pager`,
+      { timeout: 8000 }
+    )
+    return { ok: true, output: stdout || stderr }
+  } catch (err) {
+    // systemctl status exits non-zero when stopped — still useful output
+    if (action === 'status') return { ok: true, output: err.stdout || err.stderr || err.message }
+    return { ok: false, error: err.message }
+  }
+}
+
+// Get service running state from systemctl status output
+function parseServiceState(output) {
+  if (!output) return 'unknown'
+  if (/Active: active \(running\)/.test(output)) return 'running'
+  if (/Active: inactive/.test(output)) return 'stopped'
+  if (/Active: failed/.test(output)) return 'failed'
+  if (/could not be found/.test(output) || /not.*found/.test(output)) return 'not-installed'
+  return 'unknown'
+}
+
+// Get last N lines of journald logs for a service
+async function getServiceLogs(service, lines = 30) {
+  try {
+    const { stdout } = await execAsync(
+      `journalctl --user -u ${service} -n ${lines} --no-pager --output=short-iso`,
+      { timeout: 5000 }
+    )
+    return stdout.trim()
+  } catch (err) {
+    return err.stdout?.trim() || err.message || 'No logs available'
+  }
+}
+
+// Get git status for a project by its location path
+async function getGitStatus(locationPath, repo) {
+  try {
+    const dir = locationPath.replace(/^~/, process.env.HOME || '')
+    const [branchRes, logRes, statusRes, behindRes, prRes] = await Promise.all([
+      execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 }).catch(() => null),
+      execAsync('git log -1 --format="%h|||%s|||%ar" 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
+      execAsync('git status --short 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
+      execAsync('git fetch --quiet 2>/dev/null; echo "$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)|||$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"', { cwd: dir, timeout: 6000 }).catch(() => null),
+      repo
+        ? execAsync(`gh pr list --repo ${repo} --state open --json number,title,url --limit 5 2>/dev/null`, { cwd: dir, timeout: 5000 }).catch(() => null)
+        : Promise.resolve(null),
+    ])
+    const branch = branchRes?.stdout?.trim() || null
+    const logParts = logRes?.stdout?.trim().split('|||') || []
+    const lastCommitHash = logParts[0] || null
+    const lastCommitMessage = logParts[1] || null
+    const lastCommitAge = logParts[2] || null
+    const uncommitted = (statusRes?.stdout?.trim() || '').split('\n').filter(Boolean).length
+    const behindParts = (behindRes?.stdout?.trim() || '0|||0').split('|||')
+    const behindBy = parseInt(behindParts[0] || '0', 10) || 0
+    const aheadBy = parseInt(behindParts[1] || '0', 10) || 0
+    let openPRs = []
+    if (prRes?.stdout) {
+      try { openPRs = JSON.parse(prRes.stdout.trim()) } catch {}
+    }
+    return { branch, lastCommitHash, lastCommitMessage, lastCommitAge, uncommitted, behindBy, aheadBy, openPRs, error: null }
+  } catch (err) {
+    return { branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, openPRs: [], error: err.message }
+  }
 }
 
 // Collect JSON body for API requests
@@ -121,7 +222,44 @@ const server = http.createServer(async (req, res) => {
         const state = data.putAppState(body)
         return sendCors(res, 200, state)
       }
-      sendCors(res, 404, { error: 'Not found' })
+      // Projects — list all with systemd status
+      if (apiPath === 'projects' && method === 'GET') {
+        const results = await Promise.all(
+          PROJECTS.map(async (p) => {
+            const [{ output }, git] = await Promise.all([
+              systemctlUser('status', p.service),
+              getGitStatus(p.location, p.repo),
+            ])
+            const state = parseServiceState(output)
+            return { ...p, state, git }
+          })
+        )
+        return sendCors(res, 200, { projects: results })
+      }
+      // Projects — service action (start/stop/restart)
+      if (pathParts[0] === 'projects' && pathParts.length === 3 && pathParts[2] === 'action' && method === 'POST') {
+        const projectId = decodeURIComponent(pathParts[1])
+        const project = PROJECTS.find(p => p.id === projectId)
+        if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        const body = await readBody(req)
+        const action = body.action
+        if (!['start', 'stop', 'restart'].includes(action)) return sendCors(res, 400, { error: 'Invalid action' })
+        const result = await systemctlUser(action, project.service)
+        if (!result.ok) return sendCors(res, 500, { error: result.error })
+        // Return updated state after action
+        const { output: statusOutput } = await systemctlUser('status', project.service)
+        const state = parseServiceState(statusOutput)
+        return sendCors(res, 200, { ok: true, state })
+      }
+      // Projects — logs
+      if (pathParts[0] === 'projects' && pathParts.length === 3 && pathParts[2] === 'logs' && method === 'GET') {
+        const projectId = decodeURIComponent(pathParts[1])
+        const project = PROJECTS.find(p => p.id === projectId)
+        if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        const logs = await getServiceLogs(project.service)
+        return sendCors(res, 200, { logs })
+      }
+            sendCors(res, 404, { error: 'Not found' })
     } catch (err) {
       console.error('[Mission Control API]', err)
       sendCors(res, 500, { error: err.message || 'Internal error' })
