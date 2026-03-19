@@ -192,7 +192,9 @@ wss.on('connection', (clientWs, req) => {
           })
           ocWs.on('close', (code, reason) => {
             if (clientWs.readyState === WebSocket.OPEN) {
-              clientWs.close(code, reason)
+              // 1004, 1005, 1006 are reserved and cannot be sent in a close frame; use 1011 for abnormal closure
+              const safeCode = (typeof code === 'number' && ![1004, 1005, 1006].includes(code)) ? code : 1011
+              clientWs.close(safeCode, reason)
             }
           })
           ocWs.on('error', (err) => {
