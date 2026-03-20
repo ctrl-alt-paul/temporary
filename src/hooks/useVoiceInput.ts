@@ -173,13 +173,7 @@ export function useVoiceInput(
     }
 
     recognition.onend = () => {
-      // DEBUG: briefly show raw transcript so we can see what Chrome sent
-      if (latestTranscript.current) {
-        setInterimTranscript('[raw: ' + latestTranscript.current + ']')
-        setTimeout(() => setInterimTranscript(''), 2000)
-      } else {
-        setInterimTranscript('')
-      }
+      setInterimTranscript('')
       clearIdleTimer()
 
       // Prepend buffered partial command from previous session (e.g. "new" waiting for "line")
@@ -190,22 +184,8 @@ export function useVoiceInput(
       commandBufferRef.current = ''
 
       if (rawText) {
-        const words = rawText.trim().split(/\s+/)
-        const lastWord = words[words.length - 1].toLowerCase()
-        const mightContinue = COMMAND_PREFIXES.includes(lastWord)
-
-        if (mightContinue) {
-          // Hold the last word — it may start a command in the next session
-          commandBufferRef.current = words[words.length - 1]
-          const withoutLast = words.slice(0, -1).join(' ')
-          if (withoutLast) {
-            const processed = applyVoiceCommands(withoutLast)
-            if (processed) onAppendTextRef.current?.(processed)
-          }
-        } else {
-          const processed = applyVoiceCommands(rawText)
-          if (processed) onAppendTextRef.current?.(processed)
-        }
+        // DEBUG: append raw transcript so Paul can see exactly what Chrome sends
+        onAppendTextRef.current?.('[raw:' + rawText + '] ')
       }
 
       // Auto-restart unless user explicitly stopped or muted for TTS
