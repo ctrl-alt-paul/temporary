@@ -1385,6 +1385,31 @@ export default function Chat() {
                 {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
               </Button>
             )}
+            {/* New line / new paragraph buttons — visible while mic is active */}
+            {voice.isListening && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setMessage(prev => prev + '\n')}
+                  title="New line"
+                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
+                >
+                  ↵
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setMessage(prev => prev + '\n\n')}
+                  title="New paragraph"
+                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
+                >
+                  ¶
+                </Button>
+              </>
+            )}
             {/* TTS toggle */}
             {tts.isSupported && (
               <Button
