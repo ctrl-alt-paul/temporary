@@ -11,7 +11,7 @@ import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage
 import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, MicOff, Volume2, VolumeX } from 'lucide-react'
-import { useVoiceInput } from '@/hooks/useVoiceInput'
+import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
 // Extract text from message content blocks for clipboard (markdown for assistant, plain for user)
@@ -722,10 +722,14 @@ export default function Chat() {
   const [ttsEnabled, setTtsEnabled] = useState(false)
   const handleAppendText = useCallback((text: string) => {
     setMessage(prev => {
-      if (!prev) return text
-      // Smart join — if text starts with punctuation/newline, no space needed
-      const needsSpace = prev.length > 0 && !/^[\n.,!?]/.test(text) && !prev.endsWith('\n')
-      return needsSpace ? prev + ' ' + text : prev + text
+      // Smart join
+      const joined = !prev
+        ? text
+        : (prev.endsWith('\n') || /^[\n.,!?]/.test(text))
+          ? prev + text
+          : prev + ' ' + text
+      // Apply voice commands to full accumulated message — catches commands said across session boundaries
+      return applyVoiceCommands(joined)
     })
   }, [])
   const voice = useVoiceInput(handleAppendText)
