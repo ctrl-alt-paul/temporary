@@ -67,10 +67,7 @@ function isAndroid(): boolean {
 }
 
 // Voice formatting commands — applied to the FULL message after each append
-// so commands work even when said as separate utterances between pauses
 export const VOICE_COMMANDS: Array<{ pattern: RegExp; replacement: string }> = [
-  { pattern: /new\s*line/gi,          replacement: '\n' },
-  { pattern: /new\s*paragraph/gi,     replacement: '\n\n' },
   { pattern: /bullet\s*point/gi,      replacement: '\n• ' },
   { pattern: /full\s*stop/gi,         replacement: '.' },
   { pattern: /\bperiod\b/gi,          replacement: '.' },
