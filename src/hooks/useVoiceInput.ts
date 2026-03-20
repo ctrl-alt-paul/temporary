@@ -173,7 +173,13 @@ export function useVoiceInput(
     }
 
     recognition.onend = () => {
-      setInterimTranscript('')
+      // DEBUG: briefly show raw transcript so we can see what Chrome sent
+      if (latestTranscript.current) {
+        setInterimTranscript('[raw: ' + latestTranscript.current + ']')
+        setTimeout(() => setInterimTranscript(''), 2000)
+      } else {
+        setInterimTranscript('')
+      }
       clearIdleTimer()
 
       // Prepend buffered partial command from previous session (e.g. "new" waiting for "line")
