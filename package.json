@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently \"npm run dev:proxy\" \"npm run dev:wait-vite\"",
     "dev:wait-vite": "wait-on tcp:127.0.0.1:9091 && npm run dev:vite",
-    "dev:vite": "vite --port 9090",
+    "dev:vite": "vite --port 9090 --host 127.0.0.1",
     "dev:proxy": "node server/index.js",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 9093",

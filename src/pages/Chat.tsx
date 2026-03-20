@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
@@ -720,9 +720,11 @@ export default function Chat() {
 
   // ---- Voice input & TTS ----
   const [ttsEnabled, setTtsEnabled] = useState(false)
-  const voice = useVoiceInput((finalText) => {
-    setMessage(finalText)
-  })
+  const handleFinalChunk = useCallback((chunk: string) => {
+    // Replace message — transcript is always the full utterance, not a partial chunk
+    setMessage(chunk)
+  }, [])
+  const voice = useVoiceInput(handleFinalChunk)
   const tts = useVoiceTTS()
 
   // When TTS is enabled and a new assistant message arrives (not streaming), speak it
@@ -743,18 +745,16 @@ export default function Chat() {
     if (voice.isListening) {
       voice.stop()
     } else {
-      voice.reset()
+      setMessage('')
       voice.start()
     }
   }
 
   const handleVoiceSend = () => {
-    const text = (message || voice.transcript).trim()
+    const text = message.trim()
     if (!text) return
-    setMessage(text)
     voice.stop()
-    voice.reset()
-    // slight delay to let setMessage flush before send
+    // slight delay to let stop flush before send
     setTimeout(() => handleSend(), 50)
   }
 
@@ -1354,7 +1354,7 @@ export default function Chat() {
           <div className="flex gap-1.5 items-end">
             <textarea
               ref={messageInputRef}
-              value={message || (voice.isListening ? voice.transcript : '')}
+              value={message}
               onChange={(e) => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
@@ -1413,7 +1413,7 @@ export default function Chat() {
             )}
             <Button
               onClick={voice.isListening ? handleVoiceSend : handleSend}
-              disabled={!selectedSession || (!message.trim() && !voice.transcript && attachments.length === 0)}
+              disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
               className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
               title={voice.isListening ? 'Send voice' : isStreaming ? 'Add to queue' : 'Send'}
             >

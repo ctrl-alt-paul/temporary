@@ -69,13 +69,13 @@ function isGatewayLocal(url: string): boolean {
 }
 
 /** WebSocket URL for the local proxy (backend holds OpenClaw connection; no HTTPS required).
- * In dev, use window.location.hostname so remote browsers (e.g. 192.168.1.110) hit the
- * proxy on the correct host instead of hardcoded localhost.
+ * Use window.location.host (includes port) so all access points work:
+ * localhost:9090, LAN 192.168.1.110:9090, and Tailscale HTTPS on port 9090.
  */
 function getProxyWsUrl(): string {
   if (typeof window === 'undefined') return 'ws://localhost:9091/gateway-ws'
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  if (import.meta.env.DEV) return `${protocol}//${window.location.hostname}:9091/gateway-ws`
+  if (import.meta.env.DEV) return `${protocol}//${window.location.host}/gateway-ws`
   return `${protocol}//${window.location.host}/gateway-ws`
 }
 

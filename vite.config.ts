@@ -11,7 +11,10 @@ export default defineConfig({
   },
   server: {
     port: 9090,
-    host: true,
+    // Bind to localhost only — nginx handles LAN and Tailscale HTTPS
+    host: '127.0.0.1',
+    // Allow all hosts — requests arrive via nginx with original Host header
+    allowedHosts: true,
     // Proxy gateway WebSocket to our backend (backend holds OpenClaw connection; no browser Origin issue)
     proxy: {
       '/gateway-ws': {

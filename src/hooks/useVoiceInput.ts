@@ -48,20 +48,23 @@ declare global {
 export type VoiceInputState = {
   isListening: boolean
   isSupported: boolean
-  transcript: string
   interimTranscript: string
   error: string | null
   start: () => void
   stop: () => void
-  reset: () => void
 }
 
-export function useVoiceInput(onFinalTranscript?: (text: string) => void): VoiceInputState {
+export function useVoiceInput(onFinalChunk?: (chunk: string) => void): VoiceInputState {
   const [isListening, setIsListening] = useState(false)
-  const [transcript, setTranscript] = useState('')
   const [interimTranscript, setInterimTranscript] = useState('')
   const [error, setError] = useState<string | null>(null)
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
+
+  // Stable ref — callback changes never cause recognition to restart
+  const onFinalChunkRef = useRef(onFinalChunk)
+  useEffect(() => {
+    onFinalChunkRef.current = onFinalChunk
+  }, [onFinalChunk])
 
   const SpeechRecognitionAPI =
     typeof window !== 'undefined'
@@ -74,55 +77,43 @@ export function useVoiceInput(onFinalTranscript?: (text: string) => void): Voice
     recognitionRef.current?.stop()
   }, [])
 
-  const reset = useCallback(() => {
-    setTranscript('')
-    setInterimTranscript('')
-    setError(null)
-  }, [])
-
   const start = useCallback(() => {
     if (!SpeechRecognitionAPI) {
       setError('Speech recognition is not supported in this browser. Try Chrome or Edge.')
       return
     }
+
+    // Abort any existing session cleanly before starting a new one
+    if (recognitionRef.current) {
+      recognitionRef.current.abort()
+      recognitionRef.current = null
+    }
+
     setError(null)
-    setTranscript('')
     setInterimTranscript('')
 
     const recognition = new SpeechRecognitionAPI()
-    recognition.continuous = true
-    recognition.interimResults = true
+    recognition.continuous = false
+    recognition.interimResults = false  // mobile Chrome marks every interim as isFinal — disable entirely
     recognition.lang = 'en-AU'
 
     recognition.onstart = () => setIsListening(true)
 
+    // Store latest transcript in a ref — never call callback mid-recognition.
+    // Mobile Chrome fires onresult multiple times with isFinal=true for every word.
+    // We only deliver the result in onend, which fires exactly once.
+    const latestTranscriptRef = { current: '' }
+
     recognition.onresult = (event) => {
-      let interim = ''
-      let final = ''
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i]
-        const text = result[0].transcript
-        if (result.isFinal) {
-          final += text
-        } else {
-          interim += text
-        }
-      }
-      if (final) {
-        setTranscript(prev => {
-          const updated = (prev + ' ' + final).trim()
-          onFinalTranscript?.(updated)
-          return updated
-        })
-        setInterimTranscript('')
-      } else {
-        setInterimTranscript(interim)
-      }
+      // Always take the last result — on mobile it's cumulative (full phrase so far)
+      const lastResult = event.results[event.results.length - 1]
+      latestTranscriptRef.current = lastResult[0].transcript.trim()
+      setInterimTranscript(latestTranscriptRef.current)
     }
 
     recognition.onerror = (event) => {
-      if (event.error === 'no-speech') return // ignore — user just paused
-      if (event.error === 'aborted') return    // ignore — we called stop()
+      if (event.error === 'no-speech') return
+      if (event.error === 'aborted') return
       setError(`Voice error: ${event.error}`)
       setIsListening(false)
     }
@@ -130,11 +121,15 @@ export function useVoiceInput(onFinalTranscript?: (text: string) => void): Voice
     recognition.onend = () => {
       setIsListening(false)
       setInterimTranscript('')
+      // Deliver result exactly once — after recognition fully ends
+      if (latestTranscriptRef.current) {
+        onFinalChunkRef.current?.(latestTranscriptRef.current)
+      }
     }
 
     recognitionRef.current = recognition
     recognition.start()
-  }, [SpeechRecognitionAPI, onFinalTranscript])
+  }, [SpeechRecognitionAPI])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -146,11 +141,9 @@ export function useVoiceInput(onFinalTranscript?: (text: string) => void): Voice
   return {
     isListening,
     isSupported,
-    transcript,
     interimTranscript,
     error,
     start,
     stop,
-    reset,
   }
 }
