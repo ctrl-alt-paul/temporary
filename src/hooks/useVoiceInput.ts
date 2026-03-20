@@ -64,14 +64,15 @@ export type VoiceInputState = {
 
 // Voice formatting commands → replacement text
 const VOICE_COMMANDS: Array<{ pattern: RegExp; replacement: string }> = [
-  { pattern: /\bnew line\b/gi,       replacement: '\n' },
-  { pattern: /\bnew paragraph\b/gi,  replacement: '\n\n' },
-  { pattern: /\bbullet point\b/gi,   replacement: '\n• ' },
-  { pattern: /\bfull stop\b/gi,      replacement: '.' },
-  { pattern: /\bperiod\b/gi,         replacement: '.' },
-  { pattern: /\bcomma\b/gi,          replacement: ',' },
-  { pattern: /\bquestion mark\b/gi,  replacement: '?' },
-  { pattern: /\bexclamation mark\b/gi, replacement: '!' },
+  // Mobile Chrome may merge words (newline) or split them (new line) — handle both
+  { pattern: /new\s*line/gi,         replacement: '\n' },
+  { pattern: /new\s*paragraph/gi,    replacement: '\n\n' },
+  { pattern: /bullet\s*point/gi,     replacement: '\n• ' },
+  { pattern: /full\s*stop/gi,        replacement: '.' },
+  { pattern: /\bperiod\b/gi,       replacement: '.' },
+  { pattern: /\bcomma\b/gi,        replacement: ',' },
+  { pattern: /question\s*mark/gi,    replacement: '?' },
+  { pattern: /exclamation\s*mark/gi, replacement: '!' },
 ]
 
 function applyVoiceCommands(text: string): string {
