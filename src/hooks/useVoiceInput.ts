@@ -75,6 +75,10 @@ const VOICE_COMMANDS: Array<{ pattern: RegExp; replacement: string }> = [
   { pattern: /exclamation\s*mark/gi, replacement: '!' },
 ]
 
+// Words that could be the start of a multi-word command
+// If a session ends with one of these, buffer it and prepend to next session
+const COMMAND_PREFIXES = ['new', 'bullet', 'full', 'question', 'exclamation']
+
 function applyVoiceCommands(text: string): string {
   let result = text
   for (const { pattern, replacement } of VOICE_COMMANDS) {
@@ -100,6 +104,7 @@ export function useVoiceInput(
   const mutedForTTSRef   = useRef(false)   // true when paused for TTS
   const idleTimerRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
   const restartTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const commandBufferRef = useRef('')       // holds trailing word(s) that may start a voice command
 
   // Stable callback ref
   const onAppendTextRef = useRef(onAppendText)
@@ -171,11 +176,29 @@ export function useVoiceInput(
       setInterimTranscript('')
       clearIdleTimer()
 
-      // Deliver transcript — apply voice formatting commands
-      if (latestTranscript.current) {
-        const processed = applyVoiceCommands(latestTranscript.current)
-        if (processed) {
-          onAppendTextRef.current?.(processed)
+      // Prepend buffered partial command from previous session (e.g. "new" waiting for "line")
+      const rawText = commandBufferRef.current
+        ? (commandBufferRef.current + ' ' + latestTranscript.current).trim()
+        : latestTranscript.current
+
+      commandBufferRef.current = ''
+
+      if (rawText) {
+        const words = rawText.trim().split(/\s+/)
+        const lastWord = words[words.length - 1].toLowerCase()
+        const mightContinue = COMMAND_PREFIXES.includes(lastWord)
+
+        if (mightContinue) {
+          // Hold the last word — it may start a command in the next session
+          commandBufferRef.current = words[words.length - 1]
+          const withoutLast = words.slice(0, -1).join(' ')
+          if (withoutLast) {
+            const processed = applyVoiceCommands(withoutLast)
+            if (processed) onAppendTextRef.current?.(processed)
+          }
+        } else {
+          const processed = applyVoiceCommands(rawText)
+          if (processed) onAppendTextRef.current?.(processed)
         }
       }
 
@@ -185,6 +208,11 @@ export function useVoiceInput(
           startSession()
         }, RESTART_DELAY_MS)
       } else {
+        // Flush any remaining buffer on explicit stop
+        if (commandBufferRef.current) {
+          onAppendTextRef.current?.(commandBufferRef.current)
+          commandBufferRef.current = ''
+        }
         setIsListening(false)
       }
     }
@@ -205,6 +233,7 @@ export function useVoiceInput(
     }
     userStoppedRef.current = false
     mutedForTTSRef.current = false
+    commandBufferRef.current = ''
     setError(null)
     startSession()
   }, [SpeechRecognitionAPI, startSession])
