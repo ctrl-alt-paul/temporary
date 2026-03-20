@@ -720,14 +720,19 @@ export default function Chat() {
 
   // ---- Voice input & TTS ----
   const [ttsEnabled, setTtsEnabled] = useState(false)
-  const handleFinalChunk = useCallback((chunk: string) => {
-    // Replace message — transcript is always the full utterance, not a partial chunk
-    setMessage(chunk)
+  const handleAppendText = useCallback((text: string) => {
+    setMessage(prev => {
+      if (!prev) return text
+      // Smart join — if text starts with punctuation/newline, no space needed
+      const needsSpace = prev.length > 0 && !/^[\n.,!?]/.test(text) && !prev.endsWith('\n')
+      return needsSpace ? prev + ' ' + text : prev + text
+    })
   }, [])
-  const voice = useVoiceInput(handleFinalChunk)
+  const voice = useVoiceInput(handleAppendText)
   const tts = useVoiceTTS()
 
   // When TTS is enabled and a new assistant message arrives (not streaming), speak it
+  // Pause mic during TTS to prevent feedback loop, resume after
   const lastSpokenRef = useRef<string>('')
   useEffect(() => {
     if (!ttsEnabled || !tts.isSupported) return
@@ -738,14 +743,14 @@ export default function Chat() {
     const text = getMessageCopyText(last)
     if (!text || text === lastSpokenRef.current) return
     lastSpokenRef.current = text
-    tts.speak(text)
-  }, [messages, ttsEnabled, tts])
+    voice.pauseForTTS()
+    tts.speak(text, () => voice.resumeAfterTTS())
+  }, [messages, ttsEnabled, tts, voice])
 
   const handleVoiceToggle = () => {
     if (voice.isListening) {
       voice.stop()
     } else {
-      setMessage('')
       voice.start()
     }
   }
@@ -754,7 +759,6 @@ export default function Chat() {
     const text = message.trim()
     if (!text) return
     voice.stop()
-    // slight delay to let stop flush before send
     setTimeout(() => handleSend(), 50)
   }
 

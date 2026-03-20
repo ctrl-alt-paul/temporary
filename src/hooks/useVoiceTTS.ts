@@ -10,7 +10,7 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 export type VoiceTTSState = {
   isSpeaking: boolean
   isSupported: boolean
-  speak: (text: string) => void
+  speak: (text: string, onDone?: () => void) => void
   stop: () => void
 }
 
@@ -42,12 +42,12 @@ export function useVoiceTTS(): VoiceTTSState {
     setIsSpeaking(false)
   }, [isSupported])
 
-  const speak = useCallback((text: string) => {
+  const speak = useCallback((text: string, onDone?: () => void) => {
     if (!isSupported || !text.trim()) return
     window.speechSynthesis.cancel()
 
     const cleaned = stripMarkdown(text)
-    if (!cleaned) return
+    if (!cleaned) { onDone?.(); return }
 
     const utterance = new SpeechSynthesisUtterance(cleaned)
     utterance.lang = 'en-AU'
@@ -62,8 +62,8 @@ export function useVoiceTTS(): VoiceTTSState {
     if (preferred) utterance.voice = preferred
 
     utterance.onstart = () => setIsSpeaking(true)
-    utterance.onend = () => setIsSpeaking(false)
-    utterance.onerror = () => setIsSpeaking(false)
+    utterance.onend = () => { setIsSpeaking(false); onDone?.() }
+    utterance.onerror = () => { setIsSpeaking(false); onDone?.() }
 
     utteranceRef.current = utterance
     window.speechSynthesis.speak(utterance)
