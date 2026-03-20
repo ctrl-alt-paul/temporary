@@ -90,6 +90,8 @@ function applyVoiceCommands(text: string): string {
 
 const IDLE_TIMEOUT_MS = 60_000   // auto-stop after 60s of silence
 const RESTART_DELAY_MS = 150     // brief gap between sessions (avoids mobile start() errors)
+const NEWLINE_PAUSE_MS = 1800    // pause > this = new line (deliberate break)
+const PARA_PAUSE_MS = 3500       // pause > this = new paragraph (long pause)
 
 export function useVoiceInput(
   onAppendText?: (text: string) => void
@@ -105,6 +107,7 @@ export function useVoiceInput(
   const idleTimerRef     = useRef<ReturnType<typeof setTimeout> | null>(null)
   const restartTimerRef  = useRef<ReturnType<typeof setTimeout> | null>(null)
   const commandBufferRef = useRef('')       // holds trailing word(s) that may start a voice command
+  const sessionEndTimeRef = useRef<number>(0)  // timestamp of last session end — used to detect pause length
 
   // Stable callback ref
   const onAppendTextRef = useRef(onAppendText)
@@ -183,10 +186,35 @@ export function useVoiceInput(
 
       commandBufferRef.current = ''
 
+      // Calculate pause since last session ended (0 for first session)
+      const pauseMs = sessionEndTimeRef.current ? Date.now() - sessionEndTimeRef.current : 0
+
       if (rawText) {
-        // DEBUG: append raw transcript so Paul can see exactly what Chrome sends
-        onAppendTextRef.current?.('[raw:' + rawText + '] ')
+        const words = rawText.trim().split(/\s+/)
+        const lastWord = words[words.length - 1].toLowerCase()
+        const mightContinue = COMMAND_PREFIXES.includes(lastWord)
+
+        // Insert separator based on how long the pause was
+        if (pauseMs > PARA_PAUSE_MS) {
+          onAppendTextRef.current?.('\n\n')
+        } else if (pauseMs > NEWLINE_PAUSE_MS) {
+          onAppendTextRef.current?.('\n')
+        }
+
+        if (mightContinue) {
+          commandBufferRef.current = words[words.length - 1]
+          const withoutLast = words.slice(0, -1).join(' ')
+          if (withoutLast) {
+            const processed = applyVoiceCommands(withoutLast)
+            if (processed) onAppendTextRef.current?.(processed)
+          }
+        } else {
+          const processed = applyVoiceCommands(rawText)
+          if (processed) onAppendTextRef.current?.(processed)
+        }
       }
+
+      sessionEndTimeRef.current = Date.now()
 
       // Auto-restart unless user explicitly stopped or muted for TTS
       if (!userStoppedRef.current && !mutedForTTSRef.current) {
@@ -220,6 +248,7 @@ export function useVoiceInput(
     userStoppedRef.current = false
     mutedForTTSRef.current = false
     commandBufferRef.current = ''
+    sessionEndTimeRef.current = 0
     setError(null)
     startSession()
   }, [SpeechRecognitionAPI, startSession])
