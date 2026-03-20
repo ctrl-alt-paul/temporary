@@ -80,7 +80,8 @@ function applyVoiceCommands(text: string): string {
   for (const { pattern, replacement } of VOICE_COMMANDS) {
     result = result.replace(pattern, replacement)
   }
-  return result.trim()
+  // Only trim surrounding whitespace — preserve internal newlines from voice commands
+  return result.replace(/^[^\S\n]+|[^\S\n]+$/g, '')
 }
 
 const IDLE_TIMEOUT_MS = 60_000   // auto-stop after 60s of silence
