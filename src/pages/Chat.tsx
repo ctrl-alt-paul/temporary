@@ -1006,6 +1006,8 @@ export default function Chat() {
     el.style.height = 'auto'
     const h = Math.min(Math.max(el.scrollHeight, MIN_MESSAGE_HEIGHT_PX), MAX_MESSAGE_HEIGHT_PX)
     el.style.height = `${h}px`
+    // Auto-scroll textarea to bottom so latest voice input is always visible
+    el.scrollTop = el.scrollHeight
   }, [message])
 
   // Mobile layout: single compact row (Agent, Session, ⋯, P), ⋯ menu (New, Memory, Memory + New), P opens prompts dialog. Desktop unchanged below.
