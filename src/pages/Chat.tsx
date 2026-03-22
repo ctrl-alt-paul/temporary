@@ -1013,7 +1013,6 @@ export default function Chat() {
   // Mobile layout: single compact row (Agent, Session, ⋯, P), ⋯ menu (New, Memory, Memory + New), P opens prompts dialog. Desktop unchanged below.
   // ── Mobile bottom sheet state ────────────────────────────────────────────
   const [configSheetOpen, setConfigSheetOpen] = useState(false)
-  const [toolbarExpanded, setToolbarExpanded] = useState(false)
 
   if (!isDesktop) {
     const agentName = selectedAgentObj?.name ?? selectedAgent ?? '—'
@@ -1195,16 +1194,7 @@ export default function Chat() {
         <div className="flex-shrink-0 border-t border-border bg-bg-primary">
           <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple className="hidden" onChange={handleFileChange} />
 
-          {/* Expanded toolbar (paperclip, etc) — shown when + tapped */}
-          {toolbarExpanded && (
-            <div className="flex items-center gap-2 px-3 pt-2">
-              <button type="button" onClick={() => { fileInputRef.current?.click(); setToolbarExpanded(false) }}
-                disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-bg-tertiary border border-border text-sm text-text-secondary hover:text-text-primary disabled:opacity-40 touch-manipulation">
-                <Paperclip className="w-4 h-4" /> Attach image
-              </button>
-            </div>
-          )}
+
 
           {/* Queued messages */}
           {messageQueue.length > 0 && (
@@ -1259,26 +1249,32 @@ export default function Chat() {
 
           {/* Main input row */}
           <div className="flex gap-1.5 items-end p-3">
-            {/* + expander — hidden when voice active */}
-            {!voice.isListening && (
-              <button type="button" onClick={() => setToolbarExpanded(v => !v)}
-                className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border transition-colors touch-manipulation ${toolbarExpanded ? 'border-accent-cyan text-accent-cyan bg-accent-cyan/10' : 'border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary'}`}
-                aria-label="More options">
-                <Plus className="w-4 h-4" />
-              </button>
-            )}
 
-            <textarea
-              ref={messageInputRef}
-              value={message}
-              onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
-              onKeyDown={handleKeyDown}
-              onPaste={handlePaste}
-              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
-              disabled={!selectedSession}
-              rows={1}
-              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
-            />
+
+            {/* Textarea with inline paperclip pinned bottom-left */}
+            <div className="relative flex-1 min-w-0">
+              <textarea
+                ref={messageInputRef}
+                value={message}
+                onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
+                onKeyDown={handleKeyDown}
+                onPaste={handlePaste}
+                placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
+                disabled={!selectedSession}
+                rows={1}
+                className={`w-full min-h-[40px] resize-none py-2 pl-9 pr-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
+                className="absolute bottom-1.5 left-1.5 w-6 h-6 flex items-center justify-center rounded text-text-tertiary hover:text-text-primary hover:bg-bg-secondary disabled:opacity-40 touch-manipulation transition-colors"
+                aria-label="Attach image"
+                title="Attach image"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
             {/* Mic always visible when supported — tap to start/stop */}
             {voice.isSupported && (
