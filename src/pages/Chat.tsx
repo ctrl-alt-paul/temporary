@@ -1262,17 +1262,17 @@ export default function Chat() {
                 placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
                 disabled={!selectedSession}
                 rows={1}
-                className={`w-full min-h-[40px] resize-none py-2 pl-9 pr-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
+                className={`w-full min-h-[40px] resize-none py-2 pl-3 pr-9 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
               />
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
-                className="absolute bottom-1.5 left-1.5 w-6 h-6 flex items-center justify-center rounded text-text-tertiary hover:text-text-primary hover:bg-bg-secondary disabled:opacity-40 touch-manipulation transition-colors"
+                className="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-full bg-bg-secondary border border-border shadow-sm text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors"
                 aria-label="Attach image"
                 title="Attach image"
               >
-                <Paperclip className="w-3.5 h-3.5" />
+                <Paperclip className="w-3 h-3" />
               </button>
             </div>
 
