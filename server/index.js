@@ -612,9 +612,9 @@ const server = http.createServer(async (req, res) => {
       }
       // ── Ideas Lab: approve brief ──────────────────────────────────────────
       if (pathParts[0] === 'briefs' && pathParts[2] === 'approve' && pathParts.length === 3 && method === 'POST') {
-        const brief = ideas.approveBrief(pathParts[1])
-        if (!brief) return sendCors(res, 404, { error: 'Brief not found' })
-        return sendCors(res, 200, { brief })
+        const result = ideas.approveBrief(pathParts[1])
+        if (!result) return sendCors(res, 404, { error: 'Brief not found' })
+        return sendCors(res, 200, { brief: result.brief, projectId: result.projectId })
       }
       // ── Project Pipeline: dashboard stats ────────────────────────────────
       if (apiPath === 'dashboard/stats' && method === 'GET') {

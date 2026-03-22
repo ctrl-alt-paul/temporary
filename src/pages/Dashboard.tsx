@@ -162,10 +162,12 @@ function CEODashboard() {
 
   const handleApproveBrief = async (briefId: string) => {
     try {
-      await approveBrief(briefId)
+      const { projectId } = await approveBrief(briefId)
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-approvals'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-activity'] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      if (projectId) navigate(`/projects/${projectId}`)
     } catch (err) {
       alert((err as Error).message)
     }

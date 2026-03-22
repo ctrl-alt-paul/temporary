@@ -212,9 +212,9 @@ export async function getBrief(briefId: string): Promise<Brief> {
   return data.brief
 }
 
-export async function approveBrief(briefId: string): Promise<Brief> {
+export async function approveBrief(briefId: string): Promise<{ brief: Brief; projectId: string }> {
   const data = await fetchJson(`/briefs/${briefId}/approve`, { method: 'POST' })
-  return data.brief
+  return { brief: data.brief, projectId: data.projectId }
 }
 
 export async function retractBrief(briefId: string): Promise<void> {
