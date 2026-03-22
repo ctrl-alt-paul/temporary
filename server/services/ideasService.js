@@ -272,10 +272,22 @@ export function approveBrief(briefId) {
   `).run(briefId)
   
   const brief = db.prepare('SELECT * FROM briefs WHERE id = ?').get(briefId)
-  if (brief) {
-    db.prepare("UPDATE ideas SET status = 'approved', updated_at = datetime('now') WHERE id = ?").run(brief.idea_id)
-  }
-  return getBrief(briefId)
+  if (!brief) return null
+
+  const content = JSON.parse(brief.content_json)
+
+  // Create project from approved brief
+  const projectId = randomUUID()
+  db.prepare(`
+    INSERT INTO projects (id, name, stage, status, created_at, updated_at)
+    VALUES (?, ?, 'brief', 'active', datetime('now'), datetime('now'))
+  `).run(projectId, content.name)
+
+  // Link brief and idea to project
+  db.prepare('UPDATE briefs SET project_id = ? WHERE id = ?').run(projectId, briefId)
+  db.prepare("UPDATE ideas SET project_id = ?, status = 'approved', updated_at = datetime('now') WHERE id = ?").run(projectId, brief.idea_id)
+
+  return { brief: getBrief(briefId), projectId }
 }
 
 export function getLatestBrief(ideaId) {

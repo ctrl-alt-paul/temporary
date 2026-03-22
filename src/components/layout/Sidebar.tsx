@@ -13,6 +13,7 @@ import {
   Settings,
   Lightbulb,
   Users,
+  Wrench,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -26,6 +27,7 @@ const navItems = [
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
+  { path: '/services', icon: Wrench, label: 'Services' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 
