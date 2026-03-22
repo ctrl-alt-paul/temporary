@@ -2,7 +2,7 @@
  * Project Pipeline frontend service — dashboard stats, approvals, projects.
  */
 
-const API_BASE = '/api/ps'
+const API_BASE = '/api'
 
 async function fetchJson(path: string, opts?: RequestInit) {
   const res = await fetch(`${API_BASE}${path}`, {
