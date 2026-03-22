@@ -229,6 +229,13 @@ export default function IdeasLab() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, sending])
 
+  // Scroll to bottom when opening an idea (initial data load)
+  useEffect(() => {
+    if (selectedIdeaId && messages.length > 0) {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
+    }
+  }, [selectedIdeaId, ideaQuery.dataUpdatedAt])
+
   // ─── Flash effect ──────────────────────────────────────────────────────
 
   const flashSection = useCallback((sections: string[]) => {

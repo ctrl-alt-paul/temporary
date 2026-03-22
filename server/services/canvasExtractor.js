@@ -4,7 +4,7 @@
  */
 
 const VALID_SECTIONS = [
-  'problem', 'users', 'features', 'tech', 'constraints',
+  'description', 'problem', 'users', 'features', 'tech', 'constraints',
   'risks', 'metrics', 'decisions', 'questions'
 ]
 
@@ -94,6 +94,7 @@ ${canvasStateText}
 3. Research if Paul mentions a domain you don't know — don't bluff
 4. Signal gaps: mention empty canvas sections naturally in conversation
 5. When canvas looks complete, mention it — but never rush toward a brief
+6. Write a **Description** for the canvas that captures the full vision of the idea — what it is, why it matters, how it works, who it's for. Scale the depth to match the idea's complexity: a simple game gets a short paragraph, a complex product gets a proper overview. Refine it as the conversation evolves.
 
 ### Canvas Extraction — REQUIRED
 Every response MUST evaluate whether anything discussed should be captured to the canvas.
@@ -102,7 +103,7 @@ When you identify something worth capturing, include extraction tags at the END 
 Format (can include multiple):
 \`\`\`
 <!--canvas:extract
-section: problem|users|features|tech|constraints|risks|metrics|decisions|questions
+section: description|problem|users|features|tech|constraints|risks|metrics|decisions|questions
 action: add|update|remove
 content: The extracted insight (concise, one claim per extraction)
 priority: must|should|could

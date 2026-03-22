@@ -56,15 +56,16 @@ export interface CanvasItem {
 }
 
 export type CanvasSection =
-  | 'problem' | 'users' | 'features' | 'tech' | 'constraints'
+  | 'description' | 'problem' | 'users' | 'features' | 'tech' | 'constraints'
   | 'risks' | 'metrics' | 'decisions' | 'questions'
 
 export const CANVAS_SECTIONS: CanvasSection[] = [
-  'problem', 'users', 'features', 'tech', 'constraints',
+  'description', 'problem', 'users', 'features', 'tech', 'constraints',
   'risks', 'metrics', 'decisions', 'questions',
 ]
 
 export const SECTION_LABELS: Record<CanvasSection, string> = {
+  description: 'Description',
   problem: 'Problem',
   users: 'Target Users',
   features: 'Core Features',

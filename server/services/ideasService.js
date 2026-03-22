@@ -85,7 +85,7 @@ export function addMessage(ideaId, role, content, metaJson = null) {
 // ─── Canvas Items ──────────────────────────────────────────────────────────
 
 const VALID_SECTIONS = [
-  'problem', 'users', 'features', 'tech', 'constraints',
+  'description', 'problem', 'users', 'features', 'tech', 'constraints',
   'risks', 'metrics', 'decisions', 'questions'
 ]
 
@@ -220,6 +220,7 @@ export function generateBrief(ideaId) {
   // Build brief content
   const briefContent = {
     name: idea.name,
+    description: sections.description.map(i => i.content).join('\n'),
     problem: sections.problem.map(i => i.content).join('\n'),
     targetUsers: sections.users.map(i => i.content).join('\n'),
     features: {
