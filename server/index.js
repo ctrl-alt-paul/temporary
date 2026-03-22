@@ -16,6 +16,7 @@ import { homedir } from 'node:os'
 import { initDb, getDb, closeDb } from './db/sqlite.js'
 import * as ideas from './services/ideasService.js'
 import { parseCanvasExtractions, buildIdeasLabSystemPrompt, VALID_SECTIONS as CANVAS_SECTIONS } from './services/canvasExtractor.js'
+import * as projects from './services/projectService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -615,6 +616,57 @@ const server = http.createServer(async (req, res) => {
         if (!brief) return sendCors(res, 404, { error: 'Brief not found' })
         return sendCors(res, 200, { brief })
       }
+      // ── Project Pipeline: dashboard stats ────────────────────────────────
+      if (apiPath === 'dashboard/stats' && method === 'GET') {
+        const stats = projects.getDashboardStats()
+        return sendCors(res, 200, stats)
+      }
+
+      // ── Project Pipeline: pending approvals ───────────────────────────────
+      if (apiPath === 'dashboard/approvals' && method === 'GET') {
+        const approvals = projects.getPendingApprovals()
+        return sendCors(res, 200, { approvals })
+      }
+
+      // ── Project Pipeline: recent activity ─────────────────────────────────
+      if (apiPath === 'dashboard/activity' && method === 'GET') {
+        const activity = projects.getRecentActivity(20)
+        return sendCors(res, 200, { activity })
+      }
+
+      // ── Project Pipeline: list pipeline projects ──────────────────────────
+      if (apiPath === 'pipeline/projects' && method === 'GET') {
+        const list = projects.listProjects()
+        return sendCors(res, 200, { projects: list, stages: projects.PROJECT_STAGES })
+      }
+
+      // ── Project Pipeline: get project detail ──────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts.length === 3 && method === 'GET') {
+        const detail = projects.getProjectWithDetails(pathParts[2])
+        if (!detail) return sendCors(res, 404, { error: 'Project not found' })
+        return sendCors(res, 200, { project: detail, stages: projects.PROJECT_STAGES })
+      }
+
+      // ── Project Pipeline: create project from brief ───────────────────────
+      if (apiPath === 'pipeline/projects' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.briefId) return sendCors(res, 400, { error: 'briefId required' })
+        try {
+          const project = projects.createProjectFromBrief(body.briefId)
+          return sendCors(res, 201, { project })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Project Pipeline: update project ──────────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts.length === 3 && method === 'PATCH') {
+        const body = await readBody(req)
+        const project = projects.updateProject(pathParts[2], body)
+        if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        return sendCors(res, 200, { project })
+      }
+
       // ── Ideas Lab: get departments ────────────────────────────────────────
       if (apiPath === 'departments' && method === 'GET') {
         const db = getDb()
