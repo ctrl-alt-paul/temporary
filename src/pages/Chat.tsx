@@ -11,7 +11,7 @@ import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage
 import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, MicOff, Volume2, VolumeX } from 'lucide-react'
-import { useVoiceInput } from '@/hooks/useVoiceInput'
+import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
 // Extract text from message content blocks for clipboard (markdown for assistant, plain for user)
@@ -720,14 +720,23 @@ export default function Chat() {
 
   // ---- Voice input & TTS ----
   const [ttsEnabled, setTtsEnabled] = useState(false)
-  const handleFinalChunk = useCallback((chunk: string) => {
-    // Replace message — transcript is always the full utterance, not a partial chunk
-    setMessage(chunk)
+  const handleAppendText = useCallback((text: string) => {
+    setMessage(prev => {
+      // Smart join
+      const joined = !prev
+        ? text
+        : (prev.endsWith('\n') || /^[\n.,!?]/.test(text))
+          ? prev + text
+          : prev + ' ' + text
+      // Apply voice commands to full accumulated message — catches commands said across session boundaries
+      return applyVoiceCommands(joined)
+    })
   }, [])
-  const voice = useVoiceInput(handleFinalChunk)
+  const voice = useVoiceInput(handleAppendText)
   const tts = useVoiceTTS()
 
   // When TTS is enabled and a new assistant message arrives (not streaming), speak it
+  // Pause mic during TTS to prevent feedback loop, resume after
   const lastSpokenRef = useRef<string>('')
   useEffect(() => {
     if (!ttsEnabled || !tts.isSupported) return
@@ -738,14 +747,14 @@ export default function Chat() {
     const text = getMessageCopyText(last)
     if (!text || text === lastSpokenRef.current) return
     lastSpokenRef.current = text
-    tts.speak(text)
-  }, [messages, ttsEnabled, tts])
+    voice.pauseForTTS()
+    tts.speak(text, () => voice.resumeAfterTTS())
+  }, [messages, ttsEnabled, tts, voice])
 
   const handleVoiceToggle = () => {
     if (voice.isListening) {
       voice.stop()
     } else {
-      setMessage('')
       voice.start()
     }
   }
@@ -754,7 +763,6 @@ export default function Chat() {
     const text = message.trim()
     if (!text) return
     voice.stop()
-    // slight delay to let stop flush before send
     setTimeout(() => handleSend(), 50)
   }
 
@@ -998,6 +1006,8 @@ export default function Chat() {
     el.style.height = 'auto'
     const h = Math.min(Math.max(el.scrollHeight, MIN_MESSAGE_HEIGHT_PX), MAX_MESSAGE_HEIGHT_PX)
     el.style.height = `${h}px`
+    // Auto-scroll textarea to bottom so latest voice input is always visible
+    el.scrollTop = el.scrollHeight
   }, [message])
 
   // Mobile layout: single compact row (Agent, Session, ⋯, P), ⋯ menu (New, Memory, Memory + New), P opens prompts dialog. Desktop unchanged below.
@@ -1376,6 +1386,31 @@ export default function Chat() {
               >
                 {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
               </Button>
+            )}
+            {/* New line / new paragraph buttons — visible while mic is active */}
+            {voice.isListening && (
+              <>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setMessage(prev => prev + '\n')}
+                  title="New line"
+                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
+                >
+                  ↵
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="md"
+                  onClick={() => setMessage(prev => prev + '\n\n')}
+                  title="New paragraph"
+                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
+                >
+                  ¶
+                </Button>
+              </>
             )}
             {/* TTS toggle */}
             {tts.isSupported && (

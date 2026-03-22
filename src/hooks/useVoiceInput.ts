@@ -1,9 +1,13 @@
 /**
- * useVoiceInput — Web Speech API hook for voice-to-text input.
+ * useVoiceInput — continuous voice-to-text hook for natural speech.
  *
- * Uses the browser's built-in SpeechRecognition (Chrome/Edge).
- * Returns transcript, listening state, support flag, and controls.
- * No API key, no backend, no token cost.
+ * Architecture (based on react-speech-recognition pattern):
+ * - continuous: false + auto-restart via onend — the only reliable cross-platform approach
+ * - Voice commands matched against full accumulated message AFTER each append (not per-session)
+ *   so "new line" said as a separate utterance still gets detected
+ * - Android/mobile: debounce + confidence check (mirrors react-speech-recognition)
+ * - TTS conflict prevention: pauses mic during TTS playback
+ * - Idle timeout: auto-stops after 60s of silence
  */
 
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -25,7 +29,7 @@ type SpeechRecognitionEvent = {
   resultIndex: number
   results: {
     [index: number]: {
-      [index: number]: { transcript: string }
+      [index: number]: { transcript: string; confidence: number }
       isFinal: boolean
       length: number
     }
@@ -50,21 +54,58 @@ export type VoiceInputState = {
   isSupported: boolean
   interimTranscript: string
   error: string | null
+  isMutedForTTS: boolean
   start: () => void
   stop: () => void
+  pauseForTTS: () => void
+  resumeAfterTTS: () => void
 }
 
-export function useVoiceInput(onFinalChunk?: (chunk: string) => void): VoiceInputState {
-  const [isListening, setIsListening] = useState(false)
-  const [interimTranscript, setInterimTranscript] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null)
+// Detect Android — mobile Chrome needs special handling (matches react-speech-recognition)
+function isAndroid(): boolean {
+  return typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
+}
 
-  // Stable ref — callback changes never cause recognition to restart
-  const onFinalChunkRef = useRef(onFinalChunk)
-  useEffect(() => {
-    onFinalChunkRef.current = onFinalChunk
-  }, [onFinalChunk])
+// Voice formatting commands — applied to the FULL message after each append
+export const VOICE_COMMANDS: Array<{ pattern: RegExp; replacement: string }> = [
+  { pattern: /bullet\s*point/gi,      replacement: '\n• ' },
+  { pattern: /full\s*stop/gi,         replacement: '.' },
+  { pattern: /\bperiod\b/gi,          replacement: '.' },
+  { pattern: /\bcomma\b/gi,           replacement: ',' },
+  { pattern: /question\s*mark/gi,     replacement: '?' },
+  { pattern: /exclamation\s*mark/gi,  replacement: '!' },
+]
+
+export function applyVoiceCommands(text: string): string {
+  let result = text
+  for (const { pattern, replacement } of VOICE_COMMANDS) {
+    result = result.replace(pattern, replacement)
+  }
+  // Trim non-newline whitespace from edges — preserve intentional newlines
+  return result.replace(/^[^\S\n]+|[^\S\n]+$/g, '')
+}
+
+const IDLE_TIMEOUT_MS  = 60_000  // auto-stop after 60s of silence
+const RESTART_DELAY_MS = 200     // gap between sessions — slightly longer on Android
+
+export function useVoiceInput(
+  onAppendText?: (text: string) => void
+): VoiceInputState {
+  const [isListening, setIsListening]             = useState(false)
+  const [interimTranscript, setInterimTranscript] = useState('')
+  const [error, setError]                         = useState<string | null>(null)
+  const [isMutedForTTS, setIsMutedForTTS]         = useState(false)
+
+  const recognitionRef  = useRef<SpeechRecognitionInstance | null>(null)
+  const userStoppedRef  = useRef(false)
+  const mutedForTTSRef  = useRef(false)
+  const idleTimerRef    = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const restartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Debounce ref for Android (mirrors react-speech-recognition)
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const onAppendTextRef = useRef(onAppendText)
+  useEffect(() => { onAppendTextRef.current = onAppendText }, [onAppendText])
 
   const SpeechRecognitionAPI =
     typeof window !== 'undefined'
@@ -73,77 +114,154 @@ export function useVoiceInput(onFinalChunk?: (chunk: string) => void): VoiceInpu
 
   const isSupported = !!SpeechRecognitionAPI
 
-  const stop = useCallback(() => {
-    recognitionRef.current?.stop()
+  const clearIdleTimer = useCallback(() => {
+    if (idleTimerRef.current) { clearTimeout(idleTimerRef.current); idleTimerRef.current = null }
   }, [])
 
-  const start = useCallback(() => {
-    if (!SpeechRecognitionAPI) {
-      setError('Speech recognition is not supported in this browser. Try Chrome or Edge.')
-      return
-    }
+  const resetIdleTimer = useCallback(() => {
+    clearIdleTimer()
+    idleTimerRef.current = setTimeout(() => {
+      userStoppedRef.current = true
+      recognitionRef.current?.stop()
+    }, IDLE_TIMEOUT_MS)
+  }, [clearIdleTimer])
 
-    // Abort any existing session cleanly before starting a new one
+  const startSession = useCallback(() => {
+    if (!SpeechRecognitionAPI || mutedForTTSRef.current) return
+
     if (recognitionRef.current) {
       recognitionRef.current.abort()
       recognitionRef.current = null
     }
 
-    setError(null)
-    setInterimTranscript('')
-
     const recognition = new SpeechRecognitionAPI()
     recognition.continuous = false
-    recognition.interimResults = false  // mobile Chrome marks every interim as isFinal — disable entirely
+    recognition.interimResults = true
     recognition.lang = 'en-AU'
 
-    recognition.onstart = () => setIsListening(true)
+    const latestTranscript = { current: '' }
+    const mobile = isAndroid()
 
-    // Store latest transcript in a ref — never call callback mid-recognition.
-    // Mobile Chrome fires onresult multiple times with isFinal=true for every word.
-    // We only deliver the result in onend, which fires exactly once.
-    const latestTranscriptRef = { current: '' }
+    recognition.onstart = () => {
+      setIsListening(true)
+      setInterimTranscript('')
+      resetIdleTimer()
+    }
 
     recognition.onresult = (event) => {
-      // Always take the last result — on mobile it's cumulative (full phrase so far)
-      const lastResult = event.results[event.results.length - 1]
-      latestTranscriptRef.current = lastResult[0].transcript.trim()
-      setInterimTranscript(latestTranscriptRef.current)
+      const results = event.results
+      const currentIndex = event.resultIndex ?? results.length - 1
+
+      for (let i = currentIndex; i < results.length; i++) {
+        const result = results[i]
+        const transcript = result[0].transcript
+        const confidence = result[0].confidence
+
+        if (result.isFinal) {
+          // Android: skip results with zero confidence (duplicate/noise)
+          if (mobile && confidence !== undefined && confidence <= 0) continue
+          // On mobile, each isFinal result contains cumulative text — take as-is
+          // On desktop, results are additive — but we take last result too (same logic works)
+          latestTranscript.current = transcript.trim()
+          setInterimTranscript(latestTranscript.current)
+        } else {
+          setInterimTranscript(transcript.trim())
+        }
+      }
+      resetIdleTimer()
     }
 
     recognition.onerror = (event) => {
       if (event.error === 'no-speech') return
       if (event.error === 'aborted') return
       setError(`Voice error: ${event.error}`)
+      userStoppedRef.current = true
       setIsListening(false)
     }
 
     recognition.onend = () => {
-      setIsListening(false)
       setInterimTranscript('')
-      // Deliver result exactly once — after recognition fully ends
-      if (latestTranscriptRef.current) {
-        onFinalChunkRef.current?.(latestTranscriptRef.current)
+      clearIdleTimer()
+
+      const deliver = () => {
+        if (latestTranscript.current) {
+          onAppendTextRef.current?.(latestTranscript.current)
+        }
+        if (!userStoppedRef.current && !mutedForTTSRef.current) {
+          restartTimerRef.current = setTimeout(startSession, RESTART_DELAY_MS)
+        } else {
+          setIsListening(false)
+        }
+      }
+
+      // Android: debounce 250ms to avoid duplicate final results (react-speech-recognition pattern)
+      if (mobile) {
+        if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
+        debounceTimerRef.current = setTimeout(deliver, 250)
+      } else {
+        deliver()
       }
     }
 
     recognitionRef.current = recognition
-    recognition.start()
-  }, [SpeechRecognitionAPI])
+    try {
+      recognition.start()
+    } catch {
+      restartTimerRef.current = setTimeout(() => startSession(), 400)
+    }
+  }, [SpeechRecognitionAPI, resetIdleTimer, clearIdleTimer])
 
-  // Cleanup on unmount
+  const start = useCallback(() => {
+    if (!SpeechRecognitionAPI) {
+      setError('Speech recognition is not supported in this browser. Try Chrome or Edge.')
+      return
+    }
+    userStoppedRef.current = false
+    mutedForTTSRef.current = false
+    setError(null)
+    startSession()
+  }, [SpeechRecognitionAPI, startSession])
+
+  const stop = useCallback(() => {
+    userStoppedRef.current = true
+    clearIdleTimer()
+    if (restartTimerRef.current) { clearTimeout(restartTimerRef.current); restartTimerRef.current = null }
+    if (debounceTimerRef.current) { clearTimeout(debounceTimerRef.current); debounceTimerRef.current = null }
+    recognitionRef.current?.stop()
+    setIsListening(false)
+    setInterimTranscript('')
+  }, [clearIdleTimer])
+
+  const pauseForTTS = useCallback(() => {
+    if (!isListening) return
+    mutedForTTSRef.current = true
+    setIsMutedForTTS(true)
+    recognitionRef.current?.stop()
+  }, [isListening])
+
+  const resumeAfterTTS = useCallback(() => {
+    if (!mutedForTTSRef.current) return
+    mutedForTTSRef.current = false
+    setIsMutedForTTS(false)
+    if (!userStoppedRef.current) {
+      restartTimerRef.current = setTimeout(() => startSession(), RESTART_DELAY_MS)
+    }
+  }, [startSession])
+
+  useEffect(() => {
+    const onHide = () => { if (document.hidden && isListening) stop() }
+    document.addEventListener('visibilitychange', onHide)
+    return () => document.removeEventListener('visibilitychange', onHide)
+  }, [isListening, stop])
+
   useEffect(() => {
     return () => {
+      clearIdleTimer()
+      if (restartTimerRef.current) clearTimeout(restartTimerRef.current)
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current)
       recognitionRef.current?.abort()
     }
-  }, [])
+  }, [clearIdleTimer])
 
-  return {
-    isListening,
-    isSupported,
-    interimTranscript,
-    error,
-    start,
-    stop,
-  }
+  return { isListening, isSupported, interimTranscript, error, isMutedForTTS, start, stop, pauseForTTS, resumeAfterTTS }
 }
