@@ -1251,30 +1251,17 @@ export default function Chat() {
           <div className="flex gap-1.5 items-end p-3">
 
 
-            {/* Textarea with inline paperclip pinned bottom-left */}
-            <div className="relative flex-1 min-w-0">
-              <textarea
-                ref={messageInputRef}
-                value={message}
-                onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
-                disabled={!selectedSession}
-                rows={1}
-                className={`w-full min-h-[40px] resize-none py-2 pl-3 pr-9 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
-              />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
-                className="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-full bg-bg-secondary border border-border shadow-sm text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors"
-                aria-label="Attach image"
-                title="Attach image"
-              >
-                <Paperclip className="w-3 h-3" />
-              </button>
-            </div>
+            <textarea
+              ref={messageInputRef}
+              value={message}
+              onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
+              disabled={!selectedSession}
+              rows={1}
+              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
+            />
 
             {/* Mic always visible when supported — tap to start/stop */}
             {voice.isSupported && (
@@ -1293,6 +1280,14 @@ export default function Chat() {
                   className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-secondary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation text-base font-mono" title="New paragraph">¶</button>
               </>
             )}
+
+            {/* Paperclip — attach image */}
+            <button type="button" onClick={() => fileInputRef.current?.click()}
+              disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
+              className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors"
+              aria-label="Attach image" title="Attach image">
+              <Paperclip className="w-4 h-4" />
+            </button>
 
             {/* Stop (streaming) */}
             {isStreaming && (
