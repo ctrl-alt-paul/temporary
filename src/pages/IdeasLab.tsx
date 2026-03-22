@@ -1,6 +1,7 @@
 /**
  * Ideas Lab — the most important page in Project Studio.
- * Split panel: conversation (left) + canvas (right).
+ * Desktop: split panel — conversation (left) + canvas (right).
+ * Mobile: tabbed view — Chat | Canvas.
  * List view when no idea is selected.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -8,38 +9,33 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { ArrowLeft, Send, Loader2, FileText, Pin } from 'lucide-react'
+import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/components/ideas/IdeasList'
 import { CanvasPanel } from '@/components/ideas/CanvasPanel'
 import {
   listIdeas, createIdea, getIdea, updateIdea, deleteIdea,
-  addMessage, addCanvasItem, updateCanvasItem, deleteCanvasItem,
+  addMessage, addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
   getPromptState, parseExtractions, generateBrief,
-  STATUS_LABELS,
+  STATUS_LABELS, SECTION_LABELS, CANVAS_SECTIONS,
 } from '@/services/IdeasService'
-import type { CanvasState } from '@/services/IdeasService'
+import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/services/IdeasService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 
-/** Wait for an assistant response to appear in chat history after sending */
-async function waitForAssistantResponse(
-  sessionKey: string,
-  afterCount: number,
-  timeoutMs: number = 120000,
-  pollMs: number = 1500,
+/** Wait for assistant response in chat history */
+async function waitForResponse(
+  sessionKey: string, afterCount: number, timeoutMs = 120000, pollMs = 1500
 ): Promise<string | null> {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
     const { messages } = await getChatHistory(sessionKey, 50)
     if (messages.length > afterCount) {
-      // Find the latest assistant message
       for (let i = messages.length - 1; i >= 0; i--) {
         if (messages[i].role === 'assistant') {
-          const textBlocks = messages[i].content.filter(b => b.type === 'text' && b.text)
-          if (textBlocks.length > 0) {
-            return textBlocks.map(b => b.text).join('\n')
-          }
+          const text = messages[i].content.filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n')
+          if (text) return text
         }
       }
     }
@@ -48,22 +44,128 @@ async function waitForAssistantResponse(
   return null
 }
 
+/** Apply extractions to canvas — handles add, update, and remove */
+async function applyExtractions(
+  ideaId: string,
+  extractions: Extraction[],
+  canvas: CanvasState,
+  msgId: string,
+) {
+  const affected: string[] = []
+
+  for (const ext of extractions) {
+    affected.push(ext.section)
+
+    if (ext.action === 'add') {
+      await addCanvasItem(ideaId, {
+        section: ext.section,
+        content: ext.content,
+        priority: ext.priority || undefined,
+        severity: ext.severity || undefined,
+        blocking: ext.blocking,
+        rationale: ext.rationale || undefined,
+        sourceMessageId: msgId,
+      })
+    } else if (ext.action === 'update') {
+      // Find the best matching item in the section to update
+      const sectionItems = canvas.sections[ext.section] || []
+      const match = sectionItems.find(item =>
+        item.content.toLowerCase().includes(ext.content.toLowerCase().slice(0, 20)) ||
+        ext.content.toLowerCase().includes(item.content.toLowerCase().slice(0, 20))
+      )
+      if (match) {
+        await updateCanvasItemApi(ideaId, match.id, {
+          content: ext.content,
+          ...(ext.priority ? { priority: ext.priority } : {}),
+          ...(ext.severity ? { severity: ext.severity } : {}),
+          ...(ext.rationale ? { rationale: ext.rationale } : {}),
+        })
+      } else {
+        // No match found — treat as add
+        await addCanvasItem(ideaId, {
+          section: ext.section,
+          content: ext.content,
+          priority: ext.priority || undefined,
+          severity: ext.severity || undefined,
+          blocking: ext.blocking,
+          rationale: ext.rationale || undefined,
+          sourceMessageId: msgId,
+        })
+      }
+    } else if (ext.action === 'remove') {
+      const sectionItems = canvas.sections[ext.section] || []
+      const match = sectionItems.find(item =>
+        item.content.toLowerCase().includes(ext.content.toLowerCase().slice(0, 20)) ||
+        ext.content.toLowerCase().includes(item.content.toLowerCase().slice(0, 20))
+      )
+      if (match) {
+        await deleteCanvasItem(ideaId, match.id)
+      }
+    }
+  }
+
+  return [...new Set(affected)]
+}
+
+// ─── Pin to Canvas context menu ──────────────────────────────────────────
+
+interface PinMenuProps {
+  x: number; y: number
+  onPin: (section: CanvasSection) => void
+  onClose: () => void
+}
+
+function PinToCanvasMenu({ x, y, onPin, onClose }: PinMenuProps) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [onClose])
+
+  return (
+    <div
+      ref={ref}
+      className="fixed z-50 bg-bg-secondary border border-border rounded-lg shadow-xl py-1 min-w-[180px] animate-fade-in"
+      style={{ left: Math.min(x, window.innerWidth - 200), top: Math.min(y, window.innerHeight - 400) }}
+    >
+      <div className="px-3 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-wider">
+        Pin to Canvas
+      </div>
+      {CANVAS_SECTIONS.map(section => (
+        <button
+          key={section}
+          onClick={() => { onPin(section); onClose() }}
+          className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors text-left"
+        >
+          <Pin className="w-3 h-3 text-accent-cyan shrink-0" />
+          {SECTION_LABELS[section]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+// ─── Main Component ──────────────────────────────────────────────────────
+
 export default function IdeasLab() {
   const queryClient = useQueryClient()
+  const isDesktop = useIsDesktop()
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null)
+  const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
+  const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
   const { isConnected } = useGatewayStatus()
 
   // ─── Queries ───────────────────────────────────────────────────────────
 
-  const ideasQuery = useQuery({
-    queryKey: ['ideas'],
-    queryFn: listIdeas,
-  })
+  const ideasQuery = useQuery({ queryKey: ['ideas'], queryFn: listIdeas })
 
   const ideaQuery = useQuery({
     queryKey: ['idea', selectedIdeaId],
@@ -73,10 +175,11 @@ export default function IdeasLab() {
 
   const idea = ideaQuery.data?.idea ?? null
   const messages = ideaQuery.data?.messages ?? []
-  const canvas: CanvasState = ideaQuery.data?.canvas ?? {
-    sections: { problem: [], users: [], features: [], tech: [], constraints: [], risks: [], metrics: [], decisions: [], questions: [] },
+  const emptyCanvas: CanvasState = {
+    sections: Object.fromEntries(CANVAS_SECTIONS.map(s => [s, []])) as any,
     completionPct: 0, filledSections: 0, totalSections: 9,
   }
+  const canvas: CanvasState = ideaQuery.data?.canvas ?? emptyCanvas
 
   // ─── Mutations ─────────────────────────────────────────────────────────
 
@@ -90,103 +193,70 @@ export default function IdeasLab() {
 
   const deleteMutation = useMutation({
     mutationFn: deleteIdea,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ideas'] })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
   })
 
   const updateStatusMutation = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => updateIdea(id, { status: status as any }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ideas'] })
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
   })
 
-  // ─── Scroll to bottom on new messages ──────────────────────────────────
+  // ─── Scroll ────────────────────────────────────────────────────────────
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages.length])
+  }, [messages.length, sending])
 
-  // ─── Flash effect for canvas sections ──────────────────────────────────
+  // ─── Flash effect ──────────────────────────────────────────────────────
 
   const flashSection = useCallback((sections: string[]) => {
     setFlashSections(new Set(sections))
     setTimeout(() => setFlashSections(new Set()), 1500)
-  }, [])
+    // On mobile, briefly switch to canvas tab to show the flash
+    if (!isDesktop && sections.length > 0) {
+      setMobileTab('canvas')
+      setTimeout(() => setMobileTab('chat'), 2500)
+    }
+  }, [isDesktop])
 
   // ─── Send message ─────────────────────────────────────────────────────
 
   const handleSend = async () => {
     if (!input.trim() || !selectedIdeaId || sending || !isConnected) return
-
     const userText = input.trim()
     setInput('')
     setSending(true)
 
     try {
-      // 1. Save user message to our DB
       await addMessage(selectedIdeaId, 'user', userText)
       queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
 
-      // 2. Get current canvas state for system prompt
       const { systemPrompt } = await getPromptState(selectedIdeaId)
-
-      // 3. Build the message with system prompt context prepended
-      // We use the OpenClaw chat.send with a session key unique to this idea
       const sessionKey = `ideas-lab:${selectedIdeaId}`
       const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${userText}`
 
-      // 4. Get pre-send message count
-      const { messages: preSendMessages } = await getChatHistory(sessionKey, 50)
-      const preSendCount = preSendMessages.length
-
-      // 5. Send via gateway
+      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
       const { error } = await sendMessage(sessionKey, fullMessage)
       if (error) throw new Error(error.message)
 
-      // 6. Wait for assistant response
-      const assistantText = await waitForAssistantResponse(sessionKey, preSendCount)
-
+      const assistantText = await waitForResponse(sessionKey, preMsgs.length)
       if (!assistantText) {
         await addMessage(selectedIdeaId, 'assistant', '⚠️ No response received. The agent may still be processing.')
         queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
         return
       }
 
-      // 7. Parse canvas extractions from response
       const { displayText, extractions } = await parseExtractions(assistantText)
-
-      // 8. Save assistant message (display text only)
       const savedMsg = await addMessage(selectedIdeaId, 'assistant', displayText, {
         extractions: extractions.length > 0 ? extractions : undefined,
       })
 
-      // 9. Apply extractions to canvas
-      const flashedSections: string[] = []
-      for (const ext of extractions) {
-        if (ext.action === 'add') {
-          await addCanvasItem(selectedIdeaId, {
-            section: ext.section,
-            content: ext.content,
-            priority: ext.priority || undefined,
-            severity: ext.severity || undefined,
-            blocking: ext.blocking,
-            rationale: ext.rationale || undefined,
-            sourceMessageId: savedMsg.id,
-          })
-          flashedSections.push(ext.section)
-        }
-        // TODO: handle update and remove actions
+      if (extractions.length > 0) {
+        const affected = await applyExtractions(selectedIdeaId, extractions, canvas, savedMsg.id)
+        flashSection(affected)
       }
 
-      if (flashedSections.length > 0) {
-        flashSection(flashedSections)
-      }
-
-      // 10. Refresh idea data
       queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
-
     } catch (err) {
       console.error('[IdeasLab] Send failed:', err)
       await addMessage(selectedIdeaId, 'assistant', `⚠️ Error: ${(err as Error).message}`)
@@ -196,11 +266,37 @@ export default function IdeasLab() {
     }
   }
 
-  // ─── Canvas item operations ────────────────────────────────────────────
+  // ─── Manual pin ────────────────────────────────────────────────────────
+
+  const handleContextMenu = (e: React.MouseEvent, msg: IdeaMessage) => {
+    if (msg.role !== 'assistant') return
+    e.preventDefault()
+    const selectedText = window.getSelection()?.toString().trim()
+    setPinMenu({
+      x: e.clientX,
+      y: e.clientY,
+      messageId: msg.id,
+      text: selectedText || msg.content,
+    })
+  }
+
+  const handleManualPin = async (section: CanvasSection) => {
+    if (!pinMenu || !selectedIdeaId) return
+    await addCanvasItem(selectedIdeaId, {
+      section,
+      content: pinMenu.text.slice(0, 500),
+      sourceMessageId: pinMenu.messageId,
+    })
+    flashSection([section])
+    queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+    setPinMenu(null)
+  }
+
+  // ─── Canvas operations ─────────────────────────────────────────────────
 
   const handleUpdateCanvasItem = async (itemId: string, updates: any) => {
     if (!selectedIdeaId) return
-    await updateCanvasItem(selectedIdeaId, itemId, updates)
+    await updateCanvasItemApi(selectedIdeaId, itemId, updates)
     queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
   }
 
@@ -228,10 +324,7 @@ export default function IdeasLab() {
   if (!selectedIdeaId) {
     return (
       <PageContainer>
-        <PageHeader
-          title="Ideas Lab"
-          description="Explore, debate, and refine product ideas"
-        />
+        <PageHeader title="Ideas Lab" description="Explore, debate, and refine product ideas" />
         <IdeasList
           ideas={ideasQuery.data ?? []}
           onSelect={(idea) => setSelectedIdeaId(idea.id)}
@@ -243,24 +336,108 @@ export default function IdeasLab() {
     )
   }
 
-  // ─── Render: Idea detail (split panel) ────────────────────────────────
+  // ─── Shared: Message bubble ────────────────────────────────────────────
+
+  const renderMessage = (msg: IdeaMessage) => {
+    const isUser = msg.role === 'user'
+    const meta = msg.meta_json ? JSON.parse(msg.meta_json) : null
+    const hasExtractions = meta?.extractions?.length > 0
+
+    return (
+      <div
+        key={msg.id}
+        className={cn('flex', isUser ? 'justify-end' : 'justify-start')}
+        onContextMenu={(e) => handleContextMenu(e, msg)}
+      >
+        <div
+          className={cn(
+            'max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed',
+            isUser
+              ? 'bg-accent-cyan/10 border border-accent-cyan/20 text-text-primary'
+              : 'bg-bg-tertiary border border-border text-text-secondary'
+          )}
+        >
+          <div className="whitespace-pre-wrap break-words">{msg.content}</div>
+          {hasExtractions && (
+            <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50 text-[10px] text-accent-cyan">
+              <Pin className="w-3 h-3" />
+              <span>{meta.extractions.length} item{meta.extractions.length > 1 ? 's' : ''} captured to canvas</span>
+            </div>
+          )}
+          {!isUser && (
+            <div className="mt-1 text-[10px] text-text-tertiary/40">
+              Right-click to pin to canvas
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
+
+  // ─── Shared: Input bar ─────────────────────────────────────────────────
+
+  const renderInput = () => (
+    <div className="border-t border-border px-4 py-3 shrink-0 bg-bg-secondary">
+      <div className="flex gap-2 items-end">
+        <textarea
+          className="flex-1 bg-bg-tertiary border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-tertiary resize-none focus:border-accent-cyan focus:outline-none transition-colors"
+          placeholder={isConnected ? "What's on your mind?" : "Connect to gateway to chat..."}
+          rows={2}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
+          }}
+          disabled={!isConnected || sending}
+        />
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={handleSend}
+          disabled={!input.trim() || sending || !isConnected}
+          className="h-10 w-10 p-0 flex items-center justify-center rounded-lg"
+        >
+          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+        </Button>
+      </div>
+    </div>
+  )
+
+  // ─── Shared: Footer ────────────────────────────────────────────────────
 
   const statusInfo = STATUS_LABELS[idea?.status ?? 'exploring']
   const canGenerateBrief = canvas.filledSections >= 4 && !canvas.sections.questions?.some(q => q.blocking === 1)
 
+  const renderFooter = () => (
+    <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-bg-secondary shrink-0">
+      <Button variant="secondary" size="sm"
+        onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
+        Shelve
+      </Button>
+      <Button variant="primary" size="sm"
+        onClick={handleGenerateBrief} disabled={!canGenerateBrief}
+        title={!canGenerateBrief ? `Need 4+ sections (have ${canvas.filledSections}) and no blocking questions` : 'Generate project brief from canvas'}>
+        <FileText className="w-4 h-4 mr-1.5" />
+        Generate Brief
+      </Button>
+    </div>
+  )
+
+  // ─── Render: Detail view ───────────────────────────────────────────────
+
   return (
     <div className="flex flex-col h-full">
+      {/* Pin context menu */}
+      {pinMenu && (
+        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
+      )}
+
       {/* Top bar */}
       <div className="flex items-center gap-3 px-4 py-2 border-b border-border bg-bg-secondary shrink-0">
-        <button
-          onClick={() => setSelectedIdeaId(null)}
-          className="text-text-tertiary hover:text-text-primary"
-        >
+        <button onClick={() => setSelectedIdeaId(null)} className="text-text-tertiary hover:text-text-primary p-1">
           <ArrowLeft className="w-4 h-4" />
         </button>
-        <h2 className="text-sm font-semibold text-text-primary truncate flex-1">
-          {idea?.name ?? 'Loading...'}
-        </h2>
+        <h2 className="text-sm font-semibold text-text-primary truncate flex-1">{idea?.name ?? 'Loading...'}</h2>
         {idea && (
           <Badge variant={idea.status === 'exploring' ? 'cyan' : idea.status === 'approved' ? 'green' : 'purple'} dot>
             {statusInfo?.emoji} {statusInfo?.label}
@@ -268,117 +445,122 @@ export default function IdeasLab() {
         )}
       </div>
 
-      {/* Split panel */}
-      <div className="flex flex-1 overflow-hidden">
-        {/* Left: Chat */}
-        <div className="flex flex-col flex-1 min-w-0 border-r border-border">
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-            {messages.length === 0 && (
-              <div className="text-center py-12">
-                <p className="text-text-tertiary text-sm">Start the conversation. What&apos;s the idea?</p>
-                <p className="text-text-tertiary text-xs mt-1">Dex will guide the discussion and populate the canvas.</p>
-              </div>
+      {/* Mobile tab bar */}
+      {!isDesktop && (
+        <div className="flex border-b border-border bg-bg-secondary shrink-0">
+          <button
+            onClick={() => setMobileTab('chat')}
+            className={cn(
+              'flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-colors',
+              mobileTab === 'chat' ? 'text-accent-cyan border-b-2 border-accent-cyan' : 'text-text-tertiary'
             )}
-            {messages.map((msg) => {
-              const isUser = msg.role === 'user'
-              const meta = msg.meta_json ? JSON.parse(msg.meta_json) : null
-              const hasExtractions = meta?.extractions?.length > 0
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            Chat
+          </button>
+          <button
+            onClick={() => setMobileTab('canvas')}
+            className={cn(
+              'flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-colors relative',
+              mobileTab === 'canvas' ? 'text-accent-cyan border-b-2 border-accent-cyan' : 'text-text-tertiary'
+            )}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            Canvas
+            {canvas.completionPct > 0 && (
+              <span className="text-[10px] text-accent-cyan">{canvas.completionPct}%</span>
+            )}
+          </button>
+        </div>
+      )}
 
-              return (
-                <div key={msg.id} className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
-                  <div
-                    className={cn(
-                      'max-w-[85%] rounded-lg px-3 py-2 text-sm',
-                      isUser
-                        ? 'bg-accent-cyan/10 text-text-primary'
-                        : 'bg-bg-tertiary text-text-secondary'
-                    )}
-                  >
-                    <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                    {hasExtractions && (
-                      <div className="flex items-center gap-1 mt-1.5 text-[10px] text-accent-cyan">
-                        <Pin className="w-3 h-3" />
-                        {meta.extractions.length} item{meta.extractions.length > 1 ? 's' : ''} captured
-                      </div>
-                    )}
+      {/* Content */}
+      {isDesktop ? (
+        /* Desktop: split panel */
+        <div className="flex flex-1 overflow-hidden">
+          {/* Left: Chat */}
+          <div className="flex flex-col flex-1 min-w-0 border-r border-border">
+            <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+              {messages.length === 0 && (
+                <div className="flex flex-col items-center justify-center py-16 text-center">
+                  <div className="w-12 h-12 rounded-full bg-accent-cyan/10 flex items-center justify-center mb-4">
+                    <MessageSquare className="w-6 h-6 text-accent-cyan" />
+                  </div>
+                  <p className="text-text-secondary text-sm font-medium">Start the conversation</p>
+                  <p className="text-text-tertiary text-xs mt-1 max-w-xs">
+                    Tell Dex about your idea. He&apos;ll guide the discussion and populate the canvas as you talk.
+                  </p>
+                </div>
+              )}
+              {messages.map(renderMessage)}
+              {sending && (
+                <div className="flex justify-start">
+                  <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                    <span className="text-xs text-text-tertiary">Dex is thinking...</span>
                   </div>
                 </div>
-              )
-            })}
-            {sending && (
-              <div className="flex justify-start">
-                <div className="bg-bg-tertiary rounded-lg px-3 py-2">
-                  <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
-                </div>
-              </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
-
-          {/* Input */}
-          <div className="border-t border-border px-4 py-3 shrink-0">
-            <div className="flex gap-2">
-              <textarea
-                ref={textareaRef}
-                className="flex-1 bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary placeholder-text-tertiary resize-none focus:border-accent-cyan focus:outline-none"
-                placeholder={isConnected ? "What's on your mind?" : "Connect to gateway to chat..."}
-                rows={2}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    handleSend()
-                  }
-                }}
-                disabled={!isConnected || sending}
-              />
-              <div className="flex flex-col gap-2">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleSend}
-                  disabled={!input.trim() || sending || !isConnected}
-                >
-                  {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                </Button>
-              </div>
+              )}
+              <div ref={messagesEndRef} />
             </div>
+            {renderInput()}
+            {renderFooter()}
           </div>
 
-          {/* Footer actions */}
-          <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-bg-secondary shrink-0">
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' })}
-            >
-              Shelve
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleGenerateBrief}
-              disabled={!canGenerateBrief}
-              title={!canGenerateBrief ? 'Need 4+ canvas sections and no blocking questions' : 'Generate project brief from canvas'}
-            >
-              <FileText className="w-4 h-4 mr-1" />
-              Generate Brief
-            </Button>
+          {/* Right: Canvas */}
+          <div className="w-[380px] shrink-0 bg-bg-primary flex flex-col">
+            <CanvasPanel
+              canvas={canvas}
+              onUpdateItem={handleUpdateCanvasItem}
+              onDeleteItem={handleDeleteCanvasItem}
+              flashSections={flashSections}
+            />
           </div>
         </div>
-
-        {/* Right: Canvas */}
-        <div className="w-[380px] shrink-0 bg-bg-primary hidden lg:flex flex-col">
-          <CanvasPanel
-            canvas={canvas}
-            onUpdateItem={handleUpdateCanvasItem}
-            onDeleteItem={handleDeleteCanvasItem}
-            flashSections={flashSections}
-          />
+      ) : (
+        /* Mobile: tabbed */
+        <div className="flex flex-col flex-1 overflow-hidden">
+          {mobileTab === 'chat' ? (
+            <>
+              <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
+                {messages.length === 0 && (
+                  <div className="flex flex-col items-center justify-center py-12 text-center">
+                    <div className="w-12 h-12 rounded-full bg-accent-cyan/10 flex items-center justify-center mb-3">
+                      <MessageSquare className="w-6 h-6 text-accent-cyan" />
+                    </div>
+                    <p className="text-text-secondary text-sm">What&apos;s the idea?</p>
+                  </div>
+                )}
+                {messages.map(renderMessage)}
+                {sending && (
+                  <div className="flex justify-start">
+                    <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                      <span className="text-xs text-text-tertiary">Thinking...</span>
+                    </div>
+                  </div>
+                )}
+                <div ref={messagesEndRef} />
+              </div>
+              {renderInput()}
+              {renderFooter()}
+            </>
+          ) : (
+            <>
+              <div className="flex-1 overflow-hidden">
+                <CanvasPanel
+                  canvas={canvas}
+                  onUpdateItem={handleUpdateCanvasItem}
+                  onDeleteItem={handleDeleteCanvasItem}
+                  flashSections={flashSections}
+                  compact
+                />
+              </div>
+              {renderFooter()}
+            </>
+          )}
         </div>
-      </div>
+      )}
     </div>
   )
 }
