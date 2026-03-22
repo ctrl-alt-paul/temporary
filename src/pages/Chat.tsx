@@ -10,7 +10,7 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, MicOff, Volume2, VolumeX } from 'lucide-react'
+import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
@@ -1011,202 +1011,117 @@ export default function Chat() {
   }, [message])
 
   // Mobile layout: single compact row (Agent, Session, ⋯, P), ⋯ menu (New, Memory, Memory + New), P opens prompts dialog. Desktop unchanged below.
+  // ── Mobile bottom sheet state ────────────────────────────────────────────
+  const [configSheetOpen, setConfigSheetOpen] = useState(false)
+
   if (!isDesktop) {
+    const agentName = selectedAgentObj?.name ?? selectedAgent ?? '—'
+    const sessionName = currentSession ? getSessionDisplayName(currentSession) : 'No session'
+    const modelShort = effectiveModel.split('/').pop() ?? effectiveModel ?? '—'
+    const ctxPct = currentSession?.contextTokens && currentSession.tokenUsage?.total
+      ? Math.round((currentSession.tokenUsage.total / currentSession.contextTokens) * 100)
+      : null
+    const ctxDisplay = ctxPct !== null ? ` · ${ctxPct}% ctx` : ''
+
     return (
       <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-        {/* Single compact top row: agent, session, more menu (⋯), prompts (P) */}
-        <div className="flex-shrink-0 p-2 border-b border-border bg-bg-secondary/50 space-y-1">
-          <div className="flex items-center gap-1.5">
-            <label className="sr-only">Agent</label>
-            <select
-              value={selectedAgent}
-              onChange={(e) => {
-                const v = e.target.value
-                setSelectedAgent(v)
-                setSelectedSession('')
-                updateUrl(v, '')
-              }}
-              className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary"
-              aria-label="Agent"
-            >
-              {agents.map((agent) => (
-                <option key={agent.id ?? agent.name} value={agent.id ?? ''}>
-                  {agent.name ?? 'Unnamed'}
-                </option>
-              ))}
-            </select>
-            <label className="sr-only">Conversation</label>
-            <select
-              value={selectedSession}
-              onChange={(e) => {
-                const v = e.target.value
-                if (v === '') {
-                  const newKey = selectedAgent ? `agent:${selectedAgent}:${generateId()}` : ''
-                  setSelectedSession(newKey)
-                  updateUrl(selectedAgent, newKey)
-                } else {
-                  setSelectedSession(v)
-                  updateUrl(selectedAgent, v)
-                }
-              }}
-              className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary"
-              aria-label="Conversation"
-            >
-              <option value="">New chat</option>
-              {selectedSession && !agentSessions.some((s) => s.key === selectedSession) && (
-                <option value={selectedSession}>New conversation</option>
-              )}
-              {agentSessions.map((session) => (
-                <option key={session.key} value={session.key}>
-                  {getSessionDisplayName(session) || formatDateTime(session.updatedAt) || '—'}
-                </option>
-              ))}
-            </select>
-            {/* More menu (⋯): New, Memory, Memory + New */}
-            <div className="relative flex-shrink-0">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() => setMobileMoreOpen((o) => !o)}
-                disabled={sendMutation.isPending}
-                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-                aria-expanded={mobileMoreOpen}
-                aria-haspopup="true"
-                aria-label="More actions"
-              >
-                <MoreVertical className="w-4 h-4" />
-              </Button>
-              {mobileMoreOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    aria-hidden="true"
-                    onClick={() => setMobileMoreOpen(false)}
-                  />
-                  <div
-                    className="absolute right-0 top-full mt-1 z-50 min-w-[10rem] rounded-md border border-border bg-bg-secondary shadow-lg py-1"
-                    role="menu"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleNewSession()
-                        setMobileMoreOpen(false)
-                      }}
-                      disabled={!selectedAgent || sendMutation.isPending}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
-                      role="menuitem"
-                    >
-                      <Plus className="w-4 h-4 flex-shrink-0" />
-                      New
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleSaveToMemoryOnly()
-                        setMobileMoreOpen(false)
-                      }}
-                      disabled={!selectedSession || sendMutation.isPending}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
-                      role="menuitem"
-                      title="Log session and update memory"
-                    >
-                      <BookOpen className="w-4 h-4 flex-shrink-0" />
-                      Memory
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        handleSaveToMemoryAndNewChat()
-                        setMobileMoreOpen(false)
-                      }}
-                      disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
-                      role="menuitem"
-                      title="Log to memory, then start new chat"
-                    >
-                      <BookOpen className="w-4 h-4 flex-shrink-0" />
-                      Memory + New
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditLabelOpen(true)
-                        setMobileMoreOpen(false)
-                      }}
-                      disabled={!selectedSession || patchSessionMutation.isPending}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation"
-                      role="menuitem"
-                      title="Edit session label"
-                    >
-                      <Pencil className="w-4 h-4 flex-shrink-0" />
-                      Edit label
-                    </button>
-                  </div>
-                </>
-              )}
+
+        {/* ── Header: info text + action buttons ── */}
+        <div className="flex-shrink-0 px-3 py-2 border-b border-border bg-bg-secondary/50 flex items-center gap-2">
+          {/* Tappable info strip → opens config bottom sheet */}
+          <button
+            type="button"
+            onClick={() => setConfigSheetOpen(true)}
+            className="flex-1 min-w-0 text-left"
+            aria-label="Change agent, session or model"
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-medium text-text-primary truncate">{agentName}</span>
+              <span className="text-text-tertiary text-sm">·</span>
+              <span className="text-sm text-text-secondary truncate flex-1 min-w-0">{sessionName}</span>
             </div>
-            {/* P: open prompts dialog */}
-            <Button
+            <div className="text-xs text-text-tertiary mt-0.5 truncate">
+              {modelShort}{ctxDisplay}
+            </div>
+          </button>
+
+          {/* TTS toggle — header level, session setting */}
+          {tts.isSupported && (
+            <button
               type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setMobilePromptsOpen(true)}
-              disabled={!selectedSession || promptsLoading}
-              className="min-h-[40px] min-w-[40px] p-0 font-semibold text-sm touch-manipulation"
-              aria-label="Prompts"
-              title="Send a prompt"
+              onClick={() => { setTtsEnabled(v => !v); if (tts.isSpeaking) tts.stop() }}
+              className={`p-2 rounded-md transition-colors touch-manipulation ${ttsEnabled ? 'text-accent-cyan bg-accent-cyan/10' : 'text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary'}`}
+              title={ttsEnabled ? 'Mute voice responses' : 'Speak responses'}
+              aria-label={ttsEnabled ? 'Mute TTS' : 'Enable TTS'}
             >
-              P
-            </Button>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <label className="sr-only">Model</label>
-            {modelsLoading ? (
-              <Skeleton variant="text" className="min-h-[40px] flex-1 rounded-md" />
-            ) : modelsError ? (
-              <p className="text-xs text-accent-red flex-1">Could not load models.</p>
-            ) : (
-              <select
-                value={effectiveModel}
-                onChange={(e) => {
-                  const v = e.target.value
-                  if (selectedSession && v && v !== effectiveModel) {
-                    setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
-                    patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
-                  }
-                }}
-                disabled={!selectedSession || patchSessionMutation.isPending}
-                className="min-h-[40px] flex-1 min-w-0 bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-sm text-text-primary disabled:opacity-50"
-                aria-label="Model"
-              >
-                {models.length === 0 && <option value="">No models</option>}
-                {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
-                  <option value={effectiveModel}>{effectiveModel}</option>
-                )}
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name ?? m.id}
-                  </option>
-                ))}
-              </select>
+              {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+          )}
+
+          {/* Prompts button */}
+          <button
+            type="button"
+            onClick={() => setMobilePromptsOpen(true)}
+            disabled={!selectedSession || promptsLoading}
+            className="p-2 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors"
+            aria-label="Prompts"
+            title="Send a prompt"
+          >
+            <BookOpen className="w-4 h-4" />
+          </button>
+
+          {/* ⋯ actions menu */}
+          <div className="relative flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen(o => !o)}
+              className="p-2 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation transition-colors"
+              aria-label="More actions"
+              aria-expanded={mobileMoreOpen}
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+            {mobileMoreOpen && (
+              <>
+                <div className="fixed inset-0 z-40" aria-hidden onClick={() => setMobileMoreOpen(false)} />
+                <div className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] rounded-md border border-border bg-bg-secondary shadow-lg py-1" role="menu">
+                  <button type="button" onClick={() => { handleNewSession(); setMobileMoreOpen(false) }}
+                    disabled={!selectedAgent || sendMutation.isPending}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
+                    <Plus className="w-4 h-4 shrink-0" /> New chat
+                  </button>
+                  <button type="button" onClick={() => { handleSaveToMemoryOnly(); setMobileMoreOpen(false) }}
+                    disabled={!selectedSession || sendMutation.isPending}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
+                    <BookOpen className="w-4 h-4 shrink-0" /> Save to memory
+                  </button>
+                  <button type="button" onClick={() => { handleSaveToMemoryAndNewChat(); setMobileMoreOpen(false) }}
+                    disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
+                    <BookOpen className="w-4 h-4 shrink-0" /> Memory + new chat
+                  </button>
+                  <button type="button" onClick={() => { setEditLabelOpen(true); setMobileMoreOpen(false) }}
+                    disabled={!selectedSession || patchSessionMutation.isPending}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
+                    <Pencil className="w-4 h-4 shrink-0" /> Edit label
+                  </button>
+                </div>
+              </>
             )}
           </div>
-          {saveToMemoryAlert && (
-            <p className="text-xs text-accent-red font-medium px-0.5" role="alert">
-              {saveToMemoryAlert}
-            </p>
-          )}
         </div>
 
-        <div
-          ref={messagesScrollRef}
-          className="flex-1 overflow-auto p-3 space-y-3 min-h-0"
-        >
+        {saveToMemoryAlert && (
+          <div className="flex-shrink-0 px-3 py-1.5 bg-accent-red/10 border-b border-accent-red/20">
+            <p className="text-xs text-accent-red" role="alert">{saveToMemoryAlert}</p>
+          </div>
+        )}
+
+        {/* ── Messages ── */}
+        <div ref={messagesScrollRef} className="flex-1 overflow-auto p-3 space-y-3 min-h-0 overflow-x-hidden">
           {!selectedSession ? (
             <div className="h-full flex items-center justify-center">
-              <p className="text-text-tertiary text-sm">Select a conversation or tap <strong>⋯</strong> → New to start.</p>
+              <p className="text-text-tertiary text-sm text-center px-6">Tap the header to pick a conversation, or tap <strong>⋯</strong> → New chat.</p>
             </div>
           ) : messagesLoading ? (
             <div className="space-y-4">
@@ -1219,32 +1134,35 @@ export default function Chat() {
             </div>
           ) : messages.length === 0 ? (
             <div className="h-full flex items-center justify-center">
-              <p className="text-text-tertiary text-sm">Type a message below and send.</p>
+              <p className="text-text-tertiary text-sm">Type a message below to start.</p>
             </div>
           ) : (
             messages.map((msg, i) => (
-              <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                <div className={`p-2 rounded-lg flex-shrink-0 ${msg.role === 'user' ? 'bg-accent-cyan/20' : 'bg-bg-tertiary'}`}>
-                  {msg.role === 'user' ? (
-                    <User className="w-4 h-4 text-accent-cyan" />
-                  ) : (
-                    <Bot className="w-4 h-4 text-accent-purple" />
-                  )}
+              <div key={i} className={`flex gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
+                <div className={`p-1.5 rounded-lg flex-shrink-0 self-start mt-1 ${msg.role === 'user' ? 'bg-accent-cyan/20' : 'bg-bg-tertiary'}`}>
+                  {msg.role === 'user'
+                    ? <User className="w-3.5 h-3.5 text-accent-cyan" />
+                    : <Bot className="w-3.5 h-3.5 text-accent-purple" />}
                 </div>
-                <div className={`flex-1 min-w-0 max-w-[85%] ${msg.role === 'user' ? 'text-right' : ''}`}>
-                  <div
-                    className={`relative inline-block text-left px-4 py-2 rounded-lg ${
-                      msg.role === 'user'
-                        ? 'bg-accent-cyan text-bg-primary'
-                        : 'bg-bg-tertiary text-text-primary'
-                    }`}
-                  >
-                    <div className="absolute top-1 right-1">
+                {/* Message bubble: block w-fit prevents inline-block overflow issues */}
+                <div className={`flex-1 min-w-0 ${msg.role === 'user' ? 'flex flex-col items-end' : ''}`}>
+                  <div className={`relative block w-fit max-w-full px-3 py-2 rounded-lg overflow-hidden ${
+                    msg.role === 'user'
+                      ? 'bg-accent-cyan text-bg-primary'
+                      : 'bg-bg-tertiary text-text-primary'
+                  }`}>
+                    <div className="absolute top-1 right-1 z-10">
                       <CopyMessageButton text={getMessageCopyText(msg)} />
                     </div>
-                    {Array.isArray(msg.content) ? renderMessageBlocks(msg, setExpandedImageUrl) : (
-                      <p className="text-sm">{String(msg.content ?? '')}</p>
-                    )}
+                    {/* Table overflow wrapper injected via CSS on parent */}
+                    <div className="pr-5 min-w-0
+                      [&_table]:block [&_table]:overflow-x-auto [&_table]:max-w-full
+                      [&_pre]:overflow-x-auto [&_pre]:max-w-full
+                      [&_img]:max-w-full">
+                      {Array.isArray(msg.content)
+                        ? renderMessageBlocks(msg, setExpandedImageUrl)
+                        : <p className="text-sm whitespace-pre-wrap break-words">{String(msg.content ?? '')}</p>}
+                    </div>
                   </div>
                   {msg.role === 'assistant' ? (
                     <AssistantMessageStats
@@ -1254,9 +1172,7 @@ export default function Chat() {
                       formatTokens={formatTokens}
                     />
                   ) : (
-                    <p className="text-xs text-text-tertiary mt-1">
-                      {formatTime(msg.timestamp) || '—'}
-                    </p>
+                    <p className="text-xs text-text-tertiary mt-0.5">{formatTime(msg.timestamp) || '—'}</p>
                   )}
                 </div>
               </div>
@@ -1264,63 +1180,42 @@ export default function Chat() {
           )}
         </div>
 
+        {/* Scroll to bottom strip */}
         {selectedSession && messages.length > 0 && !isAtBottom && (
           <div className="flex-shrink-0 border-t border-border bg-bg-primary">
-            <button
-              type="button"
-              onClick={scrollToBottom}
-              className="w-full flex items-center justify-center gap-2 py-1.5 min-h-[40px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation"
-            >
-              <MessageSquare className="w-4 h-4" />
-              New messages
+            <button type="button" onClick={scrollToBottom}
+              className="w-full flex items-center justify-center gap-2 py-1.5 min-h-[40px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation">
+              <MessageSquare className="w-4 h-4" /> New messages
             </button>
           </div>
         )}
 
-        <div className="flex-shrink-0 p-3 border-t border-border bg-bg-primary">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp"
-            multiple
-            className="hidden"
-            onChange={handleFileChange}
-          />
+        {/* ── Input area ── */}
+        <div className="flex-shrink-0 border-t border-border bg-bg-primary">
+          <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple className="hidden" onChange={handleFileChange} />
+
+
+
+          {/* Queued messages */}
           {messageQueue.length > 0 && (
-            <div className="mb-2 rounded-md border border-border bg-bg-secondary/80 overflow-hidden">
-              <p className="px-2 py-1.5 text-xs text-text-tertiary border-b border-border">Queued ({messageQueue.length})</p>
-              <ul className="max-h-24 overflow-y-auto divide-y divide-border">
+            <div className="mx-3 mt-2 rounded-md border border-border bg-bg-secondary/80 overflow-hidden">
+              <p className="px-2 py-1 text-xs text-text-tertiary border-b border-border">Queued ({messageQueue.length})</p>
+              <ul className="max-h-20 overflow-y-auto divide-y divide-border">
                 {messageQueue.map((item) => (
                   <li key={item.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
                     {editingQueueId === item.id ? (
                       <>
-                        <input
-                          type="text"
-                          value={editingQueueText}
-                          onChange={(e) => setEditingQueueText(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') handleSaveEditQueued()
-                            if (e.key === 'Escape') handleCancelEditQueued()
-                          }}
-                          className="flex-1 min-w-0 py-1 px-2 rounded bg-bg-tertiary border border-border text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-cyan/50"
-                          autoFocus
-                        />
-                        <Button type="button" variant="secondary" size="sm" onClick={handleSaveEditQueued} className="min-w-[32px] p-0" aria-label="Save edit">
-                          <Check className="w-4 h-4" />
-                        </Button>
-                        <Button type="button" variant="secondary" size="sm" onClick={handleCancelEditQueued} className="min-w-[32px] p-0" aria-label="Cancel edit">
-                          <X className="w-4 h-4" />
-                        </Button>
+                        <input type="text" value={editingQueueText} onChange={e => setEditingQueueText(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Enter') handleSaveEditQueued(); if (e.key === 'Escape') handleCancelEditQueued() }}
+                          className="flex-1 min-w-0 py-1 px-2 rounded bg-bg-tertiary border border-border text-text-primary text-sm focus:outline-none focus:ring-2 focus:ring-accent-cyan/50" autoFocus />
+                        <button type="button" onClick={handleSaveEditQueued} className="p-1 rounded text-text-tertiary hover:text-text-primary" aria-label="Save"><Check className="w-4 h-4" /></button>
+                        <button type="button" onClick={handleCancelEditQueued} className="p-1 rounded text-text-tertiary hover:text-text-primary" aria-label="Cancel"><X className="w-4 h-4" /></button>
                       </>
                     ) : (
                       <>
                         <span className="flex-1 min-w-0 truncate text-text-secondary">{item.message.length > 60 ? `${item.message.slice(0, 60)}…` : item.message}</span>
-                        <button type="button" onClick={() => handleStartEditQueued(item)} className="p-1 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary" aria-label="Edit">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                        <button type="button" onClick={() => handleRemoveQueued(item.id)} className="p-1 rounded text-text-tertiary hover:text-accent-red hover:bg-bg-tertiary" aria-label="Remove from queue">
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        <button type="button" onClick={() => handleStartEditQueued(item)} className="p-1 rounded text-text-tertiary hover:text-text-primary" aria-label="Edit"><Pencil className="w-3.5 h-3.5" /></button>
+                        <button type="button" onClick={() => handleRemoveQueued(item.id)} className="p-1 rounded text-text-tertiary hover:text-accent-red" aria-label="Remove"><X className="w-3.5 h-3.5" /></button>
                       </>
                     )}
                   </li>
@@ -1328,214 +1223,174 @@ export default function Chat() {
               </ul>
             </div>
           )}
+
+          {/* Attachments preview */}
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-1.5">
-              {attachments.map((att) => (
-                <div
-                  key={att.id}
-                  className="relative inline-flex rounded-lg border border-border overflow-hidden bg-bg-tertiary"
-                >
-                  <img
-                    src={`data:${att.mimeType};base64,${att.data}`}
-                    alt={att.name ?? 'Attachment'}
-                    className="w-12 h-12 object-cover"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(att.id)}
-                    className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary hover:bg-bg-tertiary min-h-[24px] min-w-[24px]"
-                    aria-label="Remove attachment"
-                  >
+            <div className="flex flex-wrap gap-1.5 px-3 pt-2">
+              {attachments.map(att => (
+                <div key={att.id} className="relative inline-flex rounded-lg border border-border overflow-hidden bg-bg-tertiary">
+                  <img src={`data:${att.mimeType};base64,${att.data}`} alt={att.name ?? 'Attachment'} className="w-12 h-12 object-cover" />
+                  <button type="button" onClick={() => removeAttachment(att.id)}
+                    className="absolute top-0.5 right-0.5 p-1 rounded-full bg-bg-primary/90 text-text-secondary hover:text-text-primary min-h-[24px] min-w-[24px]" aria-label="Remove">
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               ))}
             </div>
           )}
-          {/* Voice interim transcript */}
+
+          {/* Voice interim */}
           {voice.isListening && voice.interimTranscript && (
-            <div className="px-3 py-1.5 rounded-md bg-accent-cyan/10 border border-accent-cyan/30 text-xs text-accent-cyan italic">
+            <div className="mx-3 mt-2 px-3 py-1.5 rounded-md bg-accent-cyan/10 border border-accent-cyan/30 text-xs text-accent-cyan italic">
               {voice.interimTranscript}…
             </div>
           )}
-          {voice.error && (
-            <div className="px-3 py-1 text-xs text-accent-red">{voice.error}</div>
-          )}
-          <div className="flex gap-1.5 items-end">
+          {voice.error && <div className="px-3 pt-1 text-xs text-accent-red">{voice.error}</div>}
+
+          {/* Main input row */}
+          <div className="flex gap-1.5 items-end p-3">
+
+
             <textarea
               ref={messageInputRef}
               value={message}
-              onChange={(e) => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
+              onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message… or tap mic to speak'}
+              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
               disabled={!selectedSession}
               rows={1}
-              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
+              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
             />
-            {/* Mic button */}
+
+            {/* Mic always visible when supported — tap to start/stop */}
             {voice.isSupported && (
-              <Button
-                type="button"
-                variant={voice.isListening ? 'primary' : 'secondary'}
-                size="md"
-                onClick={handleVoiceToggle}
-                disabled={!selectedSession}
-                title={voice.isListening ? 'Stop listening' : 'Voice input'}
-                className={`min-h-[40px] min-w-[40px] p-0 touch-manipulation ${voice.isListening ? 'animate-pulse' : ''}`}
-              >
-                {voice.isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-              </Button>
+              <button type="button" onClick={handleVoiceToggle} disabled={!selectedSession}
+                className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border touch-manipulation transition-colors disabled:opacity-40 ${voice.isListening ? 'border-accent-cyan bg-accent-cyan/10 text-accent-cyan animate-pulse' : 'border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary'}`}
+                title={voice.isListening ? 'Stop listening' : 'Voice input'}>
+                <Mic className="w-4 h-4" />
+              </button>
             )}
-            {/* New line / new paragraph buttons — visible while mic is active */}
+            {/* ↵ ¶ only appear when voice active */}
             {voice.isListening && (
               <>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setMessage(prev => prev + '\n')}
-                  title="New line"
-                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
-                >
-                  ↵
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  onClick={() => setMessage(prev => prev + '\n\n')}
-                  title="New paragraph"
-                  className="min-h-[40px] min-w-[40px] p-0 touch-manipulation text-xs font-mono"
-                >
-                  ¶
-                </Button>
+                <button type="button" onClick={() => setMessage(prev => prev + '\n')}
+                  className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-secondary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation text-base font-mono" title="New line">↵</button>
+                <button type="button" onClick={() => setMessage(prev => prev + '\n\n')}
+                  className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-secondary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation text-base font-mono" title="New paragraph">¶</button>
               </>
             )}
-            {/* TTS toggle */}
-            {tts.isSupported && (
-              <Button
-                type="button"
-                variant={ttsEnabled ? 'primary' : 'secondary'}
-                size="md"
-                onClick={() => { setTtsEnabled(v => !v); if (tts.isSpeaking) tts.stop() }}
-                title={ttsEnabled ? 'Mute voice responses' : 'Speak responses aloud'}
-                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-              >
-                {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" /> }
-              </Button>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              size="md"
-              onClick={() => fileInputRef.current?.click()}
+
+            {/* Paperclip — attach image */}
+            <button type="button" onClick={() => fileInputRef.current?.click()}
               disabled={!selectedSession || attachments.length >= MAX_ATTACHMENTS}
-              title="Attach image"
-              className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-            >
+              className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors"
+              aria-label="Attach image" title="Attach image">
               <Paperclip className="w-4 h-4" />
-            </Button>
+            </button>
+
+            {/* Stop (streaming) */}
             {isStreaming && (
-              <Button
-                variant="danger"
-                onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
-                className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-                title="Stop reply"
-              >
+              <button type="button" onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
+                className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md bg-accent-red text-white hover:bg-accent-red/90 touch-manipulation" title="Stop">
                 <StopCircle className="w-4 h-4" />
-              </Button>
+              </button>
             )}
-            <Button
-              onClick={voice.isListening ? handleVoiceSend : handleSend}
+
+            {/* Send */}
+            <button type="button" onClick={voice.isListening ? handleVoiceSend : handleSend}
               disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-              className="min-h-[40px] min-w-[40px] p-0 touch-manipulation"
-              title={voice.isListening ? 'Send voice' : isStreaming ? 'Add to queue' : 'Send'}
-            >
+              className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md bg-accent-cyan text-bg-primary hover:bg-accent-cyan/90 disabled:opacity-40 touch-manipulation transition-colors" title={voice.isListening ? 'Send voice' : isStreaming ? 'Queue' : 'Send'}>
               <Send className="w-4 h-4" />
-            </Button>
+            </button>
           </div>
         </div>
 
-        {/* Mobile prompts dialog: list + Send prompt */}
-        <Modal
-          open={mobilePromptsOpen}
-          onClose={() => {
-            setMobilePromptsOpen(false)
-            setMobilePromptId('')
-          }}
-          title="Prompts"
-        >
+        {/* ── Config bottom sheet ── */}
+        {configSheetOpen && (
+          <>
+            <div className="fixed inset-0 z-40 bg-black/50" onClick={() => setConfigSheetOpen(false)} />
+            <div className="fixed bottom-0 left-0 right-0 z-50 bg-bg-secondary border-t border-border rounded-t-xl p-4 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div className="flex items-center justify-between mb-1">
+                <span className="text-sm font-semibold text-text-primary">Conversation settings</span>
+                <button type="button" onClick={() => setConfigSheetOpen(false)} className="p-1 rounded text-text-tertiary hover:text-text-primary" aria-label="Close">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs text-text-tertiary">Agent</label>
+                <select value={selectedAgent} onChange={e => { const v = e.target.value; setSelectedAgent(v); setSelectedSession(''); updateUrl(v, ''); setConfigSheetOpen(false) }}
+                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary">
+                  {agents.map(a => <option key={a.id ?? a.name} value={a.id ?? ''}>{a.name ?? 'Unnamed'}</option>)}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs text-text-tertiary">Conversation</label>
+                <select value={selectedSession} onChange={e => { const v = e.target.value; if (v === '') { const k = selectedAgent ? `agent:${selectedAgent}:${generateId()}` : ''; setSelectedSession(k); updateUrl(selectedAgent, k) } else { setSelectedSession(v); updateUrl(selectedAgent, v) }; setConfigSheetOpen(false) }}
+                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary">
+                  <option value="">New chat</option>
+                  {selectedSession && !agentSessions.some(s => s.key === selectedSession) && <option value={selectedSession}>New conversation</option>}
+                  {agentSessions.map(s => <option key={s.key} value={s.key}>{getSessionDisplayName(s) || formatDateTime(s.updatedAt) || '—'}</option>)}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs text-text-tertiary">Model</label>
+                <select value={effectiveModel} onChange={e => { const v = e.target.value; if (selectedSession && v && v !== effectiveModel) { setModelOverrideBySession(prev => ({ ...prev, [selectedSession]: v })); patchSessionMutation.mutate({ sessionKey: selectedSession, model: v }) } }}
+                  disabled={!selectedSession || patchSessionMutation.isPending}
+                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50">
+                  {models.length === 0 && <option value="">No models</option>}
+                  {effectiveModel && !models.some(m => m.id === effectiveModel) && <option value={effectiveModel}>{effectiveModel}</option>}
+                  {models.map(m => <option key={m.id} value={m.id}>{m.name ?? m.id}</option>)}
+                </select>
+              </div>
+
+              {currentSession && (
+                <div className="pt-1 border-t border-border text-xs text-text-tertiary space-y-0.5">
+                  {currentSession.contextTokens && currentSession.tokenUsage?.total ? (
+                    <p>Context: <span className="text-text-secondary font-medium">{formatTokens(currentSession.tokenUsage.total)} / {formatTokens(currentSession.contextTokens)} tokens ({Math.round((currentSession.tokenUsage.total / currentSession.contextTokens) * 100)}%)</span></p>
+                  ) : null}
+                  {currentSession.updatedAt && <p>Last active: {formatDateTime(currentSession.updatedAt)}</p>}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* Prompts modal */}
+        <Modal open={mobilePromptsOpen} onClose={() => { setMobilePromptsOpen(false); setMobilePromptId('') }} title="Prompts">
           <div className="space-y-3">
-            {promptsLoading ? (
-              <p className="text-sm text-text-tertiary">Loading prompts…</p>
-            ) : promptsError ? (
-              <p className="text-sm text-accent-red">Failed to load prompts</p>
-            ) : prompts.length === 0 ? (
-              <p className="text-sm text-text-tertiary">No prompts</p>
-            ) : (
-              <>
+            {promptsLoading ? <p className="text-sm text-text-tertiary">Loading…</p>
+              : promptsError ? <p className="text-sm text-accent-red">Failed to load prompts</p>
+              : prompts.length === 0 ? <p className="text-sm text-text-tertiary">No prompts</p>
+              : <>
                 <div className="max-h-48 overflow-y-auto rounded-md border border-border bg-bg-tertiary divide-y divide-border">
-                  {prompts.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setMobilePromptId(p.id)}
-                      className={`w-full flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors touch-manipulation ${
-                        mobilePromptId === p.id
-                          ? 'bg-accent-cyan/20 text-accent-cyan'
-                          : 'text-text-primary hover:bg-bg-secondary'
-                      }`}
-                    >
+                  {prompts.map(p => (
+                    <button key={p.id} type="button" onClick={() => setMobilePromptId(p.id)}
+                      className={`w-full flex flex-col items-start gap-0.5 px-3 py-2.5 text-left text-sm transition-colors touch-manipulation ${mobilePromptId === p.id ? 'bg-accent-cyan/20 text-accent-cyan' : 'text-text-primary hover:bg-bg-secondary'}`}>
                       <span className="font-medium">{p.title}</span>
-                      {p.description && (
-                        <span className="text-xs text-text-tertiary line-clamp-2">{p.description}</span>
-                      )}
+                      {p.description && <span className="text-xs text-text-tertiary line-clamp-2">{p.description}</span>}
                     </button>
                   ))}
                 </div>
-                <Button
-                  type="button"
-                  onClick={() => {
-                    if (!selectedSession || !mobilePromptId || sendMutation.isPending) return
-                    const body = getPromptBody(mobilePromptId)
-                    if (!body) return
-                    sendMutation.mutate({ sessionKey: selectedSession, message: body })
-                    setMobilePromptsOpen(false)
-                    setMobilePromptId('')
-                  }}
-                  disabled={!mobilePromptId || sendMutation.isPending}
-                  className="w-full"
-                >
+                <Button type="button" onClick={() => { if (!selectedSession || !mobilePromptId || sendMutation.isPending) return; const body = getPromptBody(mobilePromptId); if (!body) return; sendMutation.mutate({ sessionKey: selectedSession, message: body }); setMobilePromptsOpen(false); setMobilePromptId('') }} disabled={!mobilePromptId || sendMutation.isPending} className="w-full">
                   Send prompt
                 </Button>
-              </>
-            )}
+              </>}
           </div>
         </Modal>
 
+        {/* Edit label dialog */}
+        <EditSessionLabelDialog open={editLabelOpen} onClose={() => setEditLabelOpen(false)} sessionKey={selectedSession} currentLabel={currentSession?.label}
+          onSave={label => patchSessionMutation.mutate({ sessionKey: selectedSession, label })} isPending={patchSessionMutation.isPending} />
+
+        {/* Expanded image */}
         {expandedImageUrl && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Expand image"
-            onClick={() => setExpandedImageUrl(null)}
-          >
-            <button
-              type="button"
-              onClick={() => setExpandedImageUrl(null)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-bg-primary/90 text-text-primary hover:bg-bg-tertiary min-h-[44px] min-w-[44px] touch-manipulation"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img
-              src={expandedImageUrl}
-              alt=""
-              className="max-w-full max-h-full object-contain rounded"
-              onClick={(e) => e.stopPropagation()}
-            />
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal onClick={() => setExpandedImageUrl(null)}>
+            <button type="button" onClick={() => setExpandedImageUrl(null)} className="absolute top-4 right-4 p-2 rounded-full bg-bg-primary/90 text-text-primary hover:bg-bg-tertiary min-h-[44px] min-w-[44px] touch-manipulation" aria-label="Close"><X className="w-5 h-5" /></button>
+            <img src={expandedImageUrl} alt="" className="max-w-full max-h-full object-contain rounded" onClick={e => e.stopPropagation()} />
           </div>
         )}
       </div>
