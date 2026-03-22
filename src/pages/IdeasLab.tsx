@@ -24,6 +24,9 @@ import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/serv
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
+import { useVoiceTTS } from '@/hooks/useVoiceTTS'
+import { ChatInputBar } from '@/components/chat/ChatInputBar'
 
 /** Wait for assistant response in chat history */
 async function waitForResponse(
@@ -163,6 +166,39 @@ export default function IdeasLab() {
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const { isConnected } = useGatewayStatus()
+
+  // ─── Voice input & TTS ───────────────────────────────────────────────
+  const handleAppendText = useCallback((text: string) => {
+    setInput(prev => {
+      const joined = !prev
+        ? text
+        : (prev.endsWith('\n') || /^[\n.,!?]/.test(text))
+          ? prev + text
+          : prev + ' ' + text
+      return applyVoiceCommands(joined)
+    })
+  }, [])
+  const voice = useVoiceInput(handleAppendText)
+  const tts = useVoiceTTS()
+
+  // Auto-speak new assistant messages when TTS active
+  const lastSpokenRef = useRef<string>('')
+  useEffect(() => {
+    if (!tts.isSupported) return
+    if (!messages.length) return
+    const last = messages[messages.length - 1]
+    if (last.role !== 'assistant') return
+    if (last.content === lastSpokenRef.current) return
+    lastSpokenRef.current = last.content
+    voice.pauseForTTS()
+    tts.speak(last.content, () => voice.resumeAfterTTS())
+  }, [messages, tts, voice])
+
+  const handleVoiceSend = () => {
+    if (!input.trim()) return
+    voice.stop()
+    setTimeout(() => handleSend(), 50)
+  }
 
   // ─── Queries ───────────────────────────────────────────────────────────
 
@@ -395,33 +431,7 @@ export default function IdeasLab() {
   }
 
   // ─── Shared: Input bar ─────────────────────────────────────────────────
-
-  const renderInput = () => (
-    <div className="border-t border-border px-4 py-3 shrink-0 bg-bg-secondary">
-      <div className="flex gap-2 items-end">
-        <textarea
-          className="flex-1 bg-bg-tertiary border border-border rounded-lg px-3 py-2.5 text-sm text-text-primary placeholder-text-tertiary resize-none focus:border-accent-cyan focus:outline-none transition-colors"
-          placeholder={isConnected ? "What's on your mind?" : "Connect to gateway to chat..."}
-          rows={2}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
-          }}
-          disabled={!isConnected || sending}
-        />
-        <Button
-          variant="primary"
-          size="sm"
-          onClick={handleSend}
-          disabled={!input.trim() || sending || !isConnected}
-          className="h-10 w-10 p-0 flex items-center justify-center rounded-lg"
-        >
-          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-        </Button>
-      </div>
-    </div>
-  )
+  // Rendered inline via <ChatInputBar> — see usage sites below
 
   // ─── Shared: Footer ────────────────────────────────────────────────────
 
@@ -523,7 +533,16 @@ export default function IdeasLab() {
               )}
               <div ref={messagesEndRef} />
             </div>
-            {renderInput()}
+            <ChatInputBar
+              value={input}
+              onChange={setInput}
+              onSend={handleSend}
+              onVoiceSend={handleVoiceSend}
+              disabled={!isConnected || sending}
+              sending={sending}
+              placeholder={isConnected ? undefined : 'Connect to gateway to chat…'}
+              voice={voice}
+            />
             {renderFooter()}
           </div>
 
@@ -562,7 +581,16 @@ export default function IdeasLab() {
                 )}
                 <div ref={messagesEndRef} />
               </div>
-              {renderInput()}
+              <ChatInputBar
+              value={input}
+              onChange={setInput}
+              onSend={handleSend}
+              onVoiceSend={handleVoiceSend}
+              disabled={!isConnected || sending}
+              sending={sending}
+              placeholder={isConnected ? undefined : 'Connect to gateway to chat…'}
+              voice={voice}
+            />
               {renderFooter()}
             </>
           ) : (
