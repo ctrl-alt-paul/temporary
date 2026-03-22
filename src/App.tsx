@@ -32,8 +32,25 @@ export default function App() {
       })
     }
 
+    // Reconnect when tab becomes visible again (Chrome suspends background tabs)
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        gateway.reconnectIfNeeded()
+      }
+    }
+
+    // Reconnect when network comes back online
+    const handleOnline = () => {
+      gateway.reconnectIfNeeded()
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('online', handleOnline)
+
     return () => {
       unsubscribe()
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('online', handleOnline)
     }
   }, [])
 

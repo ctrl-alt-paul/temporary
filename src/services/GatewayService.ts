@@ -98,9 +98,9 @@ class GatewayClient {
   private eventHandlers = new Set<(event: GatewayEvent) => void>()
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private reconnectAttempts = 0
-  private maxReconnectAttempts = 5
   private _connected = false
   private _status: ConnectionStatus = 'disconnected'
+  private _manualDisconnect = false
   private statusListeners = new Set<(status: ConnectionStatus) => void>()
   /** Resolve/reject for the connect() promise; cleared once we get connect res or timeout/error */
   private connectResolve: (() => void) | null = null
@@ -222,7 +222,13 @@ class GatewayClient {
           clearTimeoutAndDone()
           console.log('[Gateway] Disconnected:', e.code, e.reason)
           this._connected = false
-          this.setStatus('disconnected')
+          // Use 'error' (not 'disconnected') so scheduleReconnect doesn't bail —
+          // 'disconnected' is reserved for intentional manual disconnects only.
+          if (!this._manualDisconnect) {
+            this.setStatus('error')
+          } else {
+            this.setStatus('disconnected')
+          }
           if (this.connectReject) {
             this.connectReject(new Error(`Connection closed: ${e.code} ${e.reason || 'unknown'}`))
             this.connectResolve = null
@@ -296,22 +302,16 @@ class GatewayClient {
   }
 
   private scheduleReconnect(): void {
-    // Don't reconnect if manually disconnected
-    if (this._status === 'disconnected') {
+    // Only skip reconnect on intentional manual disconnect
+    if (this._manualDisconnect) {
       return
     }
 
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      console.error('[Gateway] Max reconnect attempts reached')
-      this.setStatus('error')
-      return
-    }
-
-    // Exponential backoff: 1s, 2s, 4s, 8s, 16s (max 15s)
-    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 15000)
+    // Cap backoff at 30s (infinite retries — tab visibility will also trigger reconnect)
+    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 30000)
     this.reconnectAttempts++
 
-    console.log(`[Gateway] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts})...`)
+    console.log(`[Gateway] Reconnecting in ${delay}ms (attempt ${this.reconnectAttempts})...`)
     this.setStatus('connecting')
 
     this.reconnectTimer = setTimeout(() => {
@@ -321,27 +321,61 @@ class GatewayClient {
     }, delay)
   }
 
+  /** Called by App when tab becomes visible or network comes back online.
+   *  Resets the backoff counter and triggers an immediate reconnect attempt.
+   */
+  public reconnectIfNeeded(): void {
+    if (this._manualDisconnect) return
+    if (this._connected && this.ws?.readyState === WebSocket.OPEN) return
+    console.log('[Gateway] Visibility/online event — triggering reconnect')
+    this.reconnectAttempts = 0
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    // Reset status and close stale socket — connect() guards on 'connecting' so
+    // we must clear it here, otherwise a Chrome-throttled timer that never fired
+    // leaves status stuck at 'connecting' and connect() silently bails.
+    if (this.ws && this.ws.readyState !== WebSocket.OPEN) {
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.close()
+      this.ws = null
+    }
+    this._connected = false
+    this.setStatus('disconnected')
+    this.connect().catch((err) => {
+      console.error('[Gateway] Reconnect on visibility failed:', err)
+    })
+  }
+
   disconnect(): void {
     console.log('[Gateway] Manual disconnect')
-    
+    this._manualDisconnect = true
+
     // Clear any pending reconnect
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    
+
     // Reset reconnect attempts on manual disconnect
     this.reconnectAttempts = 0
-    
+
     // Close WebSocket if open
     if (this.ws) {
       this.ws.onclose = null // Prevent auto-reconnect on manual disconnect
       this.ws.close()
       this.ws = null
     }
-    
+
     this._connected = false
     this.setStatus('disconnected')
+  }
+
+  /** Re-enable auto-reconnect after a manual disconnect (e.g. user clicks reconnect). */
+  public enableReconnect(): void {
+    this._manualDisconnect = false
   }
 
   isConnected(): boolean {
