@@ -10,8 +10,139 @@ import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
 import * as data from './dataLayer.js'
+import { readFile, writeFile, stat } from 'node:fs/promises'
+import { join, resolve, normalize } from 'node:path'
+import { homedir } from 'node:os'
+
 
 const execAsync = promisify(execChild)
+
+// ─── Memory helpers ──────────────────────────────────────────────────────────
+
+const WORKSPACE = process.env.OPENCLAW_WORKSPACE || join(homedir(), '.openclaw', 'workspace')
+// Use bun directly to run the qmd script — avoids PATH issues in systemd services
+// where bun isn't on the restricted PATH the service runs with.
+const BUN_BIN = process.env.BUN_BIN || join(homedir(), '.bun', 'bin', 'bun')
+const QMD_SCRIPT = process.env.QMD_SCRIPT || join(homedir(), '.bun', 'install', 'global', 'node_modules', '@tobilu', 'qmd', 'dist', 'cli', 'qmd.js')
+const QMD_BIN = process.env.QMD_BIN || null // kept for override; we use BUN_BIN + QMD_SCRIPT below
+
+function qmdCmd(args) {
+  // If QMD_BIN override set, use it directly; otherwise invoke bun <script>
+  if (QMD_BIN) return `${QMD_BIN} ${args}`
+  return `${BUN_BIN} ${QMD_SCRIPT} ${args}`
+}
+
+// Allowed readable paths (workspace-relative) — anything under workspace is fair game
+function resolveWorkspacePath(relPath) {
+  const base = resolve(WORKSPACE)
+  // Reject absolute paths before joining — path.join(base, '/etc/passwd') would silently produce base/etc/passwd
+  if (relPath.startsWith('/')) throw new Error('Path outside workspace')
+  const target = resolve(join(base, relPath))
+  if (!target.startsWith(base + '/') && target !== base) {
+    throw new Error('Path outside workspace')
+  }
+  return target
+}
+
+// Parse qmd status output into structured object
+function parseQmdStatus(raw) {
+  const result = {
+    indexPath: null, indexSizeKb: null,
+    totalDocs: null, totalVectors: null, lastUpdated: null,
+    collections: [], gpu: null, cpuCores: null,
+  }
+  const lines = raw.split('\n')
+  for (const line of lines) {
+    const l = line.trim()
+    if (l.startsWith('Index:')) result.indexPath = l.replace('Index:', '').trim()
+    if (l.startsWith('Size:')) result.indexSizeKb = l.replace('Size:', '').trim()
+    if (l.startsWith('Total:')) {
+      const m = l.match(/(\d+)/)
+      if (m) result.totalDocs = parseInt(m[1], 10)
+    }
+    if (l.startsWith('Vectors:')) {
+      const m = l.match(/(\d+)/)
+      if (m) result.totalVectors = parseInt(m[1], 10)
+    }
+    if (l.startsWith('Updated:')) result.lastUpdated = l.replace('Updated:', '').trim()
+    if (l.startsWith('GPU:')) result.gpu = l.replace('GPU:', '').trim()
+    if (l.startsWith('CPU:')) result.cpuCores = l.replace('CPU:', '').trim()
+  }
+  // Parse collections
+  const collMatch = raw.match(/Collections\n([\s\S]*?)\n(?:Examples|Models|Device|$)/m)
+  if (collMatch) {
+    const collLines = collMatch[1].split('\n').filter(l => l.includes('qmd://'))
+    for (const cl of collLines) {
+      const m = cl.match(/qmd:\/\/([^/]+)/)
+      if (m) result.collections.push(m[1])
+    }
+  }
+  return result
+}
+
+// Parse qmd search output into result array
+function parseQmdSearch(raw) {
+  const results = []
+  const blocks = raw.split(/\n(?=qmd:\/\/)/)
+  for (const block of blocks) {
+    const lines = block.trim().split('\n')
+    if (!lines[0]) continue
+    const pathLine = lines[0].trim()
+    const pathMatch = pathLine.match(/^(qmd:\/\/[^\s]+)/)
+    if (!pathMatch) continue
+    const uri = pathMatch[1]
+    const scoreLine = lines.find(l => l.includes('Score:'))
+    const score = scoreLine ? scoreLine.replace('Score:', '').trim() : null
+    // Everything after the @@ line is snippet
+    const atIdx = lines.findIndex(l => l.startsWith('@@'))
+    const snippet = atIdx >= 0
+      ? lines.slice(atIdx + 1).join('\n').trim()
+      : lines.slice(1).filter(l => !l.includes('Score:')).join('\n').trim()
+    results.push({ uri, score, snippet: snippet.slice(0, 500) })
+  }
+  return results
+}
+
+// List memory files in workspace with mtime
+async function listMemoryFiles() {
+  const QUICK_ACCESS = [
+    'MEMORY.md',
+    'context/projects.md',
+    'context/biz.md',
+    'context/ideas.md',
+    'context/current-focus.md',
+  ]
+  const results = []
+  for (const rel of QUICK_ACCESS) {
+    try {
+      const abs = resolveWorkspacePath(rel)
+      const s = await stat(abs)
+      results.push({ path: rel, mtime: s.mtime.toISOString(), size: s.size })
+    } catch {
+      results.push({ path: rel, mtime: null, size: null })
+    }
+  }
+  // Daily logs: scan memory/ dir
+  try {
+    const { stdout } = await execAsync(
+      `ls ${join(WORKSPACE, 'memory')}/*.md 2>/dev/null | sort -r | head -30`,
+      { timeout: 3000 }
+    )
+    const logFiles = stdout.trim().split('\n').filter(Boolean)
+    for (const abs of logFiles) {
+      const rel = abs.replace(WORKSPACE + '/', '')
+      if (QUICK_ACCESS.includes(rel)) continue
+      try {
+        const s = await stat(abs)
+        results.push({ path: rel, mtime: s.mtime.toISOString(), size: s.size })
+      } catch {
+        results.push({ path: rel, mtime: null, size: null })
+      }
+    }
+  } catch {}
+  return results
+}
+// ─────────────────────────────────────────────────────────────────────────────
 
 const PORT = 9091
 const SCOPE_LIST = ['operator.admin', 'operator.approvals', 'operator.pairing', 'operator.read']
@@ -259,6 +390,89 @@ const server = http.createServer(async (req, res) => {
         const logs = await getServiceLogs(project.service)
         return sendCors(res, 200, { logs })
       }
+      // ── Memory: status ────────────────────────────────────────────────────
+      if (apiPath === 'memory/status' && method === 'GET') {
+        try {
+          const { stdout } = await execAsync(qmdCmd("status 2>/dev/null"), { timeout: 8000 })
+          const parsed = parseQmdStatus(stdout)
+          return sendCors(res, 200, { ok: true, ...parsed, raw: stdout })
+        } catch (err) {
+          return sendCors(res, 200, { ok: false, error: err.message })
+        }
+      }
+
+      // ── Memory: search ────────────────────────────────────────────────────
+      if (apiPath === 'memory/search' && method === 'GET') {
+        const qs = new URL(rawUrl, 'http://localhost').searchParams
+        const q = qs.get('q') || ''
+        if (!q.trim()) return sendCors(res, 400, { error: 'Missing q param' })
+        try {
+          const { stdout } = await execAsync(
+            qmdCmd(`search ${JSON.stringify(q)} -c workspace 2>/dev/null`),
+            { timeout: 10000 }
+          )
+          const results = parseQmdSearch(stdout)
+          return sendCors(res, 200, { ok: true, results, query: q })
+        } catch (err) {
+          return sendCors(res, 200, { ok: false, results: [], error: err.message })
+        }
+      }
+
+      // ── Memory: list files ────────────────────────────────────────────────
+      if (apiPath === 'memory/files' && method === 'GET') {
+        const files = await listMemoryFiles()
+        return sendCors(res, 200, { ok: true, files })
+      }
+
+      // ── Memory: read file ─────────────────────────────────────────────────
+      if (pathParts[0] === 'memory' && pathParts[1] === 'file' && method === 'GET') {
+        const qs = new URL(rawUrl, 'http://localhost').searchParams
+        const relPath = qs.get('path') || ''
+        if (!relPath) return sendCors(res, 400, { error: 'Missing path param' })
+        try {
+          const abs = resolveWorkspacePath(relPath)
+          const content = await readFile(abs, 'utf-8')
+          const s = await stat(abs)
+          return sendCors(res, 200, { ok: true, path: relPath, content, mtime: s.mtime.toISOString() })
+        } catch (err) {
+          if (err.message === 'Path outside workspace') return sendCors(res, 403, { error: 'Forbidden' })
+          if (err.code === 'ENOENT') return sendCors(res, 404, { error: 'File not found' })
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+
+      // ── Memory: write file ────────────────────────────────────────────────
+      if (pathParts[0] === 'memory' && pathParts[1] === 'file' && method === 'PUT') {
+        const qs = new URL(rawUrl, 'http://localhost').searchParams
+        const relPath = qs.get('path') || ''
+        if (!relPath) return sendCors(res, 400, { error: 'Missing path param' })
+        // Only allow writing known safe paths
+        const WRITABLE = ['MEMORY.md', 'context/projects.md', 'context/biz.md', 'context/ideas.md', 'context/current-focus.md']
+        const isWritable = WRITABLE.includes(relPath) || relPath.startsWith('memory/')
+        if (!isWritable) return sendCors(res, 403, { error: 'File not writable via UI' })
+        try {
+          const abs = resolveWorkspacePath(relPath)
+          const body = await readBody(req)
+          if (typeof body.content !== 'string') return sendCors(res, 400, { error: 'Missing content' })
+          await writeFile(abs, body.content, 'utf-8')
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          if (err.message === 'Path outside workspace') return sendCors(res, 403, { error: 'Forbidden' })
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+
+      // ── Memory: reindex ───────────────────────────────────────────────────
+      if (apiPath === 'memory/reindex' && method === 'POST') {
+        try {
+          await execAsync(qmdCmd("update 2>/dev/null"), { timeout: 30000 })
+          await execAsync(qmdCmd("embed 2>/dev/null"), { timeout: 60000 })
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {
       console.error('[Mission Control API]', err)
