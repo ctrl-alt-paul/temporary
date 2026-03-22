@@ -9,7 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid } from 'lucide-react'
+import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/components/ideas/IdeasList'
@@ -180,6 +180,7 @@ export default function IdeasLab() {
   }, [])
   const voice = useVoiceInput(handleAppendText)
   const tts = useVoiceTTS()
+  const [ttsEnabled, setTtsEnabled] = useState(false)
 
   const handleVoiceSend = () => {
     if (!input.trim()) return
@@ -204,7 +205,7 @@ export default function IdeasLab() {
   // Must be after `messages` declaration to avoid temporal dead zone
   const lastSpokenRef = useRef<string>('')
   useEffect(() => {
-    if (!tts.isSupported) return
+    if (!ttsEnabled || !tts.isSupported) return
     if (!messages.length) return
     const last = messages[messages.length - 1]
     if (last.role !== 'assistant') return
@@ -212,7 +213,7 @@ export default function IdeasLab() {
     lastSpokenRef.current = last.content
     voice.pauseForTTS()
     tts.speak(last.content, () => voice.resumeAfterTTS())
-  }, [messages, tts, voice])
+  }, [messages, ttsEnabled, tts, voice])
   const emptyCanvas: CanvasState = {
     sections: Object.fromEntries(CANVAS_SECTIONS.map(s => [s, []])) as any,
     completionPct: 0, filledSections: 0, totalSections: 9,
@@ -473,6 +474,17 @@ export default function IdeasLab() {
           <Badge variant={idea.status === 'exploring' ? 'cyan' : idea.status === 'approved' ? 'green' : 'purple'} dot>
             {statusInfo?.emoji} {statusInfo?.label}
           </Badge>
+        )}
+        {tts.isSupported && (
+          <button
+            type="button"
+            onClick={() => { setTtsEnabled(v => !v); if (tts.isSpeaking) tts.stop() }}
+            className={`p-2 rounded-md transition-colors touch-manipulation ${ttsEnabled ? 'text-accent-cyan bg-accent-cyan/10' : 'text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary'}`}
+            title={ttsEnabled ? 'Mute voice responses' : 'Speak responses'}
+            aria-label={ttsEnabled ? 'Mute TTS' : 'Enable TTS'}
+          >
+            {ttsEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+          </button>
         )}
       </div>
 
