@@ -278,4 +278,28 @@ export function approveBrief(briefId) {
   return getBrief(briefId)
 }
 
+export function getLatestBrief(ideaId) {
+  const db = getDb()
+  const brief = db.prepare('SELECT * FROM briefs WHERE idea_id = ? ORDER BY version DESC LIMIT 1').get(ideaId)
+  if (!brief) return null
+  return { ...brief, content: JSON.parse(brief.content_json) }
+}
+
+export function retractBrief(briefId) {
+  const db = getDb()
+  const brief = db.prepare('SELECT * FROM briefs WHERE id = ?').get(briefId)
+  if (!brief) throw new Error('Brief not found')
+  if (brief.status === 'approved') throw new Error('Cannot retract an approved brief')
+
+  db.prepare('DELETE FROM briefs WHERE id = ?').run(briefId)
+
+  // Check if there are other briefs for this idea
+  const remaining = db.prepare('SELECT COUNT(*) as count FROM briefs WHERE idea_id = ?').get(brief.idea_id)
+  if (remaining.count === 0) {
+    db.prepare("UPDATE ideas SET status = 'exploring', updated_at = datetime('now') WHERE id = ?").run(brief.idea_id)
+  }
+
+  return { deleted: true, ideaId: brief.idea_id }
+}
+
 export { VALID_SECTIONS }

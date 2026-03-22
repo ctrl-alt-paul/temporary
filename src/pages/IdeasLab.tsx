@@ -9,7 +9,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/components/ideas/IdeasList'
@@ -17,7 +17,7 @@ import { CanvasPanel } from '@/components/ideas/CanvasPanel'
 import {
   listIdeas, createIdea, getIdea, updateIdea, deleteIdea,
   addMessage, addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
-  getPromptState, parseExtractions, generateBrief,
+  getPromptState, parseExtractions, generateBrief, retractBrief,
   STATUS_LABELS, SECTION_LABELS, CANVAS_SECTIONS,
 } from '@/services/IdeasService'
 import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/services/IdeasService'
@@ -202,6 +202,7 @@ export default function IdeasLab() {
     completionPct: 0, filledSections: 0, totalSections: 9,
   }
   const canvas: CanvasState = ideaQuery.data?.canvas ?? emptyCanvas
+  const brief = ideaQuery.data?.brief ?? null
 
   // ─── Mutations ─────────────────────────────────────────────────────────
 
@@ -400,6 +401,18 @@ export default function IdeasLab() {
     }
   }
 
+  const handleRetractBrief = async () => {
+    if (!brief?.id) return
+    if (!confirm('Retract this brief and return to exploring?')) return
+    try {
+      await retractBrief(brief.id)
+      queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+      queryClient.invalidateQueries({ queryKey: ['ideas'] })
+    } catch (err) {
+      alert((err as Error).message)
+    }
+  }
+
   // ─── Render: List view ────────────────────────────────────────────────
 
   if (!selectedIdeaId) {
@@ -482,18 +495,31 @@ export default function IdeasLab() {
   const statusInfo = STATUS_LABELS[idea?.status ?? 'exploring']
   const canGenerateBrief = canvas.filledSections >= 4 && !canvas.sections.questions?.some(q => q.blocking === 1)
 
+  const isBriefed = idea?.status === 'briefed' && brief?.status === 'draft'
+
   const renderFooter = () => (
     <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-bg-secondary shrink-0">
       <Button variant="secondary" size="sm"
         onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
         Shelve
       </Button>
-      <Button variant="primary" size="sm"
-        onClick={handleGenerateBrief} disabled={!canGenerateBrief}
-        title={!canGenerateBrief ? `Need 4+ sections (have ${canvas.filledSections}) and no blocking questions` : 'Generate project brief from canvas'}>
-        <FileText className="w-4 h-4 mr-1.5" />
-        Generate Brief
-      </Button>
+      <div className="flex items-center gap-2">
+        {isBriefed && (
+          <Button variant="secondary" size="sm" onClick={handleRetractBrief}
+            title="Retract brief and return to exploring">
+            <Undo2 className="w-4 h-4 mr-1.5" />
+            Retract Brief
+          </Button>
+        )}
+        {!isBriefed && (
+          <Button variant="primary" size="sm"
+            onClick={handleGenerateBrief} disabled={!canGenerateBrief}
+            title={!canGenerateBrief ? `Need 4+ sections (have ${canvas.filledSections}) and no blocking questions` : 'Generate project brief from canvas'}>
+            <FileText className="w-4 h-4 mr-1.5" />
+            Generate Brief
+          </Button>
+        )}
+      </div>
     </div>
   )
 

@@ -507,7 +507,8 @@ const server = http.createServer(async (req, res) => {
         if (!idea) return sendCors(res, 404, { error: 'Idea not found' })
         const messages = ideas.getMessages(idea.id)
         const canvas = ideas.getCanvasState(idea.id)
-        return sendCors(res, 200, { idea, messages, canvas })
+        const brief = ideas.getLatestBrief(idea.id)
+        return sendCors(res, 200, { idea, messages, canvas, brief })
       }
       // ── Ideas Lab: update idea ────────────────────────────────────────────
       if (pathParts[0] === 'ideas' && pathParts.length === 2 && method === 'PATCH') {
@@ -598,6 +599,15 @@ const server = http.createServer(async (req, res) => {
         const brief = ideas.getBrief(pathParts[1])
         if (!brief) return sendCors(res, 404, { error: 'Brief not found' })
         return sendCors(res, 200, { brief })
+      }
+      // ── Ideas Lab: retract brief ──────────────────────────────────────────
+      if (pathParts[0] === 'briefs' && pathParts[2] === 'retract' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const result = ideas.retractBrief(pathParts[1])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
       }
       // ── Ideas Lab: approve brief ──────────────────────────────────────────
       if (pathParts[0] === 'briefs' && pathParts[2] === 'approve' && pathParts.length === 3 && method === 'POST') {
