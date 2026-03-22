@@ -22,31 +22,14 @@ import {
 } from '@/services/IdeasService'
 import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/services/IdeasService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
 
-/** Wait for assistant response in chat history */
-async function waitForResponse(
-  sessionKey: string, afterCount: number, timeoutMs = 120000, pollMs = 1500
-): Promise<string | null> {
-  const start = Date.now()
-  while (Date.now() - start < timeoutMs) {
-    const { messages } = await getChatHistory(sessionKey, 50)
-    if (messages.length > afterCount) {
-      for (let i = messages.length - 1; i >= 0; i--) {
-        if (messages[i].role === 'assistant') {
-          const text = messages[i].content.filter(b => b.type === 'text' && b.text).map(b => b.text).join('\n')
-          if (text) return text
-        }
-      }
-    }
-    await new Promise(r => setTimeout(r, pollMs))
-  }
-  return null
-}
+
 
 /** Apply extractions to canvas — handles add, update, and remove */
 async function applyExtractions(
@@ -260,6 +243,76 @@ export default function IdeasLab() {
 
   // ─── Send message ─────────────────────────────────────────────────────
 
+  // Track current run so the event listener can match it
+  const currentRunIdRef = useRef<string>('')
+  const selectedIdeaIdRef = useRef<string | null>(null)
+  selectedIdeaIdRef.current = selectedIdeaId
+
+  // Subscribe to gateway chat events — handles response arrival + extraction
+  useEffect(() => {
+    const unsubscribe = gateway.onEvent(async (ev: any) => {
+      if (ev.event !== 'chat' || !ev.payload) return
+      const payload = ev.payload as { runId?: string; sessionKey?: string; state?: string; errorMessage?: string }
+      const done = payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error'
+      if (!done) return
+      if (payload.runId !== currentRunIdRef.current) return
+
+      const ideaId = selectedIdeaIdRef.current
+      currentRunIdRef.current = ''
+      setSending(false)
+
+      if (payload.state === 'error') {
+        const errMsg = payload.errorMessage || 'Agent encountered an error'
+        console.error('[IdeasLab] Run error:', errMsg)
+        if (ideaId) {
+          await addMessage(ideaId, 'assistant', `⚠️ Error: ${errMsg}`)
+          queryClient.invalidateQueries({ queryKey: ['idea', ideaId] })
+        }
+        return
+      }
+
+      if (payload.state === 'aborted') {
+        setSending(false)
+        return
+      }
+
+      // state === 'final' — fetch the assistant response
+      if (!ideaId || !payload.sessionKey) return
+      try {
+        const { messages: history } = await getChatHistory(payload.sessionKey, 50)
+        // Walk backwards to find the latest assistant message
+        let assistantText = ''
+        for (let i = history.length - 1; i >= 0; i--) {
+          if (history[i].role === 'assistant') {
+            const text = history[i].content
+              .filter((b: any) => b.type === 'text' && b.text)
+              .map((b: any) => b.text)
+              .join('\n')
+            if (text) { assistantText = text; break }
+          }
+        }
+
+        if (!assistantText) return
+
+        const { displayText, extractions } = await parseExtractions(assistantText)
+        const savedMsg = await addMessage(ideaId, 'assistant', displayText, {
+          extractions: extractions.length > 0 ? extractions : undefined,
+        })
+
+        if (extractions.length > 0) {
+          const currentCanvas = queryClient.getQueryData<any>(['idea', ideaId])?.canvas ?? canvas
+          const affected = await applyExtractions(ideaId, extractions, currentCanvas, savedMsg.id)
+          flashSection(affected)
+        }
+
+        queryClient.invalidateQueries({ queryKey: ['idea', ideaId] })
+      } catch (err) {
+        console.error('[IdeasLab] Failed to process response:', err)
+      }
+    })
+    return unsubscribe
+  }, [queryClient, canvas, flashSection])
+
   const handleSend = async () => {
     if (!input.trim() || !selectedIdeaId || sending || !isConnected) return
     const userText = input.trim()
@@ -274,33 +327,15 @@ export default function IdeasLab() {
       const sessionKey = `ideas-lab:${selectedIdeaId}`
       const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${userText}`
 
-      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
-      const { error } = await sendMessage(sessionKey, fullMessage)
+      const { runId, error } = await sendMessage(sessionKey, fullMessage)
       if (error) throw new Error(error.message)
 
-      const assistantText = await waitForResponse(sessionKey, preMsgs.length)
-      if (!assistantText) {
-        await addMessage(selectedIdeaId, 'assistant', '⚠️ No response received. The agent may still be processing.')
-        queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
-        return
-      }
-
-      const { displayText, extractions } = await parseExtractions(assistantText)
-      const savedMsg = await addMessage(selectedIdeaId, 'assistant', displayText, {
-        extractions: extractions.length > 0 ? extractions : undefined,
-      })
-
-      if (extractions.length > 0) {
-        const affected = await applyExtractions(selectedIdeaId, extractions, canvas, savedMsg.id)
-        flashSection(affected)
-      }
-
-      queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+      // Store runId — the event listener above will handle the response
+      currentRunIdRef.current = runId
     } catch (err) {
       console.error('[IdeasLab] Send failed:', err)
       await addMessage(selectedIdeaId, 'assistant', `⚠️ Error: ${(err as Error).message}`)
       queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
-    } finally {
       setSending(false)
     }
   }
