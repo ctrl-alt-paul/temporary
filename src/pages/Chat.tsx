@@ -1280,20 +1280,23 @@ export default function Chat() {
               className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
             />
 
-            {/* Voice active: show ↵ ¶ instead of mic */}
-            {voice.isListening ? (
+            {/* Mic always visible when supported — tap to start/stop */}
+            {voice.isSupported && (
+              <button type="button" onClick={handleVoiceToggle} disabled={!selectedSession}
+                className={`flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border touch-manipulation transition-colors disabled:opacity-40 ${voice.isListening ? 'border-accent-cyan bg-accent-cyan/10 text-accent-cyan animate-pulse' : 'border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary'}`}
+                title={voice.isListening ? 'Stop listening' : 'Voice input'}>
+                <Mic className="w-4 h-4" />
+              </button>
+            )}
+            {/* ↵ ¶ only appear when voice active */}
+            {voice.isListening && (
               <>
                 <button type="button" onClick={() => setMessage(prev => prev + '\n')}
                   className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-secondary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation text-base font-mono" title="New line">↵</button>
                 <button type="button" onClick={() => setMessage(prev => prev + '\n\n')}
                   className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-secondary hover:text-text-primary hover:bg-bg-tertiary touch-manipulation text-base font-mono" title="New paragraph">¶</button>
               </>
-            ) : voice.isSupported ? (
-              <button type="button" onClick={handleVoiceToggle} disabled={!selectedSession}
-                className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md border border-border text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary disabled:opacity-40 touch-manipulation transition-colors" title="Voice input">
-                <Mic className="w-4 h-4" />
-              </button>
-            ) : null}
+            )}
 
             {/* Stop (streaming) */}
             {isStreaming && (
