@@ -181,19 +181,6 @@ export default function IdeasLab() {
   const voice = useVoiceInput(handleAppendText)
   const tts = useVoiceTTS()
 
-  // Auto-speak new assistant messages when TTS active
-  const lastSpokenRef = useRef<string>('')
-  useEffect(() => {
-    if (!tts.isSupported) return
-    if (!messages.length) return
-    const last = messages[messages.length - 1]
-    if (last.role !== 'assistant') return
-    if (last.content === lastSpokenRef.current) return
-    lastSpokenRef.current = last.content
-    voice.pauseForTTS()
-    tts.speak(last.content, () => voice.resumeAfterTTS())
-  }, [messages, tts, voice])
-
   const handleVoiceSend = () => {
     if (!input.trim()) return
     voice.stop()
@@ -212,6 +199,20 @@ export default function IdeasLab() {
 
   const idea = ideaQuery.data?.idea ?? null
   const messages = ideaQuery.data?.messages ?? []
+
+  // Auto-speak new assistant messages when TTS active
+  // Must be after `messages` declaration to avoid temporal dead zone
+  const lastSpokenRef = useRef<string>('')
+  useEffect(() => {
+    if (!tts.isSupported) return
+    if (!messages.length) return
+    const last = messages[messages.length - 1]
+    if (last.role !== 'assistant') return
+    if (last.content === lastSpokenRef.current) return
+    lastSpokenRef.current = last.content
+    voice.pauseForTTS()
+    tts.speak(last.content, () => voice.resumeAfterTTS())
+  }, [messages, tts, voice])
   const emptyCanvas: CanvasState = {
     sections: Object.fromEntries(CANVAS_SECTIONS.map(s => [s, []])) as any,
     completionPct: 0, filledSections: 0, totalSections: 9,
