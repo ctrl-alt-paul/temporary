@@ -20,7 +20,17 @@ const execAsync = promisify(execChild)
 // ─── Memory helpers ──────────────────────────────────────────────────────────
 
 const WORKSPACE = process.env.OPENCLAW_WORKSPACE || join(homedir(), '.openclaw', 'workspace')
-const QMD_BIN = process.env.QMD_BIN || join(homedir(), '.bun', 'bin', 'qmd')
+// Use bun directly to run the qmd script — avoids PATH issues in systemd services
+// where bun isn't on the restricted PATH the service runs with.
+const BUN_BIN = process.env.BUN_BIN || join(homedir(), '.bun', 'bin', 'bun')
+const QMD_SCRIPT = process.env.QMD_SCRIPT || join(homedir(), '.bun', 'install', 'global', 'node_modules', '@tobilu', 'qmd', 'dist', 'cli', 'qmd.js')
+const QMD_BIN = process.env.QMD_BIN || null // kept for override; we use BUN_BIN + QMD_SCRIPT below
+
+function qmdCmd(args) {
+  // If QMD_BIN override set, use it directly; otherwise invoke bun <script>
+  if (QMD_BIN) return `${QMD_BIN} ${args}`
+  return `${BUN_BIN} ${QMD_SCRIPT} ${args}`
+}
 
 // Allowed readable paths (workspace-relative) — anything under workspace is fair game
 function resolveWorkspacePath(relPath) {
@@ -383,7 +393,7 @@ const server = http.createServer(async (req, res) => {
       // ── Memory: status ────────────────────────────────────────────────────
       if (apiPath === 'memory/status' && method === 'GET') {
         try {
-          const { stdout } = await execAsync(`${QMD_BIN} status`, { timeout: 8000 })
+          const { stdout } = await execAsync(qmdCmd("status 2>/dev/null"), { timeout: 8000 })
           const parsed = parseQmdStatus(stdout)
           return sendCors(res, 200, { ok: true, ...parsed, raw: stdout })
         } catch (err) {
@@ -398,7 +408,7 @@ const server = http.createServer(async (req, res) => {
         if (!q.trim()) return sendCors(res, 400, { error: 'Missing q param' })
         try {
           const { stdout } = await execAsync(
-            `${QMD_BIN} search ${JSON.stringify(q)} -c workspace`,
+            qmdCmd(`search ${JSON.stringify(q)} -c workspace 2>/dev/null`),
             { timeout: 10000 }
           )
           const results = parseQmdSearch(stdout)
@@ -455,8 +465,8 @@ const server = http.createServer(async (req, res) => {
       // ── Memory: reindex ───────────────────────────────────────────────────
       if (apiPath === 'memory/reindex' && method === 'POST') {
         try {
-          await execAsync(`${QMD_BIN} update`, { timeout: 30000 })
-          await execAsync(`${QMD_BIN} embed`, { timeout: 60000 })
+          await execAsync(qmdCmd("update 2>/dev/null"), { timeout: 30000 })
+          await execAsync(qmdCmd("embed 2>/dev/null"), { timeout: 60000 })
           return sendCors(res, 200, { ok: true })
         } catch (err) {
           return sendCors(res, 500, { error: err.message })
