@@ -10,17 +10,21 @@ import {
   FileText,
   Settings,
   ChevronDown,
+  Lightbulb,
+  Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 // Dashboard uses /dashboard on mobile so nav can open it; / redirects to /chat on mobile
 const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
+  { path: '/activity', icon: Activity, label: 'Activity' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
-  { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
@@ -61,9 +65,9 @@ export function MobileAppBar() {
           aria-label={open ? 'Close menu' : 'Open menu'}
         >
           <div className="w-8 h-8 rounded-lg bg-accent-cyan flex items-center justify-center flex-shrink-0">
-            <span className="text-bg-primary font-bold text-sm">MC</span>
+            <span className="text-bg-primary font-bold text-sm">PS</span>
           </div>
-          <span className="font-semibold text-text-primary">Mission Control</span>
+          <span className="font-semibold text-text-primary">Project Studio</span>
           <ChevronDown
             className={cn('w-5 h-5 text-text-tertiary flex-shrink-0 transition-transform', open && 'rotate-180')}
           />

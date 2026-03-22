@@ -509,7 +509,7 @@ export default function Dashboard() {
     <PageContainer>
       <PageHeader
         title="Dashboard"
-        description="Overview of your OpenClaw agents and system"
+        description="CEO command centre — projects, approvals, and system health"
       />
 
       {isLoading ? (

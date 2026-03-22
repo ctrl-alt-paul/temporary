@@ -11,16 +11,20 @@ import {
   ChevronLeft,
   ChevronRight,
   Settings,
+  Lightbulb,
+  Users,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
+  { path: '/activity', icon: Activity, label: 'Activity' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
-  { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
@@ -41,7 +45,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
       <div className="flex items-center h-14 px-4 border-b border-border">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-lg bg-accent-cyan flex items-center justify-center">
-            <span className="text-bg-primary font-bold text-sm">MC</span>
+            <span className="text-bg-primary font-bold text-sm">PS</span>
           </div>
           {!collapsed && (
             <motion.span
@@ -50,7 +54,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.1 }}
             >
-              Mission Control
+              Project Studio
             </motion.span>
           )}
         </div>

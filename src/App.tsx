@@ -12,6 +12,8 @@ import Memory from '@/pages/Memory'
 import Projects from '@/pages/Projects'
 import Prompts from '@/pages/Prompts'
 import Settings from '@/pages/Settings'
+import IdeasLab from '@/pages/IdeasLab'
+import OrgChart from '@/pages/OrgChart'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -92,11 +94,13 @@ export default function App() {
           <Routes>
             <Route path="/" element={isDesktop ? <Dashboard /> : <Navigate to="/chat" replace />} />
             <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/activity" element={<Activity />} />
+            <Route path="/ideas" element={<IdeasLab />} />
+            <Route path="/projects" element={<Projects />} />
+            <Route path="/org" element={<OrgChart />} />
             <Route path="/chat" element={<Chat />} />
+            <Route path="/activity" element={<Activity />} />
             <Route path="/sessions" element={<Sessions />} />
             <Route path="/memory" element={<Memory />} />
-            <Route path="/projects" element={<Projects />} />
             <Route path="/prompts" element={<Prompts />} />
             <Route path="/settings" element={<Settings />} />
           </Routes>

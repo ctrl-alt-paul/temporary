@@ -92,7 +92,7 @@ export default function SettingsPage() {
     <PageContainer>
       <PageHeader
         title="Settings"
-        description="Configure Mission Control"
+        description="Configure Project Studio"
       />
 
       <div className="space-y-6 max-w-2xl">
@@ -136,7 +136,7 @@ export default function SettingsPage() {
               </div>
               <div className="p-3 bg-bg-tertiary rounded-lg">
                 <p className="text-xs text-text-tertiary mb-1">Mode</p>
-                <p className="text-sm text-text-primary">Mission Control</p>
+                <p className="text-sm text-text-primary">Project Studio</p>
               </div>
             </div>
           </CardContent>
