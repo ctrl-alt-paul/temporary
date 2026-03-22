@@ -333,6 +333,17 @@ class GatewayClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+    // Reset status and close stale socket — connect() guards on 'connecting' so
+    // we must clear it here, otherwise a Chrome-throttled timer that never fired
+    // leaves status stuck at 'connecting' and connect() silently bails.
+    if (this.ws && this.ws.readyState !== WebSocket.OPEN) {
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.close()
+      this.ws = null
+    }
+    this._connected = false
+    this.setStatus('disconnected')
     this.connect().catch((err) => {
       console.error('[Gateway] Reconnect on visibility failed:', err)
     })

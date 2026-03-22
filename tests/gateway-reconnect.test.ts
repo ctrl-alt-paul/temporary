@@ -83,6 +83,9 @@ class TestGatewayClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
+    // Reset stuck 'connecting' status (Chrome throttle fix)
+    this._connected = false
+    this.setStatus('disconnected')
     this.connect().catch(() => {})
   }
 
@@ -189,6 +192,19 @@ describe('reconnectIfNeeded (visibility / online events)', () => {
     gw.reconnectTimer = setTimeout(() => {}, 30000)
     gw.reconnectIfNeeded()
     expect(gw.reconnectTimer).toBeNull()
+  })
+
+  it('resets status from connecting to disconnected before calling connect (Chrome throttle fix)', () => {
+    const gw = new TestGatewayClient()
+    // Simulate: scheduleReconnect fired, set status to 'connecting', but Chrome
+    // throttled the timer so connect() never ran. Tab is now visible again.
+    gw._status = 'connecting'
+    gw._connected = false
+    gw.reconnectIfNeeded()
+    // Should have reset status and connected
+    expect(gw.statusHistory).toContain('disconnected')
+    expect(gw.statusHistory).toContain('connected')
+    expect(gw.connectCallCount).toBe(1)
   })
 })
 
