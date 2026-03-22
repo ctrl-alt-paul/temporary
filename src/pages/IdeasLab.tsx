@@ -226,16 +226,22 @@ export default function IdeasLab() {
 
   // ─── Scroll ────────────────────────────────────────────────────────────
 
+  // Scroll to bottom on new messages or when sending
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, sending])
 
-  // Scroll to bottom when opening an idea (initial data load)
+  // Scroll to bottom when opening an idea, when data loads, or when switching back to chat tab
   useEffect(() => {
-    if (selectedIdeaId && messages.length > 0) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
-    }
-  }, [selectedIdeaId, ideaQuery.dataUpdatedAt])
+    if (!selectedIdeaId || messages.length === 0) return
+    // RAF + timeout ensures DOM has rendered the messages before scrolling
+    const raf = requestAnimationFrame(() => {
+      setTimeout(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'instant' })
+      }, 50)
+    })
+    return () => cancelAnimationFrame(raf)
+  }, [selectedIdeaId, ideaQuery.dataUpdatedAt, mobileTab])
 
   // ─── Flash effect ──────────────────────────────────────────────────────
 
