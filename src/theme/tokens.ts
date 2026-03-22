@@ -1,26 +1,48 @@
 export const tokens = {
   colors: {
     bg: {
-      primary: '#0D0D0F',
-      secondary: '#121214',
-      tertiary: '#1A1A1D',
-      glass: 'rgba(18, 18, 20, 0.8)',
+      primary: '#0a0a0f',
+      secondary: '#12121a',
+      tertiary: '#1a1a28',
+      hover: '#222235',
+      active: '#2a2a40',
+      glass: 'rgba(18, 18, 26, 0.8)',
     },
     text: {
-      primary: '#FAFAFA',
-      secondary: '#A1A1AA',
-      tertiary: '#71717A',
+      primary: '#e8e8f0',
+      secondary: '#8888aa',
+      tertiary: '#555570',
     },
     accent: {
-      cyan: '#00D9FF',
-      purple: '#A855F7',
-      green: '#10B981',
-      red: '#EF4444',
-      yellow: '#F59E0B',
+      cyan: '#00f0ff',
+      magenta: '#ff00e5',
+      green: '#00ff88',
+      amber: '#ffaa00',
+      red: '#ff3355',
+      purple: '#aa55ff',
+      blue: '#4488ff',
+      yellow: '#f59e0b',
     },
     border: {
-      DEFAULT: '#27272A',
-      subtle: 'rgba(255, 255, 255, 0.05)',
+      DEFAULT: '#2a2a40',
+      subtle: '#1a1a28',
+    },
+    /** Status-specific colours for border accents */
+    status: {
+      needsAttention: '#ff3355',
+      inProgress: '#00f0ff',
+      onTrack: '#00ff88',
+      warning: '#ffaa00',
+      blocked: '#ff3355',
+      completed: '#00ff8866',
+      paused: '#aa55ff',
+      info: '#4488ff',
+    },
+    /** Hierarchy-specific accent colours (for org chart, cards) */
+    hierarchy: {
+      ceo: '#ffaa00',
+      cos: '#ffaa00',
+      department: '#aa55ff',
     },
   },
   spacing: {
@@ -49,6 +71,15 @@ export const tokens = {
     modal: '300',
     toast: '400',
     tooltip: '500',
+  },
+  /** Glow box-shadow presets */
+  glow: {
+    cyan: '0 0 8px rgba(0, 240, 255, 0.3), 0 0 20px rgba(0, 240, 255, 0.1)',
+    magenta: '0 0 8px rgba(255, 0, 229, 0.3), 0 0 20px rgba(255, 0, 229, 0.1)',
+    green: '0 0 8px rgba(0, 255, 136, 0.3), 0 0 20px rgba(0, 255, 136, 0.1)',
+    amber: '0 0 8px rgba(255, 170, 0, 0.3), 0 0 20px rgba(255, 170, 0, 0.1)',
+    red: '0 0 8px rgba(255, 51, 85, 0.3), 0 0 20px rgba(255, 51, 85, 0.1)',
+    purple: '0 0 8px rgba(170, 85, 255, 0.3), 0 0 20px rgba(170, 85, 255, 0.1)',
   },
 } as const
 

@@ -13,9 +13,23 @@ import * as data from './dataLayer.js'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { join, resolve, normalize } from 'node:path'
 import { homedir } from 'node:os'
+import { initDb, getDb, closeDb } from './db/sqlite.js'
+import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 
 
 const execAsync = promisify(execChild)
+
+// ─── Database ────────────────────────────────────────────────────────────────
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
+const DB_PATH = join(__dirname, 'data', 'project-studio.db')
+const MIGRATIONS_DIR = join(__dirname, 'db', 'migrations')
+const db = initDb(DB_PATH, MIGRATIONS_DIR)
+
+// Clean shutdown
+process.on('SIGTERM', () => { closeDb(); process.exit(0) })
+process.on('SIGINT', () => { closeDb(); process.exit(0) })
 
 // ─── Memory helpers ──────────────────────────────────────────────────────────
 
@@ -170,8 +184,8 @@ function sendConnect(ws, token, nonce) {
 const PROJECTS = [
   {
     id: 'mission-control',
-    name: 'Mission Control',
-    description: 'Lightweight dashboard for managing OpenClaw',
+    name: 'Project Studio',
+    description: 'AI-first product company operating platform',
     tech: ['React', 'Vite', 'TypeScript', 'Tailwind'],
     service: 'mission-control-dev',
     ports: [{ label: 'UI', port: 9090 }, { label: 'Proxy', port: 9091 }],
@@ -475,7 +489,7 @@ const server = http.createServer(async (req, res) => {
 
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {
-      console.error('[Mission Control API]', err)
+      console.error('[Project Studio API]', err)
       sendCors(res, 500, { error: err.message || 'Internal error' })
     }
     return
@@ -499,11 +513,11 @@ server.on('upgrade', (request, socket, head) => {
 })
 
 wss.on('error', (err) => {
-  console.error('[Mission Control proxy] WebSocket server error:', err.message)
+  console.error('[Project Studio] WebSocket server error:', err.message)
 })
 
 wss.on('connection', (clientWs, req) => {
-  console.log('[Mission Control proxy] Client WebSocket connected')
+  console.log('[Project Studio] Client WebSocket connected')
   let gatewayUrl = null
   let token = null
   let ocWs = null
@@ -572,6 +586,6 @@ wss.on('connection', (clientWs, req) => {
 })
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Mission Control proxy] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)
-  console.log(`[Mission Control proxy] HTTP API on http://0.0.0.0:${PORT}/api/ (prompts, app-state, health)`)
+  console.log(`[Project Studio] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)
+  console.log(`[Project Studio] HTTP API on http://0.0.0.0:${PORT}/api/ (prompts, app-state, health)`)
 })
