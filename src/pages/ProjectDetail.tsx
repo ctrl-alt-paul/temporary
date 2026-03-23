@@ -14,7 +14,7 @@ import {
   Play, Eye, Loader2,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { transitionTask, createTask } from '@/services/TaskService'
+import { transitionTask, createTask, validateGate, requestGateAdvance } from '@/services/TaskService'
 import { listDepartments } from '@/services/DepartmentService'
 import { getProjectDetail } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
@@ -351,6 +351,104 @@ function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string
   )
 }
 
+// ─── Pipeline Tab ─────────────────────────────────────────────────────
+
+function PipelineTab({ projectId, currentStage, stages }: { projectId: string; currentStage: string; stages: StageDefinition[] }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  const gateQuery = useQuery({
+    queryKey: ['gate-validation', projectId],
+    queryFn: () => validateGate(projectId),
+    refetchInterval: 30000,
+  })
+
+  const requestMut = useMutation({
+    mutationFn: () => requestGateAdvance(projectId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-gates'] })
+    },
+  })
+
+  const gate = gateQuery.data
+  const currentIdx = stages.findIndex(s => s.key === currentStage)
+  const isLastStage = currentIdx >= stages.length - 1
+
+  return (
+    <div className="space-y-4">
+      {/* Current position */}
+      <Card className="p-4">
+        <div className="flex items-center gap-3 mb-3">
+          <span className="text-2xl">{stages[currentIdx]?.emoji}</span>
+          <div>
+            <p className="text-sm font-semibold text-text-primary">Currently: {stages[currentIdx]?.label}</p>
+            {gate?.nextStage && (
+              <p className="text-xs text-text-tertiary">Next: {stages.find(s => s.key === gate.nextStage)?.emoji} {stages.find(s => s.key === gate.nextStage)?.label}</p>
+            )}
+          </div>
+        </div>
+
+        {!isLastStage && gate && (
+          <div className="space-y-3 pt-3 border-t border-border/50">
+            {/* Gate info */}
+            {gate.gateName && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-text-tertiary">Gate:</span>
+                <span className="text-text-secondary font-medium">{gate.gateName}</span>
+                {gate.gateNumber && <Badge variant="purple" className="text-[10px]">Gate {gate.gateNumber}</Badge>}
+              </div>
+            )}
+
+            {/* Requirement */}
+            {gate.requirementText && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-text-tertiary">Requirement:</span>
+                <span className={gate.ok ? 'text-accent-green' : 'text-accent-yellow'}>{gate.requirementText}</span>
+                {gate.ok && <CheckCircle2 className="w-3 h-3 text-accent-green" />}
+              </div>
+            )}
+
+            {/* Task progress */}
+            {(gate.taskCount ?? 0) > 0 && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-text-tertiary">Tasks:</span>
+                <span className="text-text-secondary">{gate.doneCount} / {gate.taskCount} completed</span>
+              </div>
+            )}
+
+            {/* Action button */}
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => requestMut.mutate()}
+              disabled={requestMut.isPending || (!gate.ok && gate.reason === 'Advancement already pending')}
+            >
+              {requestMut.isPending ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" />
+              ) : (
+                <ArrowLeft className="w-3.5 h-3.5 mr-1.5 rotate-180" />
+              )}
+              {gate.reason === 'Advancement already pending' ? 'Advance Pending — Check Dashboard' : gate.ok ? 'Request Stage Advance' : 'Request Advance (Override)'}
+            </Button>
+            {requestMut.isSuccess && (
+              <p className="text-xs text-accent-green">Advance requested — check the Dashboard to approve</p>
+            )}
+            {requestMut.error && (
+              <p className="text-xs text-accent-red">{(requestMut.error as Error).message}</p>
+            )}
+          </div>
+        )}
+
+        {isLastStage && (
+          <p className="text-xs text-accent-green pt-2 border-t border-border/50">🎉 This project is at the final stage</p>
+        )}
+      </Card>
+    </div>
+  )
+}
+
 // ─── Placeholder Tabs ──────────────────────────────────────────────────
 
 function PlaceholderTab({ icon: Icon, title, description }: { icon: any; title: string; description: string }) {
@@ -471,7 +569,7 @@ export default function ProjectDetail() {
       {/* Tab content */}
       {tab === 'brief' && <BriefTab brief={project.brief} />}
       {tab === 'pipeline' && (
-        <PlaceholderTab icon={Activity} title="Pipeline View" description="Gate history and stage progression details — coming soon" />
+        <PipelineTab projectId={project.id} currentStage={project.stage} stages={stages} />
       )}
       {tab === 'tasks' && (
         <ProjectTasksTab projectId={project.id} projectStage={project.stage} tasks={project.tasks ?? []} />
