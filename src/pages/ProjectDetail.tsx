@@ -3,17 +3,16 @@
  */
 import { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
-  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap, Play, Loader2 as Spinner, ThumbsUp, ThumbsDown, RotateCcw,
+  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
+  Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus,
-  Play, Eye, Loader2,
 } from 'lucide-react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { transitionTask, createTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
 import {
   getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
@@ -423,7 +422,7 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
         <div className="flex gap-2 mt-4">
           {briefExists && (
             <Button variant="primary" size="sm" onClick={handleGenerateTasks} disabled={generating}>
-              {generating ? <Spinner className="w-4 h-4 animate-spin mr-1.5" /> : <Zap className="w-4 h-4 mr-1.5" />}
+              {generating ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Zap className="w-4 h-4 mr-1.5" />}
               {generating ? 'Generating…' : 'Generate Tasks from Brief'}
             </Button>
           )}
@@ -501,7 +500,7 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
                         {task.status === 'queued' && task.department_id && (
                           <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id}
                             className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-colors disabled:opacity-50">
-                            {running === task.id ? <Spinner className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                            {running === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                             {running === task.id ? 'Running…' : 'Run'}
                           </button>
                         )}
