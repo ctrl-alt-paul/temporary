@@ -117,6 +117,25 @@ export function buildTaskPrompt(taskId) {
     if (briefContent.successMetrics) sections.push(`**Success Metrics:** ${briefContent.successMetrics}\n`)
   }
 
+  // Prior stage deliverables (so each stage builds on the last)
+  const priorDeliverables = db.prepare(`
+    SELECT t.title, t.stage, t.department_id, td.content
+    FROM task_deliverables td
+    JOIN tasks t ON td.task_id = t.id
+    WHERE td.project_id = ? AND td.status = 'approved'
+    ORDER BY t.created_at ASC
+  `).all(task.project_id)
+
+  if (priorDeliverables.length > 0) {
+    sections.push(`## Approved Deliverables from Prior Stages\n`)
+    sections.push(`The following work has been completed and approved. Build on this — do not contradict or repeat it.\n`)
+    for (const del of priorDeliverables) {
+      sections.push(`### ${del.title} (${del.stage} stage)\n`)
+      sections.push(del.content)
+      sections.push('')
+    }
+  }
+
   // Task instruction
   sections.push(`## Your Task\n`)
   sections.push(`**Title:** ${task.title}`)
