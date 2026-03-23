@@ -214,10 +214,14 @@ export function getProjectWithDetails(projectId) {
     ORDER BY t.created_at DESC
   `).all(projectId)
 
+  // Find linked idea
+  const idea = db.prepare('SELECT id, name FROM ideas WHERE project_id = ?').get(projectId)
+
   return {
     ...project,
     brief: brief ? { ...brief, content: JSON.parse(brief.content_json) } : null,
     tasks,
+    ideaId: idea?.id ?? null,
     stageIndex: PROJECT_STAGES.findIndex(s => s.key === project.stage),
   }
 }

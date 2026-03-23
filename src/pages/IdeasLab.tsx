@@ -5,6 +5,7 @@
  * List view when no idea is selected.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
@@ -141,7 +142,17 @@ function PinToCanvasMenu({ x, y, onPin, onClose }: PinMenuProps) {
 export default function IdeasLab() {
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
-  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(searchParams.get('open'))
+
+  // Handle ?open= param from external navigation (e.g. Project Detail "Discuss" button)
+  useEffect(() => {
+    const openId = searchParams.get('open')
+    if (openId && openId !== selectedIdeaId) {
+      setSelectedIdeaId(openId)
+      setSearchParams({}, { replace: true }) // clean the URL
+    }
+  }, [searchParams])
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)

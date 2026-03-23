@@ -10,8 +10,12 @@ import { Button } from '@/components/ui/Button'
 import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
-  ShieldAlert, Trophy, BookOpen,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus,
+  Play, Eye, Loader2,
 } from 'lucide-react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { transitionTask, createTask } from '@/services/TaskService'
+import { listDepartments } from '@/services/DepartmentService'
 import { getProjectDetail } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
@@ -223,6 +227,130 @@ function BriefTab({ brief }: { brief: any }) {
   )
 }
 
+// ─── Tasks Tab ────────────────────────────────────────────────────────
+
+const TASK_STATUS_CONFIG: Record<string, { label: string; colour: string; dot: string }> = {
+  queued:      { label: 'Queued',      colour: 'text-text-tertiary',  dot: 'bg-text-tertiary' },
+  in_progress: { label: 'In Progress', colour: 'text-accent-cyan',    dot: 'bg-accent-cyan' },
+  review:      { label: 'In Review',   colour: 'text-accent-yellow',  dot: 'bg-accent-yellow' },
+  done:        { label: 'Done',        colour: 'text-accent-green',   dot: 'bg-accent-green' },
+  blocked:     { label: 'Blocked',     colour: 'text-accent-red',     dot: 'bg-accent-red' },
+}
+
+const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[]> = {
+  queued:       [{ label: 'Start',   to: 'in_progress', icon: Play }],
+  in_progress:  [{ label: 'Review',  to: 'review',      icon: Eye }],
+  review:       [{ label: 'Done',    to: 'done',        icon: CheckCircle2 }],
+  blocked:      [{ label: 'Unblock', to: 'queued',      icon: Activity }],
+  done:         [],
+}
+
+function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string; projectStage: string; tasks: any[] }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  const deptsQuery = useQuery({
+    queryKey: ['departments'],
+    queryFn: listDepartments,
+    staleTime: 60000,
+  })
+
+  const transitionMut = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => transitionTask(id, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+    },
+  })
+
+  // Group by status
+  const grouped: Record<string, any[]> = { in_progress: [], review: [], queued: [], blocked: [], done: [] }
+  for (const t of tasks) {
+    if (grouped[t.status]) grouped[t.status].push(t)
+  }
+  const orderedStatuses = ['in_progress', 'review', 'queued', 'blocked', 'done']
+
+  if (tasks.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16">
+        <div className="w-14 h-14 rounded-2xl bg-bg-tertiary flex items-center justify-center mb-4">
+          <ListTodo className="w-7 h-7 text-text-tertiary" />
+        </div>
+        <p className="text-sm font-medium text-text-secondary">No tasks yet</p>
+        <p className="text-xs text-text-tertiary mt-1 text-center max-w-xs">
+          Create tasks from the Tasks page, or they'll be generated when departments start work
+        </p>
+        <Button variant="primary" size="sm" onClick={() => navigate('/tasks')} className="mt-4">
+          <Plus className="w-4 h-4 mr-1.5" /> Go to Tasks Board
+        </Button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Summary bar */}
+      <div className="flex flex-wrap gap-3">
+        {orderedStatuses.map(status => {
+          const count = grouped[status]?.length ?? 0
+          if (count === 0) return null
+          const cfg = TASK_STATUS_CONFIG[status]
+          return (
+            <div key={status} className="flex items-center gap-1.5">
+              <div className={cn('w-2 h-2 rounded-full', cfg.dot)} />
+              <span className={cn('text-xs font-medium', cfg.colour)}>{count} {cfg.label}</span>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Task list grouped by status */}
+      {orderedStatuses.map(status => {
+        const statusTasks = grouped[status]
+        if (!statusTasks || statusTasks.length === 0) return null
+        const cfg = TASK_STATUS_CONFIG[status]
+        const transitions = TASK_TRANSITIONS[status] ?? []
+
+        return (
+          <div key={status}>
+            <p className={cn('text-[10px] font-semibold uppercase tracking-wider mb-2', cfg.colour)}>{cfg.label}</p>
+            <div className="space-y-2">
+              {statusTasks.map((task: any) => (
+                <div key={task.id} className="rounded-lg border border-border bg-bg-secondary p-3 flex items-center gap-3">
+                  <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
+                    <div className="flex items-center gap-2 mt-0.5">
+                      {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
+                      <span className="text-[10px] text-text-tertiary/50">{task.stage}</span>
+                    </div>
+                  </div>
+                  {transitions.length > 0 && (
+                    <div className="flex gap-1 shrink-0">
+                      {transitions.map(t => (
+                        <button
+                          key={t.to}
+                          type="button"
+                          onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
+                          disabled={transitionMut.isPending}
+                          className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors disabled:opacity-50"
+                        >
+                          <t.icon className="w-3 h-3" />
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ─── Placeholder Tabs ──────────────────────────────────────────────────
 
 function PlaceholderTab({ icon: Icon, title, description }: { icon: any; title: string; description: string }) {
@@ -309,6 +437,11 @@ export default function ProjectDetail() {
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
           </p>
         </div>
+        {project.ideaId && (
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/ideas?open=${project.ideaId}`)} className="shrink-0">
+            <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Discuss
+          </Button>
+        )}
       </div>
 
       {/* Stage pipeline */}
@@ -338,10 +471,10 @@ export default function ProjectDetail() {
       {/* Tab content */}
       {tab === 'brief' && <BriefTab brief={project.brief} />}
       {tab === 'pipeline' && (
-        <PlaceholderTab icon={Activity} title="Pipeline View" description="Detailed stage progression and gate history — coming in Phase 5" />
+        <PlaceholderTab icon={Activity} title="Pipeline View" description="Gate history and stage progression details — coming soon" />
       )}
       {tab === 'tasks' && (
-        <PlaceholderTab icon={ListTodo} title="Tasks" description="Task board with department assignments — coming in Phase 5" />
+        <ProjectTasksTab projectId={project.id} projectStage={project.stage} tasks={project.tasks ?? []} />
       )}
       {tab === 'costs' && (
         <PlaceholderTab icon={DollarSign} title="Costs" description="Budget vs. actual spend breakdown — coming in Phase 6" />
