@@ -17,6 +17,7 @@ import { initDb, getDb, closeDb } from './db/sqlite.js'
 import * as ideas from './services/ideasService.js'
 import { parseCanvasExtractions, buildIdeasLabSystemPrompt, VALID_SECTIONS as CANVAS_SECTIONS } from './services/canvasExtractor.js'
 import * as projects from './services/projectService.js'
+import * as departments from './services/departmentService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -667,11 +668,38 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { project })
       }
 
-      // ── Ideas Lab: get departments ────────────────────────────────────────
+      // ── Departments: list ────────────────────────────────────────────────
       if (apiPath === 'departments' && method === 'GET') {
-        const db = getDb()
-        const depts = db.prepare('SELECT * FROM departments ORDER BY sort_order').all()
-        return sendCors(res, 200, { departments: depts })
+        return sendCors(res, 200, { departments: departments.listDepartments() })
+      }
+
+      // ── Departments: get one ──────────────────────────────────────────────
+      if (pathParts[0] === 'departments' && pathParts.length === 2 && method === 'GET') {
+        const dept = departments.getDepartment(pathParts[1])
+        if (!dept) return sendCors(res, 404, { error: 'Department not found' })
+        const stats = departments.getDepartmentStats(pathParts[1])
+        return sendCors(res, 200, { department: dept, stats })
+      }
+
+      // ── Departments: update config ────────────────────────────────────────
+      if (pathParts[0] === 'departments' && pathParts.length === 2 && method === 'PATCH') {
+        const body = await readBody(req)
+        const dept = departments.updateDepartment(pathParts[1], body)
+        if (!dept) return sendCors(res, 404, { error: 'Department not found' })
+        return sendCors(res, 200, { department: dept })
+      }
+
+      // ── Departments: get playbook ─────────────────────────────────────────
+      if (pathParts[0] === 'departments' && pathParts[2] === 'playbook' && pathParts.length === 3 && method === 'GET') {
+        const playbook = departments.getPlaybook(pathParts[1])
+        return sendCors(res, 200, { playbook })
+      }
+
+      // ── Departments: update playbook ──────────────────────────────────────
+      if (pathParts[0] === 'departments' && pathParts[2] === 'playbook' && pathParts.length === 3 && method === 'PUT') {
+        const body = await readBody(req)
+        const playbook = departments.updatePlaybook(pathParts[1], body)
+        return sendCors(res, 200, { playbook })
       }
 
             sendCors(res, 404, { error: 'Not found' })
