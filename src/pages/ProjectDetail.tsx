@@ -443,14 +443,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
       const response = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out after 3 minutes')) }, 180000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.runId !== runId) return
-          if (p.state === 'error') { clearTimeout(timeout); unsub(); reject(new Error(p.errorMessage || 'Agent error')); return }
+          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Agent error')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            clearTimeout(timeout); unsub()
+            unsub()
             const text = extractTextFromEventMessage(p.message)
             if (text) { resolve(text); return }
             getChatHistory(sessionKey, 50).then(({ messages }) => {
@@ -489,14 +488,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
       const response = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => { unsub(); reject(new Error('Task execution timed out')) }, 300000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.runId !== runId) return
-          if (p.state === 'error') { clearTimeout(timeout); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            clearTimeout(timeout); unsub()
+            unsub()
             const text = extractTextFromEventMessage(p.message)
             if (text) { resolve(text); return }
             getChatHistory(sessionKey, 50).then(({ messages }) => {
