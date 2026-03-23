@@ -28,6 +28,7 @@ import { listDepartments } from '@/services/DepartmentService'
 import { getProjectDetail } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
+import { renderAssistantMarkdown } from '@/ui/markdown'
 
 const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error' | 'warning' | 'default' }> = {
   active: { label: 'Active', variant: 'success' },
@@ -284,8 +285,20 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
   })
 
   const [generating, setGenerating] = useState(false)
+  const [expandedTask, setExpandedTask] = useState<string | null>(null)
   const [genError, setGenError] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null) // task id being run
+
+  const reviewMut = useMutation({
+    mutationFn: ({ id, decision, notes }: { id: string; decision: string; notes?: string }) =>
+      reviewDeliverable(id, decision, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+      queryClient.invalidateQueries({ queryKey: ['project-costs', projectId] })
+      setExpandedTask(null)
+    },
+  })
 
   const handleGenerateTasks = async () => {
     setGenerating(true)
@@ -462,45 +475,53 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
           <div key={status}>
             <p className={cn('text-[10px] font-semibold uppercase tracking-wider mb-2', cfg.colour)}>{cfg.label}</p>
             <div className="space-y-2">
-              {statusTasks.map((task: any) => (
-                <div key={task.id} className="rounded-lg border border-border bg-bg-secondary p-3 flex items-center gap-3">
-                  <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
-                      <span className="text-[10px] text-text-tertiary/50">{task.stage}</span>
-                      {task.description && <span className="text-[10px] text-text-tertiary/30 truncate max-w-[200px]">{task.description}</span>}
+              {statusTasks.map((task: any) => {
+                const isExpanded = expandedTask === task.id
+                const hasDeliverable = task.status === 'review' || task.status === 'done'
+
+                return (
+                  <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
+                    <div
+                      className={cn(
+                        'p-3 flex items-center gap-3',
+                        hasDeliverable && 'cursor-pointer hover:bg-bg-tertiary/30 transition-colors',
+                      )}
+                      onClick={() => hasDeliverable && setExpandedTask(isExpanded ? null : task.id)}
+                    >
+                      <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
+                          <span className="text-[10px] text-text-tertiary/50">{task.stage}</span>
+                          {task.description && <span className="text-[10px] text-text-tertiary/30 truncate max-w-[200px]">{task.description}</span>}
+                        </div>
+                      </div>
+                      <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+                        {task.status === 'queued' && task.department_id && (
+                          <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id}
+                            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-colors disabled:opacity-50">
+                            {running === task.id ? <Spinner className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                            {running === task.id ? 'Running…' : 'Run'}
+                          </button>
+                        )}
+                        {transitions.length > 0 && transitions.map(t => (
+                          <button key={t.to} type="button" onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
+                            disabled={transitionMut.isPending}
+                            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors disabled:opacity-50">
+                            <t.icon className="w-3 h-3" />{t.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                  <div className="flex gap-1 shrink-0">
-                    {/* Run button for queued tasks */}
-                    {task.status === 'queued' && task.department_id && (
-                      <button
-                        type="button"
-                        onClick={() => handleRunTask(task.id)}
-                        disabled={running === task.id}
-                        className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-colors disabled:opacity-50"
-                      >
-                        {running === task.id ? <Spinner className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
-                        {running === task.id ? 'Running…' : 'Run'}
-                      </button>
+
+                    {/* Expanded deliverable view */}
+                    {isExpanded && (
+                      <DeliverablePanel taskId={task.id} taskStatus={task.status} onReview={(delId, decision, notes) => reviewMut.mutate({ id: delId, decision, notes })} reviewing={reviewMut.isPending} />
                     )}
-                    {transitions.length > 0 && transitions.map(t => (
-                      <button
-                        key={t.to}
-                        type="button"
-                        onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
-                        disabled={transitionMut.isPending}
-                        className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors disabled:opacity-50"
-                      >
-                        <t.icon className="w-3 h-3" />
-                        {t.label}
-                      </button>
-                    ))}
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )
@@ -760,6 +781,87 @@ function PipelineTab({ projectId, currentStage, stages }: { projectId: string; c
           <p className="text-xs text-accent-green pt-2 border-t border-border/50">🎉 This project is at the final stage</p>
         )}
       </Card>
+    </div>
+  )
+}
+
+// ─── Deliverable Panel (expandable inside task row) ──────────────────
+
+function DeliverablePanel({ taskId, taskStatus, onReview, reviewing }: {
+  taskId: string; taskStatus: string;
+  onReview: (delId: string, decision: string, notes?: string) => void;
+  reviewing: boolean;
+}) {
+  const delQuery = useQuery({
+    queryKey: ['task-deliverable', taskId],
+    queryFn: () => getTaskDeliverable(taskId),
+  })
+
+  const deliverable = delQuery.data
+
+  if (delQuery.isLoading) {
+    return <div className="px-3 pb-3"><div className="animate-pulse h-20 bg-bg-tertiary rounded" /></div>
+  }
+
+  if (!deliverable) {
+    return (
+      <div className="px-3 pb-3 text-xs text-text-tertiary">
+        No deliverable yet — {taskStatus === 'review' ? 'work may still be in progress' : 'task completed without output'}
+      </div>
+    )
+  }
+
+  const handleReject = () => {
+    const notes = prompt('Rejection feedback (required):')
+    if (!notes || notes.trim().length < 3) {
+      if (notes !== null) alert('Please provide feedback')
+      return
+    }
+    onReview(deliverable.id, 'rejected', notes)
+  }
+
+  return (
+    <div className="border-t border-border/50 bg-bg-primary/50">
+      {/* Content */}
+      <div className="px-4 py-3 max-h-64 overflow-y-auto">
+        <div
+          className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words
+            [&_h1]:text-sm [&_h1]:font-bold [&_h1]:text-text-primary [&_h1]:mt-3 [&_h1]:mb-1
+            [&_h2]:text-xs [&_h2]:font-bold [&_h2]:text-text-primary [&_h2]:mt-2 [&_h2]:mb-1
+            [&_h3]:text-xs [&_h3]:font-semibold [&_h3]:text-text-primary
+            [&_strong]:font-semibold [&_strong]:text-text-primary"
+          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(deliverable.content) }}
+        />
+      </div>
+
+      {/* Meta + actions */}
+      <div className="px-4 py-2 border-t border-border/50 flex items-center justify-between">
+        <div className="flex items-center gap-3 text-[10px] text-text-tertiary">
+          {deliverable.model_used && <span className="font-mono">{deliverable.model_used}</span>}
+          {deliverable.tokens_input > 0 && <span>{(deliverable.tokens_input + deliverable.tokens_output).toLocaleString()} tokens</span>}
+          {deliverable.cost_usd > 0 && <span>${deliverable.cost_usd.toFixed(4)}</span>}
+          <Badge variant={deliverable.status === 'approved' ? 'green' : deliverable.status === 'pending_review' ? 'warning' : 'default'} className="text-[9px]">
+            {deliverable.status.replace('_', ' ')}
+          </Badge>
+        </div>
+
+        {taskStatus === 'review' && deliverable.status === 'pending_review' && (
+          <div className="flex gap-1.5">
+            <button onClick={handleReject} disabled={reviewing}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
+              <ThumbsDown className="w-3 h-3" /> Reject
+            </button>
+            <button onClick={() => onReview(deliverable.id, 'approved')} disabled={reviewing}
+              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-green/10 text-accent-green hover:bg-accent-green/20 transition-colors disabled:opacity-50">
+              <ThumbsUp className="w-3 h-3" /> Approve
+            </button>
+          </div>
+        )}
+
+        {deliverable.ceo_notes && (
+          <span className="text-[10px] text-text-tertiary italic">{deliverable.ceo_notes}</span>
+        )}
+      </div>
     </div>
   )
 }
