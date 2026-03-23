@@ -105,10 +105,10 @@ function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect }: {
                 isSelected && 'bg-accent-cyan/10 ring-1 ring-accent-cyan/40 shadow-[0_0_16px_rgba(0,255,255,0.15)]',
                 !isSelected && isCompleted && 'bg-accent-green/5 hover:bg-accent-green/10',
                 !isSelected && isCurrent && 'hover:bg-accent-cyan/5',
-                !isSelected && isFuture && 'opacity-40 hover:opacity-60',
+                !isSelected && isFuture && 'opacity-60 hover:opacity-80',
               )}
             >
-              <span className={cn('text-lg sm:text-xl', isFuture && !isSelected && 'grayscale')}>{stage.emoji}</span>
+              <span className={cn('text-lg sm:text-xl', isFuture && !isSelected && '')}>{stage.emoji}</span>
               <span className={cn(
                 'text-[8px] sm:text-[9px] font-medium leading-tight',
                 isSelected && 'text-accent-cyan',
@@ -529,7 +529,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               </p>
             </div>
             {stageTasks.map(task => (
-              <div key={task.id} className="rounded-lg border border-border/30 bg-bg-secondary/50 p-2.5 opacity-50">
+              <div key={task.id} className="rounded-lg border border-border/40 bg-bg-tertiary/30 p-2.5 opacity-60">
                 <p className="text-xs text-text-secondary">{task.title}</p>
                 <div className="flex items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
@@ -594,7 +594,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const canRun = isCurrent && task.status === 'queued' && task.department_id
 
         return (
-          <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
+          <div key={task.id} className="rounded-lg border border-border/60 bg-bg-tertiary/40 overflow-hidden">
             <div
               className={cn('p-3 flex items-center gap-3', hasDeliverable && 'cursor-pointer hover:bg-bg-tertiary/30 transition-colors')}
               onClick={() => hasDeliverable && setExpandedTask(isExpanded ? null : task.id)}
@@ -893,7 +893,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* Stage breadcrumb — tappable navigation */}
-      <div className="mb-4">
+      <div className="mb-4 bg-bg-secondary/50 rounded-xl p-2 border border-border/30">
         <StageBreadcrumb
           currentStage={project.stage}
           selectedStage={effectiveStage}
@@ -921,14 +921,14 @@ export default function ProjectDetail() {
 
       {/* Stage content card */}
       <Card className={cn(
-        'p-4',
-        selectedIdx === currentIdx && 'border-accent-cyan/30',
-        selectedIdx < currentIdx && 'border-accent-green/20',
-        selectedIdx > currentIdx && 'border-border/30',
+        'p-4 bg-bg-secondary',
+        selectedIdx === currentIdx && 'border-accent-cyan/40 shadow-[0_0_20px_rgba(0,255,255,0.05)]',
+        selectedIdx < currentIdx && 'border-accent-green/30',
+        selectedIdx > currentIdx && 'border-border/40',
       )}>
         <div className="flex items-center gap-2 mb-3">
           <span className="text-xl">{selectedStageInfo?.emoji}</span>
-          <h2 className="text-sm font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
+          <h2 className="text-base font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
           {selectedIdx < currentIdx && <Badge variant="green" className="text-[9px]">Completed</Badge>}
           {selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
           {selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
