@@ -44,6 +44,108 @@ function extractTextFromEventMessage(message: unknown): string | null {
   return null
 }
 
+
+// ─── Dialog Components ──────────────────────────────────────────────
+
+function ConfirmDialog({ open, title, message, confirmLabel, confirmVariant, onConfirm, onCancel }: {
+  open: boolean; title: string; message: string; confirmLabel?: string;
+  confirmVariant?: 'danger' | 'primary'; onConfirm: () => void; onCancel: () => void;
+}) {
+  if (!open) return null
+  return (
+    <>
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50" onClick={onCancel} />
+      <div className="fixed inset-0 flex items-center justify-center z-50 p-4">
+        <div className="w-full max-w-sm bg-bg-secondary border border-border rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="p-5">
+            <h3 className="text-sm font-semibold text-text-primary mb-1.5">{title}</h3>
+            <p className="text-xs text-text-secondary leading-relaxed">{message}</p>
+          </div>
+          <div className="flex gap-2 px-5 pb-4">
+            <button onClick={onCancel}
+              className="flex-1 px-3 py-2 rounded-lg text-xs font-medium text-text-secondary bg-bg-tertiary hover:bg-bg-hover transition-colors">
+              Cancel
+            </button>
+            <button onClick={onConfirm}
+              className={cn('flex-1 px-3 py-2 rounded-lg text-xs font-semibold transition-colors',
+                confirmVariant === 'danger' ? 'bg-accent-red/20 text-accent-red hover:bg-accent-red/30' : 'bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30'
+              )}>
+              {confirmLabel || 'Confirm'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function InputDialog({ open, title, placeholder, submitLabel, submitVariant, minLength, onSubmit, onCancel }: {
+  open: boolean; title: string; placeholder?: string; submitLabel?: string;
+  submitVariant?: 'danger' | 'primary'; minLength?: number;
+  onSubmit: (value: string) => void; onCancel: () => void;
+}) {
+  const [value, setValue] = useState('')
+  const valid = value.trim().length >= (minLength || 1)
+
+  if (!open) return null
+  return (
+    <>
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50" onClick={onCancel} />
+      <div className="fixed inset-0 flex items-center justify-center z-50 p-4">
+        <div className="w-full max-w-sm bg-bg-secondary border border-border rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="p-5">
+            <h3 className="text-sm font-semibold text-text-primary mb-3">{title}</h3>
+            <textarea value={value} onChange={e => setValue(e.target.value)} rows={3}
+              placeholder={placeholder} autoFocus
+              className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50 resize-none" />
+          </div>
+          <div className="flex gap-2 px-5 pb-4">
+            <button onClick={() => { setValue(''); onCancel() }}
+              className="flex-1 px-3 py-2 rounded-lg text-xs font-medium text-text-secondary bg-bg-tertiary hover:bg-bg-hover transition-colors">
+              Cancel
+            </button>
+            <button onClick={() => { if (valid) { onSubmit(value.trim()); setValue('') } }} disabled={!valid}
+              className={cn('flex-1 px-3 py-2 rounded-lg text-xs font-semibold transition-colors disabled:opacity-40',
+                submitVariant === 'danger' ? 'bg-accent-red/20 text-accent-red hover:bg-accent-red/30' : 'bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30'
+              )}>
+              {submitLabel || 'Submit'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function NoticeDialog({ open, title, message, variant, onClose }: {
+  open: boolean; title: string; message: string; variant?: 'error' | 'success'; onClose: () => void;
+}) {
+  if (!open) return null
+  return (
+    <>
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50" onClick={onClose} />
+      <div className="fixed inset-0 flex items-center justify-center z-50 p-4">
+        <div className="w-full max-w-sm bg-bg-secondary border border-border rounded-xl shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="p-5">
+            <div className="flex items-center gap-2 mb-1.5">
+              {variant === 'error' && <AlertTriangle className="w-4 h-4 text-accent-red" />}
+              {variant === 'success' && <CheckCircle2 className="w-4 h-4 text-accent-green" />}
+              <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+            </div>
+            <p className="text-xs text-text-secondary leading-relaxed">{message}</p>
+          </div>
+          <div className="px-5 pb-4">
+            <button onClick={onClose}
+              className="w-full px-3 py-2 rounded-lg text-xs font-medium bg-bg-tertiary text-text-secondary hover:bg-bg-hover transition-colors">
+              OK
+            </button>
+          </div>
+        </div>
+      </div>
+    </>
+  )
+}
+
 const PROJECT_STAGES = [
   { key: 'idea', emoji: '💡', label: 'Idea' },
   { key: 'brief', emoji: '📋', label: 'Brief' },
@@ -258,9 +360,10 @@ function BriefContent({ brief }: { brief: any }) {
 
 // ─── Deliverable Panel ──────────────────────────────────────────────
 
-function DeliverablePanel({ taskId, taskStatus, onReview, reviewing }: {
+function DeliverablePanel({ taskId, taskStatus, onReview, onReject, reviewing }: {
   taskId: string; taskStatus: string;
   onReview: (delId: string, decision: string, notes?: string) => void;
+  onReject?: (delId: string) => void;
   reviewing: boolean;
 }) {
   const delQuery = useQuery({
@@ -273,9 +376,7 @@ function DeliverablePanel({ taskId, taskStatus, onReview, reviewing }: {
   if (!deliverable) return null
 
   const handleReject = () => {
-    const notes = prompt('Rejection feedback (required):')
-    if (!notes || notes.trim().length < 3) { if (notes !== null) alert('Please provide feedback'); return }
-    onReview(deliverable.id, 'rejected', notes)
+    onReject?.(deliverable.id)
   }
 
   return (
@@ -355,6 +456,10 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [expandedTask, setExpandedTask] = useState<string | null>(null)
   const [addingTask, setAddingTask] = useState(false)
   const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium', department_id: '' })
+  const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; title: string } | null>(null)
+  const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
+  const [sendBackDialog, setSendBackDialog] = useState(false)
+  const [errorNotice, setErrorNotice] = useState<string | null>(null)
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -401,8 +506,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   })
 
   const handleDeleteTask = (taskId: string, title: string) => {
-    if (!confirm(`Delete task "${title}"?`)) return
-    deleteMut.mutate(taskId)
+    setDeleteConfirm({ id: taskId, title })
   }
 
   const createMut = useMutation({
@@ -429,9 +533,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   })
 
   const handleSendBack = () => {
-    const reason = prompt('Why send this back? (required)')
-    if (!reason || reason.trim().length < 5) { if (reason !== null) alert('Reason must be at least 5 characters'); return }
-    sendBackMut.mutate(reason)
+    setSendBackDialog(true)
   }
 
   const handleGenerateTasks = async () => {
@@ -521,7 +623,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
     } catch (err) {
-      alert(`Task failed: ${(err as Error).message}`)
+      setErrorNotice((err as Error).message)
       try { await transitionTask(taskId, 'queued') } catch {}
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } finally {
@@ -727,6 +829,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               <div className="px-3 pb-3">
                 <DeliverablePanel taskId={task.id} taskStatus={task.status}
                   onReview={(delId, decision, notes) => reviewMut.mutate({ id: delId, decision, notes })}
+                  onReject={(delId) => setRejectDialog(delId)}
                   reviewing={reviewMut.isPending} />
               </div>
             )}
@@ -775,6 +878,44 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           {doneTasks.length}/{stageTasks.length} tasks completed
         </div>
       )}
+
+      {/* Dialogs */}
+      <ConfirmDialog
+        open={!!deleteConfirm}
+        title="Delete Task"
+        message={`Are you sure you want to delete "${deleteConfirm?.title}"? This cannot be undone.`}
+        confirmLabel="Delete"
+        confirmVariant="danger"
+        onConfirm={() => { if (deleteConfirm) { deleteMut.mutate(deleteConfirm.id); setDeleteConfirm(null) } }}
+        onCancel={() => setDeleteConfirm(null)}
+      />
+      <InputDialog
+        open={!!rejectDialog}
+        title="Reject Deliverable"
+        placeholder="What needs to change?"
+        submitLabel="Reject"
+        submitVariant="danger"
+        minLength={3}
+        onSubmit={(notes) => { if (rejectDialog) { reviewMut.mutate({ id: rejectDialog, decision: 'rejected', notes }); setRejectDialog(null) } }}
+        onCancel={() => setRejectDialog(null)}
+      />
+      <InputDialog
+        open={sendBackDialog}
+        title="Send Back to Previous Stage"
+        placeholder="Why is this being sent back?"
+        submitLabel="Send Back"
+        submitVariant="danger"
+        minLength={5}
+        onSubmit={(reason) => { sendBackMut.mutate(reason); setSendBackDialog(false) }}
+        onCancel={() => setSendBackDialog(false)}
+      />
+      <NoticeDialog
+        open={!!errorNotice}
+        title="Task Failed"
+        message={errorNotice || ''}
+        variant="error"
+        onClose={() => setErrorNotice(null)}
+      />
     </div>
   )
 }
