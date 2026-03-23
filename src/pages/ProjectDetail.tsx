@@ -279,7 +279,7 @@ function DeliverablePanel({ taskId, taskStatus, onReview, reviewing }: {
   }
 
   return (
-    <div className="mt-2 rounded-lg border border-border/50 bg-bg-primary/50 overflow-hidden">
+    <div className="mt-2 rounded-lg border border-border bg-bg-tertiary/50 overflow-hidden">
       <div className="px-3 py-2 max-h-48 overflow-y-auto">
         <div
           className="text-xs text-text-secondary leading-relaxed whitespace-pre-wrap break-words
@@ -529,11 +529,16 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               </p>
             </div>
             {stageTasks.map(task => (
-              <div key={task.id} className="rounded-lg border border-border/40 bg-bg-tertiary/30 p-2.5 opacity-60">
+              <div key={task.id} className="rounded-lg border border-border/30 bg-bg-secondary/60 p-2.5">
                 <p className="text-xs text-text-secondary">{task.title}</p>
                 <div className="flex items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
-                  <Badge variant="default" className="text-[9px]">{task.priority}</Badge>
+                  <span className={cn('text-[9px] font-medium px-1.5 py-0.5 rounded',
+                    task.priority === 'critical' ? 'text-accent-red bg-accent-red/10' :
+                    task.priority === 'high' ? 'text-accent-yellow bg-accent-yellow/10' :
+                    task.priority === 'medium' ? 'text-accent-cyan bg-accent-cyan/10' :
+                    'text-text-tertiary bg-bg-tertiary'
+                  )}>{task.priority}</span>
                 </div>
               </div>
             ))}
@@ -594,7 +599,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const canRun = isCurrent && task.status === 'queued' && task.department_id
 
         return (
-          <div key={task.id} className="rounded-lg border border-border/60 bg-bg-tertiary/40 overflow-hidden">
+          <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
             <div
               className={cn('p-3 flex items-center gap-3', hasDeliverable && 'cursor-pointer hover:bg-bg-tertiary/30 transition-colors')}
               onClick={() => hasDeliverable && setExpandedTask(isExpanded ? null : task.id)}
@@ -604,14 +609,19 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                 <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
                 <div className="flex items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
-                  <Badge variant="default" className="text-[9px]">{task.priority}</Badge>
-                  {task.description && <span className="text-[10px] text-text-tertiary/30 truncate max-w-[180px]">{task.description}</span>}
+                  <span className={cn('text-[9px] font-medium px-1.5 py-0.5 rounded',
+                    task.priority === 'critical' ? 'text-accent-red bg-accent-red/10' :
+                    task.priority === 'high' ? 'text-accent-yellow bg-accent-yellow/10' :
+                    task.priority === 'medium' ? 'text-accent-cyan bg-accent-cyan/10' :
+                    'text-text-tertiary bg-bg-tertiary'
+                  )}>{task.priority}</span>
+                  {task.description && <span className="text-[10px] text-text-tertiary/60 truncate max-w-[180px]">{task.description}</span>}
                 </div>
               </div>
               <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                 {canRun && (
                   <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id}
-                    className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-colors disabled:opacity-50">
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50">
                     {running === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
@@ -763,7 +773,7 @@ function CostsFooter({ projectId, stages }: { projectId: string; stages: StageDe
   return (
     <div className="mt-6">
       <button onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-bg-secondary border border-border hover:bg-bg-tertiary/30 transition-colors">
+        className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-bg-tertiary/60 border border-border hover:bg-bg-tertiary transition-colors">
         <div className="flex items-center gap-2">
           <DollarSign className="w-3.5 h-3.5 text-accent-cyan" />
           <span className="text-xs font-medium text-text-primary">${costs.total_cost.toFixed(4)} total</span>
@@ -869,7 +879,7 @@ export default function ProjectDetail() {
   return (
     <PageContainer>
       {/* Header */}
-      <div className="flex items-center gap-3 mb-4">
+      <div className="flex items-center gap-3 mb-5">
         <button onClick={() => navigate('/projects')}
           className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors">
           <ArrowLeft className="w-4 h-4" />
@@ -879,7 +889,7 @@ export default function ProjectDetail() {
             <h1 className="text-lg font-semibold text-text-primary truncate">{project.name}</h1>
             <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
           </div>
-          <p className="text-xs text-text-tertiary mt-0.5">
+          <p className="text-xs text-text-tertiary mt-1">
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
           </p>
         </div>
@@ -893,7 +903,7 @@ export default function ProjectDetail() {
       </div>
 
       {/* Stage breadcrumb — tappable navigation */}
-      <div className="mb-4 bg-bg-secondary/50 rounded-xl p-2 border border-border/30">
+      <div className="mb-4 bg-bg-tertiary/80 rounded-xl p-2 border border-border">
         <StageBreadcrumb
           currentStage={project.stage}
           selectedStage={effectiveStage}
@@ -921,8 +931,8 @@ export default function ProjectDetail() {
 
       {/* Stage content card */}
       <Card className={cn(
-        'p-4 bg-bg-secondary',
-        selectedIdx === currentIdx && 'border-accent-cyan/40 shadow-[0_0_20px_rgba(0,255,255,0.05)]',
+        'p-5 bg-bg-tertiary/60 backdrop-blur-sm',
+        selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
         selectedIdx < currentIdx && 'border-accent-green/30',
         selectedIdx > currentIdx && 'border-border/40',
       )}>
