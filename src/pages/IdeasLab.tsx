@@ -32,6 +32,22 @@ import { ChatInputBar } from '@/components/chat/ChatInputBar'
 
 
 
+
+/** Extract assistant text from a gateway chat event's payload.message */
+function extractTextFromEventMessage(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null
+  const msg = message as any
+  if (Array.isArray(msg.content)) {
+    const parts = msg.content
+      .filter((b: any) => b.type === 'text' && b.text)
+      .map((b: any) => b.text)
+    if (parts.length > 0) return parts.join('\n')
+  }
+  if (typeof msg.text === 'string' && msg.text.trim()) return msg.text
+  if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
+  return null
+}
+
 /** Apply extractions to canvas — handles add, update, and remove */
 async function applyExtractions(
   ideaId: string,
@@ -304,19 +320,20 @@ export default function IdeasLab() {
         return
       }
 
-      // state === 'final' — fetch the assistant response
-      if (!ideaId || !payload.sessionKey) return
+      // state === 'final' — extract response directly from event payload
+      if (!ideaId) return
       try {
-        const { messages: history } = await getChatHistory(payload.sessionKey, 50)
-        // Walk backwards to find the latest assistant message
-        let assistantText = ''
-        for (let i = history.length - 1; i >= 0; i--) {
-          if (history[i].role === 'assistant') {
-            const text = history[i].content
-              .filter((b: any) => b.type === 'text' && b.text)
-              .map((b: any) => b.text)
-              .join('\n')
-            if (text) { assistantText = text; break }
+        // Primary: extract from event payload.message (no extra WS call needed)
+        let assistantText = extractTextFromEventMessage((payload as any).message) || ''
+
+        // Fallback: fetch from chat history if event message is empty
+        if (!assistantText && payload.sessionKey) {
+          const { messages: history } = await getChatHistory(payload.sessionKey, 50)
+          for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i].role === 'assistant') {
+              const text = extractTextFromEventMessage(history[i])
+              if (text) { assistantText = text; break }
+            }
           }
         }
 

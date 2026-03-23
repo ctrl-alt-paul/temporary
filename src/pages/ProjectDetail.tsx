@@ -30,6 +30,25 @@ import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 
+
+/** Extract assistant text from a gateway chat event's payload.message */
+function extractTextFromEventMessage(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null
+  const msg = message as any
+  // Standard: { role: "assistant", content: [{ type: "text", text: "..." }] }
+  if (Array.isArray(msg.content)) {
+    const parts = msg.content
+      .filter((b: any) => b.type === 'text' && b.text)
+      .map((b: any) => b.text)
+    if (parts.length > 0) return parts.join('\n')
+  }
+  // Fallback: { text: "..." }
+  if (typeof msg.text === 'string' && msg.text.trim()) return msg.text
+  // Fallback: content is a string
+  if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
+  return null
+}
+
 const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error' | 'warning' | 'default' }> = {
   active: { label: 'Active', variant: 'success' },
   awaiting_approval: { label: 'Awaiting Approval', variant: 'warning' },
@@ -306,62 +325,35 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
 
-      // Count messages before sending so we can detect the new one
-      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
-      const preCount = preMsgs.length
-
       const { runId, error: sendError } = await sendMessage(sessionKey, prompt)
       if (sendError) throw new Error(`Send failed: ${sendError.message}`)
+      if (!runId) throw new Error('Send succeeded but no runId returned')
 
-      // Wait for response: poll chat history (reliable) + gateway event (fast)
+      // Wait for response via gateway event — extract message directly from payload
       const response = await new Promise<string>((resolve, reject) => {
-        let resolved = false
-        const timeout = setTimeout(() => { if (!resolved) { resolved = true; cleanup(); reject(new Error('Timed out after 3 minutes')) } }, 180000)
-
-        // Helper to extract assistant text from messages
-        const extractResponse = (messages: any[]): string | null => {
-          if (messages.length <= preCount) return null
-          for (let i = messages.length - 1; i >= 0; i--) {
-            const msg = messages[i]
-            if (msg.role === 'assistant') {
-              // Try text content blocks
-              const textParts = (msg.content || []).filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text)
-              if (textParts.length > 0) return textParts.join('\n')
-              // Try raw content string
-              if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
-            }
-          }
-          return null
-        }
-
-        // Poll every 3 seconds
-        const pollInterval = setInterval(async () => {
-          if (resolved) return
-          try {
-            const { messages } = await getChatHistory(sessionKey, 50)
-            const text = extractResponse(messages)
-            if (text) { resolved = true; cleanup(); resolve(text) }
-          } catch {}
-        }, 3000)
-
-        // Also listen for gateway event (faster than polling)
+        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out after 3 minutes')) }, 180000)
         const unsub = gateway.onEvent((ev: any) => {
-          if (resolved) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (runId && p.runId !== runId) return
-          if (p.state === 'error') { resolved = true; cleanup(); reject(new Error(p.errorMessage || 'Agent error')); return }
+          if (p.runId !== runId) return
+          if (p.state === 'error') { clearTimeout(timeout); unsub(); reject(new Error(p.errorMessage || 'Agent error')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            // Event fired — fetch history immediately
+            clearTimeout(timeout)
+            unsub()
+            const text = extractTextFromEventMessage(p.message)
+            if (text) { resolve(text); return }
+            // Fallback: fetch from chat history if event message is empty
             getChatHistory(sessionKey, 50).then(({ messages }) => {
-              if (resolved) return
-              const text = extractResponse(messages)
-              if (text) { resolved = true; cleanup(); resolve(text) }
-            }).catch(() => {})
+              for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'assistant') {
+                  const t = extractTextFromEventMessage(messages[i])
+                  if (t) { resolve(t); return }
+                }
+              }
+              reject(new Error('Agent finished but no response content found'))
+            }).catch(err => reject(new Error(`Failed to fetch response: ${err.message}`)))
           }
         })
-
-        const cleanup = () => { clearTimeout(timeout); clearInterval(pollInterval); unsub() }
       })
 
       await createTasksFromGeneration(projectId, response)
@@ -388,56 +380,35 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
         await patchSession(sessionKey, { model })
       }
 
-      // Count messages before sending
-      const { messages: preRunMsgs } = await getChatHistory(sessionKey, 50)
-      const preRunCount = preRunMsgs.length
-
       const { runId, error } = await sendMessage(sessionKey, prompt)
       if (error) throw new Error(error.message)
+      if (!runId) throw new Error('Send succeeded but no runId returned')
 
-      // Wait for response: poll + event hybrid
+      // Wait for response via gateway event — extract message directly from payload
       const response = await new Promise<string>((resolve, reject) => {
-        let resolved = false
-        const timeout = setTimeout(() => { if (!resolved) { resolved = true; cleanup(); reject(new Error('Task execution timed out')) } }, 300000)
-
-        const extractResponse = (messages: any[]): string | null => {
-          if (messages.length <= preRunCount) return null
-          for (let i = messages.length - 1; i >= 0; i--) {
-            const msg = messages[i]
-            if (msg.role === 'assistant') {
-              const textParts = (msg.content || []).filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text)
-              if (textParts.length > 0) return textParts.join('\n')
-              if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
-            }
-          }
-          return null
-        }
-
-        const pollInterval = setInterval(async () => {
-          if (resolved) return
-          try {
-            const { messages } = await getChatHistory(sessionKey, 50)
-            const text = extractResponse(messages)
-            if (text) { resolved = true; cleanup(); resolve(text) }
-          } catch {}
-        }, 3000)
-
+        const timeout = setTimeout(() => { unsub(); reject(new Error('Task execution timed out')) }, 300000)
         const unsub = gateway.onEvent((ev: any) => {
-          if (resolved) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (runId && p.runId !== runId) return
-          if (p.state === 'error') { resolved = true; cleanup(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          if (p.runId !== runId) return
+          if (p.state === 'error') { clearTimeout(timeout); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
+            clearTimeout(timeout)
+            unsub()
+            const text = extractTextFromEventMessage(p.message)
+            if (text) { resolve(text); return }
+            // Fallback: fetch from chat history if event message is empty
             getChatHistory(sessionKey, 50).then(({ messages }) => {
-              if (resolved) return
-              const text = extractResponse(messages)
-              if (text) { resolved = true; cleanup(); resolve(text) }
-            }).catch(() => {})
+              for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'assistant') {
+                  const t = extractTextFromEventMessage(messages[i])
+                  if (t) { resolve(t); return }
+                }
+              }
+              reject(new Error('Department finished but no response content found'))
+            }).catch(err => reject(new Error(`Failed to fetch response: ${err.message}`)))
           }
         })
-
-        const cleanup = () => { clearTimeout(timeout); clearInterval(pollInterval); unsub() }
       })
 
       // Create deliverable
