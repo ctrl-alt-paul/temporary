@@ -280,15 +280,16 @@ export function answerQuestion(questionId, answer) {
 export function checkBriefStaleness(projectId) {
   const db = getDb()
 
-  const brief = db.prepare(`
-    SELECT b.id, b.content_json, b.created_at as brief_created
-    FROM briefs b WHERE b.project_id = ? ORDER BY b.version DESC LIMIT 1
-  `).get(projectId)
-  if (!brief) return { stale: false, reason: 'no_brief' }
-
   // Get the idea linked to this project
   const idea = db.prepare('SELECT id FROM ideas WHERE project_id = ?').get(projectId)
   if (!idea) return { stale: false, reason: 'no_idea' }
+
+  // Get the LATEST brief for this idea (not just project-linked ones)
+  const brief = db.prepare(`
+    SELECT b.id, b.content_json, b.created_at as brief_created
+    FROM briefs b WHERE b.idea_id = ? ORDER BY b.version DESC LIMIT 1
+  `).get(idea.id)
+  if (!brief) return { stale: false, reason: 'no_brief' }
 
   // Check for canvas items created OR updated after brief generation
   const newerItems = db.prepare(`
