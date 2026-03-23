@@ -362,7 +362,7 @@ const IMPACT_COLOURS: Record<string, { text: string; dot: string }> = {
   invalidated: { text: 'text-accent-red',     dot: 'bg-accent-red' },
 }
 
-function ImpactBanner({ assessment, projectId }: { assessment: ImpactAssessment; projectId: string }) {
+function ImpactBanner({ assessment, projectId, ideaId }: { assessment: ImpactAssessment; projectId: string; ideaId?: string }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -423,7 +423,7 @@ function ImpactBanner({ assessment, projectId }: { assessment: ImpactAssessment;
             {assessment.questions.filter(q => q.status === 'pending').map(q => (
               <div key={q.id} className="text-xs text-text-secondary mb-1">• {q.question}</div>
             ))}
-            <Button variant="primary" size="sm" onClick={() => navigate(`/ideas?open=${assessment.project_id}`)} className="mt-2">
+            <Button variant="primary" size="sm" onClick={() => navigate(`/ideas?open=${ideaId || assessment.project_id}`)} className="mt-2">
               <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Answer in Ideas Lab
             </Button>
           </div>
@@ -715,7 +715,7 @@ export default function ProjectDetail() {
 
       {/* Active impact assessment banner */}
       {activeAssessment && (
-        <ImpactBanner assessment={activeAssessment} projectId={project.id} />
+        <ImpactBanner assessment={activeAssessment} projectId={project.id} ideaId={project.ideaId} />
       )}
 
       {/* Tabs */}

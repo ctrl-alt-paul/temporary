@@ -199,6 +199,16 @@ export function updateAssessmentStatus(id, status) {
   const validStatuses = ['pending', 'analysing', 'ready', 'reviewed', 'dismissed']
   if (!validStatuses.includes(status)) throw new Error(`Invalid status: ${status}`)
 
+  // If moving to 'ready' but no items are actually affected, auto-dismiss
+  if (status === 'ready') {
+    const affected = db.prepare(
+      "SELECT COUNT(*) as count FROM impact_assessment_items WHERE assessment_id = ? AND impact_level != 'none'"
+    ).get(id)
+    if (affected && affected.count === 0) {
+      status = 'dismissed'
+    }
+  }
+
   const updates = status === 'reviewed' || status === 'dismissed'
     ? "status = ?, reviewed_at = datetime('now')"
     : 'status = ?'
@@ -280,11 +290,11 @@ export function checkBriefStaleness(projectId) {
   const idea = db.prepare('SELECT id FROM ideas WHERE project_id = ?').get(projectId)
   if (!idea) return { stale: false, reason: 'no_idea' }
 
-  // Check for canvas items updated after brief generation
+  // Check for canvas items created OR updated after brief generation
   const newerItems = db.prepare(`
     SELECT COUNT(*) as count FROM canvas_items
-    WHERE idea_id = ? AND created_at > ?
-  `).get(idea.id, brief.brief_created)
+    WHERE idea_id = ? AND (created_at > ? OR updated_at > ?)
+  `).get(idea.id, brief.brief_created, brief.brief_created)
 
   if (newerItems.count > 0) {
     return {
