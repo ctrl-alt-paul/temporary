@@ -14,7 +14,7 @@ import {
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2,
 } from 'lucide-react'
-import { transitionTask, deleteTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
+import { transitionTask, deleteTask, createTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
 import {
   getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
   getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
@@ -353,6 +353,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [genError, setGenError] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   const [expandedTask, setExpandedTask] = useState<string | null>(null)
+  const [addingTask, setAddingTask] = useState(false)
+  const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium' })
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -401,6 +403,17 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     if (!confirm(`Delete task "${title}"?`)) return
     deleteMut.mutate(taskId)
   }
+
+  const createMut = useMutation({
+    mutationFn: (task: { title: string; description: string; priority: string }) =>
+      createTask({ ...task, project_id: projectId, stage: stageKey, status: 'queued' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+      setAddingTask(false)
+      setNewTask({ title: '', description: '', priority: 'medium' })
+    },
+  })
 
   const reviewMut = useMutation({
     mutationFn: ({ id, decision, notes }: { id: string; decision: string; notes?: string }) =>
@@ -609,6 +622,41 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         </div>
       )}
       {genError && <p className="text-xs text-accent-red">{genError}</p>}
+
+      {/* Add task */}
+      {isCurrent && !addingTask && (
+        <button onClick={() => setAddingTask(true)}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-border hover:border-accent-cyan/40 text-text-tertiary hover:text-accent-cyan text-[11px] transition-colors w-full justify-center">
+          <Plus className="w-3 h-3" /> Add Task
+        </button>
+      )}
+      {addingTask && (
+        <div className="rounded-lg border border-accent-cyan/30 bg-bg-secondary p-3 space-y-2">
+          <input type="text" placeholder="Task title" value={newTask.title}
+            onChange={e => setNewTask({ ...newTask, title: e.target.value })}
+            className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50" autoFocus />
+          <textarea placeholder="Description (optional)" value={newTask.description}
+            onChange={e => setNewTask({ ...newTask, description: e.target.value })} rows={2}
+            className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50 resize-none" />
+          <div className="flex items-center gap-2">
+            <select value={newTask.priority} onChange={e => setNewTask({ ...newTask, priority: e.target.value })}
+              className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
+              <option value="critical">Critical</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <div className="flex-1" />
+            <button onClick={() => { setAddingTask(false); setNewTask({ title: '', description: '', priority: 'medium' }) }}
+              className="px-2 py-1 rounded text-xs text-text-tertiary hover:text-text-primary transition-colors">Cancel</button>
+            <button onClick={() => newTask.title.trim() && createMut.mutate(newTask)}
+              disabled={!newTask.title.trim() || createMut.isPending}
+              className="px-3 py-1 rounded-md text-xs font-medium bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 disabled:opacity-50 transition-all">
+              {createMut.isPending ? 'Adding…' : 'Add'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Task list */}
       {stageTasks.map(task => {
