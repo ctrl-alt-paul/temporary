@@ -305,37 +305,63 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
     setGenError(null)
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
-      setGenError('Step 1: Got prompt, sending to agent...')
+
+      // Count messages before sending so we can detect the new one
+      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
+      const preCount = preMsgs.length
 
       const { runId, error: sendError } = await sendMessage(sessionKey, prompt)
       if (sendError) throw new Error(`Send failed: ${sendError.message}`)
-      if (!runId) throw new Error('Send succeeded but no runId returned')
-      setGenError(`Step 2: Sent (runId=${runId.slice(0,8)}), waiting for response...`)
 
-      // Wait for agent to finish via gateway event
+      // Wait for response: poll chat history (reliable) + gateway event (fast)
       const response = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out after 3 minutes')) }, 180000)
+        let resolved = false
+        const timeout = setTimeout(() => { if (!resolved) { resolved = true; cleanup(); reject(new Error('Timed out after 3 minutes')) } }, 180000)
+
+        // Helper to extract assistant text from messages
+        const extractResponse = (messages: any[]): string | null => {
+          if (messages.length <= preCount) return null
+          for (let i = messages.length - 1; i >= 0; i--) {
+            const msg = messages[i]
+            if (msg.role === 'assistant') {
+              // Try text content blocks
+              const textParts = (msg.content || []).filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text)
+              if (textParts.length > 0) return textParts.join('\n')
+              // Try raw content string
+              if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
+            }
+          }
+          return null
+        }
+
+        // Poll every 3 seconds
+        const pollInterval = setInterval(async () => {
+          if (resolved) return
+          try {
+            const { messages } = await getChatHistory(sessionKey, 50)
+            const text = extractResponse(messages)
+            if (text) { resolved = true; cleanup(); resolve(text) }
+          } catch {}
+        }, 3000)
+
+        // Also listen for gateway event (faster than polling)
         const unsub = gateway.onEvent((ev: any) => {
+          if (resolved) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.runId !== runId) return
-          const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
-          if (!done) return
-          clearTimeout(timeout)
-          unsub()
-          if (p.state === 'error') { reject(new Error(p.errorMessage || 'Agent error')); return }
-          if (p.state === 'aborted') { reject(new Error('Agent aborted')); return }
-          // Fetch the response from chat history
-          getChatHistory(sessionKey, 50).then(({ messages }) => {
-            for (let i = messages.length - 1; i >= 0; i--) {
-              if (messages[i].role === 'assistant') {
-                const text = messages[i].content?.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
-                if (text) { resolve(text); return }
-              }
-            }
-            reject(new Error(`Agent finished but no assistant message found in ${messages.length} messages`))
-          }).catch(err => reject(new Error(`Failed to fetch history: ${err.message}`)))
+          if (runId && p.runId !== runId) return
+          if (p.state === 'error') { resolved = true; cleanup(); reject(new Error(p.errorMessage || 'Agent error')); return }
+          if (p.state === 'final' || p.state === 'aborted') {
+            // Event fired — fetch history immediately
+            getChatHistory(sessionKey, 50).then(({ messages }) => {
+              if (resolved) return
+              const text = extractResponse(messages)
+              if (text) { resolved = true; cleanup(); resolve(text) }
+            }).catch(() => {})
+          }
         })
+
+        const cleanup = () => { clearTimeout(timeout); clearInterval(pollInterval); unsub() }
       })
 
       await createTasksFromGeneration(projectId, response)
@@ -362,34 +388,56 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
         await patchSession(sessionKey, { model })
       }
 
-      // Register event listener BEFORE sendMessage to avoid race condition
-      let capturedRunId = ''
-      const response = await new Promise<string>(async (resolve, reject) => {
-        const timeout = setTimeout(() => { unsub(); reject(new Error('Task execution timed out')) }, 300000)
+      // Count messages before sending
+      const { messages: preRunMsgs } = await getChatHistory(sessionKey, 50)
+      const preRunCount = preRunMsgs.length
+
+      const { runId, error } = await sendMessage(sessionKey, prompt)
+      if (error) throw new Error(error.message)
+
+      // Wait for response: poll + event hybrid
+      const response = await new Promise<string>((resolve, reject) => {
+        let resolved = false
+        const timeout = setTimeout(() => { if (!resolved) { resolved = true; cleanup(); reject(new Error('Task execution timed out')) } }, 300000)
+
+        const extractResponse = (messages: any[]): string | null => {
+          if (messages.length <= preRunCount) return null
+          for (let i = messages.length - 1; i >= 0; i--) {
+            const msg = messages[i]
+            if (msg.role === 'assistant') {
+              const textParts = (msg.content || []).filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text)
+              if (textParts.length > 0) return textParts.join('\n')
+              if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
+            }
+          }
+          return null
+        }
+
+        const pollInterval = setInterval(async () => {
+          if (resolved) return
+          try {
+            const { messages } = await getChatHistory(sessionKey, 50)
+            const text = extractResponse(messages)
+            if (text) { resolved = true; cleanup(); resolve(text) }
+          } catch {}
+        }, 3000)
+
         const unsub = gateway.onEvent((ev: any) => {
+          if (resolved) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (!capturedRunId || p.runId !== capturedRunId) return
-          const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
-          if (!done) return
-          clearTimeout(timeout)
-          unsub()
-          if (p.state === 'error') reject(new Error(p.errorMessage || 'Task failed'))
-          else getChatHistory(sessionKey, 50).then(({ messages }) => {
-            for (let i = messages.length - 1; i >= 0; i--) {
-              if (messages[i].role === 'assistant') {
-                const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
-                if (text) { resolve(text); return }
-              }
-            }
-            reject(new Error('No response from department'))
-          })
+          if (runId && p.runId !== runId) return
+          if (p.state === 'error') { resolved = true; cleanup(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          if (p.state === 'final' || p.state === 'aborted') {
+            getChatHistory(sessionKey, 50).then(({ messages }) => {
+              if (resolved) return
+              const text = extractResponse(messages)
+              if (text) { resolved = true; cleanup(); resolve(text) }
+            }).catch(() => {})
+          }
         })
 
-        // Now send the message
-        const { runId, error } = await sendMessage(sessionKey, prompt)
-        if (error) { clearTimeout(timeout); unsub(); reject(new Error(error.message)); return }
-        capturedRunId = runId
+        const cleanup = () => { clearTimeout(timeout); clearInterval(pollInterval); unsub() }
       })
 
       // Create deliverable
