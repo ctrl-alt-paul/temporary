@@ -20,6 +20,7 @@ import * as projects from './services/projectService.js'
 import * as departments from './services/departmentService.js'
 import * as tasks from './services/taskService.js'
 import * as gates from './services/gateService.js'
+import * as impact from './services/impactService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -668,6 +669,78 @@ const server = http.createServer(async (req, res) => {
         const project = projects.updateProject(pathParts[2], body)
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
         return sendCors(res, 200, { project })
+      }
+
+      // ── Impact: check brief staleness ──────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'staleness' && pathParts.length === 3 && method === 'GET') {
+        return sendCors(res, 200, impact.checkBriefStaleness(pathParts[2]))
+      }
+
+      // ── Impact: create assessment ─────────────────────────────────────────
+      if (apiPath === 'impact/assessments' && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const result = impact.createAssessment(body.projectId, body.fromBriefId, body.toBriefId)
+          return sendCors(res, 201, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Impact: get assessment ────────────────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'assessments' && pathParts.length === 3 && method === 'GET') {
+        const assessment = impact.getAssessment(pathParts[2])
+        if (!assessment) return sendCors(res, 404, { error: 'Assessment not found' })
+        return sendCors(res, 200, { assessment })
+      }
+
+      // ── Impact: active assessment for project ─────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'active' && pathParts.length === 3 && method === 'GET') {
+        const assessment = impact.getActiveAssessment(pathParts[2])
+        return sendCors(res, 200, { assessment })
+      }
+
+      // ── Impact: update assessment status ──────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'assessments' && pathParts[2] === 'status' && pathParts.length === 4 && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          impact.updateAssessmentStatus(pathParts[3], body.status)
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Impact: update assessment item (LLM fills these) ──────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'items' && pathParts.length === 3 && method === 'PATCH') {
+        const body = await readBody(req)
+        impact.updateAssessmentItem(pathParts[2], body)
+        return sendCors(res, 200, { ok: true })
+      }
+
+      // ── Impact: CEO decision on item ──────────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'items' && pathParts[2] === 'decide' && pathParts.length === 4 && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          impact.decideOnItem(pathParts[3], body.decision, body.notes)
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Impact: add question ──────────────────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'questions' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const q = impact.addQuestion(pathParts[2], body.question)
+        return sendCors(res, 201, q)
+      }
+
+      // ── Impact: answer question ───────────────────────────────────────────
+      if (pathParts[0] === 'impact' && pathParts[1] === 'questions' && pathParts[2] === 'answer' && pathParts.length === 4 && method === 'POST') {
+        const body = await readBody(req)
+        const result = impact.answerQuestion(pathParts[3], body.answer)
+        return sendCors(res, 200, result)
       }
 
       // ── Tasks: list (cross-project) ─────────────────────────────────────

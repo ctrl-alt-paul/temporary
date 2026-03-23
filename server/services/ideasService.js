@@ -3,6 +3,7 @@
  */
 
 import { getDb } from '../db/sqlite.js'
+import { createAssessment as createImpactAssessment } from './impactService.js'
 import { randomUUID } from 'node:crypto'
 
 // ─── Ideas ─────────────────────────────────────────────────────────────────
@@ -254,6 +255,23 @@ export function generateBrief(ideaId) {
   // Update idea status
   db.prepare("UPDATE ideas SET status = 'briefed', updated_at = datetime('now') WHERE id = ?").run(ideaId)
   
+  // Trigger impact assessment if this is v2+ and project has tasks
+  if (version > 1 && idea.project_id) {
+    try {
+      const prevBrief = db.prepare(
+        'SELECT id FROM briefs WHERE idea_id = ? AND version = ? LIMIT 1'
+      ).get(ideaId, version - 1)
+      const taskCount = db.prepare(
+        'SELECT COUNT(*) as count FROM tasks WHERE project_id = ?'
+      ).get(idea.project_id)
+      if (prevBrief && taskCount.count > 0) {
+        createImpactAssessment(idea.project_id, prevBrief.id, id)
+      }
+    } catch (err) {
+      console.error('[IdeasService] Impact assessment creation failed:', err.message)
+    }
+  }
+
   return { id, version, content: briefContent }
 }
 
