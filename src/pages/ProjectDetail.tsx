@@ -90,9 +90,20 @@ function BriefTab({ brief }: { brief: any }) {
   }
 
   const c = brief.content
+  const generatedDate = c.generatedAt ? new Date(c.generatedAt).toLocaleDateString() : null
 
   return (
     <div className="space-y-4">
+      {/* Brief version header */}
+      <div className="flex items-center gap-2 flex-wrap">
+        <Badge variant="purple" className="text-[10px]">v{brief.version}</Badge>
+        <Badge variant={brief.status === 'approved' ? 'green' : brief.status === 'draft' ? 'warning' : 'default'} className="text-[10px]">
+          {brief.status}
+        </Badge>
+        {generatedDate && <span className="text-[10px] text-text-tertiary">Generated {generatedDate}</span>}
+        {c.completionPct != null && <span className="text-[10px] text-text-tertiary">{c.completionPct}% canvas coverage</span>}
+      </div>
+
       {/* Overview card — description + problem + users combined */}
       {(c.description || c.problem || c.targetUsers) && (
         <Card>

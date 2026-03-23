@@ -16,6 +16,8 @@ interface CanvasPanelProps {
   flashSections?: Set<string>
   /** Compact mode for mobile */
   compact?: boolean
+  /** When set, items created/updated after this timestamp get a "new" indicator */
+  briefGeneratedAt?: string | null
 }
 
 /** Fill indicator dots: ●●● (rich), ●●○ (partial), ●○○ (thin), ○○○ (empty) */
@@ -65,10 +67,12 @@ function CanvasItemRow({
   item,
   onUpdate,
   onDelete,
+  isNewSinceBrief,
 }: {
   item: CanvasItem
   onUpdate: (updates: Partial<CanvasItem>) => void
   onDelete: () => void
+  isNewSinceBrief?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(item.content)
@@ -141,7 +145,12 @@ function CanvasItemRow({
             </button>
           </div>
         ) : (
-          <span className="text-xs text-text-secondary leading-relaxed">{item.content}</span>
+          <span className="text-xs text-text-secondary leading-relaxed">
+              {item.content}
+              {isNewSinceBrief && (
+                <span className="inline-flex items-center ml-1.5 px-1 py-px rounded text-[9px] font-medium bg-accent-cyan/15 text-accent-cyan">new</span>
+              )}
+            </span>
         )}
         {/* Tags row */}
         {(item.priority || item.severity || item.blocking === 1 || item.rationale) && (
@@ -201,7 +210,7 @@ function CanvasItemRow({
   )
 }
 
-export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections, compact }: CanvasPanelProps) {
+export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections, compact, briefGeneratedAt }: CanvasPanelProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(() => {
     // Auto-expand sections that have items
     const filled = new Set<string>()
@@ -291,6 +300,7 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections,
                         item={item}
                         onUpdate={(updates) => onUpdateItem(item.id, updates)}
                         onDelete={() => onDeleteItem(item.id)}
+                        isNewSinceBrief={!!briefGeneratedAt && (item.created_at > briefGeneratedAt || item.updated_at > briefGeneratedAt)}
                       />
                     ))
                   )}

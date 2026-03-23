@@ -5,7 +5,7 @@
  * List view when no idea is selected.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useSearchParams, useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
@@ -143,6 +143,7 @@ export default function IdeasLab() {
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(searchParams.get('open'))
 
   // Handle ?open= param from external navigation (e.g. Project Detail "Discuss" button)
@@ -213,6 +214,8 @@ export default function IdeasLab() {
     completionPct: 0, filledSections: 0, totalSections: 9,
   }
   const canvas: CanvasState = ideaQuery.data?.canvas ?? emptyCanvas
+  const latestBrief = ideaQuery.data?.brief ?? null
+  const briefGeneratedAt = latestBrief?.created_at ?? null
   const brief = ideaQuery.data?.brief ?? null
 
   // ─── Mutations ─────────────────────────────────────────────────────────
@@ -573,6 +576,21 @@ export default function IdeasLab() {
         )}
       </div>
 
+      {/* Project awareness banner */}
+      {idea?.project_id && (
+        <div className="flex items-center gap-2 px-4 py-1.5 bg-accent-cyan/5 border-b border-accent-cyan/20 shrink-0">
+          <span className="text-[10px] text-accent-cyan">
+            📁 Active project · {latestBrief ? `Brief v${latestBrief.version} (${latestBrief.status})` : 'No brief'}
+          </span>
+          <button
+            onClick={() => navigate(`/projects/${idea.project_id}`)}
+            className="ml-auto text-[10px] text-accent-cyan hover:text-accent-cyan/80 font-medium"
+          >
+            View Project →
+          </button>
+        </div>
+      )}
+
       {/* Mobile tab bar */}
       {!isDesktop && (
         <div className="flex border-b border-border bg-bg-secondary shrink-0">
@@ -651,6 +669,7 @@ export default function IdeasLab() {
               onUpdateItem={handleUpdateCanvasItem}
               onDeleteItem={handleDeleteCanvasItem}
               flashSections={flashSections}
+              briefGeneratedAt={briefGeneratedAt}
             />
           </div>
         </div>
@@ -700,6 +719,7 @@ export default function IdeasLab() {
                   onDeleteItem={handleDeleteCanvasItem}
                   flashSections={flashSections}
                   compact
+                  briefGeneratedAt={briefGeneratedAt}
                 />
               </div>
               {renderFooter()}
