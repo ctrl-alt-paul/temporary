@@ -822,6 +822,13 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, result.ok ? 200 : 400, result)
       }
 
+      // ── Gates: send back (backward transition) ──────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'sendback' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const result = gates.sendBack(pathParts[2], body.reason)
+        return sendCors(res, result.ok ? 200 : 400, result)
+      }
+
       // ── Gates: pending list ───────────────────────────────────────────────
       if (apiPath === 'gates/pending' && method === 'GET') {
         return sendCors(res, 200, { gates: gates.getPendingGates() })

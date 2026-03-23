@@ -11,14 +11,14 @@ import { PROJECT_STAGES } from './projectService.js'
 
 // Gate definitions per stage transition (matching gates.md)
 const GATE_DEFINITIONS = {
-  idea_to_brief:    { gate: 1, name: 'Brief Approval',           description: 'CEO reviews generated brief' },
-  brief_to_spec:    { gate: 2, name: 'Spec Approval',            description: 'Product spec reviewed and approved' },
-  spec_to_design:   { gate: 2, name: 'Spec Approval',            description: 'Product spec delivered and approved' },
-  design_to_build:  { gate: 3, name: 'Design Approval',          description: 'UI/UX deliverables reviewed and approved' },
-  build_to_test:    { gate: 4, name: 'Implementation Review',    description: 'Milestone PR reviewed and approved' },
-  test_to_launch:   { gate: 5, name: 'Release Approval',         description: 'QA passes, release approved' },
+  // Gate 1 (Brief Approval) is handled by the Ideas Lab → Dashboard approval flow
+  // Projects start at 'spec' stage after brief approval
+  spec_to_design:     { gate: 2, name: 'Spec Approval',          description: 'Product spec delivered and approved' },
+  design_to_build:    { gate: 3, name: 'Design Approval',        description: 'UI/UX deliverables reviewed and approved' },
+  build_to_test:      { gate: 4, name: 'Implementation Review',  description: 'Milestone PR reviewed and approved' },
+  test_to_launch:     { gate: 5, name: 'Release Approval',       description: 'QA passes, release approved' },
   launch_to_maintain: { gate: null, name: 'Launch Complete',      description: 'Deployed and live' },
-  maintain_to_grow: { gate: null, name: 'Growth Decision',        description: 'CEO decides to invest in growth' },
+  maintain_to_grow:   { gate: null, name: 'Growth Decision',      description: 'CEO decides to invest in growth' },
 }
 
 function getStageIndex(stageKey) {
@@ -61,12 +61,6 @@ export function validateAdvancement(projectId) {
   let requirementText = ''
 
   switch (project.stage) {
-    case 'brief':
-      // Need approved brief
-      const brief = db.prepare("SELECT id FROM briefs WHERE project_id = ? AND status = 'approved' LIMIT 1").get(projectId)
-      requirementMet = !!brief
-      requirementText = 'Approved brief required'
-      break
     case 'spec':
     case 'design':
     case 'build':
@@ -195,6 +189,34 @@ export function rejectAdvancement(projectId, reason = '') {
   )
 
   return { ok: true, fromStage: meta.fromStage, toStage: meta.toStage }
+}
+
+// ─── Send Back (backward transition) ─────────────────────────────────────
+
+export function sendBack(projectId, reason = '') {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+
+  if (!reason || reason.trim().length < 5) {
+    return { ok: false, reason: 'Send-back requires a reason (min 5 characters)' }
+  }
+
+  const currentIdx = getStageIndex(project.stage)
+  // Projects start at 'spec' (index 2). Can't go below that — idea and brief are pre-project stages.
+  const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
+  if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further — this is the earliest project stage' }
+
+  const prevStage = PROJECT_STAGES[currentIdx - 1].key
+
+  db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(prevStage, projectId)
+
+  logAudit(db, 'STAGE_SENT_BACK', 'project', projectId, projectId,
+    `Stage sent back: ${project.stage} → ${prevStage}. Reason: ${reason}`,
+    { fromStage: project.stage, toStage: prevStage, reason }
+  )
+
+  return { ok: true, fromStage: project.stage, toStage: prevStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
 }
 
 // ─── Pending Gates Query ─────────────────────────────────────────────────

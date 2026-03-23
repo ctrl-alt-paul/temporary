@@ -122,6 +122,10 @@ export async function getPendingGates(): Promise<PendingGate[]> {
   return data.gates
 }
 
+export async function sendBackStage(projectId: string, reason: string): Promise<{ ok: boolean; fromStage?: string; toStage?: string }> {
+  return fetchJson(`/gates/sendback/${projectId}`, { method: 'POST', body: JSON.stringify({ reason }) })
+}
+
 export async function getGateHistory(projectId: string): Promise<unknown[]> {
   const data = await fetchJson(`/gates/history/${projectId}`)
   return data.history
