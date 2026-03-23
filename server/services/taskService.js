@@ -101,7 +101,14 @@ export function listTasks(filters = {}) {
 
 export function updateTask(id, updates) {
   const db = getDb()
-  const allowed = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'token_actual', 'model_used']
+  const task = getTask(id)
+  if (!task) return null
+
+  // Only allow editing queued tasks (in_progress+ are locked)
+  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate']
+  // These can be updated at any status (set by system during execution)
+  const systemFields = ['token_actual', 'model_used']
+  const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields
   const sets = []
   const params = []
 

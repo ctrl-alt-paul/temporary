@@ -8,13 +8,13 @@ import { PageContainer } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
-  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw,
+  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus,
   Play, Eye, Loader2,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { transitionTask, createTask, validateGate, requestGateAdvance } from '@/services/TaskService'
+import { transitionTask, createTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 import { listDepartments } from '@/services/DepartmentService'
@@ -513,6 +513,24 @@ function PipelineTab({ projectId, currentStage, stages }: { projectId: string; c
     },
   })
 
+  const sendBackMut = useMutation({
+    mutationFn: (reason: string) => sendBackStage(projectId, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+    },
+  })
+
+  const handleSendBack = () => {
+    const reason = prompt('Why send this back? (required)')
+    if (!reason || reason.trim().length < 5) {
+      if (reason !== null) alert('Reason must be at least 5 characters')
+      return
+    }
+    sendBackMut.mutate(reason)
+  }
+
   const gate = gateQuery.data
   const currentIdx = stages.findIndex(s => s.key === currentStage)
   const isLastStage = currentIdx >= stages.length - 1
@@ -578,6 +596,17 @@ function PipelineTab({ projectId, currentStage, stages }: { projectId: string; c
             )}
             {requestMut.error && (
               <p className="text-xs text-accent-red">{(requestMut.error as Error).message}</p>
+            )}
+            {sendBackMut.error && (
+              <p className="text-xs text-accent-red">{(sendBackMut.error as Error).message}</p>
+            )}
+
+            {/* Send back button — only show if not at first stage */}
+            {currentIdx > 0 && (
+              <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending} className="mt-1">
+                <Undo2 className="w-3.5 h-3.5 mr-1.5" />
+                Send Back to {stages[currentIdx - 1]?.label}
+              </Button>
             )}
           </div>
         )}

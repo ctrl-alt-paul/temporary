@@ -298,7 +298,7 @@ export function approveBrief(briefId) {
   const projectId = randomUUID()
   db.prepare(`
     INSERT INTO projects (id, name, stage, status, created_at, updated_at)
-    VALUES (?, ?, 'brief', 'active', datetime('now'), datetime('now'))
+    VALUES (?, ?, 'spec', 'active', datetime('now'), datetime('now'))
   `).run(projectId, content.name)
 
   // Link brief and idea to project
