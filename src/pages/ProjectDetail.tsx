@@ -9,12 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle, Badge } from '@/components/ui
 import { Button } from '@/components/ui/Button'
 import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign,
-  CheckCircle2, Clock, AlertTriangle,
+  CheckCircle2, AlertTriangle, Target, Users, Cpu,
+  ShieldAlert, Trophy, BookOpen,
 } from 'lucide-react'
 import { getProjectDetail } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
-import { renderAssistantMarkdown } from '@/ui/markdown'
 
 const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error' | 'warning' | 'default' }> = {
   active: { label: 'Active', variant: 'success' },
@@ -24,50 +24,50 @@ const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error
   archived: { label: 'Archived', variant: 'default' },
 }
 
-// ─── Stage Pipeline (detail view — larger, more info) ────────────────────
+// ─── Stage Pipeline ──────────────────────────────────────────────────────
 
 function StagePipelineDetail({ currentStage, stages }: { currentStage: string; stages: StageDefinition[] }) {
   const currentIdx = stages.findIndex(s => s.key === currentStage)
 
   return (
-    <div className="flex items-center gap-1 overflow-x-auto py-2">
-      {stages.map((stage, i) => {
-        const isCurrent = i === currentIdx
-        const isCompleted = i < currentIdx
-        const isFuture = i > currentIdx
+    <Card className="p-4">
+      <div className="flex items-center gap-0 overflow-x-auto scrollbar-none py-1">
+        {stages.map((stage, i) => {
+          const isCurrent = i === currentIdx
+          const isCompleted = i < currentIdx
+          const isFuture = i > currentIdx
 
-        return (
-          <div key={stage.key} className="flex items-center shrink-0">
-            <div
-              className={cn(
-                'flex flex-col items-center gap-1 px-3 py-2 rounded-lg text-center min-w-[60px] transition-all',
-                isCurrent && 'bg-accent-cyan/15 border border-accent-cyan/40 shadow-[0_0_12px_rgba(0,255,255,0.2)]',
-                isCompleted && 'bg-accent-green/10 border border-accent-green/20',
-                isFuture && 'border border-border/50',
-              )}
-            >
-              <span className="text-xl">{stage.emoji}</span>
-              <span className={cn(
-                'text-[10px] font-medium',
-                isCurrent && 'text-accent-cyan',
-                isCompleted && 'text-accent-green',
-                isFuture && 'text-text-tertiary/50',
-              )}>
-                {stage.label}
-              </span>
-              {isCompleted && <CheckCircle2 className="w-3 h-3 text-accent-green" />}
-              {isCurrent && <div className="w-1.5 h-1.5 rounded-full bg-accent-cyan animate-pulse" />}
-            </div>
-            {i < stages.length - 1 && (
+          return (
+            <div key={stage.key} className="flex items-center shrink-0">
               <div className={cn(
-                'w-4 h-px mx-0.5',
-                i < currentIdx ? 'bg-accent-green/50' : 'bg-border/50',
-              )} />
-            )}
-          </div>
-        )
-      })}
-    </div>
+                'flex flex-col items-center gap-1.5 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[48px] sm:min-w-[64px] transition-all',
+                isCurrent && 'bg-accent-cyan/10 ring-1 ring-accent-cyan/40 shadow-[0_0_16px_rgba(0,255,255,0.15)]',
+                isCompleted && 'bg-accent-green/5',
+                isFuture && 'opacity-30',
+              )}>
+                <span className={cn('text-xl sm:text-2xl', isFuture && 'grayscale')}>{stage.emoji}</span>
+                <span className={cn(
+                  'text-[9px] sm:text-[10px] font-medium leading-tight',
+                  isCurrent && 'text-accent-cyan',
+                  isCompleted && 'text-accent-green',
+                  isFuture && 'text-text-tertiary',
+                )}>
+                  {stage.label}
+                </span>
+                {isCompleted && <CheckCircle2 className="w-3 h-3 text-accent-green" />}
+                {isCurrent && <div className="w-2 h-2 rounded-full bg-accent-cyan animate-pulse shadow-[0_0_6px_rgba(0,255,255,0.6)]" />}
+              </div>
+              {i < stages.length - 1 && (
+                <div className={cn(
+                  'w-3 sm:w-6 h-px mx-0',
+                  i < currentIdx ? 'bg-accent-green/40' : 'bg-border/30',
+                )} />
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </Card>
   )
 }
 
@@ -76,155 +76,146 @@ function StagePipelineDetail({ currentStage, stages }: { currentStage: string; s
 function BriefTab({ brief }: { brief: any }) {
   if (!brief) {
     return (
-      <Card className="p-6 text-center">
-        <FileText className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
+      <div className="flex flex-col items-center justify-center py-16">
+        <FileText className="w-10 h-10 text-text-tertiary mb-3" />
         <p className="text-sm text-text-secondary">No brief attached to this project</p>
-      </Card>
+      </div>
     )
   }
 
-  const content = brief.content
+  const c = brief.content
 
   return (
     <div className="space-y-4">
-      {/* Description */}
-      {content.description && (
+      {/* Overview card — description + problem + users combined */}
+      {(c.description || c.problem || c.targetUsers) && (
         <Card>
-          <CardHeader><CardTitle className="text-sm">Description</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-sm text-text-secondary leading-relaxed">{content.description}</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Problem */}
-      {content.problem && (
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Problem</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-sm text-text-secondary">{content.problem}</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Target Users */}
-      {content.targetUsers && (
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Target Users</CardTitle></CardHeader>
-          <CardContent>
-            <p className="text-sm text-text-secondary">{content.targetUsers}</p>
+          <CardContent className="py-5 space-y-4">
+            {c.description && (
+              <div>
+                <p className="text-sm text-text-primary leading-relaxed">{c.description}</p>
+              </div>
+            )}
+            {(c.problem || c.targetUsers) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/50">
+                {c.problem && (
+                  <div className="flex gap-2.5">
+                    <Target className="w-4 h-4 text-accent-red shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-[10px] text-text-tertiary uppercase tracking-wider mb-1">Problem</p>
+                      <p className="text-xs text-text-secondary leading-relaxed">{c.problem}</p>
+                    </div>
+                  </div>
+                )}
+                {c.targetUsers && (
+                  <div className="flex gap-2.5">
+                    <Users className="w-4 h-4 text-accent-purple shrink-0 mt-0.5" />
+                    <div>
+                      <p className="text-[10px] text-text-tertiary uppercase tracking-wider mb-1">Target Users</p>
+                      <p className="text-xs text-text-secondary leading-relaxed">{c.targetUsers}</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
 
       {/* Features */}
-      {content.features && (
+      {c.features && (c.features.must?.length > 0 || c.features.should?.length > 0 || c.features.could?.length > 0) && (
         <Card>
           <CardHeader><CardTitle className="text-sm">Features</CardTitle></CardHeader>
-          <CardContent className="space-y-3">
-            {content.features.must?.length > 0 && (
-              <div>
-                <p className="text-xs font-semibold text-accent-red mb-1">Must Have</p>
-                <ul className="space-y-1">
-                  {content.features.must.map((f: string, i: number) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-text-secondary">
-                      <span className="text-accent-red mt-0.5">●</span>{f}
-                    </li>
+          <CardContent className="space-y-4">
+            {[
+              { items: c.features.must, label: 'Must Have', colour: 'text-accent-red', dot: 'bg-accent-red' },
+              { items: c.features.should, label: 'Should Have', colour: 'text-accent-yellow', dot: 'bg-accent-yellow' },
+              { items: c.features.could, label: 'Could Have', colour: 'text-accent-cyan', dot: 'bg-accent-cyan' },
+            ].filter(g => g.items?.length > 0).map(group => (
+              <div key={group.label}>
+                <p className={cn('text-[10px] font-semibold uppercase tracking-wider mb-2', group.colour)}>{group.label}</p>
+                <div className="space-y-1.5">
+                  {group.items.map((f: string, i: number) => (
+                    <div key={i} className="flex items-start gap-2.5 text-xs text-text-secondary">
+                      <div className={cn('w-1.5 h-1.5 rounded-full mt-1.5 shrink-0', group.dot)} />
+                      <span>{f}</span>
+                    </div>
                   ))}
-                </ul>
+                </div>
               </div>
-            )}
-            {content.features.should?.length > 0 && (
-              <div>
-                <p className="text-xs font-semibold text-accent-yellow mb-1">Should Have</p>
-                <ul className="space-y-1">
-                  {content.features.should.map((f: string, i: number) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-text-secondary">
-                      <span className="text-accent-yellow mt-0.5">●</span>{f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {content.features.could?.length > 0 && (
-              <div>
-                <p className="text-xs font-semibold text-accent-cyan mb-1">Could Have</p>
-                <ul className="space-y-1">
-                  {content.features.could.map((f: string, i: number) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-text-secondary">
-                      <span className="text-accent-cyan mt-0.5">●</span>{f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            ))}
           </CardContent>
         </Card>
       )}
 
-      {/* Tech + Constraints side-by-side */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {content.techStack && (
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Tech Stack</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-xs text-text-secondary whitespace-pre-line">{content.techStack}</p>
-            </CardContent>
+      {/* Tech + Constraints + Risks in a responsive grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {c.techStack && (
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Cpu className="w-4 h-4 text-accent-cyan" />
+              <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Tech Stack</p>
+            </div>
+            <p className="text-xs text-text-secondary whitespace-pre-line leading-relaxed">{c.techStack}</p>
           </Card>
         )}
-        {content.constraints && (
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Constraints</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-xs text-text-secondary whitespace-pre-line">{content.constraints}</p>
-            </CardContent>
+        {c.constraints && (
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <ShieldAlert className="w-4 h-4 text-accent-yellow" />
+              <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Constraints</p>
+            </div>
+            <p className="text-xs text-text-secondary whitespace-pre-line leading-relaxed">{c.constraints}</p>
           </Card>
         )}
-      </div>
-
-      {/* Risks */}
-      {content.risks?.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Risks</CardTitle></CardHeader>
-          <CardContent>
+        {c.risks?.length > 0 && (
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <AlertTriangle className="w-4 h-4 text-accent-red" />
+              <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Risks</p>
+            </div>
             <div className="space-y-2">
-              {content.risks.map((r: any, i: number) => (
+              {c.risks.map((r: any, i: number) => (
                 <div key={i} className="flex items-start gap-2">
-                  <AlertTriangle className={cn('w-3.5 h-3.5 mt-0.5 shrink-0',
-                    r.severity === 'high' ? 'text-accent-red' : r.severity === 'medium' ? 'text-accent-yellow' : 'text-text-tertiary'
+                  <div className={cn('w-1.5 h-1.5 rounded-full mt-1.5 shrink-0',
+                    r.severity === 'high' ? 'bg-accent-red' : r.severity === 'medium' ? 'bg-accent-yellow' : 'bg-text-tertiary'
                   )} />
                   <div>
                     <p className="text-xs text-text-secondary">{r.text}</p>
-                    <p className="text-[10px] text-text-tertiary capitalize">{r.severity} severity</p>
+                    <p className="text-[10px] text-text-tertiary capitalize">{r.severity}</p>
                   </div>
                 </div>
               ))}
             </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Success Metrics + Decisions */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {content.successMetrics && (
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Success Metrics</CardTitle></CardHeader>
-            <CardContent>
-              <p className="text-xs text-text-secondary">{content.successMetrics}</p>
-            </CardContent>
           </Card>
         )}
-        {content.decisions?.length > 0 && (
-          <Card>
-            <CardHeader><CardTitle className="text-sm">Decisions</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              {content.decisions.map((d: any, i: number) => (
-                <div key={i} className="border-l-2 border-accent-cyan/30 pl-2">
+      </div>
+
+      {/* Success Metrics + Decisions */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {c.successMetrics && (
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <Trophy className="w-4 h-4 text-accent-green" />
+              <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Success Metrics</p>
+            </div>
+            <p className="text-xs text-text-secondary leading-relaxed">{c.successMetrics}</p>
+          </Card>
+        )}
+        {c.decisions?.length > 0 && (
+          <Card className="p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <BookOpen className="w-4 h-4 text-accent-cyan" />
+              <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">Decisions</p>
+            </div>
+            <div className="space-y-2.5">
+              {c.decisions.map((d: any, i: number) => (
+                <div key={i} className="border-l-2 border-accent-cyan/20 pl-2.5">
                   <p className="text-xs text-text-secondary">{d.text}</p>
-                  {d.rationale && <p className="text-[10px] text-text-tertiary mt-0.5">{d.rationale}</p>}
+                  {d.rationale && <p className="text-[10px] text-text-tertiary mt-0.5 italic">{d.rationale}</p>}
                 </div>
               ))}
-            </CardContent>
+            </div>
           </Card>
         )}
       </div>
@@ -236,17 +227,19 @@ function BriefTab({ brief }: { brief: any }) {
 
 function PlaceholderTab({ icon: Icon, title, description }: { icon: any; title: string; description: string }) {
   return (
-    <Card className="p-8 text-center">
-      <Icon className="w-10 h-10 text-text-tertiary mx-auto mb-3" />
+    <div className="flex flex-col items-center justify-center py-16">
+      <div className="w-14 h-14 rounded-2xl bg-bg-tertiary flex items-center justify-center mb-4">
+        <Icon className="w-7 h-7 text-text-tertiary" />
+      </div>
       <p className="text-sm font-medium text-text-secondary">{title}</p>
-      <p className="text-xs text-text-tertiary mt-1">{description}</p>
-    </Card>
+      <p className="text-xs text-text-tertiary mt-1 text-center max-w-xs">{description}</p>
+    </div>
   )
 }
 
 // ─── Main Component ──────────────────────────────────────────────────────
 
-type TabKey = 'brief' | 'pipeline' | 'tasks' | 'activity' | 'costs'
+type TabKey = 'brief' | 'pipeline' | 'tasks' | 'costs'
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
@@ -267,9 +260,9 @@ export default function ProjectDetail() {
     return (
       <PageContainer>
         <div className="animate-pulse space-y-4">
-          <div className="h-8 bg-bg-tertiary rounded w-1/3" />
-          <div className="h-16 bg-bg-tertiary rounded" />
-          <div className="h-64 bg-bg-tertiary rounded" />
+          <div className="h-8 bg-bg-tertiary rounded-lg w-1/3" />
+          <div className="h-20 bg-bg-tertiary rounded-xl" />
+          <div className="h-64 bg-bg-tertiary rounded-xl" />
         </div>
       </PageContainer>
     )
@@ -278,12 +271,12 @@ export default function ProjectDetail() {
   if (error || !project) {
     return (
       <PageContainer>
-        <Card className="p-8 text-center">
-          <p className="text-sm text-accent-red">{error ? (error as Error).message : 'Project not found'}</p>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/projects')} className="mt-4">
+        <div className="flex flex-col items-center justify-center py-20">
+          <p className="text-sm text-accent-red mb-4">{error ? (error as Error).message : 'Project not found'}</p>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/projects')}>
             <ArrowLeft className="w-4 h-4 mr-1.5" /> Back to Projects
           </Button>
-        </Card>
+        </div>
       </PageContainer>
     )
   }
@@ -295,44 +288,49 @@ export default function ProjectDetail() {
     { key: 'costs', label: 'Costs', icon: DollarSign },
   ]
 
+  const currentStageInfo = stages.find(s => s.key === project.stage)
+
   return (
     <PageContainer>
       {/* Header */}
-      <div className="flex items-center gap-3 mb-2">
-        <button onClick={() => navigate('/projects')} className="text-text-tertiary hover:text-text-primary p-1">
+      <div className="flex items-center gap-3 mb-4">
+        <button
+          onClick={() => navigate('/projects')}
+          className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+        >
           <ArrowLeft className="w-4 h-4" />
         </button>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-lg font-semibold text-text-primary truncate">{project.name}</h1>
-            <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>
+            <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
           </div>
-          <p className="text-xs text-text-tertiary">
-            Created {new Date(project.created_at).toLocaleDateString()} · Stage: {stages.find(s => s.key === project.stage)?.label ?? project.stage}
+          <p className="text-xs text-text-tertiary mt-0.5">
+            {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
           </p>
         </div>
       </div>
 
       {/* Stage pipeline */}
-      <div className="mb-6 overflow-x-auto">
+      <div className="mb-5">
         <StagePipelineDetail currentStage={project.stage} stages={stages} />
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 mb-6 bg-bg-tertiary rounded-lg p-1 w-fit overflow-x-auto">
+      <div className="flex mb-5 bg-bg-tertiary rounded-lg p-1 overflow-x-auto scrollbar-none">
         {tabs.map(t => (
           <button
             key={t.key}
             onClick={() => setTab(t.key)}
             className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap',
+              'flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-all whitespace-nowrap min-w-0',
               tab === t.key
                 ? 'bg-bg-secondary text-accent-cyan shadow-sm'
                 : 'text-text-tertiary hover:text-text-primary'
             )}
           >
-            <t.icon className="w-3.5 h-3.5" />
-            {t.label}
+            <t.icon className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{t.label}</span>
           </button>
         ))}
       </div>
