@@ -305,31 +305,30 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
     setGenError(null)
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
-      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
-      const { error } = await sendMessage(sessionKey, prompt)
+      const { runId, error } = await sendMessage(sessionKey, prompt)
       if (error) throw new Error(error.message)
 
-      // Wait for response via gateway event
+      // Wait for response via gateway event — match on runId (same pattern as IdeasLab)
       const response = await new Promise<string>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Timed out waiting for task generation')), 180000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.sessionKey !== sessionKey) return
-          if (p.state === 'final' || p.state === 'error' || p.state === 'aborted') {
-            clearTimeout(timeout)
-            unsub()
-            if (p.state === 'error') reject(new Error(p.errorMessage || 'Generation failed'))
-            else getChatHistory(sessionKey, 50).then(({ messages }) => {
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === 'assistant') {
-                  const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
-                  if (text) { resolve(text); return }
-                }
+          if (p.runId !== runId) return
+          const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
+          if (!done) return
+          clearTimeout(timeout)
+          unsub()
+          if (p.state === 'error') reject(new Error(p.errorMessage || 'Generation failed'))
+          else getChatHistory(sessionKey, 50).then(({ messages }) => {
+            for (let i = messages.length - 1; i >= 0; i--) {
+              if (messages[i].role === 'assistant') {
+                const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
+                if (text) { resolve(text); return }
               }
-              reject(new Error('No response from agent'))
-            })
-          }
+            }
+            reject(new Error('No response from agent'))
+          })
         })
       })
 
@@ -357,31 +356,30 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
         await patchSession(sessionKey, { model })
       }
 
-      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
-      const { error } = await sendMessage(sessionKey, prompt)
+      const { runId, error } = await sendMessage(sessionKey, prompt)
       if (error) throw new Error(error.message)
 
-      // Wait for response
+      // Wait for response via gateway event — match on runId
       const response = await new Promise<string>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Task execution timed out')), 300000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.sessionKey !== sessionKey) return
-          if (p.state === 'final' || p.state === 'error' || p.state === 'aborted') {
-            clearTimeout(timeout)
-            unsub()
-            if (p.state === 'error') reject(new Error(p.errorMessage || 'Task failed'))
-            else getChatHistory(sessionKey, 50).then(({ messages }) => {
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === 'assistant') {
-                  const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
-                  if (text) { resolve(text); return }
-                }
+          if (p.runId !== runId) return
+          const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
+          if (!done) return
+          clearTimeout(timeout)
+          unsub()
+          if (p.state === 'error') reject(new Error(p.errorMessage || 'Task failed'))
+          else getChatHistory(sessionKey, 50).then(({ messages }) => {
+            for (let i = messages.length - 1; i >= 0; i--) {
+              if (messages[i].role === 'assistant') {
+                const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
+                if (text) { resolve(text); return }
               }
-              reject(new Error('No response from department'))
-            })
-          }
+            }
+            reject(new Error('No response from department'))
+          })
         })
       })
 
