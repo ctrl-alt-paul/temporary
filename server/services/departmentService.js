@@ -26,8 +26,16 @@ export function updateDepartment(id, updates) {
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowed.includes(key)) {
+      let val = value
+      // Validate model format: must be provider/model or null
+      if ((key === 'model_primary' || key === 'model_secondary') && val) {
+        val = String(val).trim()
+        if (!val.includes('/')) {
+          continue // skip — invalid format, must be provider/model-id
+        }
+      }
       sets.push(`${key} = ?`)
-      params.push(key === 'is_active' ? (value ? 1 : 0) : value)
+      params.push(key === 'is_active' ? (val ? 1 : 0) : val)
     }
   }
 
