@@ -264,3 +264,26 @@ function logAudit(db, eventType, entityType, entityId, projectId, message, metad
     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
 }
+
+// Direct advance — skips request/approve workflow. Used when CEO approves inline.
+export function directAdvance(projectId, notes = '') {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+
+  const validation = validateAdvancement(projectId)
+  if (!validation.nextStage) return { ok: false, reason: 'No next stage available' }
+
+  const fromStage = validation.currentStage
+  const toStage = validation.nextStage
+
+  // Advance project stage
+  db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(toStage, projectId)
+
+  logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
+    `Stage advanced (direct): ${fromStage} → ${toStage}`,
+    { fromStage, toStage, notes: notes || undefined, direct: true }
+  )
+
+  return { ok: true, fromStage, toStage }
+}

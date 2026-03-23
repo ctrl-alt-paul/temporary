@@ -14,7 +14,7 @@ import {
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2,
 } from 'lucide-react'
-import { transitionTask, deleteTask, createTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
+import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
   getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
   getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
@@ -73,9 +73,9 @@ const TASK_STATUS_CONFIG: Record<string, { label: string; colour: string; dot: s
 }
 
 const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[]> = {
-  queued:       [{ label: 'Start', to: 'in_progress', icon: Play }],
-  in_progress:  [{ label: 'Review', to: 'review', icon: Eye }],
-  review:       [{ label: 'Done', to: 'done', icon: CheckCircle2 }],
+  queued:       [],
+  in_progress:  [],
+  review:       [],
   blocked:      [{ label: 'Unblock', to: 'queued', icon: Activity }],
   done:         [],
 }
@@ -311,7 +311,7 @@ function DeliverablePanel({ taskId, taskStatus, onReview, reviewing }: {
             {deliverable.status.replace('_', ' ')}
           </Badge>
         </div>
-        {taskStatus === 'review' && deliverable.status === 'pending_review' && (
+        {deliverable.status === 'pending_review' && (
           <div className="flex gap-1">
             <button onClick={handleReject} disabled={reviewing}
               className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
@@ -364,11 +364,12 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     refetchInterval: 30000,
   })
 
-  const requestMut = useMutation({
-    mutationFn: () => requestGateAdvance(projectId),
+  const advanceMut = useMutation({
+    mutationFn: () => directAdvance(projectId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
       queryClient.invalidateQueries({ queryKey: ['dashboard-gates'] })
     },
@@ -667,11 +668,14 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
             <div
               className={cn('p-3 flex items-center gap-3', hasDeliverable && 'cursor-pointer hover:bg-bg-tertiary/30 transition-colors')}
-              onClick={() => hasDeliverable && setExpandedTask(isExpanded ? null : task.id)}
+              onClick={() => (hasDeliverable || task.status === 'in_progress') && setExpandedTask(isExpanded ? null : task.id)}
             >
               <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
+                  {task.status === 'review' && <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow shrink-0">Review</span>}
+                </div>
                 <div className="flex items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
                   <span className={cn('text-[9px] font-medium px-1.5 py-0.5 rounded',
@@ -738,10 +742,10 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           )}
           <div className="flex gap-2">
             <Button variant="primary" size="sm"
-              onClick={() => requestMut.mutate()}
-              disabled={requestMut.isPending || (!gate.ok && gate.reason === 'Advancement already pending')}>
-              {requestMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
-              {gate.reason === 'Advancement already pending' ? 'Advance Pending' : gate.ok ? 'Approve & Advance' : 'Override & Advance'}
+              onClick={() => advanceMut.mutate()}
+              disabled={advanceMut.isPending || !gate.ok}>
+              {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
+              {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
             {currentIdx > 0 && (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
@@ -749,8 +753,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               </Button>
             )}
           </div>
-          {requestMut.isSuccess && <p className="text-xs text-accent-green">Advance requested — check Dashboard to approve</p>}
-          {requestMut.error && <p className="text-xs text-accent-red">{(requestMut.error as Error).message}</p>}
+          {advanceMut.isSuccess && <p className="text-xs text-accent-green">✓ Stage advanced!</p>}
+          {advanceMut.error && <p className="text-xs text-accent-red">{(advanceMut.error as Error).message}</p>}
           {sendBackMut.error && <p className="text-xs text-accent-red">{(sendBackMut.error as Error).message}</p>}
         </div>
       )}

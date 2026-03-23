@@ -109,6 +109,10 @@ export async function requestGateAdvance(projectId: string, options?: { override
   return fetchJson(`/gates/request/${projectId}`, { method: 'POST', body: JSON.stringify(options ?? {}) })
 }
 
+export async function directAdvance(projectId: string, notes?: string): Promise<{ ok: boolean; fromStage?: string; toStage?: string; reason?: string }> {
+  return fetchJson(`/gates/advance/${projectId}`, { method: 'POST', body: JSON.stringify({ notes }) })
+}
+
 export async function approveGate(projectId: string, notes?: string): Promise<{ ok: boolean; fromStage?: string; toStage?: string }> {
   return fetchJson(`/gates/approve/${projectId}`, { method: 'POST', body: JSON.stringify({ notes }) })
 }
