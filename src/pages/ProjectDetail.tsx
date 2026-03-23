@@ -354,7 +354,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [running, setRunning] = useState<string | null>(null)
   const [expandedTask, setExpandedTask] = useState<string | null>(null)
   const [addingTask, setAddingTask] = useState(false)
-  const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium' })
+  const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium', department_id: '' })
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -407,12 +407,12 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
 
   const createMut = useMutation({
     mutationFn: (task: { title: string; description: string; priority: string }) =>
-      createTask({ ...task, project_id: projectId, stage: stageKey, status: 'queued' }),
+      createTask({ ...task, project_id: projectId, stage: stageKey, status: 'queued', department_id: task.department_id || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
       setAddingTask(false)
-      setNewTask({ title: '', description: '', priority: 'medium' })
+      setNewTask({ title: '', description: '', priority: 'medium', department_id: '' })
     },
   })
 
@@ -521,7 +521,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
     } catch (err) {
       alert(`Task failed: ${(err as Error).message}`)
-      try { await transitionTask(taskId, 'review') } catch {}
+      try { await transitionTask(taskId, 'queued') } catch {}
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } finally {
       setRunning(null)
@@ -642,8 +642,18 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
+            <select value={newTask.department_id} onChange={e => setNewTask({ ...newTask, department_id: e.target.value })}
+              className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
+              <option value="">No department</option>
+              <option value="product">Product</option>
+              <option value="design">Design</option>
+              <option value="engineering">Engineering</option>
+              <option value="qa">QA</option>
+              <option value="ops">Ops</option>
+              <option value="marketing">Marketing</option>
+            </select>
             <div className="flex-1" />
-            <button onClick={() => { setAddingTask(false); setNewTask({ title: '', description: '', priority: 'medium' }) }}
+            <button onClick={() => { setAddingTask(false); setNewTask({ title: '', description: '', priority: 'medium', department_id: '' }) }}
               className="px-2 py-1 rounded text-xs text-text-tertiary hover:text-text-primary transition-colors">Cancel</button>
             <button onClick={() => newTask.title.trim() && createMut.mutate(newTask)}
               disabled={!newTask.title.trim() || createMut.isPending}
