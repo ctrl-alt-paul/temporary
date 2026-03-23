@@ -13,6 +13,7 @@ import {
   Lightbulb,
   Users,
   Wrench,
+  ListTodo,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +23,7 @@ const navItems = [
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
+  { path: '/tasks', icon: ListTodo, label: 'Tasks' },
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/activity', icon: Activity, label: 'Activity' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
