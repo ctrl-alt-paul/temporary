@@ -305,35 +305,37 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
     setGenError(null)
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
+      setGenError('Step 1: Got prompt, sending to agent...')
 
-      // Register event listener BEFORE sendMessage to avoid race condition
-      let capturedRunId = ''
-      const response = await new Promise<string>(async (resolve, reject) => {
-        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out waiting for task generation')) }, 180000)
+      const { runId, error: sendError } = await sendMessage(sessionKey, prompt)
+      if (sendError) throw new Error(`Send failed: ${sendError.message}`)
+      if (!runId) throw new Error('Send succeeded but no runId returned')
+      setGenError(`Step 2: Sent (runId=${runId.slice(0,8)}), waiting for response...`)
+
+      // Wait for agent to finish via gateway event
+      const response = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out after 3 minutes')) }, 180000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (!capturedRunId || p.runId !== capturedRunId) return
+          if (p.runId !== runId) return
           const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
           if (!done) return
           clearTimeout(timeout)
           unsub()
-          if (p.state === 'error') reject(new Error(p.errorMessage || 'Generation failed'))
-          else getChatHistory(sessionKey, 50).then(({ messages }) => {
+          if (p.state === 'error') { reject(new Error(p.errorMessage || 'Agent error')); return }
+          if (p.state === 'aborted') { reject(new Error('Agent aborted')); return }
+          // Fetch the response from chat history
+          getChatHistory(sessionKey, 50).then(({ messages }) => {
             for (let i = messages.length - 1; i >= 0; i--) {
               if (messages[i].role === 'assistant') {
-                const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
+                const text = messages[i].content?.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
                 if (text) { resolve(text); return }
               }
             }
-            reject(new Error('No response from agent'))
-          })
+            reject(new Error(`Agent finished but no assistant message found in ${messages.length} messages`))
+          }).catch(err => reject(new Error(`Failed to fetch history: ${err.message}`)))
         })
-
-        // Now send the message
-        const { runId, error } = await sendMessage(sessionKey, prompt)
-        if (error) { clearTimeout(timeout); unsub(); reject(new Error(error.message)); return }
-        capturedRunId = runId
       })
 
       await createTasksFromGeneration(projectId, response)
