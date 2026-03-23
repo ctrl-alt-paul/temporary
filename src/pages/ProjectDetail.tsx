@@ -8,13 +8,15 @@ import { PageContainer } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
-  ArrowLeft, FileText, ListTodo, Activity, DollarSign,
+  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus,
   Play, Eye, Loader2,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { transitionTask, createTask, validateGate, requestGateAdvance } from '@/services/TaskService'
+import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
+import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 import { listDepartments } from '@/services/DepartmentService'
 import { getProjectDetail } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
@@ -351,6 +353,134 @@ function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string
   )
 }
 
+// ─── Impact Assessment Banner ─────────────────────────────────────────
+
+const IMPACT_COLOURS: Record<string, { text: string; dot: string }> = {
+  none:        { text: 'text-text-tertiary',  dot: 'bg-text-tertiary' },
+  minor:       { text: 'text-accent-yellow',  dot: 'bg-accent-yellow' },
+  major:       { text: 'text-accent-red',     dot: 'bg-accent-red' },
+  invalidated: { text: 'text-accent-red',     dot: 'bg-accent-red' },
+}
+
+function ImpactBanner({ assessment, projectId }: { assessment: ImpactAssessment; projectId: string }) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  const decideMut = useMutation({
+    mutationFn: ({ itemId, decision, notes }: { itemId: string; decision: string; notes?: string }) =>
+      decideOnItem(itemId, decision, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['active-assessment', projectId] })
+    },
+  })
+
+  const dismissMut = useMutation({
+    mutationFn: () => updateAssessmentStatus(assessment.id, 'dismissed'),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['active-assessment', projectId] })
+    },
+  })
+
+  const affectedItems = assessment.items.filter(i => i.impact_level !== 'none')
+  const undecidedItems = affectedItems.filter(i => !i.ceo_decision)
+  const statusLabel = {
+    pending: 'Awaiting Analysis',
+    analysing: 'Dex is Analysing…',
+    ready: 'Ready for Review',
+    reviewed: 'Reviewed',
+    dismissed: 'Dismissed',
+  }[assessment.status] ?? assessment.status
+
+  const isActionable = assessment.status === 'ready' && undecidedItems.length > 0
+
+  return (
+    <Card className="mb-4 border-accent-yellow/30">
+      <CardContent className="py-4">
+        <div className="flex items-start justify-between gap-3 mb-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-accent-yellow" />
+              <p className="text-sm font-semibold text-text-primary">Impact Assessment</p>
+              <Badge variant="warning" className="text-[10px]">{statusLabel}</Badge>
+            </div>
+            {assessment.summary && (
+              <p className="text-xs text-text-secondary mt-1">{assessment.summary}</p>
+            )}
+          </div>
+          {(assessment.status === 'pending' || assessment.status === 'ready') && (
+            <Button variant="secondary" size="sm" onClick={() => dismissMut.mutate()} disabled={dismissMut.isPending}>
+              Dismiss
+            </Button>
+          )}
+        </div>
+
+        {/* Pending questions */}
+        {assessment.pendingQuestions > 0 && (
+          <div className="rounded-lg border border-accent-cyan/30 bg-accent-cyan/5 p-3 mb-3">
+            <p className="text-xs font-medium text-accent-cyan mb-2">
+              Dex has {assessment.pendingQuestions} question{assessment.pendingQuestions !== 1 ? 's' : ''} for you
+            </p>
+            {assessment.questions.filter(q => q.status === 'pending').map(q => (
+              <div key={q.id} className="text-xs text-text-secondary mb-1">• {q.question}</div>
+            ))}
+            <Button variant="primary" size="sm" onClick={() => navigate(`/ideas?open=${assessment.project_id}`)} className="mt-2">
+              <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Answer in Ideas Lab
+            </Button>
+          </div>
+        )}
+
+        {/* Affected tasks */}
+        {affectedItems.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-[10px] text-text-tertiary uppercase tracking-wider font-semibold">
+              {affectedItems.length} task{affectedItems.length !== 1 ? 's' : ''} affected
+            </p>
+            {affectedItems.map(item => {
+              const impactCfg = IMPACT_COLOURS[item.impact_level]
+              return (
+                <div key={item.id} className="rounded-lg border border-border bg-bg-secondary p-2.5 flex items-start gap-2.5">
+                  <div className={cn('w-2 h-2 rounded-full mt-1 shrink-0', impactCfg.dot)} />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-text-primary truncate">{item.task_title}</span>
+                      <span className={cn('text-[10px] font-medium capitalize', impactCfg.text)}>{item.impact_level}</span>
+                      <span className="text-[10px] text-text-tertiary">→ {item.recommendation}</span>
+                    </div>
+                    {item.reasoning && <p className="text-[10px] text-text-tertiary mt-0.5">{item.reasoning}</p>}
+                    {item.task_status !== 'done' && <span className="text-[10px] text-text-tertiary/50">{item.task_status} · {item.task_stage}</span>}
+                    {item.task_status === 'done' && <span className="text-[10px] text-accent-green">Completed</span>}
+
+                    {/* CEO decision buttons */}
+                    {isActionable && !item.ceo_decision && (
+                      <div className="flex gap-1 mt-1.5">
+                        <button onClick={() => decideMut.mutate({ itemId: item.id, decision: 'approved' })}
+                          className="px-2 py-0.5 rounded text-[10px] font-medium bg-accent-green/10 text-accent-green hover:bg-accent-green/20 transition-colors">
+                          Accept
+                        </button>
+                        <button onClick={() => decideMut.mutate({ itemId: item.id, decision: 'dismissed' })}
+                          className="px-2 py-0.5 rounded text-[10px] font-medium bg-bg-tertiary text-text-tertiary hover:text-text-secondary transition-colors">
+                          Dismiss
+                        </button>
+                      </div>
+                    )}
+                    {item.ceo_decision && (
+                      <span className="text-[10px] text-accent-green mt-1 inline-block">✓ {item.ceo_decision}</span>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {assessment.status === 'pending' && affectedItems.length === 0 && (
+          <p className="text-xs text-text-tertiary">Analysis pending — Dex will assess impact on {assessment.items.length} task{assessment.items.length !== 1 ? 's' : ''}</p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
 // ─── Pipeline Tab ─────────────────────────────────────────────────────
 
 function PipelineTab({ projectId, currentStage, stages }: { projectId: string; currentStage: string; stages: StageDefinition[] }) {
@@ -478,6 +608,23 @@ export default function ProjectDetail() {
     enabled: !!id,
   })
 
+  const stalenessQuery = useQuery({
+    queryKey: ['brief-staleness', id],
+    queryFn: () => checkBriefStaleness(id!),
+    enabled: !!id,
+    refetchInterval: 30000,
+  })
+
+  const assessmentQuery = useQuery({
+    queryKey: ['active-assessment', id],
+    queryFn: () => getActiveAssessment(id!),
+    enabled: !!id,
+    refetchInterval: 15000,
+  })
+
+  const staleness = stalenessQuery.data
+  const activeAssessment = assessmentQuery.data
+
   const project = data?.project
   const stages = data?.stages ?? []
   const statusConfig = STATUS_CONFIG[project?.status ?? 'active'] ?? STATUS_CONFIG.active
@@ -536,8 +683,10 @@ export default function ProjectDetail() {
           </p>
         </div>
         {project.ideaId && (
-          <Button variant="secondary" size="sm" onClick={() => navigate(`/ideas?open=${project.ideaId}`)} className="shrink-0">
-            <MessageSquare className="w-3.5 h-3.5 mr-1.5" /> Discuss
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/ideas?open=${project.ideaId}`)}
+            className={cn('shrink-0', activeAssessment?.pendingQuestions ? 'ring-2 ring-accent-yellow/50 animate-pulse' : '')}>
+            <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+            {activeAssessment?.pendingQuestions ? `Discuss (${activeAssessment.pendingQuestions} Q)` : 'Discuss'}
           </Button>
         )}
       </div>
@@ -546,6 +695,28 @@ export default function ProjectDetail() {
       <div className="mb-5">
         <StagePipelineDetail currentStage={project.stage} stages={stages} />
       </div>
+
+      {/* Brief staleness banner */}
+      {staleness?.stale && !activeAssessment && (
+        <div className="mb-4 rounded-lg border border-accent-yellow/30 bg-accent-yellow/5 p-3 flex items-start gap-3">
+          <AlertCircle className="w-4 h-4 text-accent-yellow shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-medium text-accent-yellow">Canvas updated since brief was generated</p>
+            <p className="text-[10px] text-text-tertiary mt-0.5">
+              {staleness.newerItemsCount} canvas item{staleness.newerItemsCount !== 1 ? 's' : ''} added/changed.
+              Regenerate the brief from Ideas Lab to trigger an impact assessment.
+            </p>
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/ideas?open=${project.ideaId}`)}>
+            <RefreshCw className="w-3.5 h-3.5 mr-1" /> Review
+          </Button>
+        </div>
+      )}
+
+      {/* Active impact assessment banner */}
+      {activeAssessment && (
+        <ImpactBanner assessment={activeAssessment} projectId={project.id} />
+      )}
 
       {/* Tabs */}
       <div className="flex mb-5 bg-bg-tertiary rounded-lg p-1 overflow-x-auto scrollbar-none">
