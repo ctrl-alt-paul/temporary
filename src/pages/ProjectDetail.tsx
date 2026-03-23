@@ -423,6 +423,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
       queryClient.invalidateQueries({ queryKey: ['project-costs', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
       setExpandedTask(null)
     },
   })
