@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { listDepartments, getDepartment, updateDepartment } from '@/services/DepartmentService'
+import { listModels } from '@/services/ModelService'
+import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Department, DepartmentStats, DepartmentUpdates } from '@/services/DepartmentService'
 
 // ─── Department icon + colour mapping ────────────────────────────────────
@@ -105,6 +107,15 @@ function DepartmentDetail({ deptId, onClose }: { deptId: string; onClose: () => 
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<DepartmentUpdates>({})
+  const { isConnected } = useGatewayStatus()
+
+  const modelsQuery = useQuery({
+    queryKey: ['models'],
+    queryFn: listModels,
+    enabled: isConnected,
+    staleTime: 60000,
+  })
+  const models = modelsQuery.data?.models ?? []
 
   const { data, isLoading } = useQuery({
     queryKey: ['department', deptId],
@@ -182,23 +193,29 @@ function DepartmentDetail({ deptId, onClose }: { deptId: string; onClose: () => 
           <CardContent className="space-y-3">
             <div>
               <label className="text-xs text-text-tertiary block mb-1">Primary Model</label>
-              <input
-                type="text"
+              <select
                 value={form.model_primary ?? ''}
                 onChange={e => setForm({ ...form, model_primary: e.target.value || null })}
-                placeholder="e.g. claude-sonnet-4-6"
-                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-accent-cyan"
-              />
+                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:border-accent-cyan"
+              >
+                <option value="">None (inherit default)</option>
+                {models.map(m => (
+                  <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                ))}
+              </select>
             </div>
             <div>
-              <label className="text-xs text-text-tertiary block mb-1">Secondary Model</label>
-              <input
-                type="text"
+              <label className="text-xs text-text-tertiary block mb-1">Secondary Model (cheaper tasks)</label>
+              <select
                 value={form.model_secondary ?? ''}
                 onChange={e => setForm({ ...form, model_secondary: e.target.value || null })}
-                placeholder="e.g. claude-haiku-3"
-                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:border-accent-cyan"
-              />
+                className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-1.5 text-sm text-text-primary focus:outline-none focus:border-accent-cyan"
+              >
+                <option value="">None</option>
+                {models.map(m => (
+                  <option key={m.id} value={m.id}>{m.name || m.id}</option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="text-xs text-text-tertiary block mb-1">Token Budget</label>
