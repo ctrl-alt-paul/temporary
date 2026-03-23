@@ -305,16 +305,15 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
     setGenError(null)
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
-      const { runId, error } = await sendMessage(sessionKey, prompt)
-      if (error) throw new Error(error.message)
 
-      // Wait for response via gateway event — match on runId (same pattern as IdeasLab)
-      const response = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Timed out waiting for task generation')), 180000)
+      // Register event listener BEFORE sendMessage to avoid race condition
+      let capturedRunId = ''
+      const response = await new Promise<string>(async (resolve, reject) => {
+        const timeout = setTimeout(() => { unsub(); reject(new Error('Timed out waiting for task generation')) }, 180000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.runId !== runId) return
+          if (!capturedRunId || p.runId !== capturedRunId) return
           const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
           if (!done) return
           clearTimeout(timeout)
@@ -330,6 +329,11 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
             reject(new Error('No response from agent'))
           })
         })
+
+        // Now send the message
+        const { runId, error } = await sendMessage(sessionKey, prompt)
+        if (error) { clearTimeout(timeout); unsub(); reject(new Error(error.message)); return }
+        capturedRunId = runId
       })
 
       await createTasksFromGeneration(projectId, response)
@@ -356,16 +360,14 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
         await patchSession(sessionKey, { model })
       }
 
-      const { runId, error } = await sendMessage(sessionKey, prompt)
-      if (error) throw new Error(error.message)
-
-      // Wait for response via gateway event — match on runId
-      const response = await new Promise<string>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Task execution timed out')), 300000)
+      // Register event listener BEFORE sendMessage to avoid race condition
+      let capturedRunId = ''
+      const response = await new Promise<string>(async (resolve, reject) => {
+        const timeout = setTimeout(() => { unsub(); reject(new Error('Task execution timed out')) }, 300000)
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.runId !== runId) return
+          if (!capturedRunId || p.runId !== capturedRunId) return
           const done = p.state === 'final' || p.state === 'error' || p.state === 'aborted'
           if (!done) return
           clearTimeout(timeout)
@@ -381,6 +383,11 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
             reject(new Error('No response from department'))
           })
         })
+
+        // Now send the message
+        const { runId, error } = await sendMessage(sessionKey, prompt)
+        if (error) { clearTimeout(timeout); unsub(); reject(new Error(error.message)); return }
+        capturedRunId = runId
       })
 
       // Create deliverable
