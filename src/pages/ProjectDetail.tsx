@@ -623,13 +623,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       )}
       {genError && <p className="text-xs text-accent-red">{genError}</p>}
 
-      {/* Add task */}
-      {isCurrent && !addingTask && (
-        <button onClick={() => setAddingTask(true)}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-border hover:border-accent-cyan/40 text-text-tertiary hover:text-accent-cyan text-[11px] transition-colors w-full justify-center">
-          <Plus className="w-3 h-3" /> Add Task
-        </button>
-      )}
+
       {addingTask && (
         <div className="rounded-lg border border-accent-cyan/30 bg-bg-secondary p-3 space-y-2">
           <input type="text" placeholder="Task title" value={newTask.title}
