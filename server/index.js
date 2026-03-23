@@ -21,6 +21,7 @@ import * as departments from './services/departmentService.js'
 import * as tasks from './services/taskService.js'
 import * as gates from './services/gateService.js'
 import * as impact from './services/impactService.js'
+import * as orchestrator from './services/orchestratorService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -669,6 +670,81 @@ const server = http.createServer(async (req, res) => {
         const project = projects.updateProject(pathParts[2], body)
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
         return sendCors(res, 200, { project })
+      }
+
+      // ── Orchestrator: build task execution prompt ────────────────────────
+      if (pathParts[0] === 'orchestrator' && pathParts[1] === 'task-prompt' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const result = orchestrator.buildTaskPrompt(pathParts[2])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Orchestrator: build task generation prompt ─────────────────────────
+      if (pathParts[0] === 'orchestrator' && pathParts[1] === 'generate-prompt' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const result = orchestrator.buildTaskGenerationPrompt(pathParts[2])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Orchestrator: create tasks from LLM response ──────────────────────
+      if (apiPath === 'orchestrator/create-tasks' && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const result = orchestrator.createTasksFromGeneration(body.projectId, body.llmResponse)
+          return sendCors(res, 201, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Deliverables: create ──────────────────────────────────────────────
+      if (apiPath === 'deliverables' && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const deliverable = orchestrator.createDeliverable(body)
+          return sendCors(res, 201, { deliverable })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Deliverables: get for task ────────────────────────────────────────
+      if (pathParts[0] === 'deliverables' && pathParts[1] === 'task' && pathParts.length === 3 && method === 'GET') {
+        const deliverable = orchestrator.getTaskDeliverable(pathParts[2])
+        return sendCors(res, 200, { deliverable: deliverable || null })
+      }
+
+      // ── Deliverables: list for project ────────────────────────────────────
+      if (pathParts[0] === 'deliverables' && pathParts[1] === 'project' && pathParts.length === 3 && method === 'GET') {
+        return sendCors(res, 200, { deliverables: orchestrator.getProjectDeliverables(pathParts[2]) })
+      }
+
+      // ── Deliverables: review (approve/reject) ─────────────────────────────
+      if (pathParts[0] === 'deliverables' && pathParts[2] === 'review' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const result = orchestrator.reviewDeliverable(pathParts[1], body.decision, body.notes)
+          return sendCors(res, 200, { deliverable: result })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Orchestrator: project cost summary ────────────────────────────────
+      if (pathParts[0] === 'orchestrator' && pathParts[1] === 'costs' && pathParts.length === 3 && method === 'GET') {
+        return sendCors(res, 200, orchestrator.getProjectCostSummary(pathParts[2]))
+      }
+
+      // ── Orchestrator: model pricing ───────────────────────────────────────
+      if (pathParts[0] === 'orchestrator' && pathParts[1] === 'pricing' && pathParts.length === 3 && method === 'GET') {
+        const pricing = orchestrator.getModelPricing(decodeURIComponent(pathParts[2]))
+        return sendCors(res, 200, { pricing })
       }
 
       // ── Impact: check brief staleness ──────────────────────────────────
