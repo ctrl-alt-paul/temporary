@@ -12,9 +12,9 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2,
 } from 'lucide-react'
-import { transitionTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
+import { transitionTask, deleteTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
 import {
   getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
   getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
@@ -389,6 +389,19 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     },
   })
 
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => deleteTask(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+    },
+  })
+
+  const handleDeleteTask = (taskId: string, title: string) => {
+    if (!confirm(`Delete task "${title}"?`)) return
+    deleteMut.mutate(taskId)
+  }
+
   const reviewMut = useMutation({
     mutationFn: ({ id, decision, notes }: { id: string; decision: string; notes?: string }) =>
       reviewDeliverable(id, decision, notes),
@@ -592,12 +605,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               )
             })}
           </div>
-          {isCurrent && briefExists && stageTasks.length > 0 && (
-            <Button variant="secondary" size="sm" onClick={handleGenerateTasks} disabled={generating} className="shrink-0">
-              {generating ? <Loader2 className="w-3 h-3 animate-spin mr-1" /> : <Zap className="w-3 h-3 mr-1" />}
-              <span className="text-[10px]">More Tasks</span>
-            </Button>
-          )}
+
         </div>
       )}
       {genError && <p className="text-xs text-accent-red">{genError}</p>}
@@ -645,6 +653,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     <t.icon className="w-3 h-3" />{t.label}
                   </button>
                 ))}
+                {task.status !== 'in_progress' && (
+                  <button type="button" onClick={() => handleDeleteTask(task.id, task.title)}
+                    disabled={deleteMut.isPending}
+                    className="p-1 rounded text-text-tertiary/40 hover:text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
               </div>
               {hasDeliverable && (
                 <ChevronDown className={cn('w-3 h-3 text-text-tertiary transition-transform shrink-0', isExpanded && 'rotate-180')} />
