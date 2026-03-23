@@ -8,13 +8,20 @@ import { PageContainer } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
-  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2,
+  ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap, Play, Loader2 as Spinner, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus,
   Play, Eye, Loader2,
 } from 'lucide-react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { transitionTask, createTask, validateGate, requestGateAdvance, sendBackStage } from '@/services/TaskService'
+import {
+  getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
+  getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
+} from '@/services/OrchestratorService'
+import type { Deliverable, CostSummary } from '@/services/OrchestratorService'
+import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 import { listDepartments } from '@/services/DepartmentService'
@@ -258,7 +265,7 @@ const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[
   done:         [],
 }
 
-function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string; projectStage: string; tasks: any[] }) {
+function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { projectId: string; projectStage: string; tasks: any[]; briefExists?: boolean }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -276,6 +283,113 @@ function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string
     },
   })
 
+  const [generating, setGenerating] = useState(false)
+  const [genError, setGenError] = useState<string | null>(null)
+  const [running, setRunning] = useState<string | null>(null) // task id being run
+
+  const handleGenerateTasks = async () => {
+    setGenerating(true)
+    setGenError(null)
+    try {
+      const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
+      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
+      const { error } = await sendMessage(sessionKey, prompt)
+      if (error) throw new Error(error.message)
+
+      // Wait for response via gateway event
+      const response = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Timed out waiting for task generation')), 180000)
+        const unsub = gateway.onEvent((ev: any) => {
+          if (ev.event !== 'chat' || !ev.payload) return
+          const p = ev.payload as any
+          if (p.sessionKey !== sessionKey) return
+          if (p.state === 'final' || p.state === 'error' || p.state === 'aborted') {
+            clearTimeout(timeout)
+            unsub()
+            if (p.state === 'error') reject(new Error(p.errorMessage || 'Generation failed'))
+            else getChatHistory(sessionKey, 50).then(({ messages }) => {
+              for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'assistant') {
+                  const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
+                  if (text) { resolve(text); return }
+                }
+              }
+              reject(new Error('No response from agent'))
+            })
+          }
+        })
+      })
+
+      await createTasksFromGeneration(projectId, response)
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+    } catch (err) {
+      setGenError((err as Error).message)
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const handleRunTask = async (taskId: string) => {
+    setRunning(taskId)
+    try {
+      // Transition to in_progress
+      await transitionTask(taskId, 'in_progress')
+
+      const { prompt, sessionKey, model } = await getTaskPrompt(taskId)
+      const task = tasks.find(t => t.id === taskId)
+
+      const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
+      const { error } = await sendMessage(sessionKey, prompt)
+      if (error) throw new Error(error.message)
+
+      // Wait for response
+      const response = await new Promise<string>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Task execution timed out')), 300000)
+        const unsub = gateway.onEvent((ev: any) => {
+          if (ev.event !== 'chat' || !ev.payload) return
+          const p = ev.payload as any
+          if (p.sessionKey !== sessionKey) return
+          if (p.state === 'final' || p.state === 'error' || p.state === 'aborted') {
+            clearTimeout(timeout)
+            unsub()
+            if (p.state === 'error') reject(new Error(p.errorMessage || 'Task failed'))
+            else getChatHistory(sessionKey, 50).then(({ messages }) => {
+              for (let i = messages.length - 1; i >= 0; i--) {
+                if (messages[i].role === 'assistant') {
+                  const text = messages[i].content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('\n')
+                  if (text) { resolve(text); return }
+                }
+              }
+              reject(new Error('No response from department'))
+            })
+          }
+        })
+      })
+
+      // Create deliverable
+      await createDeliverable({
+        task_id: taskId,
+        project_id: projectId,
+        department_id: task?.department_id || undefined,
+        content: response,
+        summary: response.slice(0, 200),
+        model_used: model || undefined,
+        session_key: sessionKey,
+      })
+
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+    } catch (err) {
+      alert(`Task failed: ${(err as Error).message}`)
+      // Try to transition back to queued
+      try { await transitionTask(taskId, 'review') } catch {}
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    } finally {
+      setRunning(null)
+    }
+  }
+
   // Group by status
   const grouped: Record<string, any[]> = { in_progress: [], review: [], queued: [], blocked: [], done: [] }
   for (const t of tasks) {
@@ -291,17 +405,37 @@ function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string
         </div>
         <p className="text-sm font-medium text-text-secondary">No tasks yet</p>
         <p className="text-xs text-text-tertiary mt-1 text-center max-w-xs">
-          Create tasks from the Tasks page, or they'll be generated when departments start work
+          Generate tasks from the brief, or create them manually on the Tasks page
         </p>
-        <Button variant="primary" size="sm" onClick={() => navigate('/tasks')} className="mt-4">
-          <Plus className="w-4 h-4 mr-1.5" /> Go to Tasks Board
-        </Button>
+        <div className="flex gap-2 mt-4">
+          {briefExists && (
+            <Button variant="primary" size="sm" onClick={handleGenerateTasks} disabled={generating}>
+              {generating ? <Spinner className="w-4 h-4 animate-spin mr-1.5" /> : <Zap className="w-4 h-4 mr-1.5" />}
+              {generating ? 'Generating…' : 'Generate Tasks from Brief'}
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => navigate('/tasks')}>
+            <Plus className="w-4 h-4 mr-1.5" /> Manual
+          </Button>
+        </div>
+        {genError && <p className="text-xs text-accent-red mt-2">{genError}</p>}
       </div>
     )
   }
 
   return (
     <div className="space-y-4">
+      {/* Action bar */}
+      <div className="flex items-center gap-2 mb-2">
+        {briefExists && (
+          <Button variant="secondary" size="sm" onClick={handleGenerateTasks} disabled={generating}>
+            {generating ? <Spinner className="w-3.5 h-3.5 animate-spin mr-1" /> : <Zap className="w-3.5 h-3.5 mr-1" />}
+            {generating ? 'Generating…' : 'Generate More Tasks'}
+          </Button>
+        )}
+        {genError && <span className="text-xs text-accent-red">{genError}</span>}
+      </div>
+
       {/* Summary bar */}
       <div className="flex flex-wrap gap-3">
         {orderedStatuses.map(status => {
@@ -336,24 +470,35 @@ function ProjectTasksTab({ projectId, projectStage, tasks }: { projectId: string
                     <div className="flex items-center gap-2 mt-0.5">
                       {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
                       <span className="text-[10px] text-text-tertiary/50">{task.stage}</span>
+                      {task.description && <span className="text-[10px] text-text-tertiary/30 truncate max-w-[200px]">{task.description}</span>}
                     </div>
                   </div>
-                  {transitions.length > 0 && (
-                    <div className="flex gap-1 shrink-0">
-                      {transitions.map(t => (
-                        <button
-                          key={t.to}
-                          type="button"
-                          onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
-                          disabled={transitionMut.isPending}
-                          className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors disabled:opacity-50"
-                        >
-                          <t.icon className="w-3 h-3" />
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex gap-1 shrink-0">
+                    {/* Run button for queued tasks */}
+                    {task.status === 'queued' && task.department_id && (
+                      <button
+                        type="button"
+                        onClick={() => handleRunTask(task.id)}
+                        disabled={running === task.id}
+                        className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 transition-colors disabled:opacity-50"
+                      >
+                        {running === task.id ? <Spinner className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
+                        {running === task.id ? 'Running…' : 'Run'}
+                      </button>
+                    )}
+                    {transitions.length > 0 && transitions.map(t => (
+                      <button
+                        key={t.to}
+                        type="button"
+                        onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
+                        disabled={transitionMut.isPending}
+                        className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors disabled:opacity-50"
+                      >
+                        <t.icon className="w-3 h-3" />
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               ))}
             </div>
@@ -619,6 +764,98 @@ function PipelineTab({ projectId, currentStage, stages }: { projectId: string; c
   )
 }
 
+// ─── Costs Tab ────────────────────────────────────────────────────────
+
+function CostsTab({ projectId }: { projectId: string }) {
+  const costsQuery = useQuery({
+    queryKey: ['project-costs', projectId],
+    queryFn: () => getProjectCosts(projectId),
+    refetchInterval: 30000,
+  })
+
+  const costs = costsQuery.data
+
+  if (costsQuery.isLoading) {
+    return <div className="animate-pulse rounded-xl bg-bg-tertiary h-48" />
+  }
+
+  if (!costs || costs.deliverable_count === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-16">
+        <div className="w-14 h-14 rounded-2xl bg-bg-tertiary flex items-center justify-center mb-4">
+          <DollarSign className="w-7 h-7 text-text-tertiary" />
+        </div>
+        <p className="text-sm font-medium text-text-secondary">No costs yet</p>
+        <p className="text-xs text-text-tertiary mt-1">Costs are tracked when departments execute tasks</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Summary cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <Card className="p-3">
+          <p className="text-[10px] text-text-tertiary uppercase tracking-wider">Total Cost</p>
+          <p className="text-xl font-bold text-text-primary mt-1">${costs.total_cost.toFixed(4)}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[10px] text-text-tertiary uppercase tracking-wider">Total Tokens</p>
+          <p className="text-xl font-bold text-text-primary mt-1">{costs.totalTokens.toLocaleString()}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[10px] text-text-tertiary uppercase tracking-wider">Input</p>
+          <p className="text-lg font-semibold text-text-primary mt-1">{costs.total_input.toLocaleString()}</p>
+        </Card>
+        <Card className="p-3">
+          <p className="text-[10px] text-text-tertiary uppercase tracking-wider">Output</p>
+          <p className="text-lg font-semibold text-text-primary mt-1">{costs.total_output.toLocaleString()}</p>
+        </Card>
+      </div>
+
+      {/* Budget bar */}
+      {costs.budget && (
+        <Card className="p-4">
+          <div className="flex justify-between text-xs text-text-tertiary mb-2">
+            <span>Budget Usage</span>
+            <span>{((costs.totalTokens / costs.budget) * 100).toFixed(1)}%</span>
+          </div>
+          <div className="h-2 bg-bg-tertiary rounded-full overflow-hidden">
+            <div
+              className={cn('h-full rounded-full transition-all',
+                (costs.totalTokens / costs.budget) > 0.9 ? 'bg-accent-red' :
+                (costs.totalTokens / costs.budget) > 0.7 ? 'bg-accent-yellow' : 'bg-accent-cyan'
+              )}
+              style={{ width: `${Math.min(100, (costs.totalTokens / costs.budget) * 100)}%` }}
+            />
+          </div>
+        </Card>
+      )}
+
+      {/* Department breakdown */}
+      {costs.byDepartment.length > 0 && (
+        <Card>
+          <CardHeader><CardTitle className="text-sm">Cost by Department</CardTitle></CardHeader>
+          <CardContent className="p-0 divide-y divide-border">
+            {costs.byDepartment.map((dept, i) => (
+              <div key={i} className="px-4 py-3 flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-medium text-text-primary">{dept.department || 'Unassigned'}</p>
+                  <p className="text-[10px] text-text-tertiary">{dept.deliverable_count} deliverable{dept.deliverable_count !== 1 ? 's' : ''}</p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xs font-mono text-text-primary">${dept.cost_usd.toFixed(4)}</p>
+                  <p className="text-[10px] text-text-tertiary">{(dept.tokens_input + dept.tokens_output).toLocaleString()} tokens</p>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  )
+}
+
 // ─── Placeholder Tabs ──────────────────────────────────────────────────
 
 function PlaceholderTab({ icon: Icon, title, description }: { icon: any; title: string; description: string }) {
@@ -783,10 +1020,10 @@ export default function ProjectDetail() {
         <PipelineTab projectId={project.id} currentStage={project.stage} stages={stages} />
       )}
       {tab === 'tasks' && (
-        <ProjectTasksTab projectId={project.id} projectStage={project.stage} tasks={project.tasks ?? []} />
+        <ProjectTasksTab projectId={project.id} projectStage={project.stage} tasks={project.tasks ?? []} briefExists={!!project.brief} />
       )}
       {tab === 'costs' && (
-        <PlaceholderTab icon={DollarSign} title="Costs" description="Budget vs. actual spend breakdown — coming in Phase 6" />
+        <CostsTab projectId={project.id} />
       )}
     </PageContainer>
   )
