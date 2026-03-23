@@ -20,6 +20,7 @@ import {
 } from '@/services/OrchestratorService'
 import type { Deliverable, CostSummary } from '@/services/OrchestratorService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { patchSession } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
@@ -350,6 +351,11 @@ function ProjectTasksTab({ projectId, projectStage, tasks, briefExists }: { proj
 
       const { prompt, sessionKey, model } = await getTaskPrompt(taskId)
       const task = tasks.find(t => t.id === taskId)
+
+      // Set department model on session if configured in org chart
+      if (model) {
+        await patchSession(sessionKey, { model })
+      }
 
       const { messages: preMsgs } = await getChatHistory(sessionKey, 50)
       const { error } = await sendMessage(sessionKey, prompt)
