@@ -618,7 +618,10 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               )
             })}
           </div>
-
+          <button onClick={() => setAddingTask(!addingTask)}
+            className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors shrink-0">
+            <Plus className="w-3 h-3" /> Add
+          </button>
         </div>
       )}
       {genError && <p className="text-xs text-accent-red">{genError}</p>}
