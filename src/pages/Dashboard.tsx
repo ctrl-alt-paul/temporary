@@ -12,6 +12,7 @@ import {
 import { getAgents, listSessions, listCronJobs, tailLogs, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { getDashboardStats, getPendingApprovals, getRecentActivity } from '@/services/ProjectService'
+import { getPendingGates, approveGate, rejectGate } from '@/services/TaskService'
 import { approveBrief } from '@/services/IdeasService'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -155,10 +156,12 @@ function CEODashboard() {
   const statsQuery = useQuery({ queryKey: ['dashboard-stats'], queryFn: getDashboardStats, refetchInterval: 30000 })
   const approvalsQuery = useQuery({ queryKey: ['dashboard-approvals'], queryFn: getPendingApprovals, refetchInterval: 15000 })
   const activityQuery = useQuery({ queryKey: ['dashboard-activity'], queryFn: getRecentActivity, refetchInterval: 30000 })
+  const gatesQuery = useQuery({ queryKey: ['dashboard-gates'], queryFn: getPendingGates, refetchInterval: 15000 })
 
   const stats = statsQuery.data
   const approvals = approvalsQuery.data ?? []
   const activity = activityQuery.data ?? []
+  const pendingGates = gatesQuery.data ?? []
 
   const handleApproveBrief = async (briefId: string) => {
     try {
@@ -168,6 +171,33 @@ function CEODashboard() {
       queryClient.invalidateQueries({ queryKey: ['dashboard-activity'] })
       queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
       if (projectId) navigate(`/projects/${projectId}`)
+    } catch (err) {
+      alert((err as Error).message)
+    }
+  }
+
+  const handleApproveGate = async (projectId: string) => {
+    try {
+      await approveGate(projectId, '')
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-gates'] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      navigate(`/projects/${projectId}`)
+    } catch (err) {
+      alert((err as Error).message)
+    }
+  }
+
+  const handleRejectGate = async (projectId: string) => {
+    const reason = prompt('Rejection reason (required):')
+    if (!reason || reason.trim().length < 5) {
+      alert('Rejection requires feedback (min 5 characters)')
+      return
+    }
+    try {
+      await rejectGate(projectId, reason)
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-gates'] })
     } catch (err) {
       alert((err as Error).message)
     }
@@ -290,7 +320,7 @@ function CEODashboard() {
               ))}
             </CardContent>
           </Card>
-        ) : (
+        ) : pendingGates.length === 0 ? (
           <Card className="p-4">
             <div className="flex items-center gap-3">
               <div className="p-2 bg-accent-green/20 rounded-lg">
@@ -301,6 +331,43 @@ function CEODashboard() {
                 <p className="text-xs text-text-tertiary">All clear — nothing waiting on you</p>
               </div>
             </div>
+          </Card>
+        ) : null}
+
+        {/* Pending gate advances */}
+        {pendingGates.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-accent-yellow">
+                <Activity className="w-4 h-4" />
+                Stage Advance Requests ({pendingGates.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 divide-y divide-border">
+              {pendingGates.map((gate: any) => (
+                <div key={gate.id} className="px-4 py-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium text-text-primary text-sm">{gate.projectName}</p>
+                      <p className="text-xs text-text-secondary mt-1">{gate.message}</p>
+                      <div className="flex flex-wrap gap-3 mt-2 text-[10px] text-text-tertiary">
+                        {gate.gateName && <span>Gate: {gate.gateName}</span>}
+                        <span>Requested {new Date(gate.createdAt).toLocaleDateString()}</span>
+                        {gate.override && <span className="text-accent-yellow">⚠ Override requested</span>}
+                      </div>
+                    </div>
+                    <div className="flex gap-2 shrink-0">
+                      <Button variant="secondary" size="sm" onClick={() => handleRejectGate(gate.projectId)}>
+                        Reject
+                      </Button>
+                      <Button variant="primary" size="sm" onClick={() => handleApproveGate(gate.projectId)}>
+                        Approve
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
           </Card>
         )}
       </div>

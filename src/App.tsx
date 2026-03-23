@@ -16,6 +16,7 @@ import IdeasLab from '@/pages/IdeasLab'
 import OrgChart from '@/pages/OrgChart'
 import Services from '@/pages/Services'
 import ProjectDetail from '@/pages/ProjectDetail'
+import Tasks from '@/pages/Tasks'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -101,6 +102,7 @@ export default function App() {
             <Route path="/org" element={<OrgChart />} />
             <Route path="/services" element={<Services />} />
             <Route path="/projects/:id" element={<ProjectDetail />} />
+            <Route path="/tasks" element={<Tasks />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/activity" element={<Activity />} />
             <Route path="/sessions" element={<Sessions />} />

@@ -18,6 +18,8 @@ import * as ideas from './services/ideasService.js'
 import { parseCanvasExtractions, buildIdeasLabSystemPrompt, VALID_SECTIONS as CANVAS_SECTIONS } from './services/canvasExtractor.js'
 import * as projects from './services/projectService.js'
 import * as departments from './services/departmentService.js'
+import * as tasks from './services/taskService.js'
+import * as gates from './services/gateService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -666,6 +668,95 @@ const server = http.createServer(async (req, res) => {
         const project = projects.updateProject(pathParts[2], body)
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
         return sendCors(res, 200, { project })
+      }
+
+      // ── Tasks: list (cross-project) ─────────────────────────────────────
+      if (apiPath === 'tasks' && method === 'GET') {
+        const params = Object.fromEntries(new URL(req.url, 'http://localhost').searchParams)
+        return sendCors(res, 200, tasks.getKanbanData(params))
+      }
+
+      // ── Tasks: create ─────────────────────────────────────────────────────
+      if (apiPath === 'tasks' && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const task = tasks.createTask(body)
+          return sendCors(res, 201, { task })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Tasks: get one ────────────────────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts.length === 2 && method === 'GET') {
+        const task = tasks.getTask(pathParts[1])
+        if (!task) return sendCors(res, 404, { error: 'Task not found' })
+        return sendCors(res, 200, { task })
+      }
+
+      // ── Tasks: update ─────────────────────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts.length === 2 && method === 'PATCH') {
+        const body = await readBody(req)
+        const task = tasks.updateTask(pathParts[1], body)
+        if (!task) return sendCors(res, 404, { error: 'Task not found' })
+        return sendCors(res, 200, { task })
+      }
+
+      // ── Tasks: transition status ──────────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'transition' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const task = tasks.transitionTask(pathParts[1], body.status)
+          return sendCors(res, 200, { task })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Tasks: delete ─────────────────────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts.length === 2 && method === 'DELETE') {
+        try {
+          tasks.deleteTask(pathParts[1])
+          return sendCors(res, 200, { deleted: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Gates: validate advancement ───────────────────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'validate' && pathParts.length === 3 && method === 'GET') {
+        return sendCors(res, 200, gates.validateAdvancement(pathParts[2]))
+      }
+
+      // ── Gates: request advancement ────────────────────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'request' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const result = gates.requestAdvancement(pathParts[2], body)
+        return sendCors(res, result.ok ? 200 : 400, result)
+      }
+
+      // ── Gates: approve advancement ────────────────────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'approve' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const result = gates.approveAdvancement(pathParts[2], body.notes)
+        return sendCors(res, result.ok ? 200 : 400, result)
+      }
+
+      // ── Gates: reject advancement ─────────────────────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'reject' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const result = gates.rejectAdvancement(pathParts[2], body.reason)
+        return sendCors(res, result.ok ? 200 : 400, result)
+      }
+
+      // ── Gates: pending list ───────────────────────────────────────────────
+      if (apiPath === 'gates/pending' && method === 'GET') {
+        return sendCors(res, 200, { gates: gates.getPendingGates() })
+      }
+
+      // ── Gates: history for project ────────────────────────────────────────
+      if (pathParts[0] === 'gates' && pathParts[1] === 'history' && pathParts.length === 3 && method === 'GET') {
+        return sendCors(res, 200, { history: gates.getGateHistory(pathParts[2]) })
       }
 
       // ── Departments: list ────────────────────────────────────────────────

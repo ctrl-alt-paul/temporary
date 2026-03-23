@@ -99,8 +99,9 @@ export function getDashboardStats() {
   const projects = db.prepare("SELECT COUNT(*) as count FROM projects WHERE status != 'archived'").get()
   const activeProjects = db.prepare("SELECT COUNT(*) as count FROM projects WHERE status = 'active'").get()
 
-  // Pending approvals = briefs in draft status
+  // Pending approvals = briefs in draft + pending gate advances
   const pendingBriefs = db.prepare("SELECT COUNT(*) as count FROM briefs WHERE status = 'draft'").get()
+  const pendingGates = db.prepare('SELECT COUNT(*) as count FROM audit_log WHERE event_type = ? AND metadata_json LIKE ?').get('GATE_ADVANCE_REQUESTED', '%"pending":true%')
 
   // Ideas being explored
   const exploringIdeas = db.prepare("SELECT COUNT(*) as count FROM ideas WHERE status = 'exploring'").get()
@@ -112,7 +113,7 @@ export function getDashboardStats() {
   return {
     totalProjects: projects.count,
     activeProjects: activeProjects.count,
-    pendingApprovals: pendingBriefs.count,
+    pendingApprovals: pendingBriefs.count + (pendingGates?.count ?? 0),
     exploringIdeas: exploringIdeas.count,
     tokenSpent: totalSpend.total,
     tokenBudget: totalBudget.total,
@@ -213,10 +214,14 @@ export function getProjectWithDetails(projectId) {
     ORDER BY t.created_at DESC
   `).all(projectId)
 
+  // Find linked idea
+  const idea = db.prepare('SELECT id, name FROM ideas WHERE project_id = ?').get(projectId)
+
   return {
     ...project,
     brief: brief ? { ...brief, content: JSON.parse(brief.content_json) } : null,
     tasks,
+    ideaId: idea?.id ?? null,
     stageIndex: PROJECT_STAGES.findIndex(s => s.key === project.stage),
   }
 }
