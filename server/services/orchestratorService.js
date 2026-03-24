@@ -512,6 +512,22 @@ export function reviewDeliverable(id, decision, notes = '') {
   if (del) {
     if (decision === 'approved') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
+
+      // If this is a spec-stage deliverable, parse and create tasks from the task plan
+      const task = db.prepare('SELECT stage, department_id FROM tasks WHERE id = ?').get(del.task_id)
+      if (task && task.stage === 'spec' && task.department_id === 'product') {
+        const fullDel = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
+        if (fullDel?.content) {
+          const taskPlan = parseTaskPlan(fullDel.content)
+          if (taskPlan) {
+            const result = createTasksFromPlan(del.project_id, taskPlan)
+            logAudit(db, 'TASK_PLAN_PARSED', 'project', del.project_id, del.project_id,
+              `Parsed task plan from spec: ${result.created.length} tasks created`,
+              { created: result.created.length, warnings: result.warnings }
+            )
+          }
+        }
+      }
     } else if (decision === 'rejected' || decision === 'revision_requested') {
       db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(del.task_id)
       // Delete deliverable so task can be re-run
@@ -675,6 +691,92 @@ export function createTasksFromGeneration(projectId, llmResponse) {
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────
+
+
+// ─── Task Plan Parser (from Spec deliverable) ───────────────────────────
+
+/**
+ * Parse the structured task plan from a spec deliverable's content.
+ * Looks for the <!--TASK_PLAN ... TASK_PLAN--> block.
+ * Returns null if no task plan found.
+ */
+export function parseTaskPlan(deliverableContent) {
+  if (!deliverableContent) return null
+
+  const match = deliverableContent.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
+  if (!match) return null
+
+  try {
+    const parsed = JSON.parse(match[1].trim())
+    if (!parsed.tasks || !Array.isArray(parsed.tasks)) return null
+    return {
+      runtime_type: parsed.runtime_type || 'none',
+      test_approach: parsed.test_approach || null,
+      tasks: parsed.tasks,
+    }
+  } catch (e) {
+    console.error('[Orchestrator] Failed to parse task plan:', e.message)
+    return null
+  }
+}
+
+/**
+ * Create tasks from a parsed task plan (called on spec approval).
+ * Assigns sort_order from array position.
+ * Also updates project runtime_type.
+ */
+export function createTasksFromPlan(projectId, taskPlan) {
+  const db = getDb()
+
+  const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
+  const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
+  const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration'])
+
+  // Update project runtime type
+  if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {
+    db.prepare("UPDATE projects SET runtime_type = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(taskPlan.runtime_type, projectId)
+  }
+
+  const created = []
+  const warnings = []
+
+  taskPlan.tasks.forEach((t, index) => {
+    if (!t.title || typeof t.title !== 'string') {
+      warnings.push(`Skipped task at index ${index}: missing title`)
+      return
+    }
+    if (t.department_id && !validDepts.has(t.department_id)) {
+      warnings.push(`Skipped "${t.title}": invalid department "${t.department_id}"`)
+      return
+    }
+    if (t.stage && !validStages.has(t.stage)) {
+      warnings.push(`Skipped "${t.title}": invalid stage "${t.stage}"`)
+      return
+    }
+
+    const id = randomUUID()
+    const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
+    const taskType = validTaskTypes.has(t.type) ? t.type : 'feature'
+    const stage = validStages.has(t.stage) ? t.stage : 'build'
+    const deptId = validDepts.has(t.department_id) ? t.department_id : null
+
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, datetime('now'), datetime('now'))
+    `).run(id, projectId, deptId, t.title.trim(), t.description?.trim() || null, stage, priority, taskType, index)
+
+    created.push({ id, title: t.title, department_id: deptId, stage, priority, task_type: taskType, sort_order: index })
+  })
+
+  logAudit(db, 'TASKS_CREATED_FROM_PLAN', 'project', projectId, projectId,
+    `Created ${created.length} tasks from spec task plan (${warnings.length} warnings)`,
+    { created: created.length, warnings, runtime_type: taskPlan.runtime_type }
+  )
+
+  return { created, warnings, total: taskPlan.tasks.length }
+}
 
 function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
   db.prepare(`

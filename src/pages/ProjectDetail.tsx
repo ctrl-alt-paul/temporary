@@ -826,16 +826,12 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   // ── Current or past stage — show tasks with actions ──
   return (
     <div className="space-y-3">
-      {/* Generate tasks button (current stage only, when no tasks yet) */}
-      {isCurrent && stageTasks.length === 0 && briefExists && (
+      {/* No tasks message */}
+      {isCurrent && stageTasks.length === 0 && (
         <div className="py-6 text-center">
           <ListTodo className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
-          <p className="text-xs text-text-tertiary mb-3">No tasks yet for this stage</p>
-          <Button variant="primary" size="sm" onClick={handleGenerateTasks} disabled={generating}>
-            {generating ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Zap className="w-4 h-4 mr-1.5" />}
-            {generating ? 'Generating…' : 'Generate Tasks from Brief'}
-          </Button>
-          {genError && <p className="text-xs text-accent-red mt-2">{genError}</p>}
+          <p className="text-xs text-text-tertiary">No tasks yet for this stage</p>
+          <p className="text-[10px] text-text-tertiary/60 mt-1">Tasks are created from the Spec deliverable when approved</p>
         </div>
       )}
 
@@ -861,7 +857,6 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           </button>
         </div>
       )}
-      {genError && <p className="text-xs text-accent-red">{genError}</p>}
 
 
       {addingTask && (
@@ -908,7 +903,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const transitions = (isCurrent || isPast) ? (TASK_TRANSITIONS[task.status] ?? []) : []
         const isExpanded = expandedTask === task.id
         const hasDeliverable = task.status === 'review' || task.status === 'done' || task.status === 'pending_review'
-        const canRun = isCurrent && task.status === 'queued' && task.department_id
+        const isNextInSequence = stageKey === 'build' ? task.sort_order === Math.min(...stageTasks.filter(t => t.status === 'queued').map(t => t.sort_order ?? 999)) : true
+        const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence
 
         return (
           <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">

@@ -27,7 +27,7 @@ export function createTask(params) {
   const id = randomUUID()
   const {
     project_id, department_id, title, description,
-    stage, priority, token_estimate, task_type, depends_on,
+    stage, priority, token_estimate, task_type, depends_on, sort_order,
   } = params
 
   if (!project_id || !title || !stage) {
@@ -38,12 +38,12 @@ export function createTask(params) {
   const depsJson = Array.isArray(depends_on) ? JSON.stringify(depends_on) : depends_on || null
 
   db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, datetime('now'), datetime('now'))
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, sort_order, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(
     id, project_id, department_id || null, title,
     description || null, stage, priority || 'medium',
-    token_estimate || null, type, depsJson,
+    token_estimate || null, type, depsJson, sort_order ?? null,
   )
 
   logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage, task_type: type })
@@ -98,8 +98,9 @@ export function listTasks(filters = {}) {
     LEFT JOIN projects p ON p.id = t.project_id
     ${where}
     ORDER BY
+      COALESCE(t.sort_order, 999) ASC,
       CASE t.priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 END,
-      t.created_at DESC
+      t.created_at ASC
   `).all(...params)
 }
 
@@ -118,6 +119,23 @@ export function getActiveTask(projectId) {
     WHERE t.project_id = ? AND t.status IN ('in_progress', 'validating')
     LIMIT 1
   `).get(projectId) || null
+}
+
+/**
+ * Get the next runnable task for a project+stage (by sort_order).
+ * Returns the first queued task in sort_order, or null if none.
+ * For build stage, only the next task in sequence can be run.
+ */
+export function getNextRunnableTask(projectId, stage) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT t.*, d.name as department_name
+    FROM tasks t
+    LEFT JOIN departments d ON d.id = t.department_id
+    WHERE t.project_id = ? AND t.stage = ? AND t.status = 'queued'
+    ORDER BY COALESCE(t.sort_order, 999) ASC
+    LIMIT 1
+  `).get(projectId, stage) || null
 }
 
 /**
@@ -146,7 +164,7 @@ export function updateTask(id, updates) {
   if (!task) return null
 
   // Only allow editing queued tasks (in_progress+ are locked)
-  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on']
+  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on', 'sort_order']
   // These can be updated at any status (set by system during execution)
   const systemFields = ['token_actual', 'model_used', 'validation_attempts']
   const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields

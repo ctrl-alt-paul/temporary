@@ -261,7 +261,7 @@ describe('Engineering playbook', () => {
     const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
     expect(content).toContain('## Role')
     expect(content).toContain('## Task Types')
-    expect(content).toContain('Scaffolding')
+    expect(content).toContain('scaffolding')
     expect(content).toContain('Feature Tasks')
     expect(content).toContain('Integration Task')
     expect(content).toContain('## Rules')
@@ -316,7 +316,7 @@ describe('Build system scope doc', () => {
 describe('Migration count', () => {
   it('should have 10 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(10)
+    expect(files).toHaveLength(11)
     expect(files[9]).toBe('010_build_system.sql')
   })
 })
@@ -381,9 +381,9 @@ describe('Orchestrator engineering workflow functions', () => {
 describe('Spec (product) playbook', () => {
   it('should contain engineering task format requirements', () => {
     const content = readFileSync(join(PLAYBOOKS_DIR, 'product.md'), 'utf8')
-    expect(content).toContain('Engineering Task Format')
-    expect(content).toContain('Scaffolding')
-    expect(content).toContain('Vertical Slice')
+    expect(content).toContain('Engineering Task Plan')
+    expect(content).toContain('scaffolding')
+    expect(content).toContain('vertical slices')
     expect(content).toContain('Integration')
     expect(content).toContain('Acceptance criteria')
     expect(content).toContain('runtime type')
