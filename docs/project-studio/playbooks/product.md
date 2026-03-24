@@ -82,3 +82,37 @@ Log to `projects/<name>/logs/product.md`:
 - Stay within token budget for the task
 
 _Created: 2026-03-22_
+
+## Engineering Task Format Requirements
+
+When the spec defines engineering build tasks (either directly or as guidance for task generation), they must follow this structure:
+
+### Task Types (for engineering build stage)
+1. **Scaffolding** (always first) — project setup, folder structure, dependencies, tooling, architecture doc, placeholder test
+2. **Feature tasks** (middle) — vertical slices, each producing end-to-end functionality. NOT horizontal layers.
+3. **Integration** (always last) — verify all features work together, check seams, final polish
+
+### Vertical Slice Rule
+Each feature task must be a **vertical slice**: one end-to-end piece of functionality, not an isolated layer.
+
+**Bad:** "Create all database tables" → "Create all API routes" → "Create all UI"
+**Good:** "Build the transaction import feature" — schema + service + API + UI + tests, all in one task.
+
+### Required Fields Per Engineering Task
+Each engineering task description must include:
+- **What to build** — functional requirements for this slice
+- **Integration points** — what existing code to connect with, what interfaces to use
+- **Acceptance criteria** — concrete pass/fail conditions (testable)
+- **Edge cases to handle** — null states, errors, boundary conditions
+- **Test requirements** — what to test, including regression checks
+
+### Runtime Declaration
+The spec must declare the project's runtime type:
+- `static` — HTML/CSS/JS, no server needed
+- `node` — Node.js application
+- `python` — Python application
+- `none` — documentation or config only
+
+This determines how the build system verifies and runs the project.
+
+_Updated: 2026-03-24_

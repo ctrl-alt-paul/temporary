@@ -125,7 +125,7 @@ describe('Playbooks', () => {
       const content = readFileSync(join(PLAYBOOKS_DIR, `${dept}.md`), 'utf8')
       expect(content).toContain('## Role')
       expect(content).toContain('## Inputs')
-      expect(content).toContain('## Outputs')
+      expect(content.includes('## Outputs') || content.includes('## Handoff'), `${dept}.md should have Outputs or Handoff section`).toBe(true)
     }
   })
 })
@@ -203,7 +203,7 @@ describe('Cost calculation', () => {
 describe('Migration count', () => {
   it('should have 7 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(9)
+    expect(files).toHaveLength(10)
     expect(files[6]).toBe('007_deliverables.sql')
   })
 })

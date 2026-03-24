@@ -8,14 +8,17 @@ import { randomUUID } from 'crypto'
 // Valid status transitions
 const VALID_TRANSITIONS = {
   queued:       ['in_progress'],
-  in_progress:  ['review', 'blocked', 'queued'],
+  in_progress:  ['validating', 'review', 'blocked', 'queued'],
+  validating:   ['in_progress', 'pending_review', 'blocked'],
+  pending_review: ['done', 'in_progress', 'queued'],
   review:       ['done', 'in_progress'],
-  blocked:      ['queued'],
+  blocked:      ['queued', 'in_progress'],
   done:         [],
 }
 
-const VALID_STATUSES = ['queued', 'in_progress', 'review', 'blocked', 'done']
+const VALID_STATUSES = ['queued', 'in_progress', 'validating', 'pending_review', 'review', 'blocked', 'done']
 const VALID_PRIORITIES = ['low', 'medium', 'high', 'critical']
+const VALID_TASK_TYPES = ['scaffolding', 'feature', 'integration']
 
 // ─── Create ─────────────────────────────────────────────────────────────
 
@@ -24,23 +27,26 @@ export function createTask(params) {
   const id = randomUUID()
   const {
     project_id, department_id, title, description,
-    stage, priority, token_estimate,
+    stage, priority, token_estimate, task_type, depends_on,
   } = params
 
   if (!project_id || !title || !stage) {
     throw new Error('project_id, title, and stage are required')
   }
 
+  const type = VALID_TASK_TYPES.includes(task_type) ? task_type : 'feature'
+  const depsJson = Array.isArray(depends_on) ? JSON.stringify(depends_on) : depends_on || null
+
   db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, datetime('now'), datetime('now'))
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(
     id, project_id, department_id || null, title,
     description || null, stage, priority || 'medium',
-    token_estimate || null,
+    token_estimate || null, type, depsJson,
   )
 
-  logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage })
+  logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage, task_type: type })
 
   return getTask(id)
 }
@@ -97,6 +103,41 @@ export function listTasks(filters = {}) {
   `).all(...params)
 }
 
+// ─── Concurrent Task Guard ──────────────────────────────────────────────
+
+/**
+ * Check if a project has any active task (in_progress or validating).
+ * Returns the active task if one exists, null otherwise.
+ */
+export function getActiveTask(projectId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT t.*, d.name as department_name
+    FROM tasks t
+    LEFT JOIN departments d ON d.id = t.department_id
+    WHERE t.project_id = ? AND t.status IN ('in_progress', 'validating')
+    LIMIT 1
+  `).get(projectId) || null
+}
+
+/**
+ * Start a task — transitions to in_progress with concurrent task guard.
+ * Throws if another task is already active on this project.
+ */
+export function startTask(taskId) {
+  const db = getDb()
+  const task = getTask(taskId)
+  if (!task) throw new Error('Task not found')
+  if (task.status !== 'queued') throw new Error(`Cannot start task in '${task.status}' status`)
+
+  const active = getActiveTask(task.project_id)
+  if (active) {
+    throw new Error(`Cannot start task: "${active.title}" is already ${active.status} on this project`)
+  }
+
+  return transitionTask(taskId, 'in_progress')
+}
+
 // ─── Update ─────────────────────────────────────────────────────────────
 
 export function updateTask(id, updates) {
@@ -105,9 +146,9 @@ export function updateTask(id, updates) {
   if (!task) return null
 
   // Only allow editing queued tasks (in_progress+ are locked)
-  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate']
+  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on']
   // These can be updated at any status (set by system during execution)
-  const systemFields = ['token_actual', 'model_used']
+  const systemFields = ['token_actual', 'model_used', 'validation_attempts']
   const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields
   const sets = []
   const params = []
@@ -115,7 +156,7 @@ export function updateTask(id, updates) {
   for (const [key, value] of Object.entries(updates)) {
     if (allowed.includes(key)) {
       sets.push(`${key} = ?`)
-      params.push(value)
+      params.push(key === 'depends_on' && Array.isArray(value) ? JSON.stringify(value) : value)
     }
   }
 
@@ -126,6 +167,15 @@ export function updateTask(id, updates) {
 
   db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...params)
   return getTask(id)
+}
+
+/**
+ * Increment validation attempts counter for a task.
+ */
+export function incrementValidationAttempts(taskId) {
+  const db = getDb()
+  db.prepare(`UPDATE tasks SET validation_attempts = COALESCE(validation_attempts, 0) + 1, updated_at = datetime('now') WHERE id = ?`).run(taskId)
+  return getTask(taskId)
 }
 
 // ─── Status Transitions ─────────────────────────────────────────────────
@@ -144,7 +194,6 @@ export function transitionTask(id, newStatus) {
     throw new Error(`Cannot transition from '${task.status}' to '${newStatus}'`)
   }
 
-  const updates = { status: newStatus, updated_at: "datetime('now')" }
   if (newStatus === 'done') {
     db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id)
   } else {
@@ -152,7 +201,8 @@ export function transitionTask(id, newStatus) {
   }
 
   const statusLabels = {
-    queued: 'Queued', in_progress: 'In Progress', review: 'In Review',
+    queued: 'Queued', in_progress: 'In Progress', validating: 'Validating',
+    pending_review: 'Pending Review', review: 'In Review',
     blocked: 'Blocked', done: 'Done',
   }
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', id, task.project_id,
@@ -184,6 +234,8 @@ export function getKanbanData(filters = {}) {
   const columns = {
     queued: [],
     in_progress: [],
+    validating: [],
+    pending_review: [],
     review: [],
     done: [],
     blocked: [],
@@ -200,6 +252,8 @@ export function getKanbanData(filters = {}) {
     counts: {
       queued: columns.queued.length,
       in_progress: columns.in_progress.length,
+      validating: columns.validating.length,
+      pending_review: columns.pending_review.length,
       review: columns.review.length,
       done: columns.done.length,
       blocked: columns.blocked.length,

@@ -11,6 +11,9 @@ import { readFileSync, existsSync } from 'fs'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
+import { homedir } from 'os'
+import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
+import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath } from './projectService.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -38,13 +41,17 @@ export function listPlaybooks() {
 
 /**
  * Build the full prompt for a department task execution.
- * Includes: playbook as system context, brief as project context, task as specific instruction.
+ * Engineering tasks get a specialised prompt with project dir, architecture doc, etc.
+ * Other departments get the standard playbook-based prompt.
  */
 export function buildTaskPrompt(taskId) {
   const db = getDb()
 
   const task = db.prepare(`
-    SELECT t.*, d.name as department_name, p.name as project_name, p.stage as project_stage
+    SELECT t.*, d.name as department_name, p.name as project_name, p.stage as project_stage,
+           p.slug as project_slug, p.path as project_path, p.tech_stack as project_tech_stack,
+           p.runtime_type as project_runtime_type, p.test_command as project_test_command,
+           p.verify_command as project_verify_command
     FROM tasks t
     LEFT JOIN departments d ON d.id = t.department_id
     LEFT JOIN projects p ON p.id = t.project_id
@@ -52,27 +59,172 @@ export function buildTaskPrompt(taskId) {
   `).get(taskId)
   if (!task) throw new Error('Task not found')
 
-  // Get brief
-  const brief = db.prepare(`
-    SELECT content_json FROM briefs
-    WHERE project_id = ? AND status = 'approved'
-    ORDER BY version DESC LIMIT 1
-  `).get(task.project_id)
-
-  const briefContent = brief ? JSON.parse(brief.content_json) : null
-
-  // Get playbook
-  const playbook = task.department_id ? getPlaybook(task.department_id) : null
-
   // Get department config
   const dept = task.department_id
     ? db.prepare('SELECT * FROM departments WHERE id = ?').get(task.department_id)
     : null
 
-  // Build session key
+  // Session key — one per task (isolation)
   const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}`
 
-  // Build prompt
+  // Engineering tasks get the specialised build system prompt
+  if (task.department_id === 'engineering' && task.stage === 'build') {
+    return buildEngineeringPrompt(task, dept, sessionKey)
+  }
+
+  // All other departments get the standard prompt
+  return buildStandardPrompt(task, dept, sessionKey)
+}
+
+// ─── Engineering Prompt (Build System) ──────────────────────────────────
+
+function buildEngineeringPrompt(task, dept, sessionKey) {
+  const db = getDb()
+  const sections = []
+
+  const taskType = task.task_type || 'feature'
+  const projectPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : null
+  const techStack = safeParseTechStack(task.project_tech_stack)
+
+  // Header
+  sections.push(`## Engineering Task Execution\n`)
+  sections.push(`You are the **Engineering** department of Project Studio.`)
+  sections.push(`Project: **${task.project_name}**`)
+  sections.push(`Task type: **${taskType}**\n`)
+
+  // Project directory
+  if (projectPath) {
+    sections.push(`**PROJECT DIRECTORY:** \`${projectPath}\``)
+  } else if (task.project_slug) {
+    const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
+    sections.push(`**PROJECT DIRECTORY:** \`${defaultPath}\``)
+  }
+  sections.push('')
+
+  // Tech stack
+  if (techStack.length > 0) {
+    sections.push(`**Tech Stack:** ${techStack.join(', ')}\n`)
+  }
+
+  // Playbook
+  const playbook = getPlaybook('engineering')
+  if (playbook) {
+    sections.push(`## Your Playbook\n`)
+    sections.push(playbook)
+    sections.push('')
+  }
+
+  // Architecture doc (if exists)
+  if (projectPath) {
+    const archDocPath = join(projectPath, 'docs', 'architecture', 'CURRENT.md')
+    if (existsSync(archDocPath)) {
+      try {
+        const archDoc = readFileSync(archDocPath, 'utf8')
+        sections.push(`## Architecture Doc (CURRENT.md)\n`)
+        sections.push(archDoc)
+        sections.push('')
+      } catch { /* ignore read errors */ }
+    } else if (taskType !== 'scaffolding') {
+      sections.push(`> ⚠️ No architecture doc found at \`docs/architecture/CURRENT.md\`. Create one if it doesn't exist.\n`)
+    }
+  }
+
+  // Brief context
+  const briefContent = getBriefContent(db, task.project_id)
+  if (briefContent) {
+    sections.push(`## Project Brief\n`)
+    appendBriefSections(sections, briefContent)
+  }
+
+  // Prior task summaries (completed engineering tasks on this project)
+  const priorTasks = db.prepare(`
+    SELECT t.title, td.summary, td.content
+    FROM task_deliverables td
+    JOIN tasks t ON td.task_id = t.id
+    WHERE td.project_id = ? AND td.status = 'approved' AND t.department_id = 'engineering'
+    ORDER BY t.created_at ASC
+  `).all(task.project_id)
+
+  if (priorTasks.length > 0) {
+    sections.push(`## Prior Engineering Tasks Completed\n`)
+    for (const pt of priorTasks) {
+      sections.push(`### ${pt.title}`)
+      sections.push(pt.summary || pt.content?.slice(0, 500) || 'No summary')
+      sections.push('')
+    }
+  }
+
+  // Prior stage deliverables (spec, design — non-engineering)
+  const priorStageDeliverables = db.prepare(`
+    SELECT t.title, t.stage, t.department_id, td.content
+    FROM task_deliverables td
+    JOIN tasks t ON td.task_id = t.id
+    WHERE td.project_id = ? AND td.status = 'approved' AND t.department_id != 'engineering'
+    ORDER BY t.created_at ASC
+  `).all(task.project_id)
+
+  if (priorStageDeliverables.length > 0) {
+    sections.push(`## Approved Deliverables from Prior Stages\n`)
+    sections.push(`The following work has been completed and approved. Build on this — do not contradict or repeat it.\n`)
+    for (const del of priorStageDeliverables) {
+      sections.push(`### ${del.title} (${del.stage} stage)\n`)
+      sections.push(del.content)
+      sections.push('')
+    }
+  }
+
+  // Task instruction
+  sections.push(`## Your Task\n`)
+  sections.push(`**Title:** ${task.title}`)
+  if (task.description) sections.push(`\n${task.description}`)
+  sections.push(`\n**Priority:** ${task.priority}`)
+  sections.push(`**Task Type:** ${taskType}\n`)
+
+  // Engineering-specific rules
+  sections.push(`## Rules (Non-Negotiable)\n`)
+  sections.push(`1. Read existing files before modifying them.`)
+  sections.push(`2. Follow patterns established in the architecture doc.`)
+  sections.push(`3. Write actual code files using the write tool, not markdown.`)
+  sections.push(`4. Build in vertical slices — your feature should work end-to-end.`)
+  sections.push(`5. Write tests for your changes.`)
+  sections.push(`6. Run ALL tests (not just yours) — your code must not break existing features.`)
+  sections.push(`7. Verify the entire app runs and your feature works end-to-end.`)
+  sections.push(`8. Handle edge cases: null states, empty inputs, error paths, boundary conditions.`)
+  sections.push(`9. If you need to refactor earlier code, do it — update tests and architecture doc.`)
+  sections.push(`10. Update docs/architecture/CURRENT.md if you changed structure, patterns, or decisions.`)
+  sections.push(`11. Update relevant docs/ subfolders for any architecture, API, backend, engine, service, UI, interface, data model, workflow, setup, script, folder structure, testing, or phased rollout changes.`)
+  sections.push(`12. Do NOT run any git commands. Version control is managed by the system.`)
+  sections.push(`13. Do NOT start long-running processes with raw exec. Follow systemd service rules.`)
+  sections.push(`14. If you cannot complete the task after 3 attempts, report what's failing and stop.\n`)
+
+  // Report format
+  sections.push(`## Report Format (Required)\n`)
+  sections.push(`When complete, provide your report in this exact structure:\n`)
+  sections.push(`### Summary\nWhat was built in plain language.\n`)
+  sections.push(`### Files Created\n- path/to/file.js — what it does\n`)
+  sections.push(`### Files Modified\n- path/to/existing.js — what changed and why\n`)
+  sections.push(`### Tests Added\n- tests/feature.test.js — what it covers\n`)
+  sections.push(`### Decisions Made\n- Chose X over Y because Z\n`)
+  sections.push(`### Edge Cases Handled\n- What happens when [scenario]\n`)
+  sections.push(`### Known Limitations\n- Anything not covered or deferred\n`)
+  sections.push(`### Architecture Changes\n- What was updated in CURRENT.md and why (or "No changes")\n`)
+
+  return {
+    prompt: sections.join('\n'),
+    sessionKey,
+    task,
+    department: dept,
+    model: dept?.model_primary || null,
+    isEngineering: true,
+    taskType,
+    projectPath: task.project_path,
+  }
+}
+
+// ─── Standard Prompt (Non-Engineering) ──────────────────────────────────
+
+function buildStandardPrompt(task, dept, sessionKey) {
+  const db = getDb()
   const sections = []
 
   // System context
@@ -81,6 +233,7 @@ export function buildTaskPrompt(taskId) {
   sections.push(`Project: **${task.project_name}** (currently at ${task.project_stage} stage)\n`)
 
   // Playbook
+  const playbook = task.department_id ? getPlaybook(task.department_id) : null
   if (playbook) {
     sections.push(`## Your Playbook\n`)
     sections.push(playbook)
@@ -88,36 +241,13 @@ export function buildTaskPrompt(taskId) {
   }
 
   // Brief context
+  const briefContent = getBriefContent(db, task.project_id)
   if (briefContent) {
     sections.push(`## Project Brief\n`)
-    if (briefContent.description) sections.push(`**Description:** ${briefContent.description}\n`)
-    if (briefContent.problem) sections.push(`**Problem:** ${briefContent.problem}\n`)
-    if (briefContent.targetUsers) sections.push(`**Target Users:** ${briefContent.targetUsers}\n`)
-
-    if (briefContent.features?.must?.length > 0) {
-      sections.push(`**Must-Have Features:**`)
-      briefContent.features.must.forEach(f => sections.push(`- ${f}`))
-      sections.push('')
-    }
-    if (briefContent.features?.should?.length > 0) {
-      sections.push(`**Should-Have Features:**`)
-      briefContent.features.should.forEach(f => sections.push(`- ${f}`))
-      sections.push('')
-    }
-
-    if (briefContent.techStack) sections.push(`**Tech Stack:** ${briefContent.techStack}\n`)
-    if (briefContent.constraints) sections.push(`**Constraints:** ${briefContent.constraints}\n`)
-
-    if (briefContent.risks?.length > 0) {
-      sections.push(`**Risks:**`)
-      briefContent.risks.forEach(r => sections.push(`- [${r.severity}] ${r.text}`))
-      sections.push('')
-    }
-
-    if (briefContent.successMetrics) sections.push(`**Success Metrics:** ${briefContent.successMetrics}\n`)
+    appendBriefSections(sections, briefContent)
   }
 
-  // Prior stage deliverables (so each stage builds on the last)
+  // Prior stage deliverables
   const priorDeliverables = db.prepare(`
     SELECT t.title, t.stage, t.department_id, td.content
     FROM task_deliverables td
@@ -154,8 +284,56 @@ export function buildTaskPrompt(taskId) {
     task,
     department: dept,
     model: dept?.model_primary || null,
+    isEngineering: false,
   }
 }
+
+// ─── Shared Brief Helpers ───────────────────────────────────────────────
+
+function getBriefContent(db, projectId) {
+  const brief = db.prepare(`
+    SELECT content_json FROM briefs
+    WHERE project_id = ? AND status = 'approved'
+    ORDER BY version DESC LIMIT 1
+  `).get(projectId)
+  return brief ? JSON.parse(brief.content_json) : null
+}
+
+function appendBriefSections(sections, briefContent) {
+  if (briefContent.description) sections.push(`**Description:** ${briefContent.description}\n`)
+  if (briefContent.problem) sections.push(`**Problem:** ${briefContent.problem}\n`)
+  if (briefContent.targetUsers) sections.push(`**Target Users:** ${briefContent.targetUsers}\n`)
+
+  if (briefContent.features?.must?.length > 0) {
+    sections.push(`**Must-Have Features:**`)
+    briefContent.features.must.forEach(f => sections.push(`- ${f}`))
+    sections.push('')
+  }
+  if (briefContent.features?.should?.length > 0) {
+    sections.push(`**Should-Have Features:**`)
+    briefContent.features.should.forEach(f => sections.push(`- ${f}`))
+    sections.push('')
+  }
+
+  if (briefContent.techStack) sections.push(`**Tech Stack:** ${briefContent.techStack}\n`)
+  if (briefContent.constraints) sections.push(`**Constraints:** ${briefContent.constraints}\n`)
+
+  if (briefContent.risks?.length > 0) {
+    sections.push(`**Risks:**`)
+    briefContent.risks.forEach(r => sections.push(`- [${r.severity}] ${r.text}`))
+    sections.push('')
+  }
+
+  if (briefContent.successMetrics) sections.push(`**Success Metrics:** ${briefContent.successMetrics}\n`)
+}
+
+function safeParseTechStack(val) {
+  if (!val) return []
+  if (Array.isArray(val)) return val
+  try { return JSON.parse(val) } catch { return [] }
+}
+
+// ─── Task Generation ────────────────────────────────────────────────────
 
 /**
  * Build prompt for generating tasks from a brief.
@@ -181,9 +359,8 @@ export function buildTaskGenerationPrompt(projectId) {
   for (const deptId of ['product', 'design', 'engineering', 'qa', 'ops', 'marketing']) {
     const pb = getPlaybook(deptId)
     if (pb) {
-      // Extract just the Role and Outputs sections
       const roleMatch = pb.match(/## Role\n([\s\S]*?)(?=\n## )/)?.[1]?.trim() || ''
-      const outputsMatch = pb.match(/## Outputs\n([\s\S]*?)(?=\n## )/)?.[1]?.trim() || ''
+      const outputsMatch = pb.match(/## Outputs?\n([\s\S]*?)(?=\n## )/)?.[1]?.trim() || ''
       deptSummaries.push(`### ${deptId}\nRole: ${roleMatch}\nOutputs: ${outputsMatch}\n`)
     }
   }
@@ -224,22 +401,28 @@ Generate tasks for this project. Consider:
 2. Which department handles each task?
 3. What's the priority? (critical, high, medium, low)
 4. Keep tasks focused — one clear deliverable per task
-5. For the build stage, break into milestones if the project is complex
-6. Not every department needs tasks — skip departments that aren't relevant to this project
-7. Be practical — this is a ${briefContent.description?.length > 100 ? 'complex' : 'simple'} project
+5. **Engineering build tasks must be vertical slices** — each task produces end-to-end functionality
+6. **First engineering task must be "scaffolding"** — project setup, structure, tooling, architecture doc
+7. **Last engineering task should be "integration"** — verify everything works together
+8. For engineering tasks, include: acceptance criteria, integration points, edge cases to handle
+9. Not every department needs tasks — skip departments that aren't relevant to this project
+10. Be practical — this is a ${briefContent.description?.length > 100 ? 'complex' : 'simple'} project
 
 Respond with ONLY a JSON array. No markdown, no explanation. Each task:
 \`\`\`json
 [
   {
     "title": "Task title",
-    "description": "What needs to be done",
+    "description": "What needs to be done. For engineering tasks: include acceptance criteria, integration points, edge cases.",
     "department_id": "product|design|engineering|qa|ops|marketing",
     "stage": "spec|design|build|test|launch",
-    "priority": "critical|high|medium|low"
+    "priority": "critical|high|medium|low",
+    "task_type": "scaffolding|feature|integration"
   }
 ]
 \`\`\`
+
+task_type is required for engineering build tasks. Use "scaffolding" for the first, "integration" for the last, "feature" for all others. Non-engineering tasks can omit task_type.
 `
 
   return { prompt, sessionKey, project, briefContent }
@@ -249,7 +432,7 @@ Respond with ONLY a JSON array. No markdown, no explanation. Each task:
 
 export function createDeliverable(params) {
   const db = getDb()
-  const { task_id, project_id, department_id, content, summary, model_used, session_key, tokens_input, tokens_output, cost_usd } = params
+  const { task_id, project_id, department_id, content, summary, model_used, session_key, tokens_input, tokens_output, cost_usd, files_json, validation_json } = params
 
   // Check for existing deliverable
   const existing = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ?').get(task_id)
@@ -263,12 +446,15 @@ export function createDeliverable(params) {
 
   const id = randomUUID()
   db.prepare(`
-    INSERT INTO task_deliverables (id, task_id, project_id, department_id, content, summary, model_used, session_key, tokens_input, tokens_output, cost_usd, status, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', datetime('now'))
-  `).run(id, task_id, project_id, department_id || null, content, summary || null, model_used || null, session_key || null, tokens_input || 0, tokens_output || 0, cost_usd || 0)
+    INSERT INTO task_deliverables (id, task_id, project_id, department_id, content, summary, model_used, session_key, tokens_input, tokens_output, cost_usd, files_json, validation_json, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_review', datetime('now'))
+  `).run(id, task_id, project_id, department_id || null, content, summary || null, model_used || null, session_key || null, tokens_input || 0, tokens_output || 0, cost_usd || 0, files_json || null, validation_json || null)
 
-  // Move task to review
-  db.prepare("UPDATE tasks SET status = 'review', updated_at = datetime('now') WHERE id = ?").run(task_id)
+  // Move task to pending_review (for engineering with validation) or review (for others)
+  const taskFull = db.prepare('SELECT department_id, stage FROM tasks WHERE id = ?').get(task_id)
+  const isEngineeringBuild = taskFull?.department_id === 'engineering' && taskFull?.stage === 'build'
+  const newStatus = isEngineeringBuild ? 'pending_review' : 'review'
+  db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(newStatus, task_id)
 
   logAudit(db, 'DELIVERABLE_CREATED', 'task_deliverable', id, project_id,
     `Deliverable created for task: ${params.title || task_id}`,
@@ -341,22 +527,28 @@ export function reviewDeliverable(id, decision, notes = '') {
   return decision === 'rejected' || decision === 'revision_requested' ? null : getDeliverable(id)
 }
 
+/**
+ * Update deliverable with validation results and file manifest.
+ */
+export function updateDeliverableValidation(taskId, filesJson, validationJson) {
+  const db = getDb()
+  db.prepare(`
+    UPDATE task_deliverables SET files_json = ?, validation_json = ? WHERE task_id = ?
+  `).run(
+    typeof filesJson === 'string' ? filesJson : JSON.stringify(filesJson),
+    typeof validationJson === 'string' ? validationJson : JSON.stringify(validationJson),
+    taskId
+  )
+}
+
 // ─── Cost Calculation ───────────────────────────────────────────────────
 
-/**
- * Calculate cost from token counts using openclaw.json pricing.
- * Returns cost in USD.
- */
 export function calculateCost(model, tokensInput, tokensOutput) {
   const pricing = getModelPricing(model)
   if (!pricing) return 0
   return (tokensInput / 1_000_000) * pricing.input + (tokensOutput / 1_000_000) * pricing.output
 }
 
-/**
- * Read model pricing from openclaw.json.
- * Model format: "provider/model-id" (e.g. "anthropic/claude-sonnet-4-6")
- */
 export function getModelPricing(model) {
   if (!model) return null
   try {
@@ -365,7 +557,6 @@ export function getModelPricing(model) {
     const config = JSON.parse(readFileSync(configPath, 'utf8'))
     const providers = config?.models?.providers || {}
 
-    // Try exact match: "anthropic/claude-sonnet-4-6"
     const parts = model.split('/')
     if (parts.length === 2) {
       const prov = providers[parts[0]]
@@ -375,7 +566,6 @@ export function getModelPricing(model) {
       }
     }
 
-    // Fuzzy match: search all providers for the model id
     for (const prov of Object.values(providers)) {
       const m = prov.models?.find(m => m.id === model || m.id === parts[parts.length - 1])
       if (m?.cost) return { input: m.cost.input || 0, output: m.cost.output || 0 }
@@ -387,9 +577,6 @@ export function getModelPricing(model) {
   }
 }
 
-/**
- * Get cost summary for a project.
- */
 export function getProjectCostSummary(projectId) {
   const db = getDb()
 
@@ -403,7 +590,7 @@ export function getProjectCostSummary(projectId) {
   `).get(projectId)
 
   const byDepartment = db.prepare(`
-    SELECT d.name as department, 
+    SELECT d.name as department,
       COALESCE(SUM(td.tokens_input), 0) as tokens_input,
       COALESCE(SUM(td.tokens_output), 0) as tokens_output,
       COALESCE(SUM(td.cost_usd), 0) as cost_usd,
@@ -426,18 +613,13 @@ export function getProjectCostSummary(projectId) {
 
 // ─── Task Generation (parse LLM response) ───────────────────────────────
 
-/**
- * Parse LLM response for task generation and create tasks.
- */
 export function createTasksFromGeneration(projectId, llmResponse) {
   const db = getDb()
 
-  // Extract JSON from response (may be wrapped in markdown code blocks)
   let jsonStr = llmResponse.trim()
   const jsonMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/)
   if (jsonMatch) jsonStr = jsonMatch[1].trim()
 
-  // Try to find a JSON array
   const arrayMatch = jsonStr.match(/\[[\s\S]*\]/)
   if (arrayMatch) jsonStr = arrayMatch[0]
 
@@ -453,6 +635,7 @@ export function createTasksFromGeneration(projectId, llmResponse) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration'])
 
   const created = []
   const warnings = []
@@ -473,13 +656,14 @@ export function createTasksFromGeneration(projectId, llmResponse) {
 
     const id = randomUUID()
     const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
+    const taskType = validTaskTypes.has(t.task_type) ? t.task_type : 'feature'
 
     db.prepare(`
-      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, datetime('now'), datetime('now'))
-    `).run(id, projectId, t.department_id, t.title.trim(), t.description?.trim() || null, t.stage, priority)
+      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, datetime('now'), datetime('now'))
+    `).run(id, projectId, t.department_id, t.title.trim(), t.description?.trim() || null, t.stage, priority, taskType)
 
-    created.push({ id, title: t.title, department_id: t.department_id, stage: t.stage, priority })
+    created.push({ id, title: t.title, department_id: t.department_id, stage: t.stage, priority, task_type: taskType })
   }
 
   logAudit(db, 'TASKS_GENERATED', 'project', projectId, projectId,
@@ -497,4 +681,184 @@ function logAudit(db, eventType, entityType, entityId, projectId, message, metad
     INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
   `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
+}
+
+// ─── Validation Loop & Git Integration ──────────────────────────────────
+
+const MAX_VALIDATION_ATTEMPTS = 3
+
+/**
+ * Process a completed engineering task: run validation, commit or retry.
+ *
+ * This is the core build system execution loop:
+ * 1. Run validation checks
+ * 2. If pass → git commit, store file manifest + validation results, mark pending_review
+ * 3. If fail (< max retries) → return failure feedback for agent to fix
+ * 4. If fail (max retries) → mark task as blocked
+ *
+ * Returns: { passed, feedback, blocked, validationResult, commitResult }
+ */
+export async function processEngineeringCompletion(projectId, taskId) {
+  const db = getDb()
+
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  if (!task) throw new Error('Task not found')
+
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) throw new Error('Project not found')
+
+  // Increment validation attempt counter
+  const attempts = (task.validation_attempts || 0) + 1
+  db.prepare("UPDATE tasks SET validation_attempts = ?, status = 'validating', updated_at = datetime('now') WHERE id = ?")
+    .run(attempts, taskId)
+
+  // Run validation
+  const validationResult = await validateTaskCompletion(projectId, taskId)
+
+  if (validationResult.passed) {
+    // Validation passed — git commit + store results
+    const projectPath = resolveProjectPath(project.path)
+
+    // Git commit
+    let commitResult = { ok: true, hash: null, message: 'No git' }
+    if (projectPath) {
+      commitResult = await gitCommitTask(projectId, taskId, task.title)
+    }
+
+    // Get file manifest from git
+    const fileManifest = projectPath ? await getFileManifest(project.path) : []
+
+    // Store validation results and file manifest on deliverable
+    const deliverable = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ?').get(taskId)
+    if (deliverable) {
+      db.prepare('UPDATE task_deliverables SET files_json = ?, validation_json = ? WHERE id = ?')
+        .run(JSON.stringify(fileManifest), JSON.stringify(validationResult), deliverable.id)
+    }
+
+    // Move to pending_review
+    db.prepare("UPDATE tasks SET status = 'pending_review', updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+    logAudit(db, 'TASK_VALIDATION_PASSED', 'task', taskId, projectId,
+      `Validation passed (attempt ${attempts}): ${validationResult.checks.filter(c => c.passed).length}/${validationResult.checks.length} checks`,
+      { attempts, commitHash: commitResult.hash }
+    )
+
+    return { passed: true, blocked: false, validationResult, commitResult, feedback: null }
+  }
+
+  // Validation failed
+  if (attempts >= MAX_VALIDATION_ATTEMPTS) {
+    // Max retries — block the task
+    db.prepare("UPDATE tasks SET status = 'blocked', updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+    const feedback = formatValidationFeedback(validationResult)
+
+    logAudit(db, 'TASK_VALIDATION_BLOCKED', 'task', taskId, projectId,
+      `Validation failed ${attempts} times — task blocked`,
+      { attempts, checks: validationResult.checks.map(c => ({ name: c.name, passed: c.passed })) }
+    )
+
+    return { passed: false, blocked: true, validationResult, commitResult: null, feedback }
+  }
+
+  // Retry — send feedback to agent
+  db.prepare("UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+  const feedback = formatValidationFeedback(validationResult)
+
+  logAudit(db, 'TASK_VALIDATION_FAILED', 'task', taskId, projectId,
+    `Validation failed (attempt ${attempts}/${MAX_VALIDATION_ATTEMPTS})`,
+    { attempts, checks: validationResult.checks.map(c => ({ name: c.name, passed: c.passed })) }
+  )
+
+  return { passed: false, blocked: false, validationResult, commitResult: null, feedback }
+}
+
+/**
+ * Handle CEO approval of an engineering task.
+ * Git tags the commit.
+ */
+export async function approveEngineeringTask(taskId) {
+  const db = getDb()
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  if (!task) throw new Error('Task not found')
+
+  // Git tag
+  let tagResult = { ok: true, tag: null }
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(task.project_id)
+  if (project?.path) {
+    tagResult = await gitTagTask(task.project_id, taskId)
+  }
+
+  // Mark task done
+  db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+  logAudit(db, 'TASK_APPROVED', 'task', taskId, task.project_id,
+    `Engineering task approved: ${task.title}`,
+    { tag: tagResult.tag }
+  )
+
+  return { ok: true, tagResult }
+}
+
+/**
+ * Handle CEO rejection of an engineering task with revert.
+ * Git reverts the commit, task goes back to queued.
+ */
+export async function rejectEngineeringTaskWithRevert(taskId, notes) {
+  const db = getDb()
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  if (!task) throw new Error('Task not found')
+
+  // Git revert
+  let revertResult = { ok: true }
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(task.project_id)
+  if (project?.path) {
+    revertResult = await gitRevertLast(task.project_id)
+  }
+
+  // Reset task
+  db.prepare("UPDATE tasks SET status = 'queued', validation_attempts = 0, updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+  // Delete deliverable
+  db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
+
+  logAudit(db, 'TASK_REJECTED_REVERTED', 'task', taskId, task.project_id,
+    `Engineering task rejected (with revert): ${notes || 'no notes'}`,
+    { notes, revertResult }
+  )
+
+  return { ok: true, revertResult }
+}
+
+/**
+ * Handle CEO rejection with notes (keep code, agent fixes).
+ */
+export async function rejectEngineeringTaskWithNotes(taskId, notes) {
+  const db = getDb()
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  if (!task) throw new Error('Task not found')
+
+  // Task goes back to in_progress, code stays on disk
+  db.prepare("UPDATE tasks SET status = 'in_progress', validation_attempts = 0, updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+  // Delete deliverable so agent can resubmit
+  db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
+
+  logAudit(db, 'TASK_REJECTED_NOTES', 'task', taskId, task.project_id,
+    `Engineering task rejected (with notes): ${notes || 'no notes'}`,
+    { notes }
+  )
+
+  return { ok: true, notes }
+}
+
+/**
+ * Setup scaffolding for a project — create dir, init git.
+ * Called when the scaffolding task starts.
+ */
+export async function setupProjectScaffolding(projectId) {
+  const dirResult = createProjectDirectory(projectId)
+  const gitResult = await gitInit(projectId)
+  return { dirResult, gitResult }
 }
