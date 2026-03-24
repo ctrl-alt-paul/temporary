@@ -15,9 +15,8 @@ export default defineConfig({
     host: '127.0.0.1',
     // Allow all hosts — requests arrive via nginx with original Host header
     allowedHosts: true,
-    // HMR disabled — remote access through nginx can't proxy Vite's HMR WebSocket.
-    // Developers on localhost still get HMR; remote users just need to refresh manually.
-    hmr: false,
+    // HMR WebSocket — use the Vite dev server directly
+    hmr: true,
     // Proxy gateway WebSocket to our backend (backend holds OpenClaw connection; no browser Origin issue)
     proxy: {
       '/gateway-ws': {
