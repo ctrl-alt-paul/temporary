@@ -188,32 +188,10 @@ function sendConnect(ws, token, nonce) {
 }
 
 
-// Projects registry — defines all known projects and their systemd service names
-const PROJECTS = [
-  {
-    id: 'mission-control',
-    name: 'Project Studio',
-    description: 'AI-first product company operating platform',
-    tech: ['React', 'Vite', 'TypeScript', 'Tailwind'],
-    service: 'mission-control-dev',
-    ports: [{ label: 'UI', port: 9090 }, { label: 'Proxy', port: 9091 }],
-    location: '~/.openclaw/workspace/projects/mission-control',
-    repo: 'ctrl-alt-paul/Mission-Control',
-  },
-  {
-    id: 'bankaroo',
-    name: 'Bankaroo',
-    description: 'CDR-first bill and cashflow manager',
-    tech: ['TBD'],
-    service: 'bankaroo-dev',
-    ports: [],
-    location: '~/.openclaw/workspace/projects/bankaroo',
-    repo: null,
-  },
-]
 
 // Run a systemctl --user command safely; returns { ok, output, error }
 async function systemctlUser(action, service) {
+  if (!/^[a-zA-Z0-9@._-]+$/.test(service)) return { ok: false, error: 'Invalid service name' }
   const allowed = ['start', 'stop', 'restart', 'status']
   if (!allowed.includes(action)) return { ok: false, error: 'Invalid action' }
   try {
@@ -239,6 +217,35 @@ function parseServiceState(output) {
   return 'unknown'
 }
 
+
+// Check if a systemd user service is enabled (auto-start on boot)
+async function isServiceEnabled(service) {
+  if (!/^[a-zA-Z0-9@._-]+$/.test(service)) return false
+  try {
+    const { stdout } = await execAsync(
+      `systemctl --user is-enabled ${service} 2>/dev/null`,
+      { timeout: 5000 }
+    )
+    return stdout.trim() === 'enabled'
+  } catch {
+    return false
+  }
+}
+
+// Enable or disable a systemd user service (auto-start toggle)
+async function setServiceAutoStart(service, enabled) {
+  if (!/^[a-zA-Z0-9@._-]+$/.test(service)) return { ok: false, error: 'Invalid service name' }
+  const action = enabled ? 'enable' : 'disable'
+  try {
+    await execAsync(
+      `systemctl --user ${action} ${service} --no-pager`,
+      { timeout: 8000 }
+    )
+    return { ok: true, enabled: await isServiceEnabled(service) }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
 // Get last N lines of journald logs for a service
 async function getServiceLogs(service, lines = 30) {
   try {
@@ -375,42 +382,61 @@ const server = http.createServer(async (req, res) => {
         const state = data.putAppState(body)
         return sendCors(res, 200, state)
       }
-      // Projects — list all with systemd status
-      if (apiPath === 'projects' && method === 'GET') {
+      // ── DevOps: list all projects with live status ─────────────────────────
+      if (apiPath === 'devops/projects' && method === 'GET') {
+        const dbProjects = projects.listDevOpsProjects()
         const results = await Promise.all(
-          PROJECTS.map(async (p) => {
-            const [{ output }, git] = await Promise.all([
-              systemctlUser('status', p.service),
-              getGitStatus(p.location, p.repo),
+          dbProjects.map(async (p) => {
+            // Only query systemd + git for projects that have a service or path
+            const [serviceStatus, git, autoStart] = await Promise.all([
+              p.service_name
+                ? systemctlUser('status', p.service_name)
+                : Promise.resolve({ output: '' }),
+              p.path
+                ? getGitStatus(p.path, p.github_repo)
+                : Promise.resolve({ branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, openPRs: [], error: null }),
+              p.service_name
+                ? isServiceEnabled(p.service_name)
+                : Promise.resolve(false),
             ])
-            const state = parseServiceState(output)
-            return { ...p, state, git }
+            const state = p.service_name ? parseServiceState(serviceStatus.output) : 'none'
+            return { ...p, state, git, autoStart }
           })
         )
         return sendCors(res, 200, { projects: results })
       }
-      // Projects — service action (start/stop/restart)
-      if (pathParts[0] === 'projects' && pathParts.length === 3 && pathParts[2] === 'action' && method === 'POST') {
-        const projectId = decodeURIComponent(pathParts[1])
-        const project = PROJECTS.find(p => p.id === projectId)
+      // ── DevOps: service action (start/stop/restart) ────────────────────────
+      if (pathParts[0] === 'devops' && pathParts[1] === 'projects' && pathParts.length === 4 && pathParts[3] === 'action' && method === 'POST') {
+        const project = projects.getDevOpsProject(decodeURIComponent(pathParts[2]))
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        if (!project.service_name) return sendCors(res, 400, { error: 'Project has no service configured' })
         const body = await readBody(req)
         const action = body.action
         if (!['start', 'stop', 'restart'].includes(action)) return sendCors(res, 400, { error: 'Invalid action' })
-        const result = await systemctlUser(action, project.service)
+        const result = await systemctlUser(action, project.service_name)
         if (!result.ok) return sendCors(res, 500, { error: result.error })
-        // Return updated state after action
-        const { output: statusOutput } = await systemctlUser('status', project.service)
+        const { output: statusOutput } = await systemctlUser('status', project.service_name)
         const state = parseServiceState(statusOutput)
         return sendCors(res, 200, { ok: true, state })
       }
-      // Projects — logs
-      if (pathParts[0] === 'projects' && pathParts.length === 3 && pathParts[2] === 'logs' && method === 'GET') {
-        const projectId = decodeURIComponent(pathParts[1])
-        const project = PROJECTS.find(p => p.id === projectId)
+      // ── DevOps: service logs ───────────────────────────────────────────────
+      if (pathParts[0] === 'devops' && pathParts[1] === 'projects' && pathParts.length === 4 && pathParts[3] === 'logs' && method === 'GET') {
+        const project = projects.getDevOpsProject(decodeURIComponent(pathParts[2]))
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
-        const logs = await getServiceLogs(project.service)
+        if (!project.service_name) return sendCors(res, 200, { logs: 'No service configured for this project' })
+        const logs = await getServiceLogs(project.service_name)
         return sendCors(res, 200, { logs })
+      }
+      // ── DevOps: toggle auto-start ──────────────────────────────────────────
+      if (pathParts[0] === 'devops' && pathParts[1] === 'projects' && pathParts.length === 4 && pathParts[3] === 'auto-start' && method === 'POST') {
+        const project = projects.getDevOpsProject(decodeURIComponent(pathParts[2]))
+        if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        if (!project.service_name) return sendCors(res, 400, { error: 'Project has no service configured' })
+        const body = await readBody(req)
+        if (typeof body.enabled !== 'boolean') return sendCors(res, 400, { error: 'enabled (boolean) required' })
+        const result = await setServiceAutoStart(project.service_name, body.enabled)
+        if (!result.ok) return sendCors(res, 500, { error: result.error })
+        return sendCors(res, 200, { ok: true, autoStart: result.enabled })
       }
       // ── Memory: status ────────────────────────────────────────────────────
       if (apiPath === 'memory/status' && method === 'GET') {

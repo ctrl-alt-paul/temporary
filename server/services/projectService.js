@@ -1,5 +1,5 @@
 /**
- * Project Studio service — projects, pipeline, approvals, activity feed.
+ * Project Studio service — projects, pipeline, approvals, activity feed, DevOps.
  * Queries the SQLite DB for CEO dashboard data.
  */
 import { getDb } from '../db/sqlite.js'
@@ -19,6 +19,30 @@ export const PROJECT_STAGES = [
 ]
 
 export const PROJECT_STATUSES = ['active', 'awaiting_approval', 'blocked', 'paused', 'archived']
+
+// ─── Slug helpers ───────────────────────────────────────────────────────
+
+/** Generate a URL-safe slug from a project name */
+export function generateSlug(name) {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+}
+
+/** Ensure slug is unique by appending a numeric suffix if needed */
+export function ensureUniqueSlug(slug) {
+  const db = getDb()
+  const existing = db.prepare('SELECT slug FROM projects WHERE slug = ?').get(slug)
+  if (!existing) return slug
+
+  let i = 2
+  while (db.prepare('SELECT slug FROM projects WHERE slug = ?').get(`${slug}-${i}`)) {
+    i++
+  }
+  return `${slug}-${i}`
+}
 
 // ─── Projects CRUD ──────────────────────────────────────────────────────
 
@@ -55,11 +79,16 @@ export function createProjectFromBrief(briefId) {
 
   const content = JSON.parse(brief.content_json)
   const id = randomUUID()
+  const slug = ensureUniqueSlug(generateSlug(content.name))
+
+  // Extract tech stack and description from brief content if available
+  const techStack = content.techStack || content.tech_stack || []
+  const description = content.description || content.summary || ''
 
   db.prepare(`
-    INSERT INTO projects (id, name, stage, status, created_at, updated_at)
-    VALUES (?, ?, 'brief', 'active', datetime('now'), datetime('now'))
-  `).run(id, content.name)
+    INSERT INTO projects (id, name, slug, description, tech_stack, stage, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'brief', 'active', datetime('now'), datetime('now'))
+  `).run(id, content.name, slug, description, JSON.stringify(techStack))
 
   // Link brief to project
   db.prepare('UPDATE briefs SET project_id = ? WHERE id = ?').run(id, briefId)
@@ -75,10 +104,17 @@ export function updateProject(id, updates) {
   const sets = []
   const params = []
 
+  const allowedFields = [
+    'name', 'stage', 'status', 'token_budget', 'token_spent',
+    'slug', 'path', 'runtime_type', 'service_name', 'port',
+    'github_repo', 'tech_stack', 'ports', 'description',
+  ]
+
   for (const [key, value] of Object.entries(updates)) {
-    if (['name', 'stage', 'status', 'token_budget', 'token_spent'].includes(key)) {
+    if (allowedFields.includes(key)) {
       sets.push(`${key} = ?`)
-      params.push(value)
+      // JSON-encode arrays/objects for tech_stack
+      params.push((key === 'tech_stack' || key === 'ports') && Array.isArray(value) ? JSON.stringify(value) : value)
     }
   }
 
@@ -89,6 +125,50 @@ export function updateProject(id, updates) {
 
   db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`).run(...params)
   return getProject(id)
+}
+
+// ─── DevOps ─────────────────────────────────────────────────────────────
+
+/** List all projects for the DevOps page (all projects, including non-pipeline ones) */
+export function listDevOpsProjects() {
+  const db = getDb()
+  const rows = db.prepare(`
+    SELECT id, name, slug, description, path, runtime_type, service_name,
+           port, ports, github_repo, tech_stack, stage, status, created_at, updated_at
+    FROM projects
+    WHERE status != 'archived'
+    ORDER BY updated_at DESC
+  `).all()
+
+  return rows.map(row => ({
+    ...row,
+    tech_stack: safeParseTechStack(row.tech_stack),
+    ports: safeParseJson(row.ports, []),
+  }))
+}
+
+/** Get a single project's DevOps data by id */
+export function getDevOpsProject(id) {
+  const db = getDb()
+  const row = db.prepare(`
+    SELECT id, name, slug, description, path, runtime_type, service_name,
+           port, ports, github_repo, tech_stack, stage, status, created_at, updated_at
+    FROM projects WHERE id = ?
+  `).get(id)
+  if (!row) return null
+  return { ...row, tech_stack: safeParseTechStack(row.tech_stack), ports: safeParseJson(row.ports, []) }
+}
+
+function safeParseJson(val, fallback = []) {
+  if (!val) return fallback
+  if (typeof val === "object") return val
+  try { return JSON.parse(val) } catch { return fallback }
+}
+
+function safeParseTechStack(val) {
+  if (!val) return []
+  if (Array.isArray(val)) return val
+  try { return JSON.parse(val) } catch { return [] }
 }
 
 // ─── Dashboard Aggregates ──────────────────────────────────────────────

@@ -5,15 +5,11 @@ import { Card, CardContent, Badge, Button } from '@/components/ui'
 import {
   FolderKanban, Play, Square, RefreshCw, ChevronDown, ChevronRight,
   GitBranch, ExternalLink, Terminal, Loader2, AlertCircle, WifiOff,
-  GitPullRequest, Clock, FileWarning, ArrowDownToLine,
+  GitPullRequest, Clock, FileWarning, ArrowDownToLine, MonitorOff,
+  Power,
 } from 'lucide-react'
 
 // ---- Types ----
-
-interface Port {
-  label: string
-  port: number
-}
 
 interface PR {
   number: number
@@ -36,32 +32,38 @@ interface GitStatus {
 interface Project {
   id: string
   name: string
-  description: string
-  tech: string[]
-  service: string
-  ports: Port[]
-  location: string
-  repo: string | null
-  state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'unknown'
+  slug: string | null
+  description: string | null
+  path: string | null
+  runtime_type: string | null
+  service_name: string | null
+  port: number | null
+  ports: { label: string; port: number }[]
+  github_repo: string | null
+  tech_stack: string[]
+  stage: string
+  status: string
+  state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'none' | 'unknown'
+  autoStart: boolean
   git?: GitStatus
 }
 
 // ---- API ----
 
 async function fetchProjects(): Promise<{ projects: Project[] }> {
-  const res = await fetch('/api/projects')
+  const res = await fetch('/api/devops/projects')
   if (!res.ok) throw new Error('Failed to load projects')
   return res.json()
 }
 
 async function fetchProjectLogs(id: string): Promise<{ logs: string }> {
-  const res = await fetch(`/api/projects/${id}/logs`)
+  const res = await fetch(`/api/devops/projects/${id}/logs`)
   if (!res.ok) throw new Error('Failed to load logs')
   return res.json()
 }
 
 async function serviceAction(id: string, action: 'start' | 'stop' | 'restart'): Promise<{ ok: boolean; state: string }> {
-  const res = await fetch(`/api/projects/${id}/action`, {
+  const res = await fetch(`/api/devops/projects/${id}/action`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action }),
@@ -73,7 +75,43 @@ async function serviceAction(id: string, action: 'start' | 'stop' | 'restart'): 
   return res.json()
 }
 
+async function toggleAutoStart(id: string, enabled: boolean): Promise<{ ok: boolean; autoStart: boolean }> {
+  const res = await fetch(`/api/devops/projects/${id}/auto-start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}))
+    throw new Error((data as { error?: string }).error || 'Failed to toggle auto-start')
+  }
+  return res.json()
+}
+
 // ---- Helpers ----
+
+const STAGE_MAP: Record<string, { emoji: string; label: string }> = {
+  idea:     { emoji: '💡', label: 'Idea' },
+  brief:    { emoji: '📋', label: 'Brief' },
+  spec:     { emoji: '📐', label: 'Spec' },
+  design:   { emoji: '🎨', label: 'Design' },
+  build:    { emoji: '🔨', label: 'Build' },
+  test:     { emoji: '🧪', label: 'Test' },
+  launch:   { emoji: '🚀', label: 'Launch' },
+  maintain: { emoji: '🔧', label: 'Maintain' },
+  grow:     { emoji: '📈', label: 'Grow' },
+}
+
+function StageBadge({ stage }: { stage: string }) {
+  const info = STAGE_MAP[stage]
+  if (!info) return <Badge variant="default">{stage}</Badge>
+  return (
+    <Badge variant="default">
+      <span className="mr-1">{info.emoji}</span>
+      {info.label}
+    </Badge>
+  )
+}
 
 function StateIndicator({ state }: { state: Project['state'] }) {
   const map: Record<Project['state'], { colour: string; label: string; pulse: boolean }> = {
@@ -81,6 +119,7 @@ function StateIndicator({ state }: { state: Project['state'] }) {
     stopped:         { colour: 'bg-text-tertiary',  label: 'Stopped',       pulse: false },
     failed:          { colour: 'bg-accent-red',     label: 'Failed',        pulse: false },
     'not-installed': { colour: 'bg-accent-yellow',  label: 'Not installed', pulse: false },
+    none:            { colour: 'bg-text-tertiary',  label: 'No service',    pulse: false },
     unknown:         { colour: 'bg-accent-yellow',  label: 'Unknown',       pulse: false },
   }
   const { colour, label, pulse } = map[state] ?? map.unknown
@@ -95,16 +134,48 @@ function StateIndicator({ state }: { state: Project['state'] }) {
 function StateBadge({ state }: { state: Project['state'] }) {
   const map: Record<Project['state'], 'success' | 'error' | 'warning' | 'default'> = {
     running: 'success', stopped: 'default', failed: 'error',
-    'not-installed': 'warning', unknown: 'warning',
+    'not-installed': 'warning', none: 'default', unknown: 'warning',
   }
-  return <Badge variant={map[state] ?? 'default'}>{state === 'not-installed' ? 'Not installed' : state.charAt(0).toUpperCase() + state.slice(1)}</Badge>
+  return <Badge variant={map[state] ?? 'default'}>{state === 'not-installed' ? 'Not installed' : state === 'none' ? 'No service' : state.charAt(0).toUpperCase() + state.slice(1)}</Badge>
+}
+
+// ---- Toggle switch ----
+
+function ToggleSwitch({ enabled, onToggle, disabled, label }: {
+  enabled: boolean
+  onToggle: () => void
+  disabled?: boolean
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={enabled}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`
+        relative inline-flex h-5 w-9 items-center rounded-full transition-colors
+        ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+        ${enabled ? 'bg-accent-cyan' : 'bg-bg-tertiary border border-border'}
+      `}
+    >
+      <span
+        className={`
+          inline-block h-3.5 w-3.5 rounded-full bg-white shadow transition-transform
+          ${enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'}
+        `}
+      />
+    </button>
+  )
 }
 
 // ---- Logs panel ----
 
 function LogsPanel({ projectId }: { projectId: string }) {
   const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['project-logs', projectId],
+    queryKey: ['devops-logs', projectId],
     queryFn: () => fetchProjectLogs(projectId),
     staleTime: 10000,
   })
@@ -144,12 +215,24 @@ function ProjectCard({ project }: { project: Project }) {
   const [actionError, setActionError] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
+  const hasService = !!project.service_name && project.state !== 'none'
+
   const mutation = useMutation({
     mutationFn: ({ action }: { action: 'start' | 'stop' | 'restart' }) =>
       serviceAction(project.id, action),
     onSuccess: () => {
       setActionError(null)
-      queryClient.invalidateQueries({ queryKey: ['projects'] })
+      queryClient.invalidateQueries({ queryKey: ['devops-projects'] })
+    },
+    onError: (err: Error) => setActionError(err.message),
+  })
+
+  const autoStartMutation = useMutation({
+    mutationFn: ({ enabled }: { enabled: boolean }) =>
+      toggleAutoStart(project.id, enabled),
+    onSuccess: () => {
+      setActionError(null)
+      queryClient.invalidateQueries({ queryKey: ['devops-projects'] })
     },
     onError: (err: Error) => setActionError(err.message),
   })
@@ -171,10 +254,15 @@ function ProjectCard({ project }: { project: Project }) {
             </div>
             <div className="min-w-0">
               <h3 className="text-base font-semibold text-text-primary truncate">{project.name}</h3>
-              <p className="text-xs text-text-tertiary mt-0.5">{project.description}</p>
+              {project.description && (
+                <p className="text-xs text-text-tertiary mt-0.5">{project.description}</p>
+              )}
             </div>
           </div>
-          <StateBadge state={project.state} />
+          <div className="flex items-center gap-2">
+            <StageBadge stage={project.stage} />
+            <StateBadge state={project.state} />
+          </div>
         </div>
 
         {/* Two-column info grid */}
@@ -183,14 +271,23 @@ function ProjectCard({ project }: { project: Project }) {
           {/* Service status */}
           <div>
             <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Service</p>
-            <StateIndicator state={project.state} />
-            <p className="text-xs text-text-tertiary mt-1 font-mono">{project.service}</p>
+            {hasService ? (
+              <>
+                <StateIndicator state={project.state} />
+                <p className="text-xs text-text-tertiary mt-1 font-mono">{project.service_name}</p>
+              </>
+            ) : (
+              <span className="flex items-center gap-1.5 text-xs text-text-tertiary">
+                <MonitorOff className="w-3.5 h-3.5" />
+                No service
+              </span>
+            )}
           </div>
 
-          {/* Ports */}
+          {/* Ports / Launch */}
           <div>
-            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Ports</p>
-            {project.ports.length > 0 ? (
+            <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Access</p>
+            {project.ports && project.ports.length > 0 ? (
               <div className="flex flex-col gap-1">
                 {project.ports.map(p => (
                   <a
@@ -205,6 +302,16 @@ function ProjectCard({ project }: { project: Project }) {
                   </a>
                 ))}
               </div>
+            ) : project.port ? (
+              <a
+                href={`http://localhost:${project.port}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-1.5 text-xs text-accent-cyan hover:underline"
+              >
+                <ExternalLink className="w-3 h-3 shrink-0" />
+                localhost:{project.port}
+              </a>
             ) : (
               <p className="text-xs text-text-tertiary">—</p>
             )}
@@ -265,13 +372,17 @@ function ProjectCard({ project }: { project: Project }) {
           {/* Uncommitted changes */}
           <div>
             <p className="text-xs text-text-tertiary uppercase tracking-wide mb-1">Uncommitted</p>
-            {(git?.uncommitted ?? 0) > 0 ? (
-              <span className="flex items-center gap-1.5 text-xs text-accent-yellow">
-                <FileWarning className="w-3.5 h-3.5 shrink-0" />
-                {git!.uncommitted} file{git!.uncommitted !== 1 ? 's' : ''} changed
-              </span>
+            {git?.branch ? (
+              (git.uncommitted ?? 0) > 0 ? (
+                <span className="flex items-center gap-1.5 text-xs text-accent-yellow">
+                  <FileWarning className="w-3.5 h-3.5 shrink-0" />
+                  {git.uncommitted} file{git.uncommitted !== 1 ? 's' : ''} changed
+                </span>
+              ) : (
+                <span className="text-xs text-accent-green">Clean</span>
+              )
             ) : (
-              <span className="text-xs text-accent-green">Clean</span>
+              <p className="text-xs text-text-tertiary">—</p>
             )}
           </div>
 
@@ -303,14 +414,14 @@ function ProjectCard({ project }: { project: Project }) {
 
         {/* Tech stack */}
         <div className="flex flex-wrap gap-1.5">
-          {project.tech.map(t => (
+          {project.tech_stack.map(t => (
             <span key={t} className="px-2 py-0.5 rounded text-xs bg-bg-tertiary text-text-secondary border border-border">
               {t}
             </span>
           ))}
-          {project.repo && (
+          {project.github_repo && (
             <a
-              href={`https://github.com/${project.repo}`}
+              href={`https://github.com/${project.github_repo}`}
               target="_blank"
               rel="noreferrer"
               className="flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-bg-tertiary text-accent-cyan border border-border hover:underline"
@@ -322,38 +433,59 @@ function ProjectCard({ project }: { project: Project }) {
         </div>
 
         {/* Service controls */}
-        <div className="flex items-center gap-2 pt-1 border-t border-border">
-          {isNotInstalled ? (
-            <span className="text-xs text-text-tertiary">Service not installed — run setup first</span>
-          ) : (
-            <>
-              {!isRunning ? (
-                <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'start' })} disabled={isPending}>
-                  {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-                  Start
+        {hasService && (
+          <div className="flex items-center gap-2 pt-1 border-t border-border">
+            {isNotInstalled ? (
+              <span className="text-xs text-text-tertiary">Service not installed — run setup first</span>
+            ) : (
+              <>
+                {!isRunning ? (
+                  <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'start' })} disabled={isPending}>
+                    {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+                    Start
+                  </Button>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'stop' })} disabled={isPending}>
+                    {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Square className="w-3.5 h-3.5" />}
+                    Stop
+                  </Button>
+                )}
+                <Button variant="ghost" size="sm" onClick={() => mutation.mutate({ action: 'restart' })} disabled={isPending}>
+                  {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                  Restart
                 </Button>
-              ) : (
-                <Button variant="secondary" size="sm" onClick={() => mutation.mutate({ action: 'stop' })} disabled={isPending}>
-                  {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Square className="w-3.5 h-3.5" />}
-                  Stop
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => mutation.mutate({ action: 'restart' })} disabled={isPending}>
-                {isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                Restart
-              </Button>
-            </>
-          )}
 
-          <button
-            type="button"
-            onClick={() => setLogsOpen(v => !v)}
-            className="ml-auto flex items-center gap-1.5 text-xs text-text-tertiary hover:text-text-primary transition-colors"
-          >
-            {logsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            {logsOpen ? 'Hide logs' : 'Show logs'}
-          </button>
-        </div>
+                {/* Auto-start toggle */}
+                <div className="ml-auto flex items-center gap-2">
+                  <span className="flex items-center gap-1 text-xs text-text-tertiary">
+                    <Power className="w-3 h-3" />
+                    Auto-start
+                  </span>
+                  <ToggleSwitch
+                    enabled={project.autoStart}
+                    onToggle={() => autoStartMutation.mutate({ enabled: !project.autoStart })}
+                    disabled={autoStartMutation.isPending}
+                    label={`Auto-start ${project.name}`}
+                  />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Expand row: logs toggle (only if has service and not "not-installed") */}
+        {hasService && !isNotInstalled && (
+          <div className="flex items-center">
+            <button
+              type="button"
+              onClick={() => setLogsOpen(v => !v)}
+              className="flex items-center gap-1.5 text-xs text-text-tertiary hover:text-text-primary transition-colors"
+            >
+              {logsOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+              {logsOpen ? 'Hide logs' : 'Show logs'}
+            </button>
+          </div>
+        )}
 
         {/* Action error */}
         {actionError && (
@@ -363,7 +495,7 @@ function ProjectCard({ project }: { project: Project }) {
         )}
 
         {/* Logs panel */}
-        {logsOpen && <LogsPanel projectId={project.id} />}
+        {logsOpen && hasService && <LogsPanel projectId={project.id} />}
 
       </CardContent>
     </Card>
@@ -372,32 +504,33 @@ function ProjectCard({ project }: { project: Project }) {
 
 // ---- Page ----
 
-export default function Services() {
+export default function DevOps() {
   const queryClient = useQueryClient()
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['projects'],
+    queryKey: ['devops-projects'],
     queryFn: fetchProjects,
     refetchInterval: 30000,
   })
 
-  const projects = data?.projects ?? []
-  const running = projects.filter(p => p.state === 'running').length
+  const allProjects = data?.projects ?? []
+  const running = allProjects.filter(p => p.state === 'running').length
+  const totalWithService = allProjects.filter(p => !!p.service_name).length
 
   return (
     <PageContainer>
       <PageHeader
-        title="Services"
+        title="DevOps"
         description={
           isLoading
             ? 'Loading projects...'
-            : `${projects.length} project${projects.length !== 1 ? 's' : ''} · ${running} running`
+            : `${allProjects.length} project${allProjects.length !== 1 ? 's' : ''} · ${running}/${totalWithService} services running`
         }
         actions={
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => queryClient.invalidateQueries({ queryKey: ['projects'] })}
+            onClick={() => queryClient.invalidateQueries({ queryKey: ['devops-projects'] })}
           >
             <RefreshCw className="w-4 h-4" />
             Refresh
@@ -425,7 +558,7 @@ export default function Services() {
         </div>
       ) : (
         <div className="flex flex-col gap-4">
-          {projects.map(project => (
+          {allProjects.map(project => (
             <ProjectCard key={project.id} project={project} />
           ))}
         </div>

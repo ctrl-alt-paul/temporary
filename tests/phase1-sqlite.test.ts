@@ -13,7 +13,7 @@ describe('Phase 1: SQLite migrations', () => {
 
   it('has 7 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(7)
+    expect(files).toHaveLength(9)
     expect(files[0]).toBe('001_projects.sql')
     expect(files[1]).toBe('002_ideas.sql')
     expect(files[2]).toBe('003_briefs.sql')
@@ -27,7 +27,7 @@ describe('Phase 1: SQLite migrations', () => {
       const sql = readFileSync(join(MIGRATIONS_DIR, file), 'utf8')
       // Basic structural checks
       expect(sql.length).toBeGreaterThan(50)
-      expect(sql).toContain('CREATE TABLE') // or CREATE INDEX
+      expect(sql.includes('CREATE TABLE') || sql.includes('ALTER TABLE') || sql.includes('CREATE UNIQUE INDEX')).toBe(true)
       // No unclosed parentheses (basic check)
       const opens = (sql.match(/\(/g) || []).length
       const closes = (sql.match(/\)/g) || []).length
