@@ -316,18 +316,15 @@ function ConfigModal({ dept, onClose }: {
   const config = DEPT_CONFIG[dept.id] ?? DEPT_CONFIG.product
   const Icon = config.icon
 
-  // Fetch models directly in the modal — no prop dependency
-  const modelsQuery = useQuery({
-    queryKey: ['available-models'],
-    queryFn: async () => {
-      const res = await fetch('/api/models')
-      if (!res.ok) return []
-      const data = await res.json()
-      return data.models ?? []
-    },
-    staleTime: 300000,
-  })
-  const models: { id: string; name: string }[] = modelsQuery.data ?? []
+  // Fetch models on mount — simple, no caching issues
+  const [models, setModels] = useState<{ id: string; name: string }[]>([])
+  const [modelsLoading, setModelsLoading] = useState(true)
+  useEffect(() => {
+    fetch('/api/models')
+      .then(r => r.json())
+      .then(data => { setModels(data.models || []); setModelsLoading(false) })
+      .catch(() => setModelsLoading(false))
+  }, [])
 
   const [form, setForm] = useState<DepartmentUpdates>({
     model_primary: dept.model_primary || null,
