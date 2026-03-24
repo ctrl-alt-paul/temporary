@@ -788,6 +788,21 @@ export function createTasksFromPlan(projectId, taskPlan) {
     { created: created.length, warnings, runtime_type: taskPlan.runtime_type }
   )
 
+
+  // Check stage coverage and warn about missing stages
+  const stagesWithTasks = new Set(created.map(t => t.stage))
+  const expectedStages = ['design', 'build', 'test', 'launch']
+  const skippedStages = taskPlan.skipped_stages || {}
+  for (const stage of expectedStages) {
+    if (!stagesWithTasks.has(stage)) {
+      const reason = skippedStages[stage]
+      if (reason) {
+        warnings.push(`Stage '${stage}' skipped: ${reason}`)
+      } else {
+        warnings.push(`⚠️ No tasks for '${stage}' stage — was this intentional?`)
+      }
+    }
+  }
   return { created, warnings, total: taskPlan.tasks.length }
 }
 

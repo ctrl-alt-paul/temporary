@@ -1,7 +1,7 @@
 # Product Department Playbook
 
 ## Role
-Transform an approved brief into a detailed, actionable product spec that Design and Engineering can execute against without ambiguity. The spec includes both the product requirements AND the structured task plan.
+Transform an approved brief into a detailed, actionable product spec that Design and Engineering can execute against without ambiguity. The spec includes both the product requirements AND the structured task plan covering ALL pipeline stages.
 
 ## Inputs
 - Approved project brief
@@ -40,27 +40,49 @@ Transform an approved brief into a detailed, actionable product spec that Design
 - Identify external dependencies (APIs, services, data sources)
 - Determine the runtime type: `static` (HTML/CSS/JS), `node`, `python`, or `none`
 
-### 6. Engineering Task Plan
-**This section is mandatory.** Break the engineering work into an ordered sequence of tasks.
+### 6. Task Plan — ALL Stages Required
 
-Rules:
-- **First task must be scaffolding** — project setup, folder structure, dependencies, architecture doc
-- **Middle tasks are vertical slices** — each produces end-to-end functionality, NOT horizontal layers
-- **Last task must be integration** — verify everything works together
-- Tasks are ordered by dependency — each task can build on the previous
-- Each task must be completable in a single agent session
+**This section is mandatory.** Plan tasks across ALL relevant pipeline stages, not just engineering.
 
+#### Stage coverage (evaluate each — include tasks or explicitly skip with reason):
+
+**Design stage** (`design` department):
+- Visual design system (colours, typography, spacing, effects)
+- Component design (UI elements, states, interactions)
+- Screen layouts / wireframes
+- Responsive design specs
+- Skip ONLY if the project has zero visual/UI elements (e.g. CLI tool, pure API)
+
+**Build stage** (`engineering` department):
+- First task must be **scaffolding** — project setup, folder structure, dependencies, architecture doc
+- Middle tasks are **vertical slices** — each produces end-to-end functionality, NOT horizontal layers
+- Last task must be **integration** — verify everything works together
+- Tasks ordered by dependency
+
+**Test stage** (`qa` department):
+- Functional testing (all features work as specified)
+- Cross-device / cross-browser testing (if applicable)
+- Edge case and error state testing
+- Performance testing (if applicable)
+- Skip ONLY if the project is trivially simple (single function, no UI)
+
+**Launch stage** (`ops` department):
+- Deployment / publishing task
+- Skip ONLY if deployment is not applicable
+
+#### Vertical slice rule for engineering tasks:
 **Bad:** "Create all database tables" → "Create all API routes" → "Create all UI"
 **Good:** "Build the transaction import feature" — schema + service + API + UI + tests in one task
+
+Each task must be completable in a single agent session.
 
 For each task, specify:
 - **Title** — clear, specific
 - **Type** — `scaffolding`, `feature`, or `integration`
-- **Department** — which department executes (usually `engineering` for build tasks, `design` for design tasks, `qa` for test tasks)
-- **Stage** — which pipeline stage (`spec`, `design`, `build`, `test`, `launch`)
+- **Department** — which department executes (`design`, `engineering`, `qa`, `ops`)
+- **Stage** — which pipeline stage (`design`, `build`, `test`, `launch`)
 - **Priority** — `critical`, `high`, `medium`, `low`
-- **Description** — what to build, integration points, edge cases
-- **Acceptance criteria** — concrete pass/fail conditions
+- **Description** — what to do, acceptance criteria, edge cases (for engineering: integration points)
 
 ### 7. Spec Assembly
 - Compile into structured spec document
@@ -83,7 +105,20 @@ Must be formatted as a parseable JSON block at the end of the deliverable:
 {
   "runtime_type": "static|node|python|none",
   "test_approach": "Description of how to test this project",
+  "skipped_stages": {
+    "design": null,
+    "test": null,
+    "launch": null
+  },
   "tasks": [
+    {
+      "title": "Design visual system and layouts",
+      "type": "feature",
+      "department_id": "design",
+      "stage": "design",
+      "priority": "high",
+      "description": "Create the visual design system: colour palette, typography, glow effects, component styles, screen layouts for all game states."
+    },
     {
       "title": "Project scaffolding",
       "type": "scaffolding",
@@ -107,13 +142,31 @@ Must be formatted as a parseable JSON block at the end of the deliverable:
       "stage": "build",
       "priority": "high",
       "description": "Verify all features work together, no regressions, architecture doc updated."
+    },
+    {
+      "title": "Full QA pass",
+      "type": "feature",
+      "department_id": "qa",
+      "stage": "test",
+      "priority": "high",
+      "description": "Test all features against acceptance criteria, cross-device testing, edge cases."
+    },
+    {
+      "title": "Publish / deploy",
+      "type": "feature",
+      "department_id": "ops",
+      "stage": "launch",
+      "priority": "high",
+      "description": "Deploy the project to production."
     }
   ]
 }
 TASK_PLAN-->
 ```
 
-The task plan can also include non-engineering tasks (design, QA, ops) at their respective stages. Array order IS the execution order — `sort_order` is assigned from array index.
+**`skipped_stages`**: If a stage has no tasks, you MUST include an entry explaining why. Set the value to the reason string, or `null` if the stage has tasks. Example: `"design": "CLI tool with no visual UI"`.
+
+Array order IS the execution order within each stage — `sort_order` is assigned from array index.
 
 ## Quality Criteria
 Before submitting, verify:
@@ -124,7 +177,8 @@ Before submitting, verify:
 - [ ] Edge cases identified for all user-facing features
 - [ ] Technical dependencies explicitly listed
 - [ ] Open questions flagged (not silently assumed)
-- [ ] Task plan has scaffolding first and integration last
+- [ ] Task plan covers design, build, test, and launch stages (or explicitly skips with reason)
+- [ ] Build tasks: scaffolding first, integration last
 - [ ] All engineering tasks are vertical slices with acceptance criteria
 - [ ] Runtime type is declared
 - [ ] Task order respects dependencies
@@ -132,7 +186,7 @@ Before submitting, verify:
 ## Handoff
 → Spec submitted to Dex → queued for CEO approval (Gate 2)
 → On approval: system parses task plan, creates tasks with ordering
-→ Routed to Design department
+→ Routed to Design department (or Build if design is skipped)
 
 ## Constraints
 - Do NOT make design decisions (no "the button should be blue")
@@ -140,6 +194,7 @@ Before submitting, verify:
 - Do NOT start work without an approved brief
 - Do NOT contact external parties
 - Do NOT modify the brief (reference it, build on it)
+- Do NOT skip stages without explicit justification in skipped_stages
 - Stay within token budget for the task
 
 _Updated: 2026-03-24_
