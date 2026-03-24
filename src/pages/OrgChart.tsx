@@ -93,18 +93,25 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 // ─── Model Selector ─────────────────────────────────────────────────────
 
-function ModelSelector({ value, onChange, models, label, placeholder }: {
+function ModelSelector({ value, onChange, models, loading, label, placeholder }: {
   value: string | null; onChange: (v: string | null) => void
   models: { id: string; name: string }[]
-  label: string; placeholder: string
+  loading?: boolean; label: string; placeholder: string
 }) {
+  const safeModels = models || []
+  // If we have a value but it's not in the list, add it as an option
+  const hasCurrentValue = value && safeModels.some(m => m.id === value)
   return (
     <div>
       <label className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider block mb-1">{label}</label>
       <select value={value ?? ''} onChange={e => onChange(e.target.value || null)}
-        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors">
-        <option value="">{placeholder}</option>
-        {(models || []).map(m => (
+        disabled={loading}
+        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors disabled:opacity-50">
+        <option value="">{loading ? 'Loading models...' : placeholder}</option>
+        {!hasCurrentValue && value && (
+          <option value={value}>{value}</option>
+        )}
+        {safeModels.map(m => (
           <option key={m.id} value={m.id}>{m.name} ({m.id})</option>
         ))}
       </select>
@@ -301,14 +308,26 @@ function DepartmentCard({ dept, onConfigOpen }: {
 
 // ─── Config Modal ────────────────────────────────────────────────────────
 
-function ConfigModal({ dept, models, onClose }: {
+function ConfigModal({ dept, onClose }: {
   dept: Department
-  models: { id: string; name: string }[]
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const config = DEPT_CONFIG[dept.id] ?? DEPT_CONFIG.product
   const Icon = config.icon
+
+  // Fetch models directly in the modal — no prop dependency
+  const modelsQuery = useQuery({
+    queryKey: ['available-models'],
+    queryFn: async () => {
+      const res = await fetch('/api/models')
+      if (!res.ok) return []
+      const data = await res.json()
+      return data.models ?? []
+    },
+    staleTime: 300000,
+  })
+  const models: { id: string; name: string }[] = modelsQuery.data ?? []
 
   const [form, setForm] = useState<DepartmentUpdates>({
     model_primary: dept.model_primary || null,
@@ -396,16 +415,7 @@ export default function OrgChart() {
     queryFn: listDepartments,
     refetchInterval: 60000,
   })
-  const modelsQuery = useQuery({
-    queryKey: ['available-models'],
-    queryFn: async () => {
-      const res = await fetch('/api/models')
-      if (!res.ok) return { models: [] }
-      return res.json()
-    },
-    staleTime: 300000,
-  })
-  const models = modelsQuery.data?.models ?? []
+
 
   const departmentsList = depts ?? []
   const activeCount = departmentsList.filter(d => d.is_active).length
@@ -506,7 +516,6 @@ export default function OrgChart() {
       {configDept && (
         <ConfigModal
           dept={configDept}
-          models={models}
           onClose={() => setConfigDept(null)}
         />
       )}
