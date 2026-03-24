@@ -103,6 +103,13 @@ export function createProjectFromBrief(briefId) {
   // Link idea to project
   db.prepare('UPDATE ideas SET project_id = ?, status = \'approved\' WHERE id = ?').run(id, brief.idea_id)
 
+  // Auto-create the spec task (every project needs one)
+  const specTaskId = randomUUID()
+  db.prepare(`
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, created_at, updated_at)
+    VALUES (?, ?, 'product', 'Write product spec', 'Analyse the approved brief and produce a detailed product spec with structured task plan.', 'spec', 'queued', 'critical', 'feature', 0, datetime('now'), datetime('now'))
+  `).run(specTaskId, id)
+
   return getProject(id)
 }
 
