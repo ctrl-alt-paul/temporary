@@ -153,8 +153,12 @@ function DepartmentDetail({ deptId, onClose }: { deptId: string; onClose: () => 
 
   const mutation = useMutation({
     mutationFn: (updates: DepartmentUpdates) => updateDepartment(deptId, updates),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['department', deptId] })
+    onSuccess: (updatedDept) => {
+      // Immediately update the cache with the returned data
+      queryClient.setQueryData(['department', deptId], (old: any) => {
+        if (!old) return old
+        return { ...old, department: { ...old.department, ...updatedDept } }
+      })
       queryClient.invalidateQueries({ queryKey: ['departments'] })
       setEditing(false)
       setForm({})
