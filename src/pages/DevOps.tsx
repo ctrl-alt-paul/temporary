@@ -241,7 +241,7 @@ function StaticPreviewSection({ projectId }: { projectId: string }) {
       {htmlFiles.map(f => (
         <a
           key={f.path}
-          href={`http://localhost:9091/preview/${projectId}/${f.path}`}
+          href={`/preview/${projectId}/${f.path}`}
           target="_blank"
           rel="noopener noreferrer"
           className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 ring-1 ring-accent-cyan/20 transition-all"
