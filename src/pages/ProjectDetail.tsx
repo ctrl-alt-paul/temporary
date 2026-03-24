@@ -18,8 +18,9 @@ import { transitionTask, deleteTask, createTask, validateGate, directAdvance, se
 import {
   getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
   getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
+  processEngineeringCompletion, approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes,
 } from '@/services/OrchestratorService'
-import type { Deliverable, CostSummary } from '@/services/OrchestratorService'
+import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } from '@/services/OrchestratorService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { patchSession } from '@/services/SessionService'
 import { gateway } from '@/services'
@@ -169,6 +170,8 @@ const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error
 const TASK_STATUS_CONFIG: Record<string, { label: string; colour: string; dot: string }> = {
   queued:       { label: 'Queued',       colour: 'text-text-tertiary',  dot: 'bg-text-tertiary' },
   in_progress:  { label: 'In Progress', colour: 'text-accent-cyan',    dot: 'bg-accent-cyan' },
+  validating:     { label: 'Validating',   colour: 'text-accent-purple',  dot: 'bg-accent-purple' },
+  pending_review: { label: 'Pending Review', colour: 'text-accent-yellow',  dot: 'bg-accent-yellow' },
   review:       { label: 'In Review',   colour: 'text-accent-yellow',  dot: 'bg-accent-yellow' },
   done:         { label: 'Done',        colour: 'text-accent-green',   dot: 'bg-accent-green' },
   blocked:      { label: 'Blocked',     colour: 'text-accent-red',     dot: 'bg-accent-red' },
@@ -360,10 +363,70 @@ function BriefContent({ brief }: { brief: any }) {
 
 // ─── Deliverable Panel ──────────────────────────────────────────────
 
-function DeliverablePanel({ taskId, taskStatus, onReview, onReject, reviewing }: {
-  taskId: string; taskStatus: string;
+// ─── Validation Results Display ──────────────────────────────────────
+
+function ValidationResults({ checks }: { checks: ValidationCheck[] }) {
+  if (!checks || checks.length === 0) return null
+  return (
+    <div className="rounded-lg border border-border bg-bg-primary/40 p-3 space-y-1.5">
+      <p className="text-[10px] font-semibold text-text-tertiary uppercase tracking-wider mb-1">Validation Checks</p>
+      {checks.map((check, i) => (
+        <div key={i} className="flex items-start gap-2">
+          <span className={`text-xs mt-0.5 ${check.passed ? 'text-accent-green' : 'text-accent-red'}`}>
+            {check.passed ? '✓' : '✗'}
+          </span>
+          <div className="flex-1 min-w-0">
+            <span className="text-xs text-text-primary">{check.name.replace(/_/g, ' ')}</span>
+            <span className="text-[10px] text-text-tertiary ml-2">{check.detail}</span>
+            {!check.passed && check.output && (
+              <pre className="text-[10px] font-mono text-text-tertiary bg-bg-tertiary rounded p-2 mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-words">
+                {check.output.slice(0, 500)}
+              </pre>
+            )}
+          </div>
+          {check.required === false && (
+            <span className="text-[9px] text-text-tertiary/60 shrink-0">optional</span>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ─── File Manifest Display ──────────────────────────────────────────
+
+function FileManifest({ files }: { files: FileManifestEntry[] }) {
+  if (!files || files.length === 0) return null
+  const actionIcon = { created: '+', modified: '~', deleted: '-' }
+  const actionColour = { created: 'text-accent-green', modified: 'text-accent-yellow', deleted: 'text-accent-red' }
+  return (
+    <div className="rounded-lg border border-border bg-bg-primary/40 p-3">
+      <p className="text-[10px] font-semibold text-text-tertiary uppercase tracking-wider mb-1">
+        Files Changed ({files.length})
+      </p>
+      <div className="space-y-0.5 max-h-40 overflow-y-auto">
+        {files.map((f, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <span className={`text-xs font-mono font-bold ${actionColour[f.action] || 'text-text-tertiary'}`}>
+              {actionIcon[f.action] || '?'}
+            </span>
+            <span className="text-[10px] font-mono text-text-secondary truncate">{f.path}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+// ─── Deliverable Panel ──────────────────────────────────────────────
+
+function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onReject, onEngineeringApprove, onEngineeringRejectRevert, onEngineeringRejectNotes, reviewing }: {
+  taskId: string; taskStatus: string; isEngineering?: boolean;
   onReview: (delId: string, decision: string, notes?: string) => void;
   onReject?: (delId: string) => void;
+  onEngineeringApprove?: (taskId: string) => void;
+  onEngineeringRejectRevert?: (taskId: string) => void;
+  onEngineeringRejectNotes?: (taskId: string) => void;
   reviewing: boolean;
 }) {
   const delQuery = useQuery({
@@ -375,13 +438,23 @@ function DeliverablePanel({ taskId, taskStatus, onReview, onReject, reviewing }:
   if (delQuery.isLoading) return <div className="animate-pulse h-16 bg-bg-tertiary rounded mt-2" />
   if (!deliverable) return null
 
+  const validationData = deliverable.validation_json ? JSON.parse(deliverable.validation_json) : null
+  const filesData: FileManifestEntry[] = deliverable.files_json ? JSON.parse(deliverable.files_json) : []
+
   const handleReject = () => {
     onReject?.(deliverable.id)
   }
 
   return (
     <div className="mt-2 rounded-lg border border-border bg-bg-tertiary/50 overflow-hidden">
-      <div className="px-4 py-3 max-h-[70vh] overflow-y-auto">
+      <div className="px-4 py-3 max-h-[70vh] overflow-y-auto space-y-3">
+        {/* Validation results */}
+        {validationData?.checks && <ValidationResults checks={validationData.checks} />}
+
+        {/* File manifest */}
+        {filesData.length > 0 && <FileManifest files={filesData} />}
+
+        {/* Deliverable content */}
         <div
           className="text-sm text-text-secondary leading-relaxed whitespace-normal break-words
             [&_h1]:text-base [&_h1]:font-bold [&_h1]:text-text-primary [&_h1]:mt-4 [&_h1]:mb-2
@@ -403,16 +476,41 @@ function DeliverablePanel({ taskId, taskStatus, onReview, onReject, reviewing }:
           dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(deliverable.content) }}
         />
       </div>
-      <div className="px-3 py-1.5 border-t border-border/50 flex items-center justify-between">
+      <div className="px-3 py-1.5 border-t border-border/50 flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 text-[10px] text-text-tertiary">
           {deliverable.model_used && <span className="font-mono">{deliverable.model_used}</span>}
           {deliverable.tokens_input > 0 && <span>{(deliverable.tokens_input + deliverable.tokens_output).toLocaleString()} tok</span>}
           {deliverable.cost_usd > 0 && <span>${deliverable.cost_usd.toFixed(4)}</span>}
           <Badge variant={deliverable.status === 'approved' ? 'green' : deliverable.status === 'pending_review' ? 'warning' : 'default'} className="text-[9px]">
-            {deliverable.status.replace('_', ' ')}
+            {deliverable.status.replace(/_/g, ' ')}
           </Badge>
+          {validationData && (
+            <Badge variant={validationData.passed ? 'green' : 'error'} className="text-[9px]">
+              {validationData.passed ? 'Validation passed' : 'Validation failed'}
+            </Badge>
+          )}
         </div>
-        {deliverable.status === 'pending_review' && (
+
+        {/* Engineering-specific approve/reject (pending_review with validation) */}
+        {isEngineering && deliverable.status === 'pending_review' && (
+          <div className="flex gap-1">
+            <button onClick={() => onEngineeringRejectRevert?.(taskId)} disabled={reviewing}
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
+              <RotateCcw className="w-3 h-3" /> Revert
+            </button>
+            <button onClick={() => onEngineeringRejectNotes?.(taskId)} disabled={reviewing}
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium text-accent-yellow hover:bg-accent-yellow/10 transition-colors disabled:opacity-50">
+              <ThumbsDown className="w-3 h-3" /> Notes
+            </button>
+            <button onClick={() => onEngineeringApprove?.(taskId)} disabled={reviewing}
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-accent-green/10 text-accent-green hover:bg-accent-green/20 transition-colors disabled:opacity-50">
+              <ThumbsUp className="w-3 h-3" /> Approve
+            </button>
+          </div>
+        )}
+
+        {/* Standard approve/reject (non-engineering) */}
+        {!isEngineering && deliverable.status === 'pending_review' && (
           <div className="flex gap-1">
             <button onClick={handleReject} disabled={reviewing}
               className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
@@ -424,11 +522,16 @@ function DeliverablePanel({ taskId, taskStatus, onReview, onReject, reviewing }:
             </button>
           </div>
         )}
-        {deliverable.ceo_notes && <span className="text-[10px] text-text-tertiary italic">{deliverable.ceo_notes}</span>}
       </div>
+      {deliverable.ceo_notes && (
+        <div className="px-3 py-1.5 border-t border-border/50">
+          <span className="text-[10px] text-text-tertiary italic">{deliverable.ceo_notes}</span>
+        </div>
+      )}
     </div>
   )
 }
+
 
 // ─── Stage Content (tasks + deliverables + gate) ────────────────────
 
@@ -528,6 +631,38 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
       queryClient.invalidateQueries({ queryKey: ['project-costs', projectId] })
       queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
+      setExpandedTask(null)
+    },
+  })
+
+  // Engineering-specific mutations
+  const [engRejectRevertDialog, setEngRejectRevertDialog] = useState<string | null>(null)
+  const [engRejectNotesDialog, setEngRejectNotesDialog] = useState<string | null>(null)
+
+  const engApproveMut = useMutation({
+    mutationFn: (taskId: string) => approveEngineeringTask(taskId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+      queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
+      setExpandedTask(null)
+    },
+  })
+
+  const engRejectRevertMut = useMutation({
+    mutationFn: ({ taskId, notes }: { taskId: string; notes?: string }) => rejectEngineeringTaskRevert(taskId, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+      setExpandedTask(null)
+    },
+  })
+
+  const engRejectNotesMut = useMutation({
+    mutationFn: ({ taskId, notes }: { taskId: string; notes?: string }) => rejectEngineeringTaskNotes(taskId, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
       setExpandedTask(null)
     },
   })
@@ -691,16 +826,12 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   // ── Current or past stage — show tasks with actions ──
   return (
     <div className="space-y-3">
-      {/* Generate tasks button (current stage only, when no tasks yet) */}
-      {isCurrent && stageTasks.length === 0 && briefExists && (
+      {/* No tasks message */}
+      {isCurrent && stageTasks.length === 0 && (
         <div className="py-6 text-center">
           <ListTodo className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
-          <p className="text-xs text-text-tertiary mb-3">No tasks yet for this stage</p>
-          <Button variant="primary" size="sm" onClick={handleGenerateTasks} disabled={generating}>
-            {generating ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : <Zap className="w-4 h-4 mr-1.5" />}
-            {generating ? 'Generating…' : 'Generate Tasks from Brief'}
-          </Button>
-          {genError && <p className="text-xs text-accent-red mt-2">{genError}</p>}
+          <p className="text-xs text-text-tertiary">No tasks yet for this stage</p>
+          <p className="text-[10px] text-text-tertiary/60 mt-1">Tasks are created from the Spec deliverable when approved</p>
         </div>
       )}
 
@@ -708,7 +839,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       {stageTasks.length > 0 && (
         <div className="flex items-center justify-between">
           <div className="flex flex-wrap gap-2">
-            {['in_progress', 'review', 'queued', 'done', 'blocked'].map(status => {
+            {['in_progress', 'validating', 'pending_review', 'review', 'queued', 'done', 'blocked'].map(status => {
               const count = stageTasks.filter(t => t.status === status).length
               if (count === 0) return null
               const cfg = TASK_STATUS_CONFIG[status]
@@ -726,7 +857,6 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           </button>
         </div>
       )}
-      {genError && <p className="text-xs text-accent-red">{genError}</p>}
 
 
       {addingTask && (
@@ -772,8 +902,9 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const cfg = TASK_STATUS_CONFIG[task.status] ?? TASK_STATUS_CONFIG.queued
         const transitions = (isCurrent || isPast) ? (TASK_TRANSITIONS[task.status] ?? []) : []
         const isExpanded = expandedTask === task.id
-        const hasDeliverable = task.status === 'review' || task.status === 'done'
-        const canRun = isCurrent && task.status === 'queued' && task.department_id
+        const hasDeliverable = task.status === 'review' || task.status === 'done' || task.status === 'pending_review'
+        const isNextInSequence = stageKey === 'build' ? task.sort_order === Math.min(...stageTasks.filter(t => t.status === 'queued').map(t => t.sort_order ?? 999)) : true
+        const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence
 
         return (
           <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
@@ -828,9 +959,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
             {isExpanded && (
               <div className="px-3 pb-3">
                 <DeliverablePanel taskId={task.id} taskStatus={task.status}
+                  isEngineering={task.department_id === 'engineering' && task.stage === 'build'}
                   onReview={(delId, decision, notes) => reviewMut.mutate({ id: delId, decision, notes })}
                   onReject={(delId) => setRejectDialog(delId)}
-                  reviewing={reviewMut.isPending} />
+                  onEngineeringApprove={(tid) => engApproveMut.mutate(tid)}
+                  onEngineeringRejectRevert={(tid) => setEngRejectRevertDialog(tid)}
+                  onEngineeringRejectNotes={(tid) => setEngRejectNotesDialog(tid)}
+                  reviewing={reviewMut.isPending || engApproveMut.isPending || engRejectRevertMut.isPending || engRejectNotesMut.isPending} />
               </div>
             )}
           </div>
@@ -908,6 +1043,26 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         minLength={5}
         onSubmit={(reason) => { sendBackMut.mutate(reason); setSendBackDialog(false) }}
         onCancel={() => setSendBackDialog(false)}
+      />
+      <InputDialog
+        open={!!engRejectRevertDialog}
+        title="Reject & Revert"
+        placeholder="Why is this being reverted? The code will be rolled back."
+        submitLabel="Revert"
+        submitVariant="danger"
+        minLength={3}
+        onSubmit={(notes) => { if (engRejectRevertDialog) { engRejectRevertMut.mutate({ taskId: engRejectRevertDialog, notes }); setEngRejectRevertDialog(null) } }}
+        onCancel={() => setEngRejectRevertDialog(null)}
+      />
+      <InputDialog
+        open={!!engRejectNotesDialog}
+        title="Reject with Notes"
+        placeholder="What needs to change? The code stays on disk for the agent to fix."
+        submitLabel="Send Back"
+        submitVariant="danger"
+        minLength={3}
+        onSubmit={(notes) => { if (engRejectNotesDialog) { engRejectNotesMut.mutate({ taskId: engRejectNotesDialog, notes }); setEngRejectNotesDialog(null) } }}
+        onCancel={() => setEngRejectNotesDialog(null)}
       />
       <NoticeDialog
         open={!!errorNotice}

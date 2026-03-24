@@ -3,6 +3,7 @@
  */
 
 import { getDb } from '../db/sqlite.js'
+import { createProjectFromBrief } from './projectService.js'
 import { createAssessment as createImpactAssessment } from './impactService.js'
 import { randomUUID } from 'node:crypto'
 
@@ -288,24 +289,12 @@ export function approveBrief(briefId) {
     UPDATE briefs SET status = 'approved', approved_at = datetime('now'), approved_by = 'CEO'
     WHERE id = ?
   `).run(briefId)
-  
-  const brief = db.prepare('SELECT * FROM briefs WHERE id = ?').get(briefId)
-  if (!brief) return null
 
-  const content = JSON.parse(brief.content_json)
+  // Create project with full DevOps fields (slug, description, tech_stack)
+  const project = createProjectFromBrief(briefId)
+  if (!project) return null
 
-  // Create project from approved brief
-  const projectId = randomUUID()
-  db.prepare(`
-    INSERT INTO projects (id, name, stage, status, created_at, updated_at)
-    VALUES (?, ?, 'spec', 'active', datetime('now'), datetime('now'))
-  `).run(projectId, content.name)
-
-  // Link brief and idea to project
-  db.prepare('UPDATE briefs SET project_id = ? WHERE id = ?').run(projectId, briefId)
-  db.prepare("UPDATE ideas SET project_id = ?, status = 'approved', updated_at = datetime('now') WHERE id = ?").run(projectId, brief.idea_id)
-
-  return { brief: getBrief(briefId), projectId }
+  return { brief: getBrief(briefId), projectId: project.id }
 }
 
 export function getLatestBrief(ideaId) {

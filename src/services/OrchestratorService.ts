@@ -55,6 +55,8 @@ export interface Deliverable {
   ceo_notes: string | null
   created_at: string
   reviewed_at: string | null
+  files_json?: string | null
+  validation_json?: string | null
   task_title?: string
   task_stage?: string
   department_name?: string | null
@@ -127,4 +129,71 @@ export async function getProjectCosts(projectId: string): Promise<CostSummary> {
 export async function getModelPricing(model: string): Promise<{ input: number; output: number } | null> {
   const data = await fetchJson(`/orchestrator/pricing/${encodeURIComponent(model)}`)
   return data.pricing
+}
+
+// ─── Engineering Build System API ───────────────────────────────────────
+
+export interface ValidationCheck {
+  name: string
+  passed: boolean
+  detail: string
+  required?: boolean
+  output?: string
+}
+
+export interface ValidationResult {
+  passed: boolean
+  checks: ValidationCheck[]
+  error: string | null
+}
+
+export interface EngineeringCompletionResult {
+  passed: boolean
+  blocked: boolean
+  validationResult: ValidationResult
+  commitResult: { ok: boolean; hash: string | null; message?: string; error?: string } | null
+  feedback: string | null
+}
+
+export interface FileManifestEntry {
+  path: string
+  action: 'created' | 'modified' | 'deleted'
+}
+
+export async function processEngineeringCompletion(taskId: string): Promise<EngineeringCompletionResult> {
+  return fetchJson(`/engineering/complete/${taskId}`, { method: 'POST' })
+}
+
+export async function approveEngineeringTask(taskId: string): Promise<{ ok: boolean; tagResult: { ok: boolean; tag: string | null } }> {
+  return fetchJson(`/engineering/approve/${taskId}`, { method: 'POST' })
+}
+
+export async function rejectEngineeringTaskRevert(taskId: string, notes?: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/engineering/reject-revert/${taskId}`, {
+    method: 'POST',
+    body: JSON.stringify({ notes }),
+  })
+}
+
+export async function rejectEngineeringTaskNotes(taskId: string, notes?: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/engineering/reject-notes/${taskId}`, {
+    method: 'POST',
+    body: JSON.stringify({ notes }),
+  })
+}
+
+export async function setupProjectScaffolding(projectId: string): Promise<{
+  dirResult: { path: string; dbPath: string }
+  gitResult: { ok: boolean; message?: string; error?: string }
+}> {
+  return fetchJson(`/engineering/scaffold/${projectId}`, { method: 'POST' })
+}
+
+export async function runValidation(taskId: string): Promise<ValidationResult> {
+  return fetchJson(`/validation/run/${taskId}`, { method: 'POST' })
+}
+
+export async function getFileManifest(projectId: string): Promise<FileManifestEntry[]> {
+  const data = await fetchJson(`/validation/files/${projectId}`)
+  return data.files
 }

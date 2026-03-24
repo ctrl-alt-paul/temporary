@@ -62,20 +62,32 @@ export function validateAdvancement(projectId) {
 
   switch (project.stage) {
     case 'spec':
-    case 'design':
-    case 'build':
-    case 'test':
+    case 'design': {
       // Need at least one done task in current stage
       const doneTasks = tasks.filter(t => t.status === 'done')
       requirementMet = doneTasks.length > 0
       requirementText = `At least 1 completed task in ${project.stage} stage`
       break
+    }
+    case 'build': {
+      // ALL build tasks must be done
+      const buildDone = tasks.filter(t => t.status === 'done').length
+      const buildTotal = tasks.length
+      requirementMet = buildTotal > 0 && buildDone === buildTotal
+      requirementText = buildTotal > 0 ? `All build tasks completed (${buildDone}/${buildTotal})` : 'No build tasks found'
+      break
+    }
+    case 'test': {
+      const qaDone = tasks.filter(t => t.status === 'done').length
+      requirementMet = qaDone > 0
+      requirementText = `At least 1 completed task in test stage`
+      break
+    }
     case 'launch':
       requirementMet = true
       requirementText = 'Ready to transition to maintenance'
       break
     default:
-      requirementMet = true
       requirementText = ''
   }
 

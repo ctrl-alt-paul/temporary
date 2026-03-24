@@ -4,6 +4,13 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
+import { exec as execChild } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+
+const execAsync = promisify(execChild)
 
 // Stage definitions matching project-lifecycle.md
 export const PROJECT_STAGES = [
@@ -87,7 +94,7 @@ export function createProjectFromBrief(briefId) {
 
   db.prepare(`
     INSERT INTO projects (id, name, slug, description, tech_stack, stage, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'brief', 'active', datetime('now'), datetime('now'))
+    VALUES (?, ?, ?, ?, ?, 'spec', 'active', datetime('now'), datetime('now'))
   `).run(id, content.name, slug, description, JSON.stringify(techStack))
 
   // Link brief to project
@@ -95,6 +102,13 @@ export function createProjectFromBrief(briefId) {
 
   // Link idea to project
   db.prepare('UPDATE ideas SET project_id = ?, status = \'approved\' WHERE id = ?').run(id, brief.idea_id)
+
+  // Auto-create the spec task (every project needs one)
+  const specTaskId = randomUUID()
+  db.prepare(`
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, created_at, updated_at)
+    VALUES (?, ?, 'product', 'Write product spec', 'Analyse the approved brief and produce a detailed product spec with structured task plan.', 'spec', 'queued', 'critical', 'feature', 0, datetime('now'), datetime('now'))
+  `).run(specTaskId, id)
 
   return getProject(id)
 }
@@ -303,5 +317,147 @@ export function getProjectWithDetails(projectId) {
     tasks,
     ideaId: idea?.id ?? null,
     stageIndex: PROJECT_STAGES.findIndex(s => s.key === project.stage),
+  }
+}
+
+// ─── Project Directory & Git ────────────────────────────────────────────
+
+/**
+ * Resolve a project path (expand ~) to an absolute path.
+ */
+export function resolveProjectPath(p) {
+  if (!p) return null
+  return p.replace(/^~/, homedir())
+}
+
+/**
+ * Create the project directory with mandatory structure.
+ * Called when the scaffolding task begins.
+ */
+export function createProjectDirectory(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) throw new Error('Project not found')
+
+  const slug = project.slug
+  if (!slug) throw new Error('Project has no slug')
+
+  const projectPath = join(homedir(), '.openclaw', 'workspace', 'projects', slug)
+
+  // Create mandatory directories
+  const dirs = [
+    projectPath,
+    join(projectPath, 'docs'),
+    join(projectPath, 'docs', 'architecture'),
+    join(projectPath, 'scripts'),
+    join(projectPath, 'tests'),
+  ]
+  for (const dir of dirs) {
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  }
+
+  // Create README.md
+  const readmePath = join(projectPath, 'README.md')
+  if (!existsSync(readmePath)) {
+    writeFileSync(readmePath, `# ${project.name}\n\n${project.description || ''}\n`)
+  }
+
+  // Create .gitignore
+  const gitignorePath = join(projectPath, '.gitignore')
+  if (!existsSync(gitignorePath)) {
+    writeFileSync(gitignorePath, `node_modules/\ndist/\n.env\n*.log\n.DS_Store\n`)
+  }
+
+  // Update project path in DB
+  const dbPath = `~/.openclaw/workspace/projects/${slug}`
+  db.prepare("UPDATE projects SET path = ?, updated_at = datetime('now') WHERE id = ?").run(dbPath, projectId)
+
+  return { path: projectPath, dbPath }
+}
+
+/**
+ * Initialise git in a project directory.
+ * Called after scaffolding task completes successfully.
+ */
+export async function gitInit(projectId) {
+  const project = getProject(projectId)
+  if (!project?.path) throw new Error('Project has no path')
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) throw new Error('Project directory does not exist')
+
+  // Only init if not already a git repo
+  const gitDir = join(cwd, '.git')
+  if (existsSync(gitDir)) return { ok: true, message: 'Already a git repo' }
+
+  try {
+    await execAsync('git init', { cwd, timeout: 5000 })
+    await execAsync('git add -A', { cwd, timeout: 5000 })
+    await execAsync('git commit -m "Initial scaffolding"', { cwd, timeout: 10000 })
+    return { ok: true, message: 'Git initialised with initial commit' }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Git commit all changes in a project directory.
+ * Called after a task passes validation.
+ */
+export async function gitCommitTask(projectId, taskId, taskTitle) {
+  const project = getProject(projectId)
+  if (!project?.path) throw new Error('Project has no path')
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) throw new Error('Project directory does not exist')
+
+  const message = `[task-${taskId}] ${taskTitle}\n\nDepartment: Engineering\nProject: ${project.name}`
+
+  try {
+    await execAsync('git add -A', { cwd, timeout: 5000 })
+    // Check if there's anything to commit
+    const { stdout: status } = await execAsync('git status --porcelain', { cwd, timeout: 5000 })
+    if (!status.trim()) return { ok: true, message: 'Nothing to commit', hash: null }
+
+    const { stdout } = await execAsync(`git commit -m ${JSON.stringify(message)}`, { cwd, timeout: 10000 })
+    // Extract commit hash
+    const hashMatch = stdout.match(/\[[\w-]+\s+([a-f0-9]+)\]/)
+    const hash = hashMatch ? hashMatch[1] : null
+    return { ok: true, message: 'Committed', hash }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Git tag a commit (on CEO approval).
+ */
+export async function gitTagTask(projectId, taskId) {
+  const project = getProject(projectId)
+  if (!project?.path) throw new Error('Project has no path')
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) throw new Error('Project directory does not exist')
+
+  const tag = `approved/task-${taskId}`
+  try {
+    await execAsync(`git tag ${tag}`, { cwd, timeout: 5000 })
+    return { ok: true, tag }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Git revert the last commit (on CEO reject with revert).
+ */
+export async function gitRevertLast(projectId) {
+  const project = getProject(projectId)
+  if (!project?.path) throw new Error('Project has no path')
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) throw new Error('Project directory does not exist')
+
+  try {
+    await execAsync('git revert HEAD --no-edit', { cwd, timeout: 10000 })
+    return { ok: true, message: 'Last commit reverted' }
+  } catch (err) {
+    return { ok: false, error: err.message }
   }
 }

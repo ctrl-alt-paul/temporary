@@ -22,6 +22,7 @@ import * as tasks from './services/taskService.js'
 import * as gates from './services/gateService.js'
 import * as impact from './services/impactService.js'
 import * as orchestrator from './services/orchestratorService.js'
+import * as validation from './services/validationService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -771,6 +772,81 @@ const server = http.createServer(async (req, res) => {
       if (pathParts[0] === 'orchestrator' && pathParts[1] === 'pricing' && pathParts.length === 3 && method === 'GET') {
         const pricing = orchestrator.getModelPricing(decodeURIComponent(pathParts[2]))
         return sendCors(res, 200, { pricing })
+      }
+
+      // ── Validation: run task validation checks ─────────────────────────────
+      if (pathParts[0] === 'validation' && pathParts[1] === 'run' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const taskId = pathParts[2]
+          const task = tasks.getTask(taskId)
+          if (!task) return sendCors(res, 404, { error: 'Task not found' })
+          const result = await validation.validateTaskCompletion(task.project_id, taskId)
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+      // ── Validation: get file manifest for a project ────────────────────────
+      if (pathParts[0] === 'validation' && pathParts[1] === 'files' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const proj = projects.getDevOpsProject(pathParts[2])
+          if (!proj) return sendCors(res, 404, { error: 'Project not found' })
+          const manifest = await validation.getFileManifest(proj.path)
+          return sendCors(res, 200, { files: manifest })
+        } catch (err) {
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+
+      // ── Engineering: process task completion (validation loop) ─────────────
+      if (pathParts[0] === 'engineering' && pathParts[1] === 'complete' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const taskId = pathParts[2]
+          const task = tasks.getTask(taskId)
+          if (!task) return sendCors(res, 404, { error: 'Task not found' })
+          const result = await orchestrator.processEngineeringCompletion(task.project_id, taskId)
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+      // ── Engineering: approve task (CEO) ────────────────────────────────────
+      if (pathParts[0] === 'engineering' && pathParts[1] === 'approve' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const result = await orchestrator.approveEngineeringTask(pathParts[2])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Engineering: reject task with revert (CEO) ─────────────────────────
+      if (pathParts[0] === 'engineering' && pathParts[1] === 'reject-revert' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const body = await readBody(req)
+          const result = await orchestrator.rejectEngineeringTaskWithRevert(pathParts[2], body.notes)
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Engineering: reject task with notes (CEO) ──────────────────────────
+      if (pathParts[0] === 'engineering' && pathParts[1] === 'reject-notes' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const body = await readBody(req)
+          const result = await orchestrator.rejectEngineeringTaskWithNotes(pathParts[2], body.notes)
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Engineering: setup scaffolding (create dir + git init) ─────────────
+      if (pathParts[0] === 'engineering' && pathParts[1] === 'scaffold' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const result = await orchestrator.setupProjectScaffolding(pathParts[2])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
       }
 
       // ── Impact: check brief staleness ──────────────────────────────────
