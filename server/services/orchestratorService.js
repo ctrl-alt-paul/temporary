@@ -7,7 +7,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
-import { readFileSync, existsSync } from 'fs'
+import { readFileSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
@@ -138,6 +138,23 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
       } catch { /* ignore read errors */ }
     } else if (taskType !== 'scaffolding') {
       sections.push(`> ⚠️ No architecture doc found at \`docs/architecture/CURRENT.md\`. Create one if it doesn't exist.\n`)
+    }
+  }
+
+  // Design docs reference (if they exist)
+  if (resolvedPath) {
+    const designDir = join(resolvedPath, 'docs', 'design')
+    if (existsSync(designDir)) {
+      try {
+        const designFiles = readdirSync(designDir).filter(f => f.endsWith('.md'))
+        if (designFiles.length > 0) {
+          sections.push(`## Design Documents\n`)
+          sections.push(`Design deliverables are in \`docs/design/\`. Read the relevant files before implementing visual elements.\n`)
+          sections.push(`Available design docs:`)
+          designFiles.forEach(f => sections.push(`- \`docs/design/${f}\``))
+          sections.push('')
+        }
+      } catch { /* ignore */ }
     }
   }
 
@@ -559,10 +576,8 @@ export function reviewDeliverable(id, decision, notes = '') {
       if (fullDelForDoc?.content && task) {
         if (task.stage === 'spec') {
           saveDeliverableAsDoc(del.project_id, 'spec.md', fullDelForDoc.content)
-        } else if (task.stage === 'design') {
-          const taskRecord = db.prepare('SELECT title FROM tasks WHERE id = ?').get(del.task_id)
-          saveDesignDoc(del.project_id, taskRecord?.title || 'design', fullDelForDoc.content)
         }
+        // Design files are written directly by the agent — no need to save from response
       }
     } else if (decision === 'rejected' || decision === 'revision_requested') {
       db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(del.task_id)
