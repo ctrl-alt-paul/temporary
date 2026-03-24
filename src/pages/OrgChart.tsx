@@ -14,8 +14,6 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { listDepartments, getDepartment, updateDepartment } from '@/services/DepartmentService'
-import { listModels } from '@/services/ModelService'
-import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Department, DepartmentUpdates } from '@/services/DepartmentService'
 
 // ─── Department Config ──────────────────────────────────────────────────
@@ -95,34 +93,18 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 // ─── Model Selector ─────────────────────────────────────────────────────
 
-function ModelSelector({ value, onChange, models, modelsLoading, label, placeholder }: {
+function ModelSelector({ value, onChange, label, placeholder }: {
   value: string | null; onChange: (v: string | null) => void
-  models: { id: string; name?: string }[]; modelsLoading: boolean
   label: string; placeholder: string
 }) {
-  const [inputValue, setInputValue] = useState(value || '')
-  useEffect(() => { setInputValue(value || '') }, [value])
-
-  if (models.length > 0) {
-    return (
-      <div>
-        <label className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider block mb-1">{label}</label>
-        <select value={value ?? ''} onChange={e => onChange(e.target.value || null)}
-          className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors">
-          <option value="">{placeholder}</option>
-          {models.map(m => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-        </select>
-      </div>
-    )
-  }
-
   return (
     <div>
       <label className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider block mb-1">{label}</label>
-      <input type="text" value={inputValue}
-        onChange={e => { setInputValue(e.target.value); onChange(e.target.value || null) }}
-        placeholder={modelsLoading ? 'Loading...' : 'e.g. anthropic/claude-sonnet-4-6'}
+      <input type="text" value={value ?? ''}
+        onChange={e => onChange(e.target.value.trim() || null)}
+        placeholder={placeholder}
         className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono placeholder:text-text-tertiary/40 focus:outline-none focus:border-accent-cyan/50 transition-colors" />
+      <p className="text-[9px] text-text-tertiary/50 mt-0.5">e.g. anthropic/claude-sonnet-4-6</p>
     </div>
   )
 }
@@ -316,9 +298,9 @@ function DepartmentCard({ dept, onConfigOpen }: {
 
 // ─── Config Modal ────────────────────────────────────────────────────────
 
-function ConfigModal({ dept, models, modelsLoading, onClose }: {
-  dept: Department; models: { id: string; name?: string }[]
-  modelsLoading: boolean; onClose: () => void
+function ConfigModal({ dept, onClose }: {
+  dept: Department
+  onClose: () => void
 }) {
   const queryClient = useQueryClient()
   const config = DEPT_CONFIG[dept.id] ?? DEPT_CONFIG.product
@@ -365,9 +347,9 @@ function ConfigModal({ dept, models, modelsLoading, onClose }: {
           <div className="px-5 py-4 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <ModelSelector value={form.model_primary as string | null} onChange={v => setForm({ ...form, model_primary: v })}
-                models={models} modelsLoading={modelsLoading} label="Primary Model" placeholder="Inherit default" />
+                label="Primary Model" placeholder="Inherit default" />
               <ModelSelector value={form.model_secondary as string | null} onChange={v => setForm({ ...form, model_secondary: v })}
-                models={models} modelsLoading={modelsLoading} label="Secondary Model" placeholder="None" />
+                label="Secondary Model" placeholder="None" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
@@ -403,7 +385,6 @@ function ConfigModal({ dept, models, modelsLoading, onClose }: {
 // ─── Main Page ──────────────────────────────────────────────────────────
 
 export default function OrgChart() {
-  const { isConnected } = useGatewayStatus()
   const [configDept, setConfigDept] = useState<Department | null>(null)
 
   const { data: depts, isLoading } = useQuery({
@@ -411,15 +392,6 @@ export default function OrgChart() {
     queryFn: listDepartments,
     refetchInterval: 60000,
   })
-
-  const modelsQuery = useQuery({
-    queryKey: ['models'],
-    queryFn: listModels,
-    enabled: isConnected,
-    staleTime: 60000,
-  })
-  const models = modelsQuery.data?.models ?? []
-
   const departmentsList = depts ?? []
   const activeCount = departmentsList.filter(d => d.is_active).length
 
@@ -519,8 +491,8 @@ export default function OrgChart() {
       {configDept && (
         <ConfigModal
           dept={configDept}
-          models={models}
-          modelsLoading={modelsQuery.isLoading}
+          
+          
           onClose={() => setConfigDept(null)}
         />
       )}
