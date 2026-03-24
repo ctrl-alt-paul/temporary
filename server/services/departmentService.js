@@ -27,11 +27,13 @@ export function updateDepartment(id, updates) {
   for (const [key, value] of Object.entries(updates)) {
     if (allowed.includes(key)) {
       let val = value
-      // Validate model format: must be provider/model or null
-      if ((key === 'model_primary' || key === 'model_secondary') && val) {
-        val = String(val).trim()
-        if (!val.includes('/')) {
-          continue // skip — invalid format, must be provider/model-id
+      // Validate model format: empty/null clears, otherwise must be provider/model
+      if (key === 'model_primary' || key === 'model_secondary') {
+        if (!val || String(val).trim() === '') {
+          val = null
+        } else {
+          val = String(val).trim()
+          if (!val.includes('/')) continue
         }
       }
       sets.push(`${key} = ?`)

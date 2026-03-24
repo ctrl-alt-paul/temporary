@@ -325,8 +325,8 @@ function ConfigModal({ dept, models, modelsLoading, onClose }: {
   const Icon = config.icon
 
   const [form, setForm] = useState<DepartmentUpdates>({
-    model_primary: dept.model_primary ?? '',
-    model_secondary: dept.model_secondary ?? '',
+    model_primary: dept.model_primary || null,
+    model_secondary: dept.model_secondary || null,
     token_budget: dept.token_budget,
     is_active: dept.is_active,
   })
