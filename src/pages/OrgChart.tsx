@@ -98,21 +98,24 @@ function ModelSelector({ value, onChange, models, loading, label, placeholder }:
   models: { id: string; name: string }[]
   loading?: boolean; label: string; placeholder: string
 }) {
+  // Build deduplicated option list
   const safeModels = models || []
-  // If we have a value but it's not in the list, add it as an option
-  const hasCurrentValue = value && safeModels.some(m => m.id === value)
+  const optionList = [...safeModels]
+  // If current value isn't in the fetched list, add it so the select isn't blank
+  if (value && !safeModels.some(m => m.id === value)) {
+    optionList.unshift({ id: value, name: value })
+  }
+
+
   return (
     <div>
       <label className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider block mb-1">{label}</label>
       <select value={value ?? ''} onChange={e => onChange(e.target.value || null)}
         disabled={loading}
-        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors disabled:opacity-50">
+        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-2 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors disabled:opacity-50">
         <option value="">{loading ? 'Loading models...' : placeholder}</option>
-        {!hasCurrentValue && value && (
-          <option value={value}>{value}</option>
-        )}
-        {safeModels.map(m => (
-          <option key={m.id} value={m.id}>{m.name} ({m.id})</option>
+        {optionList.map(m => (
+          <option key={m.id} value={m.id}>{m.name}</option>
         ))}
       </select>
     </div>
@@ -321,9 +324,16 @@ function ConfigModal({ dept, onClose }: {
   const [modelsLoading, setModelsLoading] = useState(true)
   useEffect(() => {
     fetch('/api/models')
-      .then(r => r.json())
-      .then(data => { setModels(data.models || []); setModelsLoading(false) })
-      .catch(() => setModelsLoading(false))
+      .then(r => {
+        return r.json()
+      })
+      .then(data => {
+        setModels(data.models || [])
+        setModelsLoading(false)
+      })
+      .catch(err => {
+        setModelsLoading(false)
+      })
   }, [])
 
   const [form, setForm] = useState<DepartmentUpdates>({
@@ -367,9 +377,9 @@ function ConfigModal({ dept, onClose }: {
           <div className="px-5 py-4 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <ModelSelector value={form.model_primary as string | null} onChange={v => setForm({ ...form, model_primary: v })}
-                label="Primary Model" placeholder="Inherit default" />
+                models={models} loading={modelsLoading} label="Primary Model" placeholder="Inherit default" />
               <ModelSelector value={form.model_secondary as string | null} onChange={v => setForm({ ...form, model_secondary: v })}
-                label="Secondary Model" placeholder="None" />
+                models={models} loading={modelsLoading} label="Secondary Model" placeholder="None" />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
               <div>
