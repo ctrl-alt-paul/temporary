@@ -104,7 +104,7 @@ function ModelSelector({ value, onChange, models, label, placeholder }: {
       <select value={value ?? ''} onChange={e => onChange(e.target.value || null)}
         className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors">
         <option value="">{placeholder}</option>
-        {models.map(m => (
+        {(models || []).map(m => (
           <option key={m.id} value={m.id}>{m.name} ({m.id})</option>
         ))}
       </select>
