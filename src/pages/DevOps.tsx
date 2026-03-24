@@ -210,6 +210,50 @@ function LogsPanel({ projectId }: { projectId: string }) {
 
 // ---- Project card ----
 
+
+function StaticPreviewSection({ projectId }: { projectId: string }) {
+  const { data: tree } = useQuery({
+    queryKey: ['file-tree-preview', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/pipeline/projects/${projectId}/files`)
+      if (!res.ok) return null
+      const data = await res.json()
+      return data.tree
+    },
+    staleTime: 30_000,
+  })
+
+  // Find HTML files in the project root
+  const htmlFiles: { name: string; path: string }[] = []
+  if (tree?.children) {
+    for (const child of tree.children) {
+      if (child.type === 'file' && (child.name.endsWith('.html') || child.name.endsWith('.htm'))) {
+        htmlFiles.push({ name: child.name, path: child.path })
+      }
+    }
+  }
+
+  if (htmlFiles.length === 0) return null
+
+  return (
+    <div className="flex items-center gap-2 pt-1 border-t border-border">
+      <span className="text-xs text-text-tertiary">Preview:</span>
+      {htmlFiles.map(f => (
+        <a
+          key={f.path}
+          href={`http://localhost:9091/preview/${projectId}/${f.path}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-medium bg-accent-cyan/10 text-accent-cyan hover:bg-accent-cyan/20 ring-1 ring-accent-cyan/20 transition-all"
+        >
+          <ExternalLink className="w-3 h-3" />
+          {f.name}
+        </a>
+      ))}
+    </div>
+  )
+}
+
 function ProjectCard({ project }: { project: Project }) {
   const [logsOpen, setLogsOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -471,6 +515,11 @@ function ProjectCard({ project }: { project: Project }) {
               </>
             )}
           </div>
+        )}
+
+        {/* Static project preview */}
+        {!hasService && project.runtime_type === 'static' && project.path && (
+          <StaticPreviewSection projectId={project.id} />
         )}
 
         {/* Expand row: logs toggle (only if has service and not "not-installed") */}
