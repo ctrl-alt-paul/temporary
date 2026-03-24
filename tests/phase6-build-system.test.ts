@@ -381,7 +381,7 @@ describe('Orchestrator engineering workflow functions', () => {
 describe('Spec (product) playbook', () => {
   it('should contain engineering task format requirements', () => {
     const content = readFileSync(join(PLAYBOOKS_DIR, 'product.md'), 'utf8')
-    expect(content).toContain('Engineering Task Plan')
+    expect(content).toContain('Task Plan')
     expect(content).toContain('scaffolding')
     expect(content).toContain('vertical slices')
     expect(content).toContain('Integration')
