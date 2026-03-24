@@ -359,7 +359,15 @@ function appendBriefSections(sections, briefContent) {
 function safeParseTechStack(val) {
   if (!val) return []
   if (Array.isArray(val)) return val
-  try { return JSON.parse(val) } catch { return [] }
+  try {
+    const parsed = JSON.parse(val)
+    if (Array.isArray(parsed)) return parsed
+    if (typeof parsed === 'string') return [parsed]
+    return []
+  } catch {
+    // Plain string, not JSON — wrap it
+    return [val]
+  }
 }
 
 // ─── Task Generation ────────────────────────────────────────────────────
