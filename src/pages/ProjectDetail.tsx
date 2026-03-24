@@ -1154,6 +1154,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         variant="error"
         onClose={() => setErrorNotice(null)}
       />
+      {sessionViewer && (
+        <SessionViewerDialog
+          sessionKey={sessionViewer.sessionKey}
+          taskTitle={sessionViewer.taskTitle}
+          onClose={() => setSessionViewer(null)}
+        />
+      )}
     </div>
   )
 }
@@ -1443,14 +1450,6 @@ export default function ProjectDetail() {
         <FileExplorerDialog projectId={project.id} onClose={() => setShowFileExplorer(false)} />
       )}
 
-      {/* Session Viewer Dialog */}
-      {sessionViewer && (
-        <SessionViewerDialog
-          sessionKey={sessionViewer.sessionKey}
-          taskTitle={sessionViewer.taskTitle}
-          onClose={() => setSessionViewer(null)}
-        />
-      )}
     </PageContainer>
   )
 }
