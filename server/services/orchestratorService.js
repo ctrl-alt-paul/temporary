@@ -739,40 +739,11 @@ export function createTasksFromGeneration(projectId, llmResponse) {
 export function parseTaskPlan(deliverableContent) {
   if (!deliverableContent) return null
 
-  // Try exact match first (proper closing marker)
-  let match = deliverableContent.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
-
-  // Fallback: opening marker but truncated (no closing marker)
-  if (!match) {
-    match = deliverableContent.match(/<!--TASK_PLAN\s*([\s\S]*)$/)
-    if (match) {
-      console.warn('[Orchestrator] TASK_PLAN block missing closing marker — attempting to parse truncated content')
-    }
-  }
-
+  const match = deliverableContent.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
   if (!match) return null
 
-  let jsonStr = match[1].trim()
-
-  // If JSON is truncated, try to repair it by closing open arrays/objects
-  if (jsonStr && !jsonStr.endsWith('}')) {
-    // Find the last complete task object (ends with })
-    const lastCompleteObj = jsonStr.lastIndexOf('}')
-    if (lastCompleteObj > 0) {
-      jsonStr = jsonStr.slice(0, lastCompleteObj + 1)
-      // Close the tasks array and root object
-      if (!jsonStr.endsWith(']}')) {
-        // Check if we need to close the array
-        const tasksStart = jsonStr.indexOf('"tasks"')
-        if (tasksStart > -1) {
-          jsonStr += '\n  ]\n}'
-        }
-      }
-    }
-  }
-
   try {
-    const parsed = JSON.parse(jsonStr)
+    const parsed = JSON.parse(match[1].trim())
     if (!parsed.tasks || !Array.isArray(parsed.tasks)) return null
     return {
       runtime_type: parsed.runtime_type || 'none',
