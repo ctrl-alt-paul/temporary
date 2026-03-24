@@ -86,6 +86,18 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   const projectPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : null
   const techStack = safeParseTechStack(task.project_tech_stack)
 
+  // For scaffolding tasks, ensure project directory exists
+  let resolvedPath = projectPath
+  if (taskType === 'scaffolding' && !resolvedPath) {
+    try {
+      const dirResult = createProjectDirectory(task.project_id)
+      resolvedPath = dirResult.path
+    } catch (e) { /* dir may already exist */ }
+  }
+  if (!resolvedPath && task.project_slug) {
+    resolvedPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
+  }
+
   // Header
   sections.push(`## Engineering Task Execution\n`)
   sections.push(`You are the **Engineering** department of Project Studio.`)
@@ -93,7 +105,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   sections.push(`Task type: **${taskType}**\n`)
 
   // Project directory
-  if (projectPath) {
+  if (resolvedPath) {
     sections.push(`**PROJECT DIRECTORY:** \`${projectPath}\``)
   } else if (task.project_slug) {
     const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
@@ -115,8 +127,8 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   }
 
   // Architecture doc (if exists)
-  if (projectPath) {
-    const archDocPath = join(projectPath, 'docs', 'architecture', 'CURRENT.md')
+  if (resolvedPath) {
+    const archDocPath = join(resolvedPath, 'docs', 'architecture', 'CURRENT.md')
     if (existsSync(archDocPath)) {
       try {
         const archDoc = readFileSync(archDocPath, 'utf8')
@@ -217,7 +229,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     model: dept?.model_primary || null,
     isEngineering: true,
     taskType,
-    projectPath: task.project_path,
+    projectPath: resolvedPath || task.project_path,
   }
 }
 

@@ -703,6 +703,10 @@ const server = http.createServer(async (req, res) => {
       if (pathParts[0] === 'orchestrator' && pathParts[1] === 'task-prompt' && pathParts.length === 3 && method === 'GET') {
         try {
           const result = orchestrator.buildTaskPrompt(pathParts[2])
+          // For scaffolding tasks, ensure git is initialised
+          if (result.isEngineering && result.taskType === 'scaffolding' && result.projectPath) {
+            await projects.gitInit(result.task.project_id).catch(() => {})
+          }
           return sendCors(res, 200, result)
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
