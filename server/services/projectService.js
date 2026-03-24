@@ -94,7 +94,7 @@ export function createProjectFromBrief(briefId) {
 
   db.prepare(`
     INSERT INTO projects (id, name, slug, description, tech_stack, stage, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'brief', 'active', datetime('now'), datetime('now'))
+    VALUES (?, ?, ?, ?, ?, 'spec', 'active', datetime('now'), datetime('now'))
   `).run(id, content.name, slug, description, JSON.stringify(techStack))
 
   // Link brief to project

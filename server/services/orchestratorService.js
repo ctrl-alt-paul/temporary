@@ -728,6 +728,19 @@ export function parseTaskPlan(deliverableContent) {
 export function createTasksFromPlan(projectId, taskPlan) {
   const db = getDb()
 
+
+  // Guard: delete any existing queued tasks that came from a prior task plan
+  // (only delete queued tasks — in_progress/done tasks are preserved)
+  const existingQueued = db.prepare(
+    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status = 'queued'"
+  ).get(projectId)
+  if (existingQueued.count > 0) {
+    db.prepare("DELETE FROM tasks WHERE project_id = ? AND status = 'queued'").run(projectId)
+    logAudit(db, 'TASKS_CLEARED_FOR_REPLAN', 'project', projectId, projectId,
+      `Cleared ${existingQueued.count} queued tasks before creating new task plan`,
+      { cleared: existingQueued.count }
+    )
+  }
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
