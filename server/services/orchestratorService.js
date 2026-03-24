@@ -13,7 +13,7 @@ import { fileURLToPath } from 'url'
 import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
-import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath } from './projectService.js'
+import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc } from './projectService.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -538,6 +538,17 @@ export function reviewDeliverable(id, decision, notes = '') {
               { created: result.created.length, warnings: result.warnings }
             )
           }
+        }
+      }
+
+      // Save deliverable as doc file in project directory
+      const fullDelForDoc = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
+      if (fullDelForDoc?.content && task) {
+        if (task.stage === 'spec') {
+          saveDeliverableAsDoc(del.project_id, 'spec.md', fullDelForDoc.content)
+        } else if (task.stage === 'design') {
+          const taskRecord = db.prepare('SELECT title FROM tasks WHERE id = ?').get(del.task_id)
+          saveDesignDoc(del.project_id, taskRecord?.title || 'design', fullDelForDoc.content)
         }
       }
     } else if (decision === 'rejected' || decision === 'revision_requested') {

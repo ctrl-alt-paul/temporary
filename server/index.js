@@ -646,6 +646,10 @@ const server = http.createServer(async (req, res) => {
       if (pathParts[0] === 'briefs' && pathParts[2] === 'approve' && pathParts.length === 3 && method === 'POST') {
         const result = ideas.approveBrief(pathParts[1])
         if (!result) return sendCors(res, 404, { error: 'Brief not found' })
+        // Git init the new project directory (async, non-blocking)
+        if (result.projectId) {
+          projects.gitInit(result.projectId).catch(err => console.error('[Brief Approve] Git init failed:', err.message))
+        }
         return sendCors(res, 200, { brief: result.brief, projectId: result.projectId })
       }
       // ── Project Pipeline: dashboard stats ────────────────────────────────
@@ -761,6 +765,17 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req)
         try {
           const result = orchestrator.reviewDeliverable(pathParts[1], body.decision, body.notes)
+          // Git commit after doc save (spec/design approval writes to disk)
+          if (body.decision === 'approved') {
+            const del = orchestrator.getDeliverable(pathParts[1])
+            if (del?.project_id) {
+              const task = tasks.getTask(del.task_id)
+              if (task && (task.stage === 'spec' || task.stage === 'design')) {
+                projects.gitCommitTask(del.project_id, del.task_id, task.title)
+                  .catch(err => console.error('[Deliverable Review] Git commit failed:', err.message))
+              }
+            }
+          }
           return sendCors(res, 200, { deliverable: result })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })

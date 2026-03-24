@@ -103,6 +103,33 @@ export function createProjectFromBrief(briefId) {
   // Link idea to project
   db.prepare('UPDATE ideas SET project_id = ?, status = \'approved\' WHERE id = ?').run(id, brief.idea_id)
 
+  // Create project directory, git init, and save brief as doc
+  const projectPath = join(homedir(), '.openclaw', 'workspace', 'projects', slug)
+  const dirs = [
+    projectPath,
+    join(projectPath, 'docs'),
+    join(projectPath, 'docs', 'architecture'),
+    join(projectPath, 'scripts'),
+    join(projectPath, 'tests'),
+  ]
+  for (const dir of dirs) {
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+  }
+  if (!existsSync(join(projectPath, 'README.md'))) {
+    writeFileSync(join(projectPath, 'README.md'), `# ${content.name}\n\n${description}\n`)
+  }
+  if (!existsSync(join(projectPath, '.gitignore'))) {
+    writeFileSync(join(projectPath, '.gitignore'), `node_modules/\ndist/\n.env\n*.log\n.DS_Store\n`)
+  }
+
+  // Save brief content as markdown doc
+  const briefMd = formatBriefAsMarkdown(content)
+  writeFileSync(join(projectPath, 'docs', 'brief.md'), briefMd)
+
+  // Update project path in DB
+  const dbPath = `~/.openclaw/workspace/projects/${slug}`
+  db.prepare("UPDATE projects SET path = ?, updated_at = datetime('now') WHERE id = ?").run(dbPath, id)
+
   // Auto-create the spec task (every project needs one)
   const specTaskId = randomUUID()
   db.prepare(`
@@ -460,4 +487,97 @@ export async function gitRevertLast(projectId) {
   } catch (err) {
     return { ok: false, error: err.message }
   }
+}
+
+// ─── Deliverable → Doc Helpers ──────────────────────────────────────────
+
+/**
+ * Format brief content object as a markdown document.
+ */
+export function formatBriefAsMarkdown(content) {
+  const lines = [`# ${content.name || 'Project Brief'}\n`]
+
+  if (content.description) lines.push(`## Description\n${content.description}\n`)
+  if (content.problem) lines.push(`## Problem\n${content.problem}\n`)
+  if (content.targetUsers) lines.push(`## Target Users\n${content.targetUsers}\n`)
+
+  if (content.features) {
+    lines.push(`## Features\n`)
+    if (content.features.must?.length) {
+      lines.push(`### Must Have`)
+      content.features.must.forEach(f => lines.push(`- ${f}`))
+      lines.push('')
+    }
+    if (content.features.should?.length) {
+      lines.push(`### Should Have`)
+      content.features.should.forEach(f => lines.push(`- ${f}`))
+      lines.push('')
+    }
+    if (content.features.could?.length) {
+      lines.push(`### Could Have`)
+      content.features.could.forEach(f => lines.push(`- ${f}`))
+      lines.push('')
+    }
+  }
+
+  if (content.techStack) lines.push(`## Tech Stack\n${content.techStack}\n`)
+  if (content.constraints) lines.push(`## Constraints\n${content.constraints}\n`)
+  if (content.successMetrics) lines.push(`## Success Metrics\n${content.successMetrics}\n`)
+
+  if (content.risks?.length) {
+    lines.push(`## Risks`)
+    content.risks.forEach(r => lines.push(`- [${r.severity}] ${r.text}`))
+    lines.push('')
+  }
+
+  if (content.decisions?.length) {
+    lines.push(`## Decisions`)
+    content.decisions.forEach(d => {
+      lines.push(`- ${d.text}`)
+      if (d.rationale) lines.push(`  _${d.rationale}_`)
+    })
+    lines.push('')
+  }
+
+  lines.push(`\n_Generated: ${content.generatedAt || new Date().toISOString()}_\n`)
+  return lines.join('\n')
+}
+
+/**
+ * Save a deliverable's content as a markdown file in the project docs folder.
+ * Called when a spec or design deliverable is approved.
+ */
+export function saveDeliverableAsDoc(projectId, filename, content) {
+  const db = getDb()
+  const project = db.prepare('SELECT path, slug FROM projects WHERE id = ?').get(projectId)
+  if (!project?.path) return false
+
+  const projectPath = resolveProjectPath(project.path)
+  if (!projectPath || !existsSync(projectPath)) return false
+
+  const docsDir = join(projectPath, 'docs')
+  if (!existsSync(docsDir)) mkdirSync(docsDir, { recursive: true })
+
+  writeFileSync(join(docsDir, filename), content)
+  return true
+}
+
+/**
+ * Save design deliverables into docs/design/ folder.
+ */
+export function saveDesignDoc(projectId, taskTitle, content) {
+  const db = getDb()
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  if (!project?.path) return false
+
+  const projectPath = resolveProjectPath(project.path)
+  if (!projectPath || !existsSync(projectPath)) return false
+
+  const designDir = join(projectPath, 'docs', 'design')
+  if (!existsSync(designDir)) mkdirSync(designDir, { recursive: true })
+
+  // Slugify the task title for filename
+  const filename = taskTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) + '.md'
+  writeFileSync(join(designDir, filename), content)
+  return true
 }
