@@ -29,7 +29,7 @@ const navItems = [
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
-  { path: '/services', icon: Wrench, label: 'Services' },
+  { path: '/devops', icon: Wrench, label: 'DevOps' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 
