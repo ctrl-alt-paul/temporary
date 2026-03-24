@@ -11,6 +11,7 @@ import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
 import * as data from './dataLayer.js'
 import { readFile, writeFile, stat } from 'node:fs/promises'
+import { readFileSync as readFileSync_ } from 'node:fs'
 import { join, resolve, normalize } from 'node:path'
 import { homedir } from 'node:os'
 import { initDb, getDb, closeDb } from './db/sqlite.js'
@@ -351,6 +352,22 @@ const server = http.createServer(async (req, res) => {
     try {
       if (apiPath === 'health' && method === 'GET') {
         return sendCors(res, 200, { ok: true })
+      }
+      if (apiPath === 'models' && method === 'GET') {
+        try {
+          const configPath = join(homedir(), '.openclaw', 'openclaw.json')
+          const config = JSON.parse(readFileSync_(configPath, 'utf8'))
+          const providers = config?.models?.providers || {}
+          const models = []
+          for (const [provName, prov] of Object.entries(providers)) {
+            for (const m of (prov.models || [])) {
+              models.push({ id: `${provName}/${m.id}`, name: m.name || m.id, provider: provName })
+            }
+          }
+          return sendCors(res, 200, { models })
+        } catch (err) {
+          return sendCors(res, 200, { models: [] })
+        }
       }
       if (apiPath === 'prompts' && method === 'GET') {
         const list = data.getPrompts()

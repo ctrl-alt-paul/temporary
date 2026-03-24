@@ -93,18 +93,21 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: 
 
 // ─── Model Selector ─────────────────────────────────────────────────────
 
-function ModelSelector({ value, onChange, label, placeholder }: {
+function ModelSelector({ value, onChange, models, label, placeholder }: {
   value: string | null; onChange: (v: string | null) => void
+  models: { id: string; name: string }[]
   label: string; placeholder: string
 }) {
   return (
     <div>
       <label className="text-[10px] font-medium text-text-tertiary uppercase tracking-wider block mb-1">{label}</label>
-      <input type="text" value={value ?? ''}
-        onChange={e => onChange(e.target.value.trim() || null)}
-        placeholder={placeholder}
-        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono placeholder:text-text-tertiary/40 focus:outline-none focus:border-accent-cyan/50 transition-colors" />
-      <p className="text-[9px] text-text-tertiary/50 mt-0.5">e.g. anthropic/claude-sonnet-4-6</p>
+      <select value={value ?? ''} onChange={e => onChange(e.target.value || null)}
+        className="w-full bg-bg-primary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary font-mono focus:outline-none focus:border-accent-cyan/50 transition-colors">
+        <option value="">{placeholder}</option>
+        {models.map(m => (
+          <option key={m.id} value={m.id}>{m.name} ({m.id})</option>
+        ))}
+      </select>
     </div>
   )
 }
@@ -298,8 +301,9 @@ function DepartmentCard({ dept, onConfigOpen }: {
 
 // ─── Config Modal ────────────────────────────────────────────────────────
 
-function ConfigModal({ dept, onClose }: {
+function ConfigModal({ dept, models, onClose }: {
   dept: Department
+  models: { id: string; name: string }[]
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -392,6 +396,17 @@ export default function OrgChart() {
     queryFn: listDepartments,
     refetchInterval: 60000,
   })
+  const modelsQuery = useQuery({
+    queryKey: ['available-models'],
+    queryFn: async () => {
+      const res = await fetch('/api/models')
+      if (!res.ok) return { models: [] }
+      return res.json()
+    },
+    staleTime: 300000,
+  })
+  const models = modelsQuery.data?.models ?? []
+
   const departmentsList = depts ?? []
   const activeCount = departmentsList.filter(d => d.is_active).length
 
@@ -491,8 +506,7 @@ export default function OrgChart() {
       {configDept && (
         <ConfigModal
           dept={configDept}
-          
-          
+          models={models}
           onClose={() => setConfigDept(null)}
         />
       )}
