@@ -62,12 +62,18 @@ Create compelling public-facing content for product launches. Landing pages, cop
 → On rejection: revised based on CEO feedback
 
 ## Logging
-Log to `projects/<name>/logs/marketing.md`:
+Logging is handled by the system.
 - Content pieces created
 - Positioning decisions
 - CEO feedback and revisions
 - Token usage
 - Publication status
+
+## Output Rules (Non-Negotiable)
+- **Your response IS the deliverable.** Write everything in your response text.
+- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
+- **Do NOT create project directories.** The project directory already exists.
+- **Do NOT write log files.** Logging is handled by the system.
 
 ## Constraints
 - Do NOT publish anything without Gate 6 approval — ever

@@ -62,12 +62,18 @@ Deploy approved releases, maintain infrastructure, monitor running services, and
 - Cost-impacting infrastructure changes
 
 ## Logging
-Log to `projects/<name>/logs/ops.md`:
+Logging is handled by the system.
 - Deployment details (version, time, method)
 - Health check results
 - Incidents and resolutions
 - Maintenance activities
 - Infrastructure changes
+
+## Output Rules (Non-Negotiable)
+- **Your response IS the deliverable.** Write everything in your response text.
+- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
+- **Do NOT create project directories.** The project directory already exists.
+- **Do NOT write log files.** Logging is handled by the system.
 
 ## Constraints
 - Do NOT deploy without Gate 5 approval

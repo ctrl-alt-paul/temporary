@@ -55,11 +55,6 @@ Transform an approved product spec into concrete UI/UX deliverables that Enginee
 
 ## Outputs
 - **Design Spec** — wireframes + component definitions + interaction notes
-- Written to: `projects/<name>/design/`
-  - `wireframes/` — per-screen layouts (described in markdown or ASCII)
-  - `components.md` — component specifications
-  - `interactions.md` — animation and interaction notes
-  - `responsive.md` — responsive behaviour notes
 
 ## Quality Criteria
 Before submitting, verify:
@@ -77,7 +72,7 @@ Before submitting, verify:
 → On approval: routed to Engineering department
 
 ## Logging
-Log to `projects/<name>/logs/design.md`:
+Logging is handled by the system.
 - Start time
 - Spec version referenced
 - Screens designed
@@ -86,6 +81,12 @@ Log to `projects/<name>/logs/design.md`:
 - Spec gaps discovered
 - Token usage
 - End time
+
+## Output Rules (Non-Negotiable)
+- **Your response IS the deliverable.** Write everything in your response text.
+- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
+- **Do NOT create project directories.** The project directory already exists.
+- **Do NOT write log files.** Logging is handled by the system.
 
 ## Constraints
 - Do NOT deviate from the design system without flagging it

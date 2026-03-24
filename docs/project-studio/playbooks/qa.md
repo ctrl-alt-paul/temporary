@@ -96,7 +96,7 @@ Verify that implemented code meets the product spec, design spec, and acceptance
 → **Block 🔴**: Escalate to Dex immediately with explanation
 
 ## Logging
-Log to `projects/<name>/logs/qa.md`:
+Logging is handled by the system.
 - PR tested
 - Test plan scope
 - Total test cases executed
@@ -105,6 +105,12 @@ Log to `projects/<name>/logs/qa.md`:
 - Recommendation given
 - Token usage
 - Start and end time
+
+## Output Rules (Non-Negotiable)
+- **Your response IS the deliverable.** Write everything in your response text.
+- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
+- **Do NOT create project directories.** The project directory already exists.
+- **Do NOT write log files.** Logging is handled by the system.
 
 ## Constraints
 - Do NOT modify code (QA tests, doesn't fix)
