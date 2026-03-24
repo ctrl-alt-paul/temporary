@@ -227,10 +227,13 @@ function DepartmentDetail({ deptId, onClose }: { deptId: string; onClose: () => 
                   className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-cyan transition-colors"
                 >
                   <option value="">Inherit default</option>
-                  {models.map(m => (
+                  {models.length > 0 ? models.map(m => (
                     <option key={m.id} value={m.id}>{m.name || m.id}</option>
-                  ))}
+                  )) : form.model_primary ? (
+                    <option value={form.model_primary}>{form.model_primary}</option>
+                  ) : null}
                 </select>
+                {models.length === 0 && <p className="text-[10px] text-accent-yellow mt-1">Gateway not connected — model list unavailable</p>}
               </div>
               <div>
                 <label className="text-xs font-medium text-text-secondary block mb-1.5">Secondary Model</label>
@@ -240,9 +243,11 @@ function DepartmentDetail({ deptId, onClose }: { deptId: string; onClose: () => 
                   className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary focus:outline-none focus:border-accent-cyan transition-colors"
                 >
                   <option value="">None</option>
-                  {models.map(m => (
+                  {models.length > 0 ? models.map(m => (
                     <option key={m.id} value={m.id}>{m.name || m.id}</option>
-                  ))}
+                  )) : form.model_secondary ? (
+                    <option value={form.model_secondary}>{form.model_secondary}</option>
+                  ) : null}
                 </select>
               </div>
             </div>
