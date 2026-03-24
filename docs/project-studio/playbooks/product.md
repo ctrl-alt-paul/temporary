@@ -92,13 +92,17 @@ For each task, specify:
 
 ## Output Format
 
-The spec deliverable must contain two clearly separated sections:
+**CRITICAL: Your entire response IS the deliverable. Everything you write in your response gets stored and parsed. Do not write files to disk — write everything in your response text.**
+
+Your response must contain two clearly separated sections:
 
 ### Part 1: Product Spec
-Standard spec content: overview, user stories, feature matrix, user flows, technical notes, open questions.
+Write the full spec content directly in your response: overview, user stories, feature matrix, user flows, technical notes, open questions.
 
 ### Part 2: Task Plan
-Must be formatted as a parseable JSON block at the end of the deliverable:
+At the END of your response, include the task plan as a JSON block wrapped in `<!--TASK_PLAN ... TASK_PLAN-->` markers. This block is parsed by the system to create tasks automatically. It MUST be in your response text — not in a separate file.
+
+**The markers are required exactly as shown:**
 
 ```json
 <!--TASK_PLAN

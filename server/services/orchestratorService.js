@@ -528,16 +528,29 @@ export function reviewDeliverable(id, decision, notes = '') {
       // If this is a spec-stage deliverable, parse and create tasks from the task plan
       const task = db.prepare('SELECT stage, department_id FROM tasks WHERE id = ?').get(del.task_id)
       if (task && task.stage === 'spec' && task.department_id === 'product') {
+        let taskPlan = null
+        // Try deliverable content first
         const fullDel = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
         if (fullDel?.content) {
-          const taskPlan = parseTaskPlan(fullDel.content)
-          if (taskPlan) {
-            const result = createTasksFromPlan(del.project_id, taskPlan)
-            logAudit(db, 'TASK_PLAN_PARSED', 'project', del.project_id, del.project_id,
-              `Parsed task plan from spec: ${result.created.length} tasks created`,
-              { created: result.created.length, warnings: result.warnings }
-            )
+          taskPlan = parseTaskPlan(fullDel.content)
+        }
+        // Fallback: read docs/spec.md from disk (agent may have written task plan there)
+        if (!taskPlan) {
+          const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(del.project_id)
+          if (project?.path) {
+            const specPath = join(resolveProjectPath(project.path), 'docs', 'spec.md')
+            try {
+              const specContent = readFileSync(specPath, 'utf8')
+              taskPlan = parseTaskPlan(specContent)
+            } catch { /* file may not exist */ }
           }
+        }
+        if (taskPlan) {
+          const result = createTasksFromPlan(del.project_id, taskPlan)
+          logAudit(db, 'TASK_PLAN_PARSED', 'project', del.project_id, del.project_id,
+            `Parsed task plan from spec: ${result.created.length} tasks created`,
+            { created: result.created.length, warnings: result.warnings }
+          )
         }
       }
 
