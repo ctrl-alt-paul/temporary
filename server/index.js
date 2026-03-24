@@ -700,6 +700,22 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { project: detail, stages: projects.PROJECT_STAGES })
       }
 
+      // ── Project Files: file tree ──────────────────────────────────────────
+      if (pathParts[0] === "pipeline" && pathParts[1] === "projects" && pathParts[2] && pathParts[3] === "files" && pathParts.length === 4 && method === "GET") {
+        const tree = projects.getProjectFileTree(pathParts[2])
+        if (!tree) return sendCors(res, 404, { error: "Project directory not found" })
+        return sendCors(res, 200, { tree })
+      }
+
+      // ── Project Files: file content ───────────────────────────────────────
+      if (pathParts[0] === "pipeline" && pathParts[1] === "projects" && pathParts[2] && pathParts[3] === "file-content" && pathParts.length === 4 && method === "GET") {
+        const filePath = new URL(rawUrl, "http://localhost").searchParams.get("path")
+        if (!filePath) return sendCors(res, 400, { error: "Missing path parameter" })
+        const result = projects.getProjectFileContent(pathParts[2], filePath)
+        if (!result) return sendCors(res, 404, { error: "File not found" })
+        return sendCors(res, 200, result)
+      }
+
       // ── Project Pipeline: create project from brief ───────────────────────
       if (apiPath === 'pipeline/projects' && method === 'POST') {
         const body = await readBody(req)

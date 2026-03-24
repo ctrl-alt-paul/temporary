@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/Button'
 import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
-  CheckCircle2, AlertTriangle, Target, Users, Cpu,
+  CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
@@ -28,6 +28,8 @@ import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmen
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
 import { getProjectDetail } from '@/services/ProjectService'
+import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
+import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -630,6 +632,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
   const [sendBackDialog, setSendBackDialog] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
+  const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string } | null>(null)
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -1004,6 +1007,19 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
                 )}
+                {(task.status === 'in_progress' || task.status === 'validating' || task.status === 'pending_review' || task.status === 'review' || task.status === 'done') && (
+                  <button
+                    type="button"
+                    onClick={() => setSessionViewer({
+                      sessionKey: `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}`,
+                      taskTitle: task.title,
+                    })}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
+                  >
+                    <MessageSquare className="w-3 h-3" />
+                    Session
+                  </button>
+                )}
                 {transitions.length > 0 && transitions.map(t => (
                   <button key={t.to} type="button" onClick={() => transitionMut.mutate({ id: task.id, status: t.to })}
                     disabled={transitionMut.isPending}
@@ -1256,6 +1272,7 @@ export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
+  const [showFileExplorer, setShowFileExplorer] = useState(false)
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
@@ -1352,12 +1369,26 @@ export default function ProjectDetail() {
 
       {/* Stage breadcrumb — tappable navigation */}
       <div className="mb-4 bg-bg-tertiary/80 rounded-xl p-2 border border-border">
-        <StageBreadcrumb
-          currentStage={project.stage}
-          selectedStage={effectiveStage}
-          stages={stages}
-          onSelect={setSelectedStage}
-        />
+        <div className="flex items-center gap-2">
+          <div className="flex-1 overflow-x-auto">
+            <StageBreadcrumb
+              currentStage={project.stage}
+              selectedStage={effectiveStage}
+              stages={stages}
+              onSelect={setSelectedStage}
+            />
+          </div>
+          <button
+            onClick={() => setShowFileExplorer(true)}
+            className={cn(
+              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              'hover:bg-accent-cyan/5 opacity-80 hover:opacity-100',
+            )}
+          >
+            <FolderOpen className="w-5 h-5 text-accent-cyan/70" />
+            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Files</span>
+          </button>
+        </div>
       </div>
 
       {/* Brief staleness banner */}
@@ -1406,6 +1437,20 @@ export default function ProjectDetail() {
 
       {/* Costs footer */}
       <CostsFooter projectId={project.id} stages={stages} />
+
+      {/* File Explorer Dialog */}
+      {showFileExplorer && (
+        <FileExplorerDialog projectId={project.id} onClose={() => setShowFileExplorer(false)} />
+      )}
+
+      {/* Session Viewer Dialog */}
+      {sessionViewer && (
+        <SessionViewerDialog
+          sessionKey={sessionViewer.sessionKey}
+          taskTitle={sessionViewer.taskTitle}
+          onClose={() => setSessionViewer(null)}
+        />
+      )}
     </PageContainer>
   )
 }

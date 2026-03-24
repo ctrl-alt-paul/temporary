@@ -7,7 +7,7 @@ import { randomUUID } from 'crypto'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 
 const execAsync = promisify(execChild)
@@ -209,7 +209,14 @@ function safeParseJson(val, fallback = []) {
 function safeParseTechStack(val) {
   if (!val) return []
   if (Array.isArray(val)) return val
-  try { return JSON.parse(val) } catch { return [] }
+  try {
+    const parsed = JSON.parse(val)
+    if (Array.isArray(parsed)) return parsed
+    if (typeof parsed === 'string') return [parsed]
+    return []
+  } catch {
+    return [val]
+  }
 }
 
 // ─── Dashboard Aggregates ──────────────────────────────────────────────
@@ -580,4 +587,114 @@ export function saveDesignDoc(projectId, taskTitle, content) {
   const filename = taskTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) + '.md'
   writeFileSync(join(designDir, filename), content)
   return true
+}
+
+// ─── File Tree & Content ─────────────────────────────────────────────
+
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { extname, relative } from 'node:path'
+
+const BINARY_EXTENSIONS = new Set([
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.svg',
+  '.woff', '.woff2', '.ttf', '.eot',
+  '.zip', '.tar', '.gz', '.br',
+  '.mp3', '.mp4', '.wav', '.ogg',
+  '.pdf', '.exe', '.dll', '.so', '.dylib',
+  '.db', '.sqlite', '.sqlite3',
+])
+
+const SKIP_DIRS = new Set(['.git', 'node_modules', '.next', '.vite', 'dist', '.cache', '__pycache__', '.turbo'])
+
+/**
+ * Build a hierarchical file tree for a project directory.
+ * Returns { name, type: 'dir'|'file', children?, path (relative) }
+ */
+export function getProjectFileTree(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  if (!project?.path) return null
+
+  const root = resolveProjectPath(project.path)
+  if (!root || !existsSync(root)) return null
+
+  function walk(dir, depth = 0) {
+    if (depth > 8) return [] // safety limit
+    const entries = []
+    let items
+    try { items = readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+
+    // Sort: dirs first, then files, alphabetical within each group
+    items.sort((a, b) => {
+      if (a.isDirectory() && !b.isDirectory()) return -1
+      if (!a.isDirectory() && b.isDirectory()) return 1
+      return a.name.localeCompare(b.name)
+    })
+
+    for (const item of items) {
+      if (item.name.startsWith('.') && SKIP_DIRS.has(item.name)) continue
+      if (SKIP_DIRS.has(item.name)) continue
+
+      const fullPath = join(dir, item.name)
+      const relPath = relative(root, fullPath)
+
+      if (item.isDirectory()) {
+        entries.push({
+          name: item.name,
+          type: 'dir',
+          path: relPath,
+          children: walk(fullPath, depth + 1),
+        })
+      } else {
+        const ext = extname(item.name).toLowerCase()
+        let size = 0
+        try { size = statSync(fullPath).size } catch {}
+        entries.push({
+          name: item.name,
+          type: 'file',
+          path: relPath,
+          size,
+          binary: BINARY_EXTENSIONS.has(ext),
+        })
+      }
+    }
+    return entries
+  }
+
+  return { name: project.path.split('/').pop(), type: 'dir', path: '', children: walk(root) }
+}
+
+/**
+ * Read a file's content from a project directory.
+ * Returns { content, size, binary } or null.
+ */
+export function getProjectFileContent(projectId, filePath) {
+  const db = getDb()
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  if (!project?.path) return null
+
+  const root = resolveProjectPath(project.path)
+  if (!root || !existsSync(root)) return null
+
+  // Security: resolve and ensure path is within project directory
+  const abs = resolvePath(root, filePath)
+  if (!abs.startsWith(root)) return null // path traversal attempt
+
+  if (!existsSync(abs)) return null
+
+  const ext = extname(filePath).toLowerCase()
+  if (BINARY_EXTENSIONS.has(ext)) {
+    return { content: null, binary: true, size: statSync(abs).size }
+  }
+
+  const size = statSync(abs).size
+  if (size > 2 * 1024 * 1024) {
+    return { content: '// File too large to display (> 2MB)', binary: false, size, truncated: true }
+  }
+
+  try {
+    const content = readFileSync(abs, 'utf8')
+    return { content, binary: false, size }
+  } catch {
+    return null
+  }
 }

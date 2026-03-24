@@ -129,3 +129,31 @@ export async function updatePipelineProject(id: string, updates: Partial<Pipelin
   })
   return data.project
 }
+
+// ─── File Explorer ──────────────────────────────────────────────────────
+
+export interface FileTreeNode {
+  name: string
+  type: 'dir' | 'file'
+  path: string
+  size?: number
+  binary?: boolean
+  children?: FileTreeNode[]
+}
+
+export interface FileContent {
+  content: string | null
+  binary: boolean
+  size: number
+  truncated?: boolean
+}
+
+export async function getProjectFileTree(projectId: string): Promise<FileTreeNode | null> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/files`)
+  return data.tree ?? null
+}
+
+export async function getProjectFileContent(projectId: string, filePath: string): Promise<FileContent | null> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/file-content?path=${encodeURIComponent(filePath)}`)
+  return data ?? null
+}
