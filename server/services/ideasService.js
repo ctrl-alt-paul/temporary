@@ -80,15 +80,6 @@ export function addMessage(ideaId, role, content, metaJson = null) {
     VALUES (?, ?, ?, ?, datetime('now'), ?)
   `).run(id, ideaId, role, content, metaJson ? JSON.stringify(metaJson) : null)
   // Touch idea updated_at
-  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
-  if (section === 'name') {
-    const nameCount = db.prepare(
-      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
-    ).get(ideaId)
-    if (nameCount.c === 1 && content?.trim()) {
-      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(content.trim(), ideaId)
-    }
-  }
   db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
   return db.prepare('SELECT * FROM idea_messages WHERE id = ?').get(id)
 }
