@@ -274,6 +274,11 @@ export default function IdeasLab() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
   })
 
+  const renameMutation = useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) => updateIdea(id, { name }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
+  })
+
   // ─── Scroll ────────────────────────────────────────────────────────────
 
   // Scroll to bottom on new messages or when sending
@@ -488,6 +493,7 @@ export default function IdeasLab() {
           onCreate={(name) => createMutation.mutate(name)}
           onDelete={(id) => deleteMutation.mutate(id)}
           onUpdateStatus={(id, status) => updateStatusMutation.mutate({ id, status })}
+          onRename={(id, name) => renameMutation.mutate({ id, name })}
         />
       </PageContainer>
     )
