@@ -934,3 +934,42 @@ export function writePhaseDoc(projectId, stage) {
 
   return true
 }
+
+// ─── Return to Ideas ────────────────────────────────────────────────────
+
+/**
+ * Dissolve a project back to the Ideas Lab.
+ * Deletes project, tasks, deliverables, briefs, stage settings, audit log.
+ * Unlinks idea and sets it back to 'exploring'. Canvas items are preserved.
+ */
+export function returnToIdeas(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+
+  // Find linked idea
+  const idea = db.prepare('SELECT id, name FROM ideas WHERE project_id = ?').get(projectId)
+
+  db.transaction(() => {
+    // Delete task deliverables
+    db.prepare('DELETE FROM task_deliverables WHERE project_id = ?').run(projectId)
+    // Delete tasks
+    db.prepare('DELETE FROM tasks WHERE project_id = ?').run(projectId)
+    // Delete stage settings
+    db.prepare('DELETE FROM project_stage_settings WHERE project_id = ?').run(projectId)
+    // Delete briefs linked to the idea (not the project — briefs are linked via idea_id)
+    if (idea) {
+      db.prepare('DELETE FROM briefs WHERE idea_id = ?').run(idea.id)
+    }
+    // Clean up audit log
+    db.prepare('DELETE FROM audit_log WHERE project_id = ?').run(projectId)
+    // Unlink idea and set back to exploring
+    if (idea) {
+      db.prepare("UPDATE ideas SET project_id = NULL, status = 'exploring', updated_at = datetime('now') WHERE id = ?").run(idea.id)
+    }
+    // Delete the project
+    db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
+  })()
+
+  return { ok: true, ideaId: idea?.id || null, projectName: project.name }
+}

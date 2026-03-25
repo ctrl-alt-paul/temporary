@@ -8,6 +8,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
 import { Card, CardContent, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
@@ -27,7 +28,7 @@ import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
@@ -634,6 +635,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; title: string } | null>(null)
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
   const [sendBackDialog, setSendBackDialog] = useState(false)
+  const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string } | null>(null)
 
@@ -665,6 +667,19 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     },
   })
 
+  const returnToIdeasMut = useMutation({
+    mutationFn: () => returnToIdeas(projectId),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      queryClient.invalidateQueries({ queryKey: ['ideas'] })
+      if (data.ideaId) {
+        navigate(`/ideas?idea=${data.ideaId}`)
+      } else {
+        navigate('/') 
+      }
+    },
+  })
+
   const transitionMut = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => transitionTask(id, status),
     onSuccess: () => {
@@ -686,7 +701,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   }
 
   const createMut = useMutation({
-    mutationFn: (task: { title: string; description: string; priority: string }) =>
+    mutationFn: (task: { title: string; description: string; priority: string; department_id?: string }) =>
       createTask({ ...task, project_id: projectId, stage: stageKey, status: 'queued', department_id: task.department_id || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
@@ -1082,11 +1097,15 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
-            {currentIdx > 0 && (
+            {stageKey === 'spec' ? (
+              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending}>
+                <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Return to Ideas
+              </Button>
+            ) : currentIdx > 0 ? (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Send Back
               </Button>
-            )}
+            ) : null}
           </div>
           {advanceMut.isSuccess && <p className="text-xs text-accent-green">✓ Stage advanced!</p>}
           {advanceMut.error && <p className="text-xs text-accent-red">{(advanceMut.error as Error).message}</p>}
@@ -1132,6 +1151,29 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         onSubmit={(reason) => { sendBackMut.mutate(reason); setSendBackDialog(false) }}
         onCancel={() => setSendBackDialog(false)}
       />
+      {/* Return to Ideas confirmation */}
+      <Modal open={returnToIdeasConfirm} onClose={() => setReturnToIdeasConfirm(false)} title="Return to Ideas Lab">
+        <div className="space-y-4">
+          <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
+            <p className="text-sm text-text-primary font-medium">⚠️ This will dissolve the project</p>
+            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
+              <li>All tasks and deliverables will be deleted</li>
+              <li>The approved brief will be removed</li>
+              <li>The project will be deleted from the pipeline</li>
+              <li>The idea will return to <strong className="text-accent-cyan">Exploring</strong> status</li>
+              <li className="text-accent-green font-medium">Canvas items will be preserved ✓</li>
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setReturnToIdeasConfirm(false)}>Cancel</Button>
+            <Button variant="danger" size="sm" onClick={() => { returnToIdeasMut.mutate(); setReturnToIdeasConfirm(false) }}
+              disabled={returnToIdeasMut.isPending}>
+              {returnToIdeasMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
+              Yes, Return to Ideas
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <InputDialog
         open={!!engRejectRevertDialog}
         title="Reject & Revert"
