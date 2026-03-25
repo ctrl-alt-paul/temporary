@@ -1098,7 +1098,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
             {stageKey === 'spec' ? (
-              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending}>
+              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending || !!pipelineRunning}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Return to Ideas
               </Button>
             ) : currentIdx > 0 ? (

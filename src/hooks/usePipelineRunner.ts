@@ -98,24 +98,43 @@ export function usePipelineRunner(projectId: string) {
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
-      // Wait for TASK_COMPLETE marker
+      // Wait for TASK_COMPLETE marker (with timeout and cancel check)
+      const TASK_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes per task
       const response = await new Promise<string>((resolve, reject) => {
         if (cancelledRef.current) { reject(new Error('Pipeline cancelled')); return }
 
+        let settled = false
+        const cleanup = () => { settled = true; clearInterval(cancelCheck); clearTimeout(timeout) }
+
         const unsub = gateway.onEvent((ev: any) => {
-          if (cancelledRef.current) { unsub(); reject(new Error('Pipeline cancelled')); return }
+          if (settled) return
+          if (cancelledRef.current) { cleanup(); unsub(); reject(new Error('Pipeline cancelled')); return }
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
-          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
             const text = extractTextFromEventMessage(p.message)
             if (text && text.includes(TASK_COMPLETE_MARKER)) {
-              unsub()
+              cleanup(); unsub()
               resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
             }
           }
         })
+
+        // Periodic cancel check (catches cancel when no events are flowing)
+        const cancelCheck = setInterval(() => {
+          if (cancelledRef.current && !settled) {
+            cleanup(); unsub(); reject(new Error('Pipeline cancelled'))
+          }
+        }, 1000)
+
+        // Timeout
+        const timeout = setTimeout(() => {
+          if (!settled) {
+            cleanup(); unsub(); reject(new Error(`Task timed out after ${TASK_TIMEOUT_MS / 60000} minutes`))
+          }
+        }, TASK_TIMEOUT_MS)
       })
 
       // Create deliverable (backend handles auto-approve + auto-advance)
@@ -201,12 +220,21 @@ export function usePipelineRunner(projectId: string) {
         addLog(`➡️ Advanced to ${stage} stage`)
       }
 
-      // Get queued tasks for this stage (re-fetch to pick up auto-advance changes)
+      // Re-fetch project to pick up auto-advance and get fresh task list
       const freshData = await queryClient.fetchQuery({
         queryKey: ['project-detail', projectId],
         staleTime: 0,
       }) as any
-      const freshTasks: PipelineTask[] = freshData?.tasks || tasks
+      const freshProject = freshData?.project
+      const freshTasks: PipelineTask[] = freshData?.project?.tasks || freshData?.tasks || tasks
+
+      // If the project has already advanced past this stage (backend auto-advance), skip it
+      const projectStageOrder = stageOrder.indexOf(freshProject?.stage)
+      if (projectStageOrder > si) {
+        addLog(`⏭ Project already advanced past ${stage}`)
+        continue
+      }
+
       const stageTasks = freshTasks
         .filter((t: PipelineTask) => t.stage === stage && t.status === 'queued')
         .sort((a: PipelineTask, b: PipelineTask) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
