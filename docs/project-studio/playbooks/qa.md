@@ -4,10 +4,16 @@
 Verify that implemented code meets the product spec, design spec, and acceptance criteria. Find bugs before users do. Provide a clear pass/fail recommendation for release.
 
 ## Inputs
-- Pull request (code + tests)
-- Product spec (acceptance criteria)
-- Design deliverables (expected UI behaviour)
-- Engineering log (what was built, known issues)
+- Product spec with acceptance criteria (`docs/spec.md`)
+- Design deliverables (`docs/design/`)
+- Architecture doc (`docs/architecture/CURRENT.md`)
+- Project source code and tests (listed in `docs/INDEX.md`)
+
+## Must-Read Files (Before Starting)
+1. **Read `docs/spec.md`** — acceptance criteria for every feature.
+2. **Read `docs/INDEX.md`** — provided in your prompt. Shows all project files.
+3. **Read `docs/architecture/CURRENT.md`** — understand how the app works.
+4. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
 
 ## Process
 
@@ -18,13 +24,13 @@ Verify that implemented code meets the product spec, design spec, and acceptance
 - Prioritise: critical path → edge cases → stress cases
 
 ### 2. Automated Test Review
-- Review existing test suite for coverage gaps
+- Review existing test suite in `tests/` for coverage gaps
 - Verify tests actually test what they claim
 - Flag any tests that are too shallow (testing implementation, not behaviour)
 - Suggest additional automated tests if needed
 
 ### 3. Functional Testing
-- Execute test plan against the PR
+- Execute test plan against the running application
 - For each test case: Pass / Fail / Blocked
 - Document exact reproduction steps for failures
 - Screenshot or describe visual issues
@@ -49,7 +55,7 @@ Verify that implemented code meets the product spec, design spec, and acceptance
 - Bug list with severity and reproduction steps
 
 ## Outputs
-- **Test Report** (`projects/<name>/test-reports/<date>-<milestone>.md`)
+- **Test Report** — written in your response text (system saves it)
 - **Bug reports** (if any) with severity rating
 
 ### Test Report Template
@@ -105,12 +111,6 @@ Logging is handled by the system.
 - Recommendation given
 - Token usage
 - Start and end time
-
-## Must-Read Files (Before Starting)
-1. **Read `docs/spec.md`** — acceptance criteria for every feature.
-2. **Read `docs/INDEX.md`** — provided in your prompt. Shows all project files.
-3. **Read `docs/architecture/CURRENT.md`** — understand how the app works.
-4. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
 
 ## Output Rules (Non-Negotiable)
 - **Your response IS the deliverable.** Write everything in your response text.

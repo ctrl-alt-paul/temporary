@@ -246,6 +246,11 @@ function buildStandardPrompt(task, dept, sessionKey) {
   const db = getDb()
   const sections = []
 
+  // Resolve project path
+  const stdProjectPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : (
+    task.project_slug ? join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug) : null
+  )
+
   // System context
   sections.push(`## Department Task Execution\n`)
   sections.push(`You are the **${task.department_name || 'Unassigned'}** department of Project Studio.`)

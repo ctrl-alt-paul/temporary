@@ -272,7 +272,7 @@ describe('Engineering playbook', () => {
 
   it('should forbid git commands', () => {
     const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
-    expect(content).toContain('Do NOT run any git commands')
+    expect(content).toContain('NEVER run git commands')
   })
 
   it('should require tests', () => {

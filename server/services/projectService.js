@@ -446,7 +446,7 @@ export async function gitCommitTask(projectId, taskId, taskTitle) {
   const cwd = resolveProjectPath(project.path)
   if (!cwd || !existsSync(cwd)) throw new Error('Project directory does not exist')
 
-  const message = `[task-${taskId}] ${taskTitle}\n\nDepartment: Engineering\nProject: ${project.name}`
+  const message = taskId ? `[task-${taskId}] ${taskTitle}\n\nDepartment: Engineering\nProject: ${project.name}` : `[system] ${taskTitle}\n\nProject: ${project.name}`
 
   try {
     await execAsync('git add -A', { cwd, timeout: 5000 })

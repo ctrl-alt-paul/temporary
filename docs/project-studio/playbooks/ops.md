@@ -8,6 +8,11 @@ Deploy approved releases, maintain infrastructure, monitor running services, and
 - Deployment notes from Engineering
 - Infrastructure configuration (from company memory)
 
+## Must-Read Files (Before Starting)
+1. **Read `docs/architecture/CURRENT.md`** — deployment config and architecture.
+2. **Read `docs/INDEX.md`** — provided in your prompt. Shows all project files.
+3. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Process
 
 ### 1. Pre-Deployment Check
@@ -68,11 +73,6 @@ Logging is handled by the system.
 - Incidents and resolutions
 - Maintenance activities
 - Infrastructure changes
-
-## Must-Read Files (Before Starting)
-1. **Read `docs/architecture/CURRENT.md`** — deployment config and architecture.
-2. **Read `docs/INDEX.md`** — provided in your prompt. Shows all project files.
-3. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
 
 ## Output Rules (Non-Negotiable)
 - **Your response IS the deliverable.** Write everything in your response text.
