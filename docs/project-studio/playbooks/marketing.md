@@ -69,6 +69,11 @@ Logging is handled by the system.
 - Token usage
 - Publication status
 
+## Must-Read Files (Before Starting)
+1. **Read `docs/brief.md`** — product positioning and target users.
+2. **Read `docs/INDEX.md`** — provided in your prompt. Shows current project state.
+3. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Output Rules (Non-Negotiable)
 - **Your response IS the deliverable.** Write everything in your response text.
 - **Do NOT create files or folders on disk.** The system saves deliverables automatically.

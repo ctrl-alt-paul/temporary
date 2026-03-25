@@ -106,6 +106,12 @@ Logging is handled by the system.
 - Token usage
 - Start and end time
 
+## Must-Read Files (Before Starting)
+1. **Read `docs/spec.md`** — acceptance criteria for every feature.
+2. **Read `docs/INDEX.md`** — provided in your prompt. Shows all project files.
+3. **Read `docs/architecture/CURRENT.md`** — understand how the app works.
+4. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Output Rules (Non-Negotiable)
 - **Your response IS the deliverable.** Write everything in your response text.
 - **Do NOT create files or folders on disk.** The system saves deliverables automatically.

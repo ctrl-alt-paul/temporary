@@ -8,6 +8,11 @@ Transform an approved brief into a detailed, actionable product spec that Design
 - Any CEO notes from brief approval
 - Company standards (Layer 2)
 
+## Must-Read Files (Before Starting)
+1. **Read `docs/brief.md`** — the approved project brief. This is your primary input.
+2. **Read `docs/INDEX.md`** — provided in your prompt. Shows current project state.
+3. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Process
 
 ### 1. Brief Analysis (5 min)

@@ -11,6 +11,13 @@ Implement working, tested software according to approved spec and design deliver
 - Prior task summaries (provided in prompt)
 - Runtime type, project ID, and testing config (provided in prompt)
 
+## Must-Read Files (Before Starting Any Task)
+1. **Read `docs/INDEX.md`** — this is provided in your prompt. It lists every file in the project.
+2. **Read `docs/architecture/CURRENT.md`** — mandatory before writing any code. If it does not exist (scaffolding task), create it.
+3. **Read design docs relevant to your task** — find them in INDEX.md under Design section.
+4. **Read existing source files you will modify** — find them in INDEX.md under Source section.
+5. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Task Types
 
 ### Scaffolding (Task 0)

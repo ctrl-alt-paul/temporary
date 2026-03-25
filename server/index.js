@@ -807,6 +807,14 @@ const server = http.createServer(async (req, res) => {
                 projects.gitCommitTask(del.project_id, del.task_id, task.title)
                   .catch(err => console.error('[Deliverable Review] Git commit failed:', err.message))
               }
+              // Update project INDEX.md after any task approval
+              try {
+                projects.updateProjectIndex(del.project_id)
+                projects.gitCommitTask(del.project_id, null, 'Update project index')
+                  .catch(() => {})
+              } catch (e) {
+                console.error('[Deliverable Review] INDEX.md update failed:', e.message)
+              }
             }
           }
           return sendCors(res, 200, { deliverable: result })
@@ -1068,6 +1076,17 @@ const server = http.createServer(async (req, res) => {
       if (pathParts[0] === 'gates' && pathParts[1] === 'advance' && pathParts.length === 3 && method === 'POST') {
         const body = await readBody(req)
         const result = gates.directAdvance(pathParts[2], body.notes)
+        // Write phase summary + update INDEX on stage advancement
+        if (result.ok && result.fromStage) {
+          try {
+            projects.writePhaseDoc(pathParts[2], result.fromStage)
+            projects.updateProjectIndex(pathParts[2])
+            projects.gitCommitTask(pathParts[2], null, `Stage complete: ${result.fromStage}`)
+              .catch(() => {})
+          } catch (e) {
+            console.error('[Gate Advance] Phase doc/INDEX update failed:', e.message)
+          }
+        }
         return sendCors(res, result.ok ? 200 : 400, result)
       }
 

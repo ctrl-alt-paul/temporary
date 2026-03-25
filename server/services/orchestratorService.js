@@ -145,80 +145,50 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sections.push('')
   }
 
-  // Architecture doc (if exists)
+  // Project Index (lightweight file map — replaces inlined content)
   if (resolvedPath) {
-    const archDocPath = join(resolvedPath, 'docs', 'architecture', 'CURRENT.md')
-    if (existsSync(archDocPath)) {
+    const indexPath = join(resolvedPath, 'docs', 'INDEX.md')
+    if (existsSync(indexPath)) {
       try {
-        const archDoc = readFileSync(archDocPath, 'utf8')
-        sections.push(`## Architecture Doc (CURRENT.md)\n`)
-        sections.push(archDoc)
+        sections.push(`## Project Index\n`)
+        sections.push(readFileSync(indexPath, 'utf8'))
         sections.push('')
-      } catch { /* ignore read errors */ }
-    } else if (taskType !== 'scaffolding') {
-      sections.push(`> ⚠️ No architecture doc found at \`docs/architecture/CURRENT.md\`. Create one if it doesn't exist.\n`)
+      } catch { /* ignore */ }
     }
   }
 
-  // Design docs reference (if they exist)
+  // Phase summaries (concise prior stage context)
   if (resolvedPath) {
-    const designDir = join(resolvedPath, 'docs', 'design')
-    if (existsSync(designDir)) {
+    const phaseDir = join(resolvedPath, 'docs', 'phase_docs')
+    if (existsSync(phaseDir)) {
       try {
-        const designFiles = readdirSync(designDir).filter(f => f.endsWith('.md'))
-        if (designFiles.length > 0) {
-          sections.push(`## Design Documents\n`)
-          sections.push(`Design deliverables are in \`docs/design/\`. Read the relevant files before implementing visual elements.\n`)
-          sections.push(`Available design docs:`)
-          designFiles.forEach(f => sections.push(`- \`docs/design/${f}\``))
-          sections.push('')
+        const phaseDocs = readdirSync(phaseDir).filter(f => f.endsWith('.md')).sort()
+        if (phaseDocs.length > 0) {
+          sections.push(`## Prior Stage Summaries\n`)
+          for (const pd of phaseDocs) {
+            try {
+              sections.push(readFileSync(join(phaseDir, pd), 'utf8'))
+              sections.push('')
+            } catch { /* ignore */ }
+          }
         }
       } catch { /* ignore */ }
     }
   }
 
-  // Brief context
-  const briefContent = getBriefContent(db, task.project_id)
-  if (briefContent) {
-    sections.push(`## Project Brief\n`)
-    appendBriefSections(sections, briefContent)
-  }
-
-  // Prior task summaries (completed engineering tasks on this project)
+  // Prior completed tasks in this stage (titles only — not full content)
   const priorTasks = db.prepare(`
-    SELECT t.title, td.summary, td.content
-    FROM task_deliverables td
-    JOIN tasks t ON td.task_id = t.id
-    WHERE td.project_id = ? AND td.status = 'approved' AND t.department_id = 'engineering'
-    ORDER BY t.created_at ASC
-  `).all(task.project_id)
+    SELECT t.title, t.status FROM tasks t
+    WHERE t.project_id = ? AND t.stage = ? AND t.status = 'done'
+    ORDER BY t.sort_order ASC
+  `).all(task.project_id, task.stage)
 
   if (priorTasks.length > 0) {
-    sections.push(`## Prior Engineering Tasks Completed\n`)
+    sections.push(`## Completed Tasks in This Stage\n`)
     for (const pt of priorTasks) {
-      sections.push(`### ${pt.title}`)
-      sections.push(pt.summary || pt.content?.slice(0, 500) || 'No summary')
-      sections.push('')
+      sections.push(`- ✅ \${pt.title}`)
     }
-  }
-
-  // Prior stage deliverables (spec, design — non-engineering)
-  const priorStageDeliverables = db.prepare(`
-    SELECT t.title, t.stage, t.department_id, td.content
-    FROM task_deliverables td
-    JOIN tasks t ON td.task_id = t.id
-    WHERE td.project_id = ? AND td.status = 'approved' AND t.department_id != 'engineering'
-    ORDER BY t.created_at ASC
-  `).all(task.project_id)
-
-  if (priorStageDeliverables.length > 0) {
-    sections.push(`## Approved Deliverables from Prior Stages\n`)
-    sections.push(`The following work has been completed and approved. Build on this — do not contradict or repeat it.\n`)
-    for (const del of priorStageDeliverables) {
-      sections.push(`### ${del.title} (${del.stage} stage)\n`)
-      sections.push(del.content)
-      sections.push('')
-    }
+    sections.push('')
   }
 
   // Task instruction
@@ -289,29 +259,35 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sections.push('')
   }
 
-  // Brief context
-  const briefContent = getBriefContent(db, task.project_id)
-  if (briefContent) {
-    sections.push(`## Project Brief\n`)
-    appendBriefSections(sections, briefContent)
+  // Project Index (lightweight file map)
+  const stdProjectRoot = stdProjectPath ? stdProjectPath : null
+  if (stdProjectRoot) {
+    const indexPath = join(stdProjectRoot, 'docs', 'INDEX.md')
+    if (existsSync(indexPath)) {
+      try {
+        sections.push(`## Project Index\n`)
+        sections.push(readFileSync(indexPath, 'utf8'))
+        sections.push('')
+      } catch { /* ignore */ }
+    }
   }
 
-  // Prior stage deliverables
-  const priorDeliverables = db.prepare(`
-    SELECT t.title, t.stage, t.department_id, td.content
-    FROM task_deliverables td
-    JOIN tasks t ON td.task_id = t.id
-    WHERE td.project_id = ? AND td.status = 'approved'
-    ORDER BY t.created_at ASC
-  `).all(task.project_id)
-
-  if (priorDeliverables.length > 0) {
-    sections.push(`## Approved Deliverables from Prior Stages\n`)
-    sections.push(`The following work has been completed and approved. Build on this — do not contradict or repeat it.\n`)
-    for (const del of priorDeliverables) {
-      sections.push(`### ${del.title} (${del.stage} stage)\n`)
-      sections.push(del.content)
-      sections.push('')
+  // Phase summaries (concise prior stage context)
+  if (stdProjectRoot) {
+    const phaseDir = join(stdProjectRoot, 'docs', 'phase_docs')
+    if (existsSync(phaseDir)) {
+      try {
+        const phaseDocs = readdirSync(phaseDir).filter(f => f.endsWith('.md')).sort()
+        if (phaseDocs.length > 0) {
+          sections.push(`## Prior Stage Summaries\n`)
+          for (const pd of phaseDocs) {
+            try {
+              sections.push(readFileSync(join(phaseDir, pd), 'utf8'))
+              sections.push('')
+            } catch { /* ignore */ }
+          }
+        }
+      } catch { /* ignore */ }
     }
   }
 

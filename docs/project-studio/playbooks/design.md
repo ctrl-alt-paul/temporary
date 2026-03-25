@@ -11,6 +11,12 @@ Transform an approved product spec into concrete UI/UX deliverables that Enginee
 ## Project Directory
 Your task prompt will include the **PROJECT DIRECTORY** path. All design files go in `docs/design/` within this directory. The directory already exists — do not create it elsewhere.
 
+## Must-Read Files (Before Starting)
+1. **Read `docs/spec.md`** — the approved product spec. This is your primary input.
+2. **Read `docs/brief.md`** — the project brief for additional context.
+3. **Read `docs/INDEX.md`** — provided in your prompt. Shows current project state.
+4. **Do NOT update `docs/INDEX.md`** — the system maintains it automatically.
+
 ## Process
 
 ### 1. Spec Review
