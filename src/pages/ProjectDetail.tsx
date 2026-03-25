@@ -746,6 +746,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     setGenError(null)
     try {
       const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
+      await patchSession(sessionKey, { label: '📐 Generate Tasks from Spec' })
       const { runId, error: sendError } = await sendMessage(sessionKey, prompt)
       if (sendError) throw new Error(`Send failed: ${sendError.message}`)
       if (!runId) throw new Error('Send succeeded but no runId returned')
@@ -789,7 +790,10 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       await transitionTask(taskId, 'in_progress')
       const { prompt, sessionKey, model } = await getTaskPrompt(taskId)
       const task = stageTasks.find(t => t.id === taskId)
-      if (model) await patchSession(sessionKey, { model })
+      const stageEmojis: Record<string, string> = { spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀' }
+      const emoji = stageEmojis[stageKey] || '📋'
+      const label = `${emoji} ${task?.title || 'Task'}`
+      await patchSession(sessionKey, { ...(model ? { model } : {}), label })
 
       const { runId, error } = await sendMessage(sessionKey, prompt)
       if (error) throw new Error(error.message)
@@ -1012,7 +1016,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                   <button
                     type="button"
                     onClick={() => setSessionViewer({
-                      sessionKey: `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}`,
+                      sessionKey: `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
                       taskTitle: task.title,
                     })}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"

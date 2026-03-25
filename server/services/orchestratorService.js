@@ -65,7 +65,11 @@ export function buildTaskPrompt(taskId) {
     : null
 
   // Session key — one per task (isolation)
-  const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}`
+  // Increment run attempt counter for fresh session on each run
+  db.prepare('UPDATE tasks SET validation_attempts = validation_attempts + 1 WHERE id = ?').run(taskId)
+  const updatedTask = db.prepare('SELECT validation_attempts FROM tasks WHERE id = ?').get(taskId)
+  const runNum = updatedTask?.validation_attempts || 1
+  const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}:run-${runNum}`
 
   // Engineering tasks get the specialised build system prompt
   if (task.department_id === 'engineering' && task.stage === 'build') {
