@@ -12,7 +12,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
@@ -34,6 +34,7 @@ import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { usePipelineRunner } from '@/hooks/usePipelineRunner'
 
 /** Extract assistant text from a gateway chat event's payload.message */
 function extractTextFromEventMessage(message: unknown): string | null {
@@ -605,8 +606,8 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ─── Stage Content (tasks + deliverables + gate) ────────────────────
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief }: {
-  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string;
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning }: {
+  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
 }) {
   const queryClient = useQueryClient()
@@ -1005,7 +1006,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               </div>
               <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                 {canRun && (
-                  <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id}
+                  <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id || !!pipelineRunning}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50">
                     {running === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                     {running === task.id ? 'Running…' : 'Run'}
@@ -1336,6 +1337,8 @@ export default function ProjectDetail() {
 
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
+  const pipeline = usePipelineRunner(id || '')
+  const [showPipelineLog, setShowPipelineLog] = useState(false)
 
   // Update selected stage when project loads or stage changes
   useEffect(() => {
@@ -1428,6 +1431,19 @@ export default function ProjectDetail() {
             {activeAssessment?.pendingQuestions ? `Discuss (${activeAssessment.pendingQuestions} Q)` : 'Discuss'}
           </Button>
         )}
+        {pipeline.isRunning ? (
+          <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
+            <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+            Stop Pipeline
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm"
+            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], project.stage) }}
+            disabled={!project.tasks?.some((t: any) => t.status === 'queued')} className="shrink-0">
+            <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
+            Run Pipeline
+          </Button>
+        )}
       </div>
 
       {/* Stage breadcrumb — tappable navigation */}
@@ -1464,6 +1480,42 @@ export default function ProjectDetail() {
         </div>
       </div>
 
+
+      {/* Pipeline runner log */}
+      {(showPipelineLog || pipeline.isRunning) && pipeline.log.length > 0 && (
+        <div className="mb-4 rounded-xl border border-border bg-bg-tertiary/50 overflow-hidden">
+          <button
+            onClick={() => setShowPipelineLog(prev => !prev)}
+            className="w-full flex items-center justify-between px-4 py-2 hover:bg-bg-hover/50 transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              {pipeline.isRunning ? (
+                <Loader2 className="w-3.5 h-3.5 text-accent-cyan animate-spin" />
+              ) : pipeline.error ? (
+                <AlertCircle className="w-3.5 h-3.5 text-accent-red" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-accent-green" />
+              )}
+              <span className="text-xs font-medium text-text-primary">
+                {pipeline.isRunning ? `Pipeline running — ${pipeline.currentTaskTitle || 'starting...'}`
+                  : pipeline.error ? `Pipeline stopped — ${pipeline.error}`
+                  : `Pipeline complete — ${pipeline.tasksCompleted} task${pipeline.tasksCompleted !== 1 ? 's' : ''}` }
+              </span>
+            </div>
+            <ChevronDown className={cn("w-3.5 h-3.5 text-text-tertiary transition-transform", showPipelineLog && "rotate-180")} />
+          </button>
+          {showPipelineLog && (
+            <div className="px-4 pb-3 max-h-48 overflow-y-auto border-t border-border">
+              {pipeline.log.map((entry, i) => (
+                <div key={i} className="flex gap-2 py-0.5">
+                  <span className="text-[10px] text-text-tertiary font-mono shrink-0">{entry.time}</span>
+                  <span className="text-xs text-text-secondary">{entry.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {/* Brief staleness banner */}
       {staleness?.stale && !activeAssessment && (
         <div className="mb-4 rounded-lg border border-accent-yellow/30 bg-accent-yellow/5 p-3 flex items-start gap-3">
@@ -1505,6 +1557,7 @@ export default function ProjectDetail() {
           tasks={project.tasks ?? []}
           briefExists={!!project.brief}
           brief={project.brief}
+          pipelineRunning={pipeline.isRunning}
         />
       </Card>
 
