@@ -751,6 +751,13 @@ const server = http.createServer(async (req, res) => {
       }
 
 
+      // ── Pipeline: return project to ideas ───────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'return-to-ideas' && pathParts.length === 4 && method === 'POST') {
+        const result = projects.returnToIdeas(pathParts[2])
+        if (!result.ok) return sendCors(res, 400, result)
+        return sendCors(res, 200, result)
+      }
+
       // ── Pipeline: update published URL ──────────────────────────────────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'published-url' && pathParts.length === 4 && method === 'PUT') {
         const body = await readBody(req)

@@ -8,11 +8,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
 import { Card, CardContent, Badge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
@@ -27,13 +28,14 @@ import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { usePipelineRunner } from '@/hooks/usePipelineRunner'
 
 /** Extract assistant text from a gateway chat event's payload.message */
 function extractTextFromEventMessage(message: unknown): string | null {
@@ -605,8 +607,8 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ─── Stage Content (tasks + deliverables + gate) ────────────────────
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief }: {
-  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string;
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning }: {
+  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
 }) {
   const queryClient = useQueryClient()
@@ -633,6 +635,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; title: string } | null>(null)
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
   const [sendBackDialog, setSendBackDialog] = useState(false)
+  const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string } | null>(null)
 
@@ -664,6 +667,19 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     },
   })
 
+  const returnToIdeasMut = useMutation({
+    mutationFn: () => returnToIdeas(projectId),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      queryClient.invalidateQueries({ queryKey: ['ideas'] })
+      if (data.ideaId) {
+        navigate(`/ideas?idea=${data.ideaId}`)
+      } else {
+        navigate('/') 
+      }
+    },
+  })
+
   const transitionMut = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => transitionTask(id, status),
     onSuccess: () => {
@@ -685,7 +701,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   }
 
   const createMut = useMutation({
-    mutationFn: (task: { title: string; description: string; priority: string }) =>
+    mutationFn: (task: { title: string; description: string; priority: string; department_id?: string }) =>
       createTask({ ...task, project_id: projectId, stage: stageKey, status: 'queued', department_id: task.department_id || undefined }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
@@ -801,22 +817,38 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
 
       const response = await new Promise<string>((resolve, reject) => {
-        const unsub = gateway.onEvent((ev: any) => {
+        const unsub = gateway.onEvent(async (ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          // Match events for this session (runId may change across turns)
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
           if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
+            // Fast path: check event payload
             const text = extractTextFromEventMessage(p.message)
-            // Only resolve when we see the completion marker
             if (text && text.includes(TASK_COMPLETE_MARKER)) {
               unsub()
               resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
               return
             }
-            // No marker — agent is still working (tool calls, intermediate responses)
-            // Continue listening
+            // Fallback: fetch full response from chat history (handles truncated events)
+            try {
+              const { messages: history } = await getChatHistory(sessionKey, 200)
+              for (let i = history.length - 1; i >= 0; i--) {
+                const msg = history[i]
+                if (msg.role !== 'assistant') continue
+                const blocks = Array.isArray(msg.content) ? msg.content : []
+                const fullText = blocks
+                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                  .map((b: any) => b.text)
+                  .join('\n')
+                if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                  unsub()
+                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
+                  return
+                }
+              }
+            } catch { /* continue listening */ }
+            // No marker found — agent may still be working (tool calls, intermediate events)
           }
         })
       })
@@ -1005,7 +1037,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               </div>
               <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
                 {canRun && (
-                  <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id}
+                  <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id || !!pipelineRunning}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50">
                     {running === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                     {running === task.id ? 'Running…' : 'Run'}
@@ -1081,11 +1113,15 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
-            {currentIdx > 0 && (
+            {stageKey === 'spec' ? (
+              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending || !!pipelineRunning}>
+                <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Return to Ideas
+              </Button>
+            ) : currentIdx > 0 ? (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Send Back
               </Button>
-            )}
+            ) : null}
           </div>
           {advanceMut.isSuccess && <p className="text-xs text-accent-green">✓ Stage advanced!</p>}
           {advanceMut.error && <p className="text-xs text-accent-red">{(advanceMut.error as Error).message}</p>}
@@ -1131,6 +1167,29 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         onSubmit={(reason) => { sendBackMut.mutate(reason); setSendBackDialog(false) }}
         onCancel={() => setSendBackDialog(false)}
       />
+      {/* Return to Ideas confirmation */}
+      <Modal open={returnToIdeasConfirm} onClose={() => setReturnToIdeasConfirm(false)} title="Return to Ideas Lab">
+        <div className="space-y-4">
+          <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
+            <p className="text-sm text-text-primary font-medium">⚠️ This will dissolve the project</p>
+            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
+              <li>All tasks and deliverables will be deleted</li>
+              <li>The approved brief will be removed</li>
+              <li>The project will be deleted from the pipeline</li>
+              <li>The idea will return to <strong className="text-accent-cyan">Exploring</strong> status</li>
+              <li className="text-accent-green font-medium">Canvas items will be preserved ✓</li>
+            </ul>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setReturnToIdeasConfirm(false)}>Cancel</Button>
+            <Button variant="danger" size="sm" onClick={() => { returnToIdeasMut.mutate(); setReturnToIdeasConfirm(false) }}
+              disabled={returnToIdeasMut.isPending}>
+              {returnToIdeasMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
+              Yes, Return to Ideas
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <InputDialog
         open={!!engRejectRevertDialog}
         title="Reject & Revert"
@@ -1336,6 +1395,8 @@ export default function ProjectDetail() {
 
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
+  const pipeline = usePipelineRunner(id || '')
+  const [showPipelineLog, setShowPipelineLog] = useState(false)
 
   // Update selected stage when project loads or stage changes
   useEffect(() => {
@@ -1428,6 +1489,19 @@ export default function ProjectDetail() {
             {activeAssessment?.pendingQuestions ? `Discuss (${activeAssessment.pendingQuestions} Q)` : 'Discuss'}
           </Button>
         )}
+        {pipeline.isRunning ? (
+          <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
+            <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+            Stop Pipeline
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm"
+            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], project.stage) }}
+            disabled={!project.tasks?.some((t: any) => t.status === 'queued')} className="shrink-0">
+            <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
+            Run Pipeline
+          </Button>
+        )}
       </div>
 
       {/* Stage breadcrumb — tappable navigation */}
@@ -1464,6 +1538,42 @@ export default function ProjectDetail() {
         </div>
       </div>
 
+
+      {/* Pipeline runner log */}
+      {(showPipelineLog || pipeline.isRunning) && pipeline.log.length > 0 && (
+        <div className="mb-4 rounded-xl border border-border bg-bg-tertiary/50 overflow-hidden">
+          <button
+            onClick={() => setShowPipelineLog(prev => !prev)}
+            className="w-full flex items-center justify-between px-4 py-2 hover:bg-bg-hover/50 transition-colors"
+          >
+            <div className="flex items-center gap-2">
+              {pipeline.isRunning ? (
+                <Loader2 className="w-3.5 h-3.5 text-accent-cyan animate-spin" />
+              ) : pipeline.error ? (
+                <AlertCircle className="w-3.5 h-3.5 text-accent-red" />
+              ) : (
+                <CheckCircle2 className="w-3.5 h-3.5 text-accent-green" />
+              )}
+              <span className="text-xs font-medium text-text-primary">
+                {pipeline.isRunning ? `Pipeline running — ${pipeline.currentTaskTitle || 'starting...'}`
+                  : pipeline.error ? `Pipeline stopped — ${pipeline.error}`
+                  : `Pipeline complete — ${pipeline.tasksCompleted} task${pipeline.tasksCompleted !== 1 ? 's' : ''}` }
+              </span>
+            </div>
+            <ChevronDown className={cn("w-3.5 h-3.5 text-text-tertiary transition-transform", showPipelineLog && "rotate-180")} />
+          </button>
+          {showPipelineLog && (
+            <div className="px-4 pb-3 max-h-48 overflow-y-auto border-t border-border">
+              {pipeline.log.map((entry, i) => (
+                <div key={i} className="flex gap-2 py-0.5">
+                  <span className="text-[10px] text-text-tertiary font-mono shrink-0">{entry.time}</span>
+                  <span className="text-xs text-text-secondary">{entry.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {/* Brief staleness banner */}
       {staleness?.stale && !activeAssessment && (
         <div className="mb-4 rounded-lg border border-accent-yellow/30 bg-accent-yellow/5 p-3 flex items-start gap-3">
@@ -1505,6 +1615,7 @@ export default function ProjectDetail() {
           tasks={project.tasks ?? []}
           briefExists={!!project.brief}
           brief={project.brief}
+          pipelineRunning={pipeline.isRunning}
         />
       </Card>
 

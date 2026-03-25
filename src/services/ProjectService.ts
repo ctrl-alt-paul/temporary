@@ -188,3 +188,12 @@ export async function updatePublishedUrl(projectId: string, url: string): Promis
     body: JSON.stringify({ url }),
   })
 }
+
+// ─── Return to Ideas ────────────────────────────────────────────────────
+
+export async function returnToIdeas(projectId: string): Promise<{ ok: boolean; ideaId: string | null }> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/return-to-ideas`, {
+    method: 'POST',
+  })
+  return data
+}

@@ -77,7 +77,7 @@ export async function getKanbanData(filters: Record<string, string> = {}): Promi
 }
 
 export async function createTask(params: {
-  project_id: string; title: string; stage: string;
+  project_id: string; title: string; stage: string; status?: string;
   department_id?: string; description?: string;
   priority?: string; token_estimate?: number;
 }): Promise<Task> {
