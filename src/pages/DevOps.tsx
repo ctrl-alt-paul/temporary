@@ -40,6 +40,7 @@ interface Project {
   port: number | null
   ports: { label: string; port: number }[]
   github_repo: string | null
+  published_url: string | null
   tech_stack: string[]
   stage: string
   status: string
@@ -475,6 +476,17 @@ function ProjectCard({ project }: { project: Project }) {
             </a>
           )}
         </div>
+          {project.published_url && (
+            <a
+              href={project.published_url}
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-accent-green/10 text-accent-green border border-accent-green/30 hover:underline"
+            >
+              <ExternalLink className="w-3 h-3" />
+              Live Site
+            </a>
+          )}
 
         {/* Service controls */}
         {hasService && (

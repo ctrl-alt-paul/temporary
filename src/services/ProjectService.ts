@@ -179,3 +179,12 @@ export async function updateStageSettings(projectId: string, settings: StageSett
   })
   return data.settings
 }
+
+// ─── Published URL ──────────────────────────────────────────────────────
+
+export async function updatePublishedUrl(projectId: string, url: string): Promise<void> {
+  await fetchJson(`/pipeline/projects/${projectId}/published-url`, {
+    method: 'PUT',
+    body: JSON.stringify({ url }),
+  })
+}

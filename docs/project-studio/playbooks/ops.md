@@ -24,7 +24,8 @@ Deploy approved releases, maintain infrastructure, monitor running services, and
 ### 2. Deployment
 - Follow project-specific deployment procedure
 - For systemd services: build → stop → deploy → start → verify
-- For static sites: build → deploy → verify
+- For static sites: Engineering handles deployment via here.now (see Engineering playbook)
+- For non-static deploys: build → deploy → verify
 - Roll back immediately if health check fails
 
 ### 3. Post-Deployment Verification
