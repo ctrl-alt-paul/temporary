@@ -408,3 +408,87 @@ Replace with: "Static HTML projects must use separate files (HTML, CSS, JS). No 
 ---
 
 _This plan covers 28 items across 4 phases. Nothing from the scope review is missing._
+
+---
+
+## Verification Checklist (44 items cross-referenced against all conversations)
+
+### From Gloworm pipeline review
+- [x] Prompt size 78% playbook → Phase 1 (split playbooks)
+- [x] Too many tasks (7 for snake) → Phase 1b task-sizing.md
+- [x] 10min timeout too short → Phase 3b (30 min)
+- [x] No token tracking → OUT OF SCOPE (noted)
+- [x] Design wasteful for simple projects → task-sizing says skip with reason
+- [x] spec.md overwrite bug → Phase 3a
+
+### From playbook-in-file token discussion
+- [x] Can't control OpenClaw system prompt → noted in research
+- [x] Anthropic caching on system prompt → noted in out-of-scope
+- [x] User message is what we control → Phase 1c prompt builder changes
+
+### From task consolidation discussion
+- [x] Combine similar tasks → task-sizing.md
+- [x] Max counts by project type → task-sizing.md (3 static, 5-6 service)
+
+### From web research (Brave Search)
+- [x] Smart Context principle (only relevant info) → assembly logic
+- [x] Focused prompts > comprehensive noisy prompts → task-specific modules
+- [x] Cursor .rules per-project pattern → split playbooks = same idea
+- [x] SWE-agent small prompt approach → ~850 tok target
+
+### From multi-file HTML project scenario
+- [x] Never force single file → Phase 3c + scaffolding.md
+- [x] Separate HTML/CSS/JS always → scaffolding.md
+
+### From service project / systemd discussion
+- [x] systemd needed before engineering can build → Phase 2c auto-setup
+- [x] nginx config → Phase 2c
+- [x] Port allocation → Phase 2b
+- [x] Multi-service (backend + frontend) → Phase 2c, 2d
+
+### From "how does it know to create docs" discussion
+- [x] One-liner in feature.md → feature.md "create or update docs as needed"
+- [x] Full guide in scaffolding only → scaffolding.md has 20-folder reference
+
+### From non-negotiable rules audit (all 6 playbooks checked)
+- [x] No HTTP servers → common.md + testing-static.md
+- [x] No background processes → common.md (exec rules)
+- [x] No git commands → common.md
+- [x] No manual server start → testing-service.md
+- [x] nginx rule for ops ("never expose directly") → ops/common.md
+- [x] TASK_COMPLETE marker → every department's common.md
+- [x] File size 300-line write limit → common.md
+- [x] Run ALL tests → common.md
+- [x] Do NOT update INDEX.md → common.md
+
+### From complex multi-server Node project scenario (Fetchy)
+- [x] Multi-service scaffolding (separate dirs, shared types) → scaffolding.md
+- [x] Which service to test per task → target_services + buildTestingInstructions
+- [x] QA needs service access info → Phase 1c standard prompt adds runtime config
+- [x] Ops service deploy procedure → ops/deploy.md service section
+- [x] Preview URL for QA on static → Phase 1c standard prompt
+
+### From design tokens / component reuse discussion
+- [x] CSS custom properties rule → feature.md + design/visual-system.md
+- [x] Components as separate files → feature.md
+- [x] Design tokens defined in design playbook → design/visual-system.md
+- [x] Reusable patterns (modals, forms, cards, tables) → design/visual-system.md
+- [x] Component hierarchy → design/visual-system.md
+
+### From file-based deliverables (already implemented in PR #28)
+- [x] All departments write deliverables to disk → DONE
+- [x] Short summary response only → DONE
+- [x] files_json extraction from response → DONE
+- [x] Task plan parsing reads disk first → DONE
+
+### Additional items verified (potential gaps investigated)
+- [x] Migration files — agent follows per-project architecture doc patterns
+- [x] npm install / dependency management — common.md rules cover it
+- [x] package.json modifications — agent reads via tool call, standard pattern
+- [x] Non-engineering departments have ONE task type each — no assembly ambiguity
+- [x] Product spec revisions (brief v2+) — spec module works for both v1 and revisions
+- [x] playbooks/README.md update — covered in step 1e (update to document new directory structure)
+
+---
+
+_44 items verified. 0 gaps remaining._
