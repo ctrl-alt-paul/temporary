@@ -64,20 +64,33 @@ function CompletionRing({ pct }: { pct: number }) {
   )
 }
 
-/** Auto-expanding textarea hook — resizes on mount and on value change */
+/** Auto-expanding textarea — returns a callback ref that resizes on attach and on value change */
 function useAutoResize(value: string) {
-  const ref = useRef<HTMLTextAreaElement>(null)
+  const elRef = useRef<HTMLTextAreaElement | null>(null)
+
   const resize = useCallback(() => {
-    const el = ref.current
+    const el = elRef.current
     if (!el) return
     el.style.height = '0px'
     el.style.height = `${el.scrollHeight}px`
   }, [])
-  // Resize on value change
+
+  // Callback ref: fires when the textarea mounts into the DOM
+  const setRef = useCallback((node: HTMLTextAreaElement | null) => {
+    elRef.current = node
+    if (node) {
+      // Use rAF to ensure the browser has laid out the element
+      requestAnimationFrame(() => {
+        node.style.height = '0px'
+        node.style.height = `${node.scrollHeight}px`
+      })
+    }
+  }, [])
+
+  // Resize on value change (for typing)
   useEffect(() => { resize() }, [value, resize])
-  // Resize on mount (requestAnimationFrame ensures DOM is painted)
-  useEffect(() => { requestAnimationFrame(resize) }, [resize])
-  return ref
+
+  return setRef
 }
 
 /** Inline add form for a canvas section */
