@@ -6,7 +6,7 @@
 import { useState, useRef, useCallback } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { gateway } from '@/services'
-import { sendMessage } from '@/services/ChatService'
+import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { patchSession } from '@/services/SessionService'
 import { transitionTask } from '@/services/TaskService'
 import { getTaskPrompt, createDeliverable } from '@/services/OrchestratorService'
@@ -89,6 +89,8 @@ export function usePipelineRunner(projectId: string) {
 
     try {
       await transitionTask(task.id, 'in_progress')
+      // Invalidate immediately so UI shows task as in_progress
+      await queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       const { prompt, sessionKey, model } = await getTaskPrompt(task.id)
       const emoji = STAGE_EMOJIS[task.stage] || '📋'
       const label = `${emoji} ${task.title}`
@@ -98,7 +100,7 @@ export function usePipelineRunner(projectId: string) {
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
-      // Wait for TASK_COMPLETE marker (with timeout and cancel check)
+      // Wait for task completion — listen for final event, then fetch full response from history
       const TASK_TIMEOUT_MS = 10 * 60 * 1000 // 10 minutes per task
       const response = await new Promise<string>((resolve, reject) => {
         if (cancelledRef.current) { reject(new Error('Pipeline cancelled')); return }
@@ -106,7 +108,7 @@ export function usePipelineRunner(projectId: string) {
         let settled = false
         const cleanup = () => { settled = true; clearInterval(cancelCheck); clearTimeout(timeout) }
 
-        const unsub = gateway.onEvent((ev: any) => {
+        const unsub = gateway.onEvent(async (ev: any) => {
           if (settled) return
           if (cancelledRef.current) { cleanup(); unsub(); reject(new Error('Pipeline cancelled')); return }
           if (ev.event !== 'chat' || !ev.payload) return
@@ -114,11 +116,40 @@ export function usePipelineRunner(projectId: string) {
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
           if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            const text = extractTextFromEventMessage(p.message)
-            if (text && text.includes(TASK_COMPLETE_MARKER)) {
+            // First try: check event payload (fast path for small responses)
+            const eventText = extractTextFromEventMessage(p.message)
+            if (eventText && eventText.includes(TASK_COMPLETE_MARKER)) {
               cleanup(); unsub()
-              resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
+              resolve(eventText.replace(TASK_COMPLETE_MARKER, '').trim())
+              return
             }
+
+            // Fallback: fetch full response from chat history (handles truncated events)
+            try {
+              const { messages: history } = await getChatHistory(sessionKey, 200)
+              // Find the last assistant message with TASK_COMPLETE
+              for (let i = history.length - 1; i >= 0; i--) {
+                const msg = history[i]
+                if (msg.role !== 'assistant') continue
+                const blocks = Array.isArray(msg.content) ? msg.content : []
+                const fullText = blocks
+                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                  .map((b: any) => b.text)
+                  .join('\n')
+                if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                  cleanup(); unsub()
+                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
+                  return
+                }
+              }
+            } catch (histErr) {
+              // History fetch failed — continue listening for more events
+              console.warn('[Pipeline] History fetch failed, continuing to listen:', histErr)
+              return
+            }
+
+            // No TASK_COMPLETE found in event or history — agent may still be working
+            // (multi-turn: tool calls produce intermediate final events)
           }
         })
 

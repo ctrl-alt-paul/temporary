@@ -817,22 +817,38 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
 
       const response = await new Promise<string>((resolve, reject) => {
-        const unsub = gateway.onEvent((ev: any) => {
+        const unsub = gateway.onEvent(async (ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          // Match events for this session (runId may change across turns)
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
           if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
+            // Fast path: check event payload
             const text = extractTextFromEventMessage(p.message)
-            // Only resolve when we see the completion marker
             if (text && text.includes(TASK_COMPLETE_MARKER)) {
               unsub()
               resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
               return
             }
-            // No marker — agent is still working (tool calls, intermediate responses)
-            // Continue listening
+            // Fallback: fetch full response from chat history (handles truncated events)
+            try {
+              const { messages: history } = await getChatHistory(sessionKey, 200)
+              for (let i = history.length - 1; i >= 0; i--) {
+                const msg = history[i]
+                if (msg.role !== 'assistant') continue
+                const blocks = Array.isArray(msg.content) ? msg.content : []
+                const fullText = blocks
+                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                  .map((b: any) => b.text)
+                  .join('\n')
+                if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                  unsub()
+                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
+                  return
+                }
+              }
+            } catch { /* continue listening */ }
+            // No marker found — agent may still be working (tool calls, intermediate events)
           }
         })
       })
