@@ -70,7 +70,7 @@ function useAutoResize(value: string) {
   const resize = useCallback(() => {
     const el = ref.current
     if (!el) return
-    el.style.height = 'auto'
+    el.style.height = '0px'
     el.style.height = `${el.scrollHeight}px`
   }, [])
   // Resize on value change
