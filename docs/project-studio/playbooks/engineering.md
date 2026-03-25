@@ -48,7 +48,8 @@ Checks that everything works together:
 4. Update architecture doc with final state
 5. Verify test count hasn't decreased
 
-### Launch / Deploy Task
+### Launch / Deploy Task (Launch Stage Only)
+Only applies to tasks in the **launch** stage. Do NOT deploy during build or test stages.
 Publish the completed project to its hosting target:
 1. Build the project (if applicable): run the build/bundle command
 2. **Static sites using here.now:** Run the `here-now` publish script on the dist/build output directory
