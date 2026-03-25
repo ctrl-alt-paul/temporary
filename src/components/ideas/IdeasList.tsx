@@ -2,7 +2,7 @@
  * Ideas list — grid of idea cards with status, canvas fill, and actions.
  */
 import { useState } from 'react'
-import { Plus, Archive, Trash2 } from 'lucide-react'
+import { Plus, Archive, Trash2, Pencil, Check, X } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -35,6 +35,7 @@ interface IdeasListProps {
   onCreate: (name: string) => void
   onDelete: (id: string) => void
   onUpdateStatus: (id: string, status: string) => void
+  onRename?: (id: string, name: string) => void
 }
 
 function formatRelativeTime(dateStr: string): string {
@@ -68,8 +69,10 @@ function FillBar({ filled, total }: { filled: number; total: number }) {
   )
 }
 
-export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus }: IdeasListProps) {
+export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus, onRename }: IdeasListProps) {
   const [newName, setNewName] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editName, setEditName] = useState('')
   const [showCreate, setShowCreate] = useState(false)
 
   const handleCreate = () => {
@@ -147,7 +150,29 @@ export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus 
               >
                 <CardContent>
                   <div className="flex items-start justify-between mb-2">
-                    <h3 className="text-sm font-medium text-text-primary truncate flex-1">{idea.name}</h3>
+                    {editingId === idea.id ? (
+                      <div className="flex items-center gap-1 flex-1 min-w-0" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="text"
+                          className="flex-1 min-w-0 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-0.5 text-sm text-text-primary focus:border-accent-cyan focus:outline-none"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && editName.trim()) { onRename?.(idea.id, editName.trim()); setEditingId(null) }
+                            if (e.key === 'Escape') setEditingId(null)
+                          }}
+                          autoFocus
+                        />
+                        <button onClick={(e) => { e.stopPropagation(); if (editName.trim()) { onRename?.(idea.id, editName.trim()); setEditingId(null) } }} className="text-accent-green hover:text-accent-green/80 p-0.5">
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                        <button onClick={(e) => { e.stopPropagation(); setEditingId(null) }} className="text-text-tertiary hover:text-text-secondary p-0.5">
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
+                      <h3 className="text-sm font-medium text-text-primary truncate flex-1">{idea.name}</h3>
+                    )}
                     <Badge variant={statusToVariant[idea.status] || 'default'} dot>
                       {statusInfo.emoji} {statusInfo.label}
                     </Badge>
@@ -164,6 +189,15 @@ export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus 
                       {formatRelativeTime(idea.updated_at)}
                     </span>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {onRename && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); setEditingId(idea.id); setEditName(idea.name) }}
+                          className="text-text-tertiary hover:text-accent-cyan p-1"
+                          title="Rename"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {idea.status === 'exploring' && (
                         <button
                           onClick={(e) => { e.stopPropagation(); onUpdateStatus(idea.id, 'shelved') }}

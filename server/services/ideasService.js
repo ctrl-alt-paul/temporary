@@ -80,6 +80,15 @@ export function addMessage(ideaId, role, content, metaJson = null) {
     VALUES (?, ?, ?, ?, datetime('now'), ?)
   `).run(id, ideaId, role, content, metaJson ? JSON.stringify(metaJson) : null)
   // Touch idea updated_at
+  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
+  if (section === 'name') {
+    const nameCount = db.prepare(
+      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
+    ).get(ideaId)
+    if (nameCount.c === 1 && content?.trim()) {
+      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(content.trim(), ideaId)
+    }
+  }
   db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
   return db.prepare('SELECT * FROM idea_messages WHERE id = ?').get(id)
 }
@@ -130,6 +139,15 @@ export function addCanvasItem(ideaId, { section, content, priority, severity, bl
   `).run(id, ideaId, section, content, sortOrder, priority || null, severity || null, blocking ? 1 : 0, rationale || null, sourceMessageId || null)
   
   // Touch idea updated_at
+  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
+  if (section === 'name') {
+    const nameCount = db.prepare(
+      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
+    ).get(ideaId)
+    if (nameCount.c === 1 && content?.trim()) {
+      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(content.trim(), ideaId)
+    }
+  }
   db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
   return db.prepare('SELECT * FROM canvas_items WHERE id = ?').get(id)
 }
@@ -154,6 +172,18 @@ export function updateCanvasItem(id, updates) {
   const item = db.prepare('SELECT idea_id FROM canvas_items WHERE id = ?').get(id)
   if (item) {
     db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(item.idea_id)
+  }
+  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
+  if (item && updates.content?.trim()) {
+    const fullItem = db.prepare('SELECT section, sort_order FROM canvas_items WHERE id = ?').get(id)
+    if (fullItem?.section === 'name') {
+      const nameCount = db.prepare(
+        "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
+      ).get(item.idea_id)
+      if (nameCount.c === 1) {
+        db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(updates.content.trim(), item.idea_id)
+      }
+    }
   }
   return db.prepare('SELECT * FROM canvas_items WHERE id = ?').get(id)
 }
@@ -221,7 +251,7 @@ export function generateBrief(ideaId) {
   
   // Build brief content
   const briefContent = {
-    name: idea.name,
+    name: (sections.name && sections.name.length === 1) ? sections.name[0].content : idea.name,
     description: sections.description.map(i => i.content).join('\n'),
     problem: sections.problem.map(i => i.content).join('\n'),
     targetUsers: sections.users.map(i => i.content).join('\n'),

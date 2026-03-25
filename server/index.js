@@ -1079,12 +1079,6 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req)
         const result = gates.sendBack(pathParts[2], body.reason)
         return sendCors(res, result.ok ? 200 : 400, result)
-
-      if (pathParts[0] === 'gates' && pathParts[1] === 'advance' && pathParts.length === 3 && method === 'POST') {
-        const body = await readBody(req)
-        const result = gates.directAdvance(pathParts[2], body.notes)
-        return sendCors(res, result.ok ? 200 : 400, result)
-      }
       }
 
       if (pathParts[0] === 'gates' && pathParts[1] === 'advance' && pathParts.length === 3 && method === 'POST') {
