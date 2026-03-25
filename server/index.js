@@ -750,6 +750,14 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { settings })
       }
 
+
+      // ── Pipeline: update published URL ──────────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'published-url' && pathParts.length === 4 && method === 'PUT') {
+        const body = await readBody(req)
+        const result = projects.updatePublishedUrl(pathParts[2], body.url)
+        if (!result) return sendCors(res, 404, { error: 'Project not found' })
+        return sendCors(res, 200, { project: result })
+      }
       // ── Orchestrator: build task execution prompt ────────────────────────
       if (pathParts[0] === 'orchestrator' && pathParts[1] === 'task-prompt' && pathParts.length === 3 && method === 'GET') {
         try {

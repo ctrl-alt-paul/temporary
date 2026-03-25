@@ -230,6 +230,15 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   sections.push(`### Known Limitations\n- Anything not covered or deferred\n`)
   sections.push(`### Architecture Changes\n- What was updated in CURRENT.md and why (or "No changes")\n`)
 
+  // Launch stage: include publishing instructions
+  if (task.stage === 'launch') {
+    sections.push(`## Publishing Instructions\n`)
+    sections.push(`If this task involves deploying or publishing the project:`)
+    sections.push(`1. Use the \`here-now\` skill to publish the built project: run the publish script on the dist/build output directory`)
+    sections.push(`2. Include the live URL in your report under a \`### Published URL\` section`)
+    sections.push(`3. The URL format is typically \`https://{slug}.here.now/\`\n`)
+  }
+
   return {
     prompt: sections.join('\n'),
     sessionKey,
@@ -309,6 +318,15 @@ function buildStandardPrompt(task, dept, sessionKey) {
   sections.push(`Produce your deliverable following the Output section of your playbook.`)
   sections.push(`Be thorough but concise. Provide actionable, structured output.`)
   sections.push(`If you have questions or encounter blockers, state them clearly at the end.`)
+
+  // Launch stage: include publishing instructions
+  if (task.stage === 'launch') {
+    sections.push(`\n## Publishing Instructions\n`)
+    sections.push(`If this task involves deploying or publishing the project:`)
+    sections.push(`1. Use the \`here-now\` skill to publish the built project files`)
+    sections.push(`2. Include the live URL in your deliverable under a \`### Published URL\` section`)
+    sections.push(`3. The URL format is typically \`https://{slug}.here.now/\`\n`)
+  }
   sections.push(`\n**CRITICAL: Your response MUST end with \`<!--TASK_COMPLETE-->\` on its own line.** This marker signals task completion. Without it, the task will appear stuck.`)
 
   return {
@@ -503,6 +521,18 @@ export function createDeliverable(params) {
     `Deliverable created for task: ${params.title || task_id}`,
     { task_id, department_id, model_used, tokens_input, tokens_output, cost_usd }
   )
+
+  // Extract published URL from launch-stage deliverables
+  if (taskFull?.stage === 'launch' && content) {
+    const urlMatch = content.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
+    if (urlMatch) {
+      db.prepare("UPDATE projects SET published_url = ?, updated_at = datetime('now') WHERE id = ?").run(urlMatch[0], project_id)
+      logAudit(db, 'PUBLISHED_URL_SET', 'project', project_id, project_id,
+        `Published URL set: ${urlMatch[0]}`,
+        { url: urlMatch[0], task_id, source: 'deliverable' }
+      )
+    }
+  }
 
 
   // Auto-approve if stage is configured for it

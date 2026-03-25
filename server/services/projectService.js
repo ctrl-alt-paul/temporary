@@ -151,7 +151,7 @@ export function updateProject(id, updates) {
   const allowedFields = [
     'name', 'stage', 'status', 'token_budget', 'token_spent',
     'slug', 'path', 'runtime_type', 'service_name', 'port',
-    'github_repo', 'tech_stack', 'ports', 'description',
+    'github_repo', 'tech_stack', 'ports', 'description', 'published_url',
   ]
 
   for (const [key, value] of Object.entries(updates)) {
@@ -178,7 +178,7 @@ export function listDevOpsProjects() {
   const db = getDb()
   const rows = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, created_at, updated_at
+           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
     FROM projects
     WHERE status != 'archived'
     ORDER BY updated_at DESC
@@ -196,7 +196,7 @@ export function getDevOpsProject(id) {
   const db = getDb()
   const row = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, created_at, updated_at
+           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
     FROM projects WHERE id = ?
   `).get(id)
   if (!row) return null
@@ -207,6 +207,13 @@ function safeParseJson(val, fallback = []) {
   if (!val) return fallback
   if (typeof val === "object") return val
   try { return JSON.parse(val) } catch { return fallback }
+}
+
+/** Update the published URL for a project */
+export function updatePublishedUrl(projectId, url) {
+  const db = getDb()
+  db.prepare("UPDATE projects SET published_url = ?, updated_at = datetime('now') WHERE id = ?").run(url || null, projectId)
+  return getDevOpsProject(projectId)
 }
 
 function safeParseTechStack(val) {
