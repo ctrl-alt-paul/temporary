@@ -444,6 +444,8 @@ export default function Chat() {
   const [attachments, setAttachments] = useState<PendingAttachment[]>([])
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null)
   const messagesScrollRef = useRef<HTMLDivElement>(null)
+  // Cache sent image data so omitted images in history can still render
+  const sentImagesRef = useRef<Map<string, Array<{ mimeType: string; data: string }>>>(new Map())
   const messageInputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Per-session draft (unsent message + attachments); persist when switching sessions
@@ -513,6 +515,29 @@ export default function Chat() {
 
   const messages = messagesData?.messages ?? []
 
+
+  // Enrich messages: restore cached image data for omitted/stripped images in user messages
+  const enrichedMessages = (() => {
+    const cache = sentImagesRef.current.get(selectedSession)
+    if (!cache?.length) return messages
+    let cacheIdx = 0
+    return messages.map((msg) => {
+      if (msg.role !== 'user' || !Array.isArray(msg.content)) return msg
+      const hasOmitted = msg.content.some(
+        (b) => b.type === 'image' && !b.data
+      )
+      if (!hasOmitted) return msg
+      const patched = msg.content.map((block) => {
+        if (block.type !== 'image' || block.data) return block
+        if (cacheIdx < cache.length) {
+          const cached = cache[cacheIdx++]
+          return { ...block, data: cached.data, mimeType: cached.mimeType || block.mimeType }
+        }
+        return block
+      })
+      return { ...msg, content: patched }
+    })
+  })()
   const { data: promptsData, isLoading: promptsLoading, isError: promptsError } = useQuery({
     queryKey: ['prompts'],
     queryFn: getPrompts,
@@ -619,6 +644,14 @@ export default function Chat() {
           url: `data:${mimeType};base64,${data}`,
         }))
       : undefined
+    // Cache queued images for history rendering
+    if (head.attachments?.length) {
+      const existing = sentImagesRef.current.get(selectedSession) ?? []
+      sentImagesRef.current.set(selectedSession, [
+        ...existing,
+        ...head.attachments.map(({ mimeType, data }) => ({ mimeType, data })),
+      ])
+    }
     sendMutation.mutate(
       {
         sessionKey: selectedSession,
@@ -841,6 +874,14 @@ export default function Chat() {
       data,
       url: `data:${mimeType};base64,${data}`,
     }))
+    // Cache sent images so they can render even after gateway strips data from history
+    if (attachments.length > 0) {
+      const existing = sentImagesRef.current.get(selectedSession) ?? []
+      sentImagesRef.current.set(selectedSession, [
+        ...existing,
+        ...attachments.map(({ mimeType, data }) => ({ mimeType, data })),
+      ])
+    }
     const canSendNow = getSendMode(isStreaming, sendMutation.isPending) === 'send'
     if (canSendNow) {
       sendMutation.mutate({
@@ -1200,12 +1241,12 @@ export default function Chat() {
                 </div>
               ))}
             </div>
-          ) : messages.length === 0 ? (
+          ) : enrichedMessages.length === 0 ? (
             <div className="h-full flex items-center justify-center">
               <p className="text-text-tertiary text-sm">Type a message below to start.</p>
             </div>
           ) : (
-            messages.map((msg, i) => (
+            enrichedMessages.map((msg, i) => (
               <div key={i} className={`flex gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                 <div className={`p-1.5 rounded-lg flex-shrink-0 self-start mt-1 ${msg.role === 'user' ? 'bg-accent-cyan/20' : 'bg-bg-tertiary'}`}>
                   {msg.role === 'user'
@@ -1249,7 +1290,7 @@ export default function Chat() {
         </div>
 
         {/* Scroll to bottom strip */}
-        {selectedSession && messages.length > 0 && !isAtBottom && (
+        {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
           <div className="flex-shrink-0 border-t border-border bg-bg-primary">
             <button type="button" onClick={scrollToBottom}
               className="w-full flex items-center justify-center gap-2 py-1.5 min-h-[40px] text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors touch-manipulation">
@@ -1702,12 +1743,12 @@ export default function Chat() {
                     </div>
                   ))}
                 </div>
-              ) : messages.length === 0 ? (
+              ) : enrichedMessages.length === 0 ? (
                 <div className="h-full flex items-center justify-center">
                   <p className="text-text-tertiary">Start a conversation — type a message below and send.</p>
                 </div>
               ) : (
-                messages.map((msg, i) => (
+                enrichedMessages.map((msg, i) => (
                   <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
                     <div className={`p-2 rounded-lg flex-shrink-0 ${msg.role === 'user' ? 'bg-accent-cyan/20' : 'bg-bg-tertiary'}`}>
                       {msg.role === 'user' ? (
@@ -1752,7 +1793,7 @@ export default function Chat() {
             </div>
 
             {/* New Messages: show when user has scrolled up; click scrolls to bottom */}
-            {selectedSession && messages.length > 0 && !isAtBottom && (
+            {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
               <div className="flex-shrink-0 border-t border-border bg-bg-primary">
                 <button
                   type="button"
