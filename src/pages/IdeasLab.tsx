@@ -425,6 +425,12 @@ export default function IdeasLab() {
     queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
   }
 
+  const handleAddCanvasItem = async (section: CanvasSection, content: string) => {
+    if (!selectedIdeaId) return
+    await addCanvasItem(selectedIdeaId, { section, content })
+    queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+  }
+
   // ─── Brief generation ─────────────────────────────────────────────────
 
   const handleGenerateBrief = async () => {
@@ -685,6 +691,7 @@ export default function IdeasLab() {
               canvas={canvas}
               onUpdateItem={handleUpdateCanvasItem}
               onDeleteItem={handleDeleteCanvasItem}
+              onAddItem={handleAddCanvasItem}
               flashSections={flashSections}
               briefGeneratedAt={briefGeneratedAt}
             />
@@ -734,6 +741,7 @@ export default function IdeasLab() {
                   canvas={canvas}
                   onUpdateItem={handleUpdateCanvasItem}
                   onDeleteItem={handleDeleteCanvasItem}
+                  onAddItem={handleAddCanvasItem}
                   flashSections={flashSections}
                   compact
                   briefGeneratedAt={briefGeneratedAt}
