@@ -1,17 +1,27 @@
 /**
  * SessionViewerDialog — XL modal showing agent session messages (read-only).
  * Styled same as Chat page. Auto-scrolls, no timeout — listens for gateway events.
+ * Shows: full session ID (click-to-copy), label, and context window counter.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getChatHistory } from '@/services/ChatService'
+import { listSessions } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
-  X, Bot, User, Wrench, ChevronDown, ChevronUp, Loader2,
+  X, Bot, User, Wrench, ChevronDown, ChevronUp, Loader2, Copy, Check,
 } from 'lucide-react'
+
+// ─── Helpers ─────────────────────────────────────────────────────────
+
+function formatTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
+  return String(value)
+}
 
 // ─── Tool Call Block (simplified from Chat.tsx) ──────────────────────
 
@@ -175,6 +185,32 @@ function MessageBubble({ msg }: { msg: ChatMessage }) {
   )
 }
 
+// ─── Click-to-copy session ID ────────────────────────────────────────
+
+function CopyableSessionId({ sessionKey }: { sessionKey: string }) {
+  const [copied, setCopied] = useState(false)
+  const handleClick = () => {
+    navigator.clipboard.writeText(sessionKey).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      className="flex items-center gap-1 text-[10px] text-text-tertiary font-mono hover:text-text-secondary transition-colors group max-w-full"
+      title={copied ? 'Copied!' : 'Click to copy session ID'}
+    >
+      <span className="truncate">{sessionKey}</span>
+      {copied
+        ? <Check className="w-3 h-3 text-accent-green shrink-0" />
+        : <Copy className="w-3 h-3 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity" />
+      }
+    </button>
+  )
+}
+
 // ─── Main Dialog ─────────────────────────────────────────────────────
 
 export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
@@ -193,6 +229,21 @@ export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
     staleTime: 5_000,
   })
 
+  // Fetch session metadata for label and context tokens
+  const sessionsQuery = useQuery({
+    queryKey: ['sessions-for-viewer'],
+    queryFn: () => listSessions(),
+    staleTime: 10_000,
+  })
+
+  const sessionMeta = (sessionsQuery.data?.sessions ?? []).find(s => s.key === sessionKey)
+  const sessionLabel = sessionMeta?.label ?? sessionMeta?.displayName ?? null
+  const contextTokens = sessionMeta?.contextTokens
+  const totalTokens = sessionMeta?.tokenUsage?.total ?? 0
+  const ctxPct = contextTokens && contextTokens > 0 && totalTokens > 0
+    ? Math.round((totalTokens / contextTokens) * 100)
+    : null
+
   const messages = data?.messages ?? []
 
   // Listen for gateway events to refresh
@@ -203,6 +254,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
       // Match by session key in the event
       if (p.sessionKey === sessionKey || p.session === sessionKey) {
         queryClient.invalidateQueries({ queryKey: ['session-viewer', sessionKey] })
+        queryClient.invalidateQueries({ queryKey: ['sessions-for-viewer'] })
       }
     })
     return unsub
@@ -241,23 +293,47 @@ export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
       <div className="w-full max-w-5xl h-[80vh] bg-bg-primary rounded-xl border border-accent-cyan/30 shadow-[0_0_40px_rgba(0,255,255,0.1)] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-bg-secondary/80 shrink-0">
-          <div className="flex items-center gap-3">
-            <Bot className="w-4 h-4 text-accent-cyan" />
-            <div>
-              <h2 className="text-sm font-semibold text-text-primary">{taskTitle}</h2>
-              <p className="text-[10px] text-text-tertiary font-mono truncate max-w-md">{sessionKey}</p>
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <Bot className="w-4 h-4 text-accent-cyan shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-semibold text-text-primary">{taskTitle}</h2>
+                {sessionLabel && (
+                  <span className="text-[10px] text-accent-cyan/70 font-medium px-1.5 py-0.5 rounded bg-accent-cyan/10 border border-accent-cyan/20">
+                    {sessionLabel}
+                  </span>
+                )}
+              </div>
+              <CopyableSessionId sessionKey={sessionKey} />
             </div>
             {isRunning && (
-              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-cyan/10 border border-accent-cyan/20">
+              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-cyan/10 border border-accent-cyan/20 shrink-0">
                 <Loader2 className="w-3 h-3 text-accent-cyan animate-spin" />
                 <span className="text-[10px] text-accent-cyan font-medium">Running</span>
               </div>
             )}
           </div>
-          <button onClick={onClose} className="p-1 rounded-md hover:bg-bg-tertiary transition-colors">
+          <button onClick={onClose} className="p-1 rounded-md hover:bg-bg-tertiary transition-colors shrink-0 ml-2">
             <X className="w-4 h-4 text-text-tertiary" />
           </button>
         </div>
+
+        {/* Context window bar */}
+        {contextTokens != null && contextTokens > 0 && (
+          <div className="px-4 py-1.5 border-b border-border/50 bg-bg-secondary/30 shrink-0">
+            <p className="text-[10px] text-text-tertiary">
+              Context window{' '}
+              <span className="text-text-secondary font-medium">
+                {formatTokens(totalTokens)} / {formatTokens(contextTokens)} tokens
+              </span>
+              {ctxPct != null && (
+                <span className={ctxPct >= 100 ? 'text-accent-red font-medium' : 'text-text-tertiary'}>
+                  {' '}({ctxPct}%)
+                </span>
+              )}
+            </p>
+          </div>
+        )}
 
         {/* Messages */}
         <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-4 space-y-4">

@@ -12,7 +12,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
@@ -27,7 +27,7 @@ import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import type { StageDefinition } from '@/services/ProjectService'
@@ -1283,6 +1283,9 @@ export default function ProjectDetail() {
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
   const [showFileExplorer, setShowFileExplorer] = useState(false)
+  const [isRenaming, setIsRenaming] = useState(false)
+  const [renameValue, setRenameValue] = useState('')
+  const queryClient = useQueryClient()
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
@@ -1308,6 +1311,26 @@ export default function ProjectDetail() {
   const stages = data?.stages ?? []
   const staleness = stalenessQuery.data
   const activeAssessment = assessmentQuery.data
+
+  const renameMutation = useMutation({
+    mutationFn: (name: string) => updatePipelineProject(id!, { name }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      setIsRenaming(false)
+    },
+  })
+
+  const handleStartRename = () => {
+    setRenameValue(project?.name ?? '')
+    setIsRenaming(true)
+  }
+
+  const handleSaveRename = () => {
+    const trimmed = renameValue.trim()
+    if (!trimmed || trimmed === project?.name) { setIsRenaming(false); return }
+    renameMutation.mutate(trimmed)
+  }
 
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
@@ -1361,7 +1384,35 @@ export default function ProjectDetail() {
         </button>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h1 className="text-lg font-semibold text-text-primary truncate">{project.name}</h1>
+            {isRenaming ? (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") handleSaveRename(); if (e.key === "Escape") setIsRenaming(false) }}
+                  className="text-lg font-semibold text-text-primary bg-bg-tertiary border border-accent-cyan/50 rounded-md px-2 py-0.5 focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 min-w-[200px]"
+                  autoFocus
+                  disabled={renameMutation.isPending}
+                />
+                <button type="button" onClick={handleSaveRename} disabled={renameMutation.isPending}
+                  className="p-1 rounded text-accent-green hover:bg-bg-tertiary transition-colors" title="Save">
+                  <Check className="w-4 h-4" />
+                </button>
+                <button type="button" onClick={() => setIsRenaming(false)}
+                  className="p-1 rounded text-text-tertiary hover:bg-bg-tertiary transition-colors" title="Cancel">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 group">
+                <h1 className="text-lg font-semibold text-text-primary truncate">{project.name}</h1>
+                <button type="button" onClick={handleStartRename}
+                  className="p-1 rounded text-text-tertiary opacity-0 group-hover:opacity-100 hover:bg-bg-tertiary transition-all" title="Rename project">
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
           </div>
           <p className="text-xs text-text-tertiary mt-1">

@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { Sidebar, MobileAppBar } from '@/components/layout'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
@@ -22,12 +23,24 @@ export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState(gateway.status)
   const isDesktop = useIsDesktop()
+  const queryClient = useQueryClient()
+  const prevConnectedRef = useRef(gateway.connected)
 
   useEffect(() => {
     // Subscribe to connection status changes
     const unsubscribe = gateway.onStatusChange((status) => {
       setConnectionStatus(status)
       console.log('[App] Gateway status changed:', status)
+
+      // When gateway reconnects (was disconnected, now connected),
+      // invalidate all React Query caches so API data refreshes
+      const wasConnected = prevConnectedRef.current
+      const isNowConnected = status === 'connected'
+      if (!wasConnected && isNowConnected) {
+        console.log('[App] Gateway reconnected — invalidating all queries')
+        queryClient.invalidateQueries()
+      }
+      prevConnectedRef.current = isNowConnected
     })
 
     // Initial connection if not connected
@@ -57,7 +70,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange)
       window.removeEventListener('online', handleOnline)
     }
-  }, [])
+  }, [queryClient])
 
   const isConnected = connectionStatus === 'connected'
 
@@ -86,9 +99,9 @@ export default function App() {
                 {isConnected 
                   ? 'Connected to Gateway' 
                   : connectionStatus === 'connecting' 
-                    ? 'Connecting...'
+                    ? 'Reconnecting...'
                     : connectionStatus === 'error'
-                      ? 'Connection Error'
+                      ? 'Connection lost — retrying...'
                       : 'Disconnected'}
               </span>
             </div>
