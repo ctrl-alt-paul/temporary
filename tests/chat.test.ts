@@ -47,3 +47,15 @@ describe('getEffectiveModel', () => {
     expect(getEffectiveModel('', '  agent-default  ', '')).toBe('agent-default')
   })
 })
+
+describe('double-send prevention', () => {
+  it('getSendMode returns enqueue once mutation is pending (preventing duplicate direct sends)', () => {
+    // First call: not streaming, not pending → send
+    expect(getSendMode(false, false)).toBe('send')
+    // After mutate() sets isPending: second call within same tick → enqueue
+    // Combined with clearing message text before mutate, this prevents double-send:
+    // - If message was cleared: handleSend returns early (no text, no attachments)
+    // - If message not yet cleared (React batch): enqueue, but queue is drained later
+    expect(getSendMode(false, true)).toBe('enqueue')
+  })
+})

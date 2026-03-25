@@ -561,12 +561,6 @@ export default function Chat() {
     onSuccess: (data, variables) => {
       setCurrentRunId(data.runId)
       setIsStreaming(true)
-      // Only clear compose draft when send was from user input, not from queue drain
-      if (!(variables as any).fromQueue) {
-        setMessage('')
-        setAttachments([])
-        draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
-      }
       if (variables.message === '/new') {
         queryClient.invalidateQueries({ queryKey: ['chatHistory', variables.sessionKey] })
         setIsStreaming(false)
@@ -883,6 +877,10 @@ export default function Chat() {
       ])
     }
     const canSendNow = getSendMode(isStreaming, sendMutation.isPending) === 'send'
+    // Clear input immediately to prevent double-send from rapid Enter/click
+    setMessage('')
+    setAttachments([])
+    draftsRef.current[selectedSession] = { message: '', attachments: [] }
     if (canSendNow) {
       sendMutation.mutate({
         sessionKey: selectedSession,
@@ -895,9 +893,6 @@ export default function Chat() {
         ...q,
         { id: generateId(), message: text || '(attachment)', attachments: attachments.length ? [...attachments] : undefined },
       ])
-      setMessage('')
-      setAttachments([])
-      draftsRef.current[selectedSession] = { message: '', attachments: [] }
     }
   }
 

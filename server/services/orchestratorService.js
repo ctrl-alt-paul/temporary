@@ -13,7 +13,9 @@ import { fileURLToPath } from 'url'
 import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
-import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc } from './projectService.js'
+import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
+import { resolveTaskModel, isAutoApproval } from './stageSettingsService.js'
+import { directAdvance } from './gateService.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -233,7 +235,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: dept?.model_primary || null,
+    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary),
     isEngineering: true,
     taskType,
     projectPath: resolvedPath || task.project_path,
@@ -314,7 +316,7 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: dept?.model_primary || null,
+    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary),
     isEngineering: false,
   }
 }
@@ -502,6 +504,39 @@ export function createDeliverable(params) {
     { task_id, department_id, model_used, tokens_input, tokens_output, cost_usd }
   )
 
+
+  // Auto-approve if stage is configured for it
+  if (taskFull && isAutoApproval(project_id, taskFull.stage)) {
+    logAudit(db, 'AUTO_APPROVED', 'task_deliverable', id, project_id,
+      `Deliverable auto-approved for task: ${params.title || task_id}`,
+      { task_id, stage: taskFull.stage }
+    )
+    reviewDeliverable(id, 'approved', 'Auto-approved per stage settings')
+
+    // Check if all tasks in this stage are now done — if so, auto-advance the gate
+    const stageTasks = db.prepare(
+      'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+    ).all(project_id, taskFull.stage)
+    const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+    if (allDone) {
+      try {
+        
+        const advResult = directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
+        if (advResult.ok) {
+          // Write phase doc + update index on auto-advance
+          
+          updateProjectIndex(project_id)
+          logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
+            `Stage auto-advanced: ${advResult.fromStage} → ${advResult.toStage}`,
+            { fromStage: advResult.fromStage, toStage: advResult.toStage }
+          )
+        }
+      } catch (e) {
+        console.error('[Orchestrator] Auto-advance failed:', e.message)
+      }
+    }
+    return getDeliverable(id)
+  }
   return getDeliverable(id)
 }
 

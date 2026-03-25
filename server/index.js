@@ -23,6 +23,7 @@ import * as tasks from './services/taskService.js'
 import * as gates from './services/gateService.js'
 import * as impact from './services/impactService.js'
 import * as orchestrator from './services/orchestratorService.js'
+import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -734,6 +735,19 @@ const server = http.createServer(async (req, res) => {
         const project = projects.updateProject(pathParts[2], body)
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
         return sendCors(res, 200, { project })
+      }
+
+      // ── Stage Settings: get stage settings for a project ────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'stage-settings' && pathParts.length === 4 && method === 'GET') {
+        const settings = stageSettings.getStageSettings(pathParts[2])
+        return sendCors(res, 200, { settings })
+      }
+
+      // ── Stage Settings: update stage settings for a project ─────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'stage-settings' && pathParts.length === 4 && method === 'PUT') {
+        const body = await readBody(req)
+        const settings = stageSettings.updateStageSettings(pathParts[2], body.settings || body)
+        return sendCors(res, 200, { settings })
       }
 
       // ── Orchestrator: build task execution prompt ────────────────────────

@@ -12,7 +12,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
@@ -30,6 +30,7 @@ import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
+import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -1283,6 +1284,7 @@ export default function ProjectDetail() {
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(null)
   const [showFileExplorer, setShowFileExplorer] = useState(false)
+  const [showStageSettings, setShowStageSettings] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
@@ -1450,6 +1452,16 @@ export default function ProjectDetail() {
             <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Files</span>
           </button>
         </div>
+          <button
+            onClick={() => setShowStageSettings(true)}
+            className={cn(
+              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              'hover:bg-accent-cyan/5 opacity-80 hover:opacity-100',
+            )}
+          >
+            <Settings className="w-5 h-5 text-accent-cyan/70" />
+            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Settings</span>
+          </button>
       </div>
 
       {/* Brief staleness banner */}
@@ -1502,6 +1514,10 @@ export default function ProjectDetail() {
       {/* File Explorer Dialog */}
       {showFileExplorer && (
         <FileExplorerDialog projectId={project.id} onClose={() => setShowFileExplorer(false)} />
+      )}
+
+      {showStageSettings && (
+        <StageSettingsDialog projectId={project.id} open={showStageSettings} onClose={() => setShowStageSettings(false)} />
       )}
 
     </PageContainer>

@@ -157,3 +157,25 @@ export async function getProjectFileContent(projectId: string, filePath: string)
   const data = await fetchJson(`/pipeline/projects/${projectId}/file-content?path=${encodeURIComponent(filePath)}`)
   return data ?? null
 }
+
+// ─── Stage Settings ─────────────────────────────────────────────────────
+
+export interface StageSetting {
+  model_override: string | null
+  approval_mode: 'manual' | 'auto'
+}
+
+export type StageSettingsMap = Record<string, StageSetting>
+
+export async function getStageSettings(projectId: string): Promise<StageSettingsMap> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/stage-settings`)
+  return data.settings
+}
+
+export async function updateStageSettings(projectId: string, settings: StageSettingsMap): Promise<StageSettingsMap> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/stage-settings`, {
+    method: 'PUT',
+    body: JSON.stringify({ settings }),
+  })
+  return data.settings
+}

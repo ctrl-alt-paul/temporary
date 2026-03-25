@@ -1,0 +1,113 @@
+/**
+ * Stage Settings service — per-project, per-stage overrides for model and approval mode.
+ * Used by orchestrator to resolve task model and by deliverable review for auto-approval.
+ */
+import { getDb } from '../db/sqlite.js'
+import { randomUUID } from 'node:crypto'
+
+const VALID_APPROVAL_MODES = ['manual', 'auto']
+
+// Stages that support settings (post-project creation stages)
+const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
+
+/**
+ * Get all stage settings for a project.
+ * Returns a map of stage → { model_override, approval_mode }.
+ * Missing stages default to { model_override: null, approval_mode: 'manual' }.
+ */
+export function getStageSettings(projectId) {
+  const db = getDb()
+  const rows = db.prepare(
+    'SELECT stage, model_override, approval_mode FROM project_stage_settings WHERE project_id = ?'
+  ).all(projectId)
+
+  const result = {}
+  for (const stage of SETTABLE_STAGES) {
+    result[stage] = { model_override: null, approval_mode: 'manual' }
+  }
+  for (const row of rows) {
+    if (SETTABLE_STAGES.includes(row.stage)) {
+      result[row.stage] = {
+        model_override: row.model_override || null,
+        approval_mode: VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
+      }
+    }
+  }
+  return result
+}
+
+/**
+ * Get setting for a single stage. Returns { model_override, approval_mode }.
+ */
+export function getStageSetting(projectId, stage) {
+  const db = getDb()
+  const row = db.prepare(
+    'SELECT model_override, approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+  ).get(projectId, stage)
+  return {
+    model_override: row?.model_override || null,
+    approval_mode: row?.approval_mode && VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
+  }
+}
+
+/**
+ * Upsert stage settings for a project. Accepts a map of stage → { model_override?, approval_mode? }.
+ * Only updates provided fields; omitted fields keep current value.
+ */
+export function updateStageSettings(projectId, settings) {
+  const db = getDb()
+  const upsert = db.prepare(`
+    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(project_id, stage) DO UPDATE SET
+      model_override = excluded.model_override,
+      approval_mode = excluded.approval_mode,
+      updated_at = datetime('now')
+  `)
+
+  const results = []
+  const txn = db.transaction(() => {
+    for (const [stage, values] of Object.entries(settings)) {
+      if (!SETTABLE_STAGES.includes(stage)) continue
+      if (!values || typeof values !== 'object') continue
+
+      // Read current values so partial updates don't clobber unset fields
+      const current = db.prepare(
+        'SELECT model_override, approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+      ).get(projectId, stage)
+
+      const modelOverride = values.model_override !== undefined ? (values.model_override || null) : (current?.model_override || null)
+      const approvalMode = values.approval_mode !== undefined && VALID_APPROVAL_MODES.includes(values.approval_mode)
+        ? values.approval_mode
+        : (current?.approval_mode || 'manual')
+
+      upsert.run(
+        randomUUID(),
+        projectId,
+        stage,
+        modelOverride,
+        approvalMode
+      )
+      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode })
+    }
+  })
+  txn()
+
+  return getStageSettings(projectId)
+}
+
+/**
+ * Resolve model for a task: project stage override > department model > null.
+ */
+export function resolveTaskModel(projectId, stage, departmentModel) {
+  const setting = getStageSetting(projectId, stage)
+  return setting.model_override || departmentModel || null
+}
+
+/**
+ * Check if a stage is set to auto-approve for a project.
+ */
+export function isAutoApproval(projectId, stage) {
+  const setting = getStageSetting(projectId, stage)
+  return setting.approval_mode === 'auto'
+}
