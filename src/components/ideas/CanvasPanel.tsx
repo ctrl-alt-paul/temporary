@@ -2,16 +2,17 @@
  * Canvas panel — right side of Ideas Lab (desktop) or Canvas tab (mobile).
  * Shows sections with fill indicators, items, inline editing, and completion percentage.
  */
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, Trash2, Pin, Edit2, Check, X, Undo2 } from 'lucide-react'
+import { useState, useRef, useEffect, useCallback } from 'react'
+import { ChevronDown, ChevronRight, Trash2, Pin, Edit2, Check, X, Undo2, Plus } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { CanvasItem, CanvasState } from '@/services/IdeasService'
+import type { CanvasItem, CanvasState, CanvasSection } from '@/services/IdeasService'
 import { CANVAS_SECTIONS, SECTION_LABELS } from '@/services/IdeasService'
 
 interface CanvasPanelProps {
   canvas: CanvasState
   onUpdateItem: (itemId: string, updates: Partial<CanvasItem>) => void
   onDeleteItem: (itemId: string) => void
+  onAddItem?: (section: CanvasSection, content: string) => void
   /** Section IDs that just received new extractions (for flash effect) */
   flashSections?: Set<string>
   /** Compact mode for mobile */
@@ -63,6 +64,71 @@ function CompletionRing({ pct }: { pct: number }) {
   )
 }
 
+/** Auto-expanding textarea — returns a callback ref that resizes on attach and on value change */
+function useAutoResize(value: string) {
+  const elRef = useRef<HTMLTextAreaElement | null>(null)
+
+  const resize = useCallback(() => {
+    const el = elRef.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = `${el.scrollHeight}px`
+  }, [])
+
+  // Callback ref: fires when the textarea mounts into the DOM
+  const setRef = useCallback((node: HTMLTextAreaElement | null) => {
+    elRef.current = node
+    if (node) {
+      // Use rAF to ensure the browser has laid out the element
+      requestAnimationFrame(() => {
+        node.style.height = '0px'
+        node.style.height = `${node.scrollHeight}px`
+      })
+    }
+  }, [])
+
+  // Resize on value change (for typing)
+  useEffect(() => { resize() }, [value, resize])
+
+  return setRef
+}
+
+/** Inline add form for a canvas section */
+function InlineAddForm({ onAdd, onCancel }: { onAdd: (text: string) => void; onCancel: () => void }) {
+  const [text, setText] = useState('')
+  const textareaRef = useAutoResize(text)
+
+  const handleSubmit = () => {
+    const trimmed = text.trim()
+    if (trimmed) onAdd(trimmed)
+    setText('')
+  }
+
+  return (
+    <div className="flex gap-1 px-2 py-1">
+      <textarea
+        ref={textareaRef}
+        className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none resize-none overflow-hidden"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit() }
+          if (e.key === 'Escape') onCancel()
+        }}
+        placeholder="Add an item…"
+        rows={1}
+        autoFocus
+      />
+      <button onClick={handleSubmit} className="text-accent-green hover:text-accent-green/80 p-0.5 self-start mt-0.5">
+        <Check className="w-3.5 h-3.5" />
+      </button>
+      <button onClick={onCancel} className="text-text-tertiary hover:text-text-secondary p-0.5 self-start mt-0.5">
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  )
+}
+
 function CanvasItemRow({
   item,
   onUpdate,
@@ -77,6 +143,7 @@ function CanvasItemRow({
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(item.content)
   const [deleted, setDeleted] = useState(false)
+  const textareaRef = useAutoResize(editText)
 
   const handleSave = () => {
     if (editText.trim() && editText !== item.content) {
@@ -103,6 +170,11 @@ function CanvasItemRow({
     setDeleted(false)
   }
 
+  // Sync edit text when item content changes externally
+  useEffect(() => {
+    if (!editing) setEditText(item.content)
+  }, [item.content, editing])
+
   if (deleted) {
     return (
       <div className="flex items-center gap-2 py-1.5 px-2 rounded bg-accent-red/5 border border-accent-red/20">
@@ -126,21 +198,22 @@ function CanvasItemRow({
       <div className="flex-1 min-w-0">
         {editing ? (
           <div className="flex gap-1">
-            <input
-              type="text"
-              className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-0.5 text-xs text-text-primary focus:border-accent-cyan focus:outline-none"
+            <textarea
+              ref={textareaRef}
+              className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none resize-none overflow-hidden"
               value={editText}
               onChange={(e) => setEditText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') handleSave()
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSave() }
                 if (e.key === 'Escape') handleCancel()
               }}
+              rows={1}
               autoFocus
             />
-            <button onClick={handleSave} className="text-accent-green hover:text-accent-green/80 p-0.5">
+            <button onClick={handleSave} className="text-accent-green hover:text-accent-green/80 p-0.5 self-start mt-0.5">
               <Check className="w-3.5 h-3.5" />
             </button>
-            <button onClick={handleCancel} className="text-text-tertiary hover:text-text-secondary p-0.5">
+            <button onClick={handleCancel} className="text-text-tertiary hover:text-text-secondary p-0.5 self-start mt-0.5">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -210,7 +283,7 @@ function CanvasItemRow({
   )
 }
 
-export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections, compact, briefGeneratedAt }: CanvasPanelProps) {
+export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, onAddItem, flashSections, compact, briefGeneratedAt }: CanvasPanelProps) {
   const [expandedSections, setExpandedSections] = useState<Set<string>>(() => {
     // Auto-expand sections that have items
     const filled = new Set<string>()
@@ -220,6 +293,9 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections,
     return filled
   })
 
+  // Track which section has an active inline add form
+  const [addingToSection, setAddingToSection] = useState<string | null>(null)
+
   const toggleSection = (section: string) => {
     setExpandedSections((prev) => {
       const next = new Set(prev)
@@ -227,6 +303,21 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections,
       else next.add(section)
       return next
     })
+  }
+
+  const handleStartAdd = (section: string) => {
+    // Expand section if collapsed
+    setExpandedSections((prev) => {
+      const next = new Set(prev)
+      next.add(section)
+      return next
+    })
+    setAddingToSection(section)
+  }
+
+  const handleAddItem = (section: string, content: string) => {
+    onAddItem?.(section as CanvasSection, content)
+    setAddingToSection(null)
   }
 
   return (
@@ -266,43 +357,61 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, flashSections,
                 isFlashing && 'border-accent-cyan shadow-glow-cyan',
               )}
             >
-              <button
-                onClick={() => toggleSection(section)}
-                className="flex items-center justify-between w-full px-3 py-2 text-left hover:bg-bg-hover rounded-lg transition-colors"
-              >
-                <div className="flex items-center gap-2">
-                  {isExpanded ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-text-tertiary" />
-                  )}
-                  <span className={cn(
-                    'text-xs font-medium',
-                    items.length > 0 ? 'text-text-primary' : 'text-text-tertiary'
-                  )}>
-                    {SECTION_LABELS[section]}
+              <div className="flex items-center justify-between w-full">
+                <button
+                  onClick={() => toggleSection(section)}
+                  className="flex items-center gap-2 flex-1 px-3 py-2 text-left hover:bg-bg-hover rounded-l-lg transition-colors"
+                >
+                  <div className="flex items-center gap-2">
+                    {isExpanded ? (
+                      <ChevronDown className="w-3.5 h-3.5 text-text-tertiary" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5 text-text-tertiary" />
+                    )}
+                    <span className={cn(
+                      'text-xs font-medium',
+                      items.length > 0 ? 'text-text-primary' : 'text-text-tertiary'
+                    )}>
+                      {SECTION_LABELS[section]}
+                    </span>
+                    <FillIndicator count={items.length} />
+                  </div>
+                </button>
+                <div className="flex items-center gap-2 px-3">
+                  <span className="text-[10px] text-text-tertiary">
+                    {items.length === 0 ? '' : `${items.length}`}
                   </span>
-                  <FillIndicator count={items.length} />
+                  {onAddItem && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleStartAdd(section) }}
+                      className="text-text-tertiary hover:text-accent-cyan p-0.5 rounded hover:bg-bg-active transition-colors"
+                      title={`Add item to ${SECTION_LABELS[section]}`}
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                <span className="text-[10px] text-text-tertiary">
-                  {items.length === 0 ? '' : `${items.length}`}
-                </span>
-              </button>
+              </div>
 
               {isExpanded && (
                 <div className="px-1 pb-2">
-                  {items.length === 0 ? (
+                  {items.length === 0 && addingToSection !== section && (
                     <p className="text-[10px] text-text-tertiary/50 px-3 py-1 italic">Nothing captured yet</p>
-                  ) : (
-                    items.map((item) => (
-                      <CanvasItemRow
-                        key={item.id}
-                        item={item}
-                        onUpdate={(updates) => onUpdateItem(item.id, updates)}
-                        onDelete={() => onDeleteItem(item.id)}
-                        isNewSinceBrief={!!briefGeneratedAt && (item.created_at > briefGeneratedAt || item.updated_at > briefGeneratedAt)}
-                      />
-                    ))
+                  )}
+                  {items.map((item) => (
+                    <CanvasItemRow
+                      key={item.id}
+                      item={item}
+                      onUpdate={(updates) => onUpdateItem(item.id, updates)}
+                      onDelete={() => onDeleteItem(item.id)}
+                      isNewSinceBrief={!!briefGeneratedAt && (item.created_at > briefGeneratedAt || item.updated_at > briefGeneratedAt)}
+                    />
+                  ))}
+                  {addingToSection === section && (
+                    <InlineAddForm
+                      onAdd={(text) => handleAddItem(section, text)}
+                      onCancel={() => setAddingToSection(null)}
+                    />
                   )}
                 </div>
               )}
