@@ -87,7 +87,7 @@ export function addMessage(ideaId, role, content, metaJson = null) {
 // ─── Canvas Items ──────────────────────────────────────────────────────────
 
 const VALID_SECTIONS = [
-  'description', 'problem', 'users', 'features', 'tech', 'constraints',
+  'name', 'description', 'problem', 'users', 'features', 'tech', 'constraints',
   'risks', 'metrics', 'decisions', 'questions'
 ]
 

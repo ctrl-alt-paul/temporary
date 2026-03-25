@@ -4,11 +4,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
 import { EditSessionLabelDialog } from '@/components/EditSessionLabelDialog'
+import { NewSessionDialog } from '@/components/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
-import { formatTokens } from '@/ui/format'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
@@ -382,6 +382,55 @@ function AssistantMessageStats({
   )
 }
 
+
+// ─── localStorage draft persistence ──────────────────────────────────
+const DRAFT_STORAGE_KEY = 'ps-chat-drafts'
+const QUEUE_STORAGE_KEY = 'ps-chat-queue'
+
+function saveDraftToStorage(sessionKey: string, message: string) {
+  if (!sessionKey) return
+  try {
+    const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}')
+    if (message.trim()) {
+      drafts[sessionKey] = message
+    } else {
+      delete drafts[sessionKey]
+    }
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts))
+  } catch { /* localStorage unavailable */ }
+}
+
+function loadDraftFromStorage(sessionKey: string): string {
+  if (!sessionKey) return ''
+  try {
+    const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}')
+    return typeof drafts[sessionKey] === 'string' ? drafts[sessionKey] : ''
+  } catch { return '' }
+}
+
+function saveQueueToStorage(sessionKey: string, queue: QueuedMessage[]) {
+  if (!sessionKey) return
+  try {
+    const all = JSON.parse(localStorage.getItem(QUEUE_STORAGE_KEY) || '{}')
+    if (queue.length > 0) {
+      // Strip attachment data from persisted queue (too large for localStorage)
+      all[sessionKey] = queue.map(q => ({ id: q.id, message: q.message }))
+    } else {
+      delete all[sessionKey]
+    }
+    localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(all))
+  } catch { /* localStorage unavailable */ }
+}
+
+function loadQueueFromStorage(sessionKey: string): QueuedMessage[] {
+  if (!sessionKey) return []
+  try {
+    const all = JSON.parse(localStorage.getItem(QUEUE_STORAGE_KEY) || '{}')
+    const items = all[sessionKey]
+    if (!Array.isArray(items)) return []
+    return items.filter((i: any) => i?.id && i?.message).map((i: any) => ({ id: i.id, message: i.message }))
+  } catch { return [] }
+}
 export default function Chat() {
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -424,6 +473,8 @@ export default function Chat() {
   const [mobilePromptId, setMobilePromptId] = useState<string>('')
   // Edit session label dialog (same row as Save to Memory / New chat)
   const [editLabelOpen, setEditLabelOpen] = useState(false)
+  // New session with label dialog
+  const [newSessionLabelOpen, setNewSessionLabelOpen] = useState(false)
   // Optimistic model override per session so dropdown doesn't revert when refetch returns stale/missing model
   const [modelOverrideBySession, setModelOverrideBySession] = useState<Record<string, string>>({})
 
@@ -486,7 +537,7 @@ export default function Chat() {
       setCurrentRunId(data.runId)
       setIsStreaming(true)
       // Only clear compose draft when send was from user input, not from queue drain
-      if (!variables.fromQueue) {
+      if (!(variables as any).fromQueue) {
         setMessage('')
         setAttachments([])
         draftsRef.current[variables.sessionKey] = { message: '', attachments: [] }
@@ -587,12 +638,23 @@ export default function Chat() {
     )
   }, [isStreaming, messageQueue, selectedSession, sendMutation.isPending])
 
-  // Clear queue when switching session so queue is always for current conversation
+  // Load queue from storage when switching session (instead of clearing)
   useEffect(() => {
-    setMessageQueue([])
+    setMessageQueue(loadQueueFromStorage(selectedSession))
     setEditingQueueId(null)
   }, [selectedSession])
 
+  // Persist draft to localStorage on message change (skip when session just switched — prevSessionRef guards)
+  useEffect(() => {
+    if (prevSessionRef.current === selectedSession) {
+      saveDraftToStorage(selectedSession, message)
+    }
+  }, [selectedSession, message])
+
+  // Persist queue to localStorage on change
+  useEffect(() => {
+    saveQueueToStorage(selectedSession, messageQueue)
+  }, [selectedSession, messageQueue])
   // Apply URL params when navigating from Sessions (Resume) or on load
   useEffect(() => {
     const urlAgent = searchParams.get('agent')
@@ -649,13 +711,17 @@ export default function Chat() {
     const prev = prevSessionRef.current
     if (prev !== selectedSession) {
       draftsRef.current[prev] = { message, attachments }
+      // Also persist outgoing draft to localStorage
+      saveDraftToStorage(prev, message)
     }
-    const nextDraft = draftsRef.current[selectedSession] ?? { message: '', attachments: [] }
-    setMessage(nextDraft.message)
-    setAttachments(nextDraft.attachments)
+    const memDraft = draftsRef.current[selectedSession]
+    const storedMessage = loadDraftFromStorage(selectedSession)
+    const nextMessage = memDraft?.message || storedMessage || ''
+    const nextAttachments = memDraft?.attachments ?? []
+    setMessage(nextMessage)
+    setAttachments(nextAttachments)
     prevSessionRef.current = selectedSession
   }, [selectedSession])
-
   // Default to main agent (or first) when none selected and no URL param
   useEffect(() => {
     const urlAgent = searchParams.get('agent')
@@ -836,17 +902,19 @@ export default function Chat() {
     setSelectedPromptId('')
   }
 
-  // New chat (Option A): send /new to current session so gateway resets context in-place (same key)
-  const handleNewSession = () => {
-    const sessionKey = selectedSession || (selectedAgent ? `agent:${selectedAgent}:main` : '')
-    if (!sessionKey) return
-    if (!selectedSession) {
-      setSelectedSession(sessionKey)
-      updateUrl(selectedAgent, sessionKey)
-    }
-    sendMutation.mutate({ sessionKey, message: '/new' })
-  }
 
+  // New Session: create brand new session key, set label, switch to it
+  const handleCreateNewSession = (label: string) => {
+    if (!selectedAgent) return
+    const newKey = `agent:${selectedAgent}:${generateId()}`
+    setSelectedSession(newKey)
+    updateUrl(selectedAgent, newKey)
+    // Set label on the new session (gateway creates it on first message or patch)
+    if (label.trim()) {
+      patchSessionMutation.mutate({ sessionKey: newKey, label: label.trim() })
+    }
+    setNewSessionLabelOpen(false)
+  }
   // Prompt title for button label (desktop); fallback when prompts not loaded
   const getPromptTitle = (id: string, fallback: string): string =>
     prompts.find((p) => p.id === id)?.title?.trim() || fallback
@@ -884,7 +952,7 @@ export default function Chat() {
       setSaveToMemoryAlert(
         "Memory save did not complete: 'Memory Saved' was not received. Please try again or start a new chat manually."
       )
-    }, 90_000)
+    }, 300_000)
     setPendingLogAndNew(true)
     sendMutation.mutate({ sessionKey: selectedSession, message: body })
   }
@@ -1085,7 +1153,7 @@ export default function Chat() {
               <>
                 <div className="fixed inset-0 z-40" aria-hidden onClick={() => setMobileMoreOpen(false)} />
                 <div className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] rounded-md border border-border bg-bg-secondary shadow-lg py-1" role="menu">
-                  <button type="button" onClick={() => { handleNewSession(); setMobileMoreOpen(false) }}
+                  <button type="button" onClick={() => { setNewSessionLabelOpen(true); setMobileMoreOpen(false) }}
                     disabled={!selectedAgent || sendMutation.isPending}
                     className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
                     <Plus className="w-4 h-4 shrink-0" /> New chat
@@ -1386,6 +1454,9 @@ export default function Chat() {
         <EditSessionLabelDialog open={editLabelOpen} onClose={() => setEditLabelOpen(false)} sessionKey={selectedSession} currentLabel={currentSession?.label}
           onSave={label => patchSessionMutation.mutate({ sessionKey: selectedSession, label })} isPending={patchSessionMutation.isPending} />
 
+        <NewSessionDialog open={newSessionLabelOpen} onClose={() => setNewSessionLabelOpen(false)}
+          onCreate={handleCreateNewSession} isPending={patchSessionMutation.isPending} />
+
         {/* Expanded image */}
         {expandedImageUrl && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-modal onClick={() => setExpandedImageUrl(null)}>
@@ -1427,7 +1498,7 @@ export default function Chat() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={handleNewSession}
+              onClick={() => setNewSessionLabelOpen(true)}
               disabled={!selectedAgent || sendMutation.isPending}
             >
               <Plus className="w-4 h-4" />
@@ -1455,6 +1526,13 @@ export default function Chat() {
         onSave={(label) => {
           patchSessionMutation.mutate({ sessionKey: selectedSession, label })
         }}
+        isPending={patchSessionMutation.isPending}
+      />
+
+      <NewSessionDialog
+        open={newSessionLabelOpen}
+        onClose={() => setNewSessionLabelOpen(false)}
+        onCreate={handleCreateNewSession}
         isPending={patchSessionMutation.isPending}
       />
 

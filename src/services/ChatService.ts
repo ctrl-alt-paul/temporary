@@ -203,6 +203,50 @@ function generateId(): string {
   })
 }
 
+/**
+ * Normalize attachments to the format OpenClaw gateway expects:
+ * { type: "image", mimeType: string, content: string (raw base64) }
+ *
+ * Accepts various input shapes from the UI:
+ * - { mimeType, data }           (PendingAttachment style — data is raw base64)
+ * - { mimeType, data, url }      (old payload style)
+ * - { mimeType, content }        (already correct)
+ * - { dataUrl }                  (data URL string — extract mimeType + content)
+ */
+function normalizeAttachments(attachments: unknown[]): Array<{ type: string; mimeType: string; content: string }> {
+  const result: Array<{ type: string; mimeType: string; content: string }> = []
+  for (const att of attachments) {
+    if (!att || typeof att !== 'object') continue
+    const a = att as Record<string, unknown>
+    let mimeType = typeof a.mimeType === 'string' ? a.mimeType : ''
+    let content = ''
+
+    // Try 'content' first (already in gateway format), then 'data' (raw base64)
+    if (typeof a.content === 'string' && a.content) {
+      content = a.content
+    } else if (typeof a.data === 'string' && a.data) {
+      // Strip data URL prefix if present (shouldn't be, but defensive)
+      content = a.data.replace(/^data:[^;]+;base64,/, '')
+    } else if (typeof a.dataUrl === 'string' && a.dataUrl) {
+      const match = /^data:([^;]+);base64,(.+)$/.exec(a.dataUrl)
+      if (match) {
+        if (!mimeType) mimeType = match[1]
+        content = match[2]
+      }
+    } else if (typeof a.url === 'string' && a.url.startsWith('data:')) {
+      const match = /^data:([^;]+);base64,(.+)$/.exec(a.url)
+      if (match) {
+        if (!mimeType) mimeType = match[1]
+        content = match[2]
+      }
+    }
+
+    if (!content || !mimeType) continue
+    result.push({ type: 'image', mimeType, content })
+  }
+  return result
+}
+
 export async function sendMessage(
   sessionKey: string,
   message: string,
@@ -210,10 +254,14 @@ export async function sendMessage(
 ): Promise<{ runId: string; error?: { message: string; code?: string } }> {
   try {
     const idempotencyKey = generateId()
+    // Normalize attachments to gateway-expected format: { type, mimeType, content }
+    const normalizedAttachments = attachments?.length
+      ? normalizeAttachments(attachments)
+      : undefined
     const result = await gateway.request<{ runId: string }>('chat.send', {
       sessionKey,
       message,
-      attachments,
+      attachments: normalizedAttachments?.length ? normalizedAttachments : undefined,
       deliver: false,
       idempotencyKey,
     })
@@ -228,7 +276,7 @@ export async function sendMessage(
   }
 }
 
-export async function getChatHistory(sessionKey: string, limit: number = 50): Promise<{ messages: ChatMessage[]; error?: { message: string; code?: string } }> {
+export async function getChatHistory(sessionKey: string, limit: number = 200): Promise<{ messages: ChatMessage[]; error?: { message: string; code?: string } }> {
   try {
     const result = await gateway.request<{ messages?: unknown[] }>('chat.history', {
       sessionKey,
