@@ -64,15 +64,19 @@ function CompletionRing({ pct }: { pct: number }) {
   )
 }
 
-/** Auto-expanding textarea hook */
+/** Auto-expanding textarea hook — resizes on mount and on value change */
 function useAutoResize(value: string) {
   const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
+  const resize = useCallback(() => {
     const el = ref.current
     if (!el) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [value])
+  }, [])
+  // Resize on value change
+  useEffect(() => { resize() }, [value, resize])
+  // Resize on mount (requestAnimationFrame ensures DOM is painted)
+  useEffect(() => { requestAnimationFrame(resize) }, [resize])
   return ref
 }
 
