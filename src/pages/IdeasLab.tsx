@@ -160,16 +160,36 @@ export default function IdeasLab() {
   const isDesktop = useIsDesktop()
   const [searchParams, setSearchParams] = useSearchParams()
   const navigate = useNavigate()
-  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(searchParams.get('open'))
+  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(searchParams.get('idea') || searchParams.get('open'))
 
-  // Handle ?open= param from external navigation (e.g. Project Detail "Discuss" button)
+  // Sync selectedIdeaId ↔ URL ?idea= param (persists across navigation)
   useEffect(() => {
-    const openId = searchParams.get('open')
-    if (openId && openId !== selectedIdeaId) {
-      setSelectedIdeaId(openId)
-      setSearchParams({}, { replace: true }) // clean the URL
+    const urlIdea = searchParams.get('idea') || searchParams.get('open')
+    if (urlIdea && urlIdea !== selectedIdeaId) {
+      setSelectedIdeaId(urlIdea)
+      // Normalize to ?idea= if came from ?open=
+      if (searchParams.get('open')) {
+        const next = new URLSearchParams(searchParams)
+        next.delete('open')
+        next.set('idea', urlIdea)
+        setSearchParams(next, { replace: true })
+      }
     }
   }, [searchParams])
+
+  // Update URL when idea selection changes
+  useEffect(() => {
+    const urlIdea = searchParams.get('idea')
+    if (selectedIdeaId && selectedIdeaId !== urlIdea) {
+      const next = new URLSearchParams(searchParams)
+      next.set('idea', selectedIdeaId)
+      setSearchParams(next, { replace: true })
+    } else if (!selectedIdeaId && urlIdea) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('idea')
+      setSearchParams(next, { replace: true })
+    }
+  }, [selectedIdeaId])
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
