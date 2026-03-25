@@ -75,9 +75,10 @@ Logging is handled by the system.
 - Publication status
 
 ## Output Rules (Non-Negotiable)
-- **Your response IS the deliverable.** Write everything in your response text.
-- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
-- **Do NOT create project directories.** The project directory already exists.
+- **Write your deliverable to `{PROJECT_DIRECTORY}/docs/marketing/{task-title-slug}.md`** — this is the real deliverable.
+- **Your response is a SHORT SUMMARY only** (under 500 words): what was produced, key messaging angles, and the file path.
+- **Do NOT include the full deliverable in your response.** It goes in the file.
+- **Do NOT create project directories.** The project directory and `docs/` already exist. Create `docs/marketing/` if it doesn't exist.
 - **Do NOT write log files.** Logging is handled by the system.
 
 ## Completion Marker (Non-Negotiable)

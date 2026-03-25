@@ -853,11 +853,20 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         })
       })
 
+      // Extract file paths mentioned in the agent's response
+      const filePathRegex = /(?:docs|src|tests|scripts)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html)/g
+      const filePaths: string[] = []
+      let fpMatch
+      while ((fpMatch = filePathRegex.exec(response)) !== null) {
+        if (!filePaths.includes(fpMatch[0])) filePaths.push(fpMatch[0])
+      }
+
       await createDeliverable({
         task_id: taskId, project_id: projectId,
         department_id: task?.department_id || undefined,
         content: response, summary: response.slice(0, 200),
         model_used: model || undefined, session_key: sessionKey,
+        files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
       })
 
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })

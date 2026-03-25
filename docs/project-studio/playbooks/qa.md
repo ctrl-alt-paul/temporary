@@ -113,9 +113,10 @@ Logging is handled by the system.
 - Start and end time
 
 ## Output Rules (Non-Negotiable)
-- **Your response IS the deliverable.** Write everything in your response text.
-- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
-- **Do NOT create project directories.** The project directory already exists.
+- **Write your test report to `{PROJECT_DIRECTORY}/docs/qa/{task-title-slug}.md`** — this is the real deliverable.
+- **Your response is a SHORT SUMMARY only** (under 500 words): pass/fail counts, critical bugs, recommendation, and the file path.
+- **Do NOT include the full test report in your response.** It goes in the file.
+- **Do NOT create project directories.** The project directory and `docs/` already exist. Create `docs/qa/` if it doesn't exist.
 - **Do NOT write log files.** Logging is handled by the system.
 
 ## Completion Marker (Non-Negotiable)

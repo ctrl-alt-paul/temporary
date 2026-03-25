@@ -98,7 +98,7 @@ export async function createTasksFromGeneration(projectId: string, llmResponse: 
 export async function createDeliverable(params: {
   task_id: string; project_id: string; department_id?: string;
   content: string; summary?: string; model_used?: string;
-  session_key?: string; tokens_input?: number; tokens_output?: number; cost_usd?: number;
+  session_key?: string; tokens_input?: number; tokens_output?: number; cost_usd?: number; files_json?: string;
 }): Promise<Deliverable> {
   const data = await fetchJson('/deliverables', { method: 'POST', body: JSON.stringify(params) })
   return data.deliverable

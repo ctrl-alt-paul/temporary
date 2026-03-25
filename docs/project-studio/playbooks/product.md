@@ -103,15 +103,26 @@ For each task, specify:
 
 ## Output Format
 
-**CRITICAL: Your entire response IS the deliverable. Everything you write in your response gets stored and parsed. Do not write files to disk — write everything in your response text.**
+**CRITICAL: Write your deliverable to files on disk. Your response is a SHORT SUMMARY only.**
 
-Your response must contain two clearly separated sections:
+Your task prompt will include the **PROJECT DIRECTORY** path. Write deliverables there.
 
-### Part 1: Product Spec
-Write the full spec content directly in your response: overview, user stories, feature matrix, user flows, technical notes, open questions.
+### Step 1: Write the spec file
+Write the full spec to `{PROJECT_DIRECTORY}/docs/spec.md`:
+- Part 1: Product requirements (overview, user stories, feature matrix, user flows, technical notes, open questions)
+- Part 2: Task plan as a JSON block wrapped in `<!--TASK_PLAN ... TASK_PLAN-->` markers at the END of the file
 
-### Part 2: Task Plan
-At the END of your response, include the task plan as a JSON block wrapped in `<!--TASK_PLAN ... TASK_PLAN-->` markers. This block is parsed by the system to create tasks automatically. It MUST be in your response text — not in a separate file.
+The `docs/` directory already exists — do not recreate it.
+
+### Step 2: Respond with a short summary
+Your response must be a SHORT summary (under 500 words) containing:
+- What the spec covers (1-2 sentences)
+- Key decisions made
+- Number of tasks planned per stage
+- `Spec written to docs/spec.md`
+- Any open questions or blockers
+
+**Do NOT include the full spec in your response. Do NOT include the task plan JSON in your response. They go in the file.**
 
 **The markers are required exactly as shown:**
 

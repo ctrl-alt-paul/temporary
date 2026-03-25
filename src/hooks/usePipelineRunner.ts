@@ -57,6 +57,18 @@ function extractTextFromEventMessage(message: unknown): string {
   return ''
 }
 
+
+/** Extract file paths mentioned in agent summary (e.g. "Written to docs/spec.md") */
+function extractFilePaths(text: string): string[] {
+  const paths: string[] = []
+  // Match docs/... paths and other common project file paths
+  const regex = /(?:docs|src|tests|scripts)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html)/g
+  let m
+  while ((m = regex.exec(text)) !== null) {
+    if (!paths.includes(m[0])) paths.push(m[0])
+  }
+  return paths
+}
 export function usePipelineRunner(projectId: string) {
   const queryClient = useQueryClient()
   const cancelledRef = useRef(false)
@@ -169,6 +181,7 @@ export function usePipelineRunner(projectId: string) {
       })
 
       // Create deliverable (backend handles auto-approve + auto-advance)
+      const filePaths = extractFilePaths(response)
       await createDeliverable({
         task_id: task.id,
         project_id: projectId,
@@ -177,6 +190,7 @@ export function usePipelineRunner(projectId: string) {
         summary: response.slice(0, 200),
         model_used: model || undefined,
         session_key: sessionKey,
+        files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
       })
 
       addLog(`✅ Completed: ${task.title}`)
