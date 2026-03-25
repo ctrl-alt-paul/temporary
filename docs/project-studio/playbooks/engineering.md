@@ -48,6 +48,20 @@ Checks that everything works together:
 4. Update architecture doc with final state
 5. Verify test count hasn't decreased
 
+### Launch / Deploy Task
+Publish the completed project to its hosting target:
+1. Build the project (if applicable): run the build/bundle command
+2. **Static sites using here.now:** Run the `here-now` publish script on the dist/build output directory
+3. **Service projects:** Verify systemd service is configured and running
+4. Verify the deployment is live and accessible
+5. Include the published URL in your report under `### Published URL`
+6. Smoke test: confirm the app loads and key features work at the live URL
+
+**Output must include:**
+- `### Published URL` — the live URL (e.g. `https://my-app.here.now/`)
+- Deployment method used
+- Smoke test results
+
 ## Process (Per Task)
 
 ### 1. Read Context
