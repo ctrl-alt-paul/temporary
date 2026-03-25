@@ -1451,7 +1451,6 @@ export default function ProjectDetail() {
             <FolderOpen className="w-5 h-5 text-accent-cyan/70" />
             <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Files</span>
           </button>
-        </div>
           <button
             onClick={() => setShowStageSettings(true)}
             className={cn(
@@ -1462,7 +1461,7 @@ export default function ProjectDetail() {
             <Settings className="w-5 h-5 text-accent-cyan/70" />
             <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Settings</span>
           </button>
-      </div>
+        </div>
 
       {/* Brief staleness banner */}
       {staleness?.stale && !activeAssessment && (
