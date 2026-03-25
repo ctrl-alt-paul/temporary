@@ -252,32 +252,39 @@ describe('Deliverables with build system fields', () => {
 
 // ─── Engineering playbook ───────────────────────────────────────────────
 
-describe('Engineering playbook', () => {
-  it('should exist', () => {
-    expect(existsSync(join(PLAYBOOKS_DIR, 'engineering.md'))).toBe(true)
+describe('Engineering playbook (modular)', () => {
+  it('should have module directory with common.md', () => {
+    expect(existsSync(join(PLAYBOOKS_DIR, 'engineering'))).toBe(true)
+    expect(existsSync(join(PLAYBOOKS_DIR, 'engineering', 'common.md'))).toBe(true)
   })
 
-  it('should contain key sections', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
+  it('should contain key modules', () => {
+    const dir = join(PLAYBOOKS_DIR, 'engineering')
+    expect(existsSync(join(dir, 'scaffolding.md'))).toBe(true)
+    expect(existsSync(join(dir, 'feature.md'))).toBe(true)
+    expect(existsSync(join(dir, 'integration.md'))).toBe(true)
+    expect(existsSync(join(dir, 'launch.md'))).toBe(true)
+    expect(existsSync(join(dir, 'testing-static.md'))).toBe(true)
+    expect(existsSync(join(dir, 'testing-service.md'))).toBe(true)
+  })
+
+  it('common.md should contain role and non-negotiable rules', () => {
+    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering', 'common.md'), 'utf8')
     expect(content).toContain('## Role')
-    expect(content).toContain('## Task Types')
-    expect(content).toContain('scaffolding')
-    expect(content).toContain('Feature Tasks')
-    expect(content).toContain('Integration Task')
-    expect(content).toContain('## Rules')
-    expect(content).toContain('## Validation')
-    expect(content).toContain('Report')
-    expect(content).toContain('Architecture Doc Template')
+    expect(content).toContain('Exec Rules')
+    expect(content).toContain('File Rules')
+    expect(content).toContain('Report Format')
+    expect(content).toContain('TASK_COMPLETE')
   })
 
   it('should forbid git commands', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
+    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering', 'common.md'), 'utf8')
     expect(content).toContain('NEVER run git commands')
   })
 
   it('should require tests', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
-    expect(content).toContain('Do NOT skip tests')
+    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering', 'common.md'), 'utf8')
+    expect(content).toContain('Run ALL tests')
   })
 })
 
@@ -378,15 +385,13 @@ describe('Orchestrator engineering workflow functions', () => {
 
 // ─── Spec playbook ──────────────────────────────────────────────────────
 
-describe('Spec (product) playbook', () => {
+describe('Spec (product) playbook (modular)', () => {
   it('should contain engineering task format requirements', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'product.md'), 'utf8')
-    expect(content).toContain('Task Plan')
-    expect(content).toContain('scaffolding')
-    expect(content).toContain('vertical slices')
-    expect(content).toContain('Integration')
-    expect(content).toContain('Acceptance criteria')
-    expect(content).toContain('runtime type')
+    const specModule = readFileSync(join(PLAYBOOKS_DIR, 'product', 'spec.md'), 'utf8')
+    expect(specModule).toContain('TASK_PLAN')
+    expect(specModule).toContain('scaffolding')
+    expect(specModule).toContain('vertical slice')
+    expect(specModule).toContain('runtime_type')
   })
 })
 

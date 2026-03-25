@@ -110,22 +110,28 @@ describe('Deliverables table', () => {
   })
 })
 
-describe('Playbooks', () => {
-  it('should have playbook files for all departments', () => {
+describe('Playbooks (modular)', () => {
+  it('should have playbook directories for all departments', () => {
     const depts = ['product', 'design', 'engineering', 'qa', 'ops', 'marketing']
     for (const dept of depts) {
-      const path = join(PLAYBOOKS_DIR, `${dept}.md`)
-      expect(existsSync(path), `${dept}.md should exist`).toBe(true)
+      const path = join(PLAYBOOKS_DIR, dept)
+      expect(existsSync(path), `${dept}/ directory should exist`).toBe(true)
+      const commonPath = join(path, 'common.md')
+      expect(existsSync(commonPath), `${dept}/common.md should exist`).toBe(true)
     }
   })
 
-  it('each playbook should have Role, Inputs, Process, Outputs sections', () => {
+  it('each playbook common.md should have Role and core sections', () => {
     const depts = ['product', 'design', 'engineering', 'qa', 'ops', 'marketing']
     for (const dept of depts) {
-      const content = readFileSync(join(PLAYBOOKS_DIR, `${dept}.md`), 'utf8')
+      const content = readFileSync(join(PLAYBOOKS_DIR, dept, 'common.md'), 'utf8')
       expect(content).toContain('## Role')
-      expect(content).toContain('## Inputs')
-      expect(content.includes('## Outputs') || content.includes('## Handoff'), `${dept}.md should have Outputs or Handoff section`).toBe(true)
+      // Engineering has Exec/File/Code Rules, others have Output Rules + Constraints
+      const hasRules = content.includes('Output Rules') || content.includes('Exec Rules') || content.includes('Code Rules')
+      expect(hasRules, `${dept} should have Output, Exec, or Code Rules`).toBe(true)
+      const hasConstraints = content.includes('Constraints') || content.includes('Rules')
+      expect(hasConstraints, `${dept} should have Constraints or Rules`).toBe(true)
+      expect(content).toContain('TASK_COMPLETE')
     }
   })
 })

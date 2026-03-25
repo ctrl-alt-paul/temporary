@@ -25,68 +25,85 @@ function setupTestDb(): Database.Database {
   return db
 }
 
-describe('Playbook file-writing instructions', () => {
-  const playbooks = ['product', 'design', 'engineering', 'qa', 'ops', 'marketing']
+/** Helper: read all .md files in a playbook module directory and concatenate */
+function readPlaybookModules(dept: string): string {
+  const dirPath = join(PLAYBOOKS_DIR, dept)
+  if (!existsSync(dirPath)) return ''
+  const files = readdirSync(dirPath).filter(f => f.endsWith('.md')).sort()
+  return files.map(f => readFileSync(join(dirPath, f), 'utf8')).join('\n')
+}
 
-  for (const dept of playbooks) {
-    it(`${dept} playbook exists and is readable`, () => {
-      const path = join(PLAYBOOKS_DIR, `${dept}.md`)
-      expect(existsSync(path)).toBe(true)
-      const content = readFileSync(path, 'utf8')
+describe('Playbook module file-writing instructions', () => {
+  const departments = ['product', 'design', 'engineering', 'qa', 'ops', 'marketing']
+
+  for (const dept of departments) {
+    it(`${dept} playbook modules exist and are readable`, () => {
+      const dirPath = join(PLAYBOOKS_DIR, dept)
+      expect(existsSync(dirPath)).toBe(true)
+      const commonPath = join(dirPath, 'common.md')
+      expect(existsSync(commonPath)).toBe(true)
+      const content = readFileSync(commonPath, 'utf8')
       expect(content.length).toBeGreaterThan(100)
     })
   }
 
   it('product playbook instructs writing to docs/spec.md', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'product.md'), 'utf8')
+    const content = readPlaybookModules('product')
     expect(content).toContain('docs/spec.md')
     expect(content).toContain('SHORT SUMMARY')
     expect(content).toContain('Do NOT include the full spec in your response')
   })
 
   it('qa playbook instructs writing to docs/qa/', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'qa.md'), 'utf8')
+    const content = readPlaybookModules('qa')
     expect(content).toContain('docs/qa/')
     expect(content).toContain('SHORT SUMMARY')
     expect(content).toContain('Do NOT include the full test report in your response')
   })
 
   it('ops playbook instructs writing to docs/ops/', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'ops.md'), 'utf8')
+    const content = readPlaybookModules('ops')
     expect(content).toContain('docs/ops/')
     expect(content).toContain('SHORT SUMMARY')
     expect(content).toContain('Do NOT include the full report in your response')
   })
 
   it('marketing playbook instructs writing to docs/marketing/', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'marketing.md'), 'utf8')
+    const content = readPlaybookModules('marketing')
     expect(content).toContain('docs/marketing/')
     expect(content).toContain('SHORT SUMMARY')
     expect(content).toContain('Do NOT include the full deliverable in your response')
   })
 
-  it('engineering playbook already writes to disk (no "response IS the deliverable")', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'engineering.md'), 'utf8')
+  it('engineering playbook writes to disk (no "response IS the deliverable")', () => {
+    const content = readPlaybookModules('engineering')
     expect(content).not.toContain('response IS the deliverable')
     expect(content).toContain('Write real code files')
   })
 
-  it('design playbook already writes to docs/design/', () => {
-    const content = readFileSync(join(PLAYBOOKS_DIR, 'design.md'), 'utf8')
+  it('design playbook writes to docs/design/', () => {
+    const content = readPlaybookModules('design')
     expect(content).toContain('docs/design/')
   })
 
-  it('no playbook uses "response IS the deliverable" anymore', () => {
-    for (const dept of playbooks) {
-      const content = readFileSync(join(PLAYBOOKS_DIR, `${dept}.md`), 'utf8')
+  it('no playbook module uses "response IS the deliverable"', () => {
+    for (const dept of departments) {
+      const content = readPlaybookModules(dept)
       expect(content).not.toContain('Your response IS the deliverable')
     }
   })
 
   it('all non-engineering/design playbooks mention SHORT SUMMARY', () => {
     for (const dept of ['product', 'qa', 'ops', 'marketing']) {
-      const content = readFileSync(join(PLAYBOOKS_DIR, `${dept}.md`), 'utf8')
+      const content = readPlaybookModules(dept)
       expect(content).toContain('SHORT SUMMARY')
+    }
+  })
+
+  it('all playbooks include TASK_COMPLETE marker', () => {
+    for (const dept of departments) {
+      const content = readPlaybookModules(dept)
+      expect(content).toContain('TASK_COMPLETE')
     }
   })
 })
@@ -195,7 +212,6 @@ describe('Deliverable DB schema supports files_json', () => {
 })
 
 describe('Standard prompt includes PROJECT_DIRECTORY', () => {
-  // Verify by reading the orchestrator source
   it('buildStandardPrompt includes PROJECT_DIRECTORY section', () => {
     const content = readFileSync(join(ROOT, 'server', 'services', 'orchestratorService.js'), 'utf8')
     expect(content).toContain('PROJECT_DIRECTORY')
@@ -204,12 +220,9 @@ describe('Standard prompt includes PROJECT_DIRECTORY', () => {
   })
 
   it('playbook modules provide file-writing instructions', () => {
-    // File-writing instructions are now in playbook modules, not hardcoded in orchestratorService
-    const playbookDir = join(ROOT, 'docs', 'project-studio', 'playbooks')
-    const qaCommon = readFileSync(join(playbookDir, 'qa', 'common.md'), 'utf8')
-    const opsCommon = readFileSync(join(playbookDir, 'ops', 'common.md'), 'utf8')
-    const marketingCommon = readFileSync(join(playbookDir, 'marketing', 'common.md'), 'utf8')
-    // Each department tells agents to include file paths in their summary
+    const qaCommon = readFileSync(join(PLAYBOOKS_DIR, 'qa', 'common.md'), 'utf8')
+    const opsCommon = readFileSync(join(PLAYBOOKS_DIR, 'ops', 'common.md'), 'utf8')
+    const marketingCommon = readFileSync(join(PLAYBOOKS_DIR, 'marketing', 'common.md'), 'utf8')
     expect(qaCommon).toContain('file path')
     expect(opsCommon).toContain('file path')
     expect(marketingCommon).toContain('file path')
@@ -217,7 +230,6 @@ describe('Standard prompt includes PROJECT_DIRECTORY', () => {
 })
 
 describe('File path extraction from agent responses', () => {
-  // Test the regex pattern used in both usePipelineRunner and ProjectDetail
   const regex = /(?:docs|src|tests|scripts)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html)/g
 
   it('extracts docs/spec.md', () => {
@@ -253,7 +265,6 @@ describe('File path extraction from agent responses', () => {
   it('may match docs/ inside URLs (benign false positive)', () => {
     const text = 'See https://example.com/docs/foo.md'
     const matches = text.match(regex) || []
-    // This is a known false positive — harmless since the file won't exist on disk
     expect(matches).toHaveLength(1)
   })
 
