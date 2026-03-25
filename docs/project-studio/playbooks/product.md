@@ -198,6 +198,9 @@ Before submitting, verify:
 → On approval: system parses task plan, creates tasks with ordering
 → Routed to Design department (or Build if design is skipped)
 
+## Completion Marker (Non-Negotiable)
+Your response MUST end with `<!--TASK_COMPLETE-->` on its own line. This tells the system your work is finished. Without it, the task will appear stuck.
+
 ## Constraints
 - Do NOT make design decisions (no "the button should be blue")
 - Do NOT make architectural decisions (recommend, don't mandate)

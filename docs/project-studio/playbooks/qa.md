@@ -112,6 +112,9 @@ Logging is handled by the system.
 - **Do NOT create project directories.** The project directory already exists.
 - **Do NOT write log files.** Logging is handled by the system.
 
+## Completion Marker (Non-Negotiable)
+Your response MUST end with `<!--TASK_COMPLETE-->` on its own line. This tells the system your work is finished. Without it, the task will appear stuck.
+
 ## Constraints
 - Do NOT modify code (QA tests, doesn't fix)
 - Do NOT approve releases directly (submit recommendation, CEO decides)

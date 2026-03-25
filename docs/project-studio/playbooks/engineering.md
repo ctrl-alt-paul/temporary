@@ -98,7 +98,11 @@ What was built in plain language.
 
 ## Architecture Changes
 - What was updated in CURRENT.md and why (or "No changes")
+
+<!--TASK_COMPLETE-->
 ```
+
+**Your report MUST end with `<!--TASK_COMPLETE-->` on its own line.** This marker tells the system your task is finished. Without it, the task will not be captured and will appear stuck. Do not include this marker until ALL work is done — code written, tests passing, verification complete.
 
 ---
 
@@ -153,6 +157,57 @@ Service projects run as systemd user services (Node.js, Python, etc.).
 
 ---
 
+
+
+## Documentation Structure — Non-Negotiable
+
+Every project must maintain documentation under `docs/`. Create subfolders as needed for the project:
+
+### Required (every project):
+- `docs/architecture/` — `CURRENT.md` (architecture doc, always exists)
+
+### Create when relevant:
+- `docs/api/` — API endpoints, request/response shapes, auth, versioning
+- `docs/backend/` — Server logic, middleware, database schema, migrations
+- `docs/engine/` — Core logic, algorithms, game loops, simulation rules
+- `docs/services/` — Service layer, integrations, external API clients
+- `docs/ui/` — Component catalogue, page layouts, navigation, state management
+- `docs/shared/` — Shared utilities, constants, types used across layers
+- `docs/types/` — Type definitions, interfaces, data models, schemas
+- `docs/phase_docs/` — Phase/milestone planning, rollout plans, handoff docs
+- `docs/dev_only/` — Dev environment setup, debugging guides, test accounts
+
+### At project root (not under docs/):
+- `scripts/` — Build scripts, migration scripts, seed scripts, utility scripts
+- `tests/` — All test files
+
+### When to create a doc subfolder:
+- You write code that relates to that area → create the folder + a README.md
+- Example: you write an API endpoint → create `docs/api/endpoints.md`
+- Example: you implement a game engine → create `docs/engine/game-loop.md`
+
+### When to update docs:
+Update the relevant doc file when your changes affect ANY of the following:
+- Architecture or project structure → `docs/architecture/CURRENT.md`
+- API endpoints or request/response shapes → `docs/api/`
+- Backend logic, middleware, or database → `docs/backend/`
+- Core engine or algorithm logic → `docs/engine/`
+- Service layer or integrations → `docs/services/`
+- UI components, pages, or navigation → `docs/ui/`
+- Shared utilities or constants → `docs/shared/`
+- Type definitions or data models → `docs/types/`
+- Setup steps or dev environment → `docs/dev_only/`
+- Scripts or tooling → `scripts/` (add comments) + `docs/dev_only/`
+- Test approach or coverage → update test README or architecture doc
+
+### Doc file format:
+Each doc file should be concise markdown:
+- What it is (one sentence)
+- How it works (bullet points)
+- Key decisions (why, not just what)
+- Integration points (what connects to this)
+
+Do NOT write long prose. Do NOT duplicate the code. Document the WHY and the SHAPE, not the implementation detail.
 
 ## File Size Rules — Non-Negotiable
 

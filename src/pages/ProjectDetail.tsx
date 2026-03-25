@@ -752,25 +752,21 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       if (sendError) throw new Error(`Send failed: ${sendError.message}`)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
+      const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
+
       const response = await new Promise<string>((resolve, reject) => {
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.runId !== runId) return
+          if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
           if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Agent error')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            unsub()
             const text = extractTextFromEventMessage(p.message)
-            if (text) { resolve(text); return }
-            getChatHistory(sessionKey, 50).then(({ messages }) => {
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === 'assistant') {
-                  const t = extractTextFromEventMessage(messages[i])
-                  if (t) { resolve(t); return }
-                }
-              }
-              reject(new Error('Agent finished but no response content found'))
-            }).catch(err => reject(new Error(`Failed to fetch response: ${err.message}`)))
+            if (text && text.includes(TASK_COMPLETE_MARKER)) {
+              unsub()
+              resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
+              return
+            }
           }
         })
       })
@@ -801,25 +797,25 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
+      const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
+
       const response = await new Promise<string>((resolve, reject) => {
         const unsub = gateway.onEvent((ev: any) => {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
-          if (p.runId !== runId) return
+          // Match events for this session (runId may change across turns)
+          if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
           if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            unsub()
             const text = extractTextFromEventMessage(p.message)
-            if (text) { resolve(text); return }
-            getChatHistory(sessionKey, 50).then(({ messages }) => {
-              for (let i = messages.length - 1; i >= 0; i--) {
-                if (messages[i].role === 'assistant') {
-                  const t = extractTextFromEventMessage(messages[i])
-                  if (t) { resolve(t); return }
-                }
-              }
-              reject(new Error('Department finished but no response content found'))
-            }).catch(err => reject(new Error(`Failed to fetch response: ${err.message}`)))
+            // Only resolve when we see the completion marker
+            if (text && text.includes(TASK_COMPLETE_MARKER)) {
+              unsub()
+              resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
+              return
+            }
+            // No marker — agent is still working (tool calls, intermediate responses)
+            // Continue listening
           }
         })
       })

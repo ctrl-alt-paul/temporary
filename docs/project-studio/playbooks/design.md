@@ -95,6 +95,9 @@ Before reporting completion, verify:
 → On approval: git commit captures all design files
 → Engineering reads these files during build tasks
 
+## Completion Marker (Non-Negotiable)
+Your response MUST end with `<!--TASK_COMPLETE-->` on its own line. This tells the system your work is finished. Without it, the task will appear stuck.
+
 ## Constraints
 - Write ALL files to `{PROJECT_DIRECTORY}/docs/design/` — nowhere else
 - Do NOT create directories outside the project directory

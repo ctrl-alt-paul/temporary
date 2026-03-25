@@ -243,7 +243,8 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   sections.push(`11. Update relevant docs/ subfolders for any architecture, API, backend, engine, service, UI, interface, data model, workflow, setup, script, folder structure, testing, or phased rollout changes.`)
   sections.push(`12. Do NOT run any git commands. Version control is managed by the system.`)
   sections.push(`13. Do NOT start long-running processes with raw exec. Follow systemd service rules.`)
-  sections.push(`14. If you cannot complete the task after 3 attempts, report what's failing and stop.\n`)
+  sections.push(`14. If you cannot complete the task after 3 attempts, report what's failing and stop.`)
+  sections.push(`15. Your FINAL response MUST end with \`<!--TASK_COMPLETE-->\` on its own line. This marker signals task completion. Do NOT include it until ALL work is done.\n`)
 
   // Report format
   sections.push(`## Report Format (Required)\n`)
@@ -325,6 +326,7 @@ function buildStandardPrompt(task, dept, sessionKey) {
   sections.push(`Produce your deliverable following the Output section of your playbook.`)
   sections.push(`Be thorough but concise. Provide actionable, structured output.`)
   sections.push(`If you have questions or encounter blockers, state them clearly at the end.`)
+  sections.push(`\n**CRITICAL: Your response MUST end with \`<!--TASK_COMPLETE-->\` on its own line.** This marker signals task completion. Without it, the task will appear stuck.`)
 
   return {
     prompt: sections.join('\n'),
@@ -479,6 +481,8 @@ Respond with ONLY a JSON array. No markdown, no explanation. Each task:
 \`\`\`
 
 task_type is required for engineering build tasks. Use "scaffolding" for the first, "integration" for the last, "feature" for all others. Non-engineering tasks can omit task_type.
+
+After the JSON array, end your response with the completion marker (TASK_COMPLETE wrapped in HTML comment tags) on its own line.
 `
 
   return { prompt, sessionKey, project, briefContent }
