@@ -76,7 +76,7 @@ Write the following files to `{PROJECT_DIRECTORY}/docs/design/`:
 Verify every file against the quality criteria below before reporting completion.
 
 ## Response Format
-After creating all files, your response should be a **summary** of what was created:
+After creating all files, your response must be a **SHORT SUMMARY** (under 500 words) of what was created:
 - List each file with a brief description of what it contains
 - Note any design decisions that deviate from or extend the spec
 - Flag any spec gaps or ambiguities discovered

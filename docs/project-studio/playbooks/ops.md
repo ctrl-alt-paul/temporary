@@ -76,9 +76,10 @@ Logging is handled by the system.
 - Infrastructure changes
 
 ## Output Rules (Non-Negotiable)
-- **Your response IS the deliverable.** Write everything in your response text.
-- **Do NOT create files or folders on disk.** The system saves deliverables automatically.
-- **Do NOT create project directories.** The project directory already exists.
+- **Write your deployment/ops report to `{PROJECT_DIRECTORY}/docs/ops/{task-title-slug}.md`** — this is the real deliverable.
+- **Your response is a SHORT SUMMARY only** (under 500 words): what was deployed, health check results, published URL (if applicable), and the file path.
+- **Do NOT include the full report in your response.** It goes in the file.
+- **Do NOT create project directories.** The project directory and `docs/` already exist. Create `docs/ops/` if it doesn't exist.
 - **Do NOT write log files.** Logging is handled by the system.
 
 ## Completion Marker (Non-Negotiable)

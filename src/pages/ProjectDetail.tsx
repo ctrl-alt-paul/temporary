@@ -853,11 +853,20 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         })
       })
 
+      // Extract file paths mentioned in the agent's response
+      const filePathRegex = /(?:docs|src|tests|scripts)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html)/g
+      const filePaths: string[] = []
+      let fpMatch
+      while ((fpMatch = filePathRegex.exec(response)) !== null) {
+        if (!filePaths.includes(fpMatch[0])) filePaths.push(fpMatch[0])
+      }
+
       await createDeliverable({
         task_id: taskId, project_id: projectId,
         department_id: task?.department_id || undefined,
         content: response, summary: response.slice(0, 200),
         model_used: model || undefined, session_key: sessionKey,
+        files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
       })
 
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
@@ -1396,14 +1405,18 @@ export default function ProjectDetail() {
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
   const pipeline = usePipelineRunner(id || '')
-  const [showPipelineLog, setShowPipelineLog] = useState(false)
+  const [showPipelineLog, setShowPipelineLog] = useState(() => pipeline.log.length > 0)
 
   // Update selected stage when project loads or stage changes
+  // Auto-follow when pipeline is running (so UI shows the active stage)
   useEffect(() => {
-    if (project?.stage && !selectedStage) {
+    if (!project?.stage) return
+    if (!selectedStage) {
       setSelectedStage(project.stage)
+    } else if (pipeline.isRunning && pipeline.currentStage) {
+      setSelectedStage(pipeline.currentStage)
     }
-  }, [project?.stage])
+  }, [project?.stage, pipeline.isRunning, pipeline.currentStage])
 
   const statusConfig = STATUS_CONFIG[project?.status ?? 'active'] ?? STATUS_CONFIG.active
 
@@ -1560,7 +1573,18 @@ export default function ProjectDetail() {
                   : `Pipeline complete — ${pipeline.tasksCompleted} task${pipeline.tasksCompleted !== 1 ? 's' : ''}` }
               </span>
             </div>
-            <ChevronDown className={cn("w-3.5 h-3.5 text-text-tertiary transition-transform", showPipelineLog && "rotate-180")} />
+            <div className="flex items-center gap-1">
+              {!pipeline.isRunning && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); pipeline.clearLog(); setShowPipelineLog(false) }}
+                  className="p-0.5 text-text-tertiary hover:text-text-primary rounded hover:bg-bg-active transition-colors"
+                  title="Dismiss"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+              <ChevronDown className={cn("w-3.5 h-3.5 text-text-tertiary transition-transform", showPipelineLog && "rotate-180")} />
+            </div>
           </button>
           {showPipelineLog && (
             <div className="px-4 pb-3 max-h-48 overflow-y-auto border-t border-border">

@@ -112,10 +112,10 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
 
   // Project directory
   if (resolvedPath) {
-    sections.push(`**PROJECT DIRECTORY:** \`${projectPath}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${projectPath}\``)
   } else if (task.project_slug) {
     const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
-    sections.push(`**PROJECT DIRECTORY:** \`${defaultPath}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${defaultPath}\``)
   }
   sections.push('')
 
@@ -314,9 +314,18 @@ function buildStandardPrompt(task, dept, sessionKey) {
   sections.push(`**Priority:** ${task.priority}`)
   sections.push(`**Stage:** ${task.stage}\n`)
 
+  // Project directory for file writing
+  if (stdProjectRoot) {
+    sections.push(`## Project Directory\n`)
+    sections.push(`**PROJECT_DIRECTORY:** \`${stdProjectRoot}\``)
+    sections.push(`The \`docs/\` directory exists. Create subdirectories as needed (\`docs/qa/\`, \`docs/ops/\`, \`docs/marketing/\`).\n`)
+  }
+
   sections.push(`## Output Requirements\n`)
-  sections.push(`Produce your deliverable following the Output section of your playbook.`)
-  sections.push(`Be thorough but concise. Provide actionable, structured output.`)
+  sections.push(`**Write your deliverable to a file on disk** following the Output Rules in your playbook.`)
+  sections.push(`Your response must be a SHORT SUMMARY only (under 500 words) — not the full deliverable.`)
+  sections.push(`Include the file path(s) you wrote to in your response.`)
+  sections.push(`Be thorough in the file, concise in the response.`)
   sections.push(`If you have questions or encounter blockers, state them clearly at the end.`)
 
   // Launch stage: include publishing instructions
@@ -623,20 +632,20 @@ export function reviewDeliverable(id, decision, notes = '') {
       const task = db.prepare('SELECT stage, department_id FROM tasks WHERE id = ?').get(del.task_id)
       if (task && task.stage === 'spec' && task.department_id === 'product') {
         let taskPlan = null
-        // Try deliverable content first
-        const fullDel = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
-        if (fullDel?.content) {
-          taskPlan = parseTaskPlan(fullDel.content)
+        // Primary: read docs/spec.md from disk (agents write deliverables to files)
+        const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(del.project_id)
+        if (project?.path) {
+          const specPath = join(resolveProjectPath(project.path), 'docs', 'spec.md')
+          try {
+            const specContent = readFileSync(specPath, 'utf8')
+            taskPlan = parseTaskPlan(specContent)
+          } catch { /* file may not exist */ }
         }
-        // Fallback: read docs/spec.md from disk (agent may have written task plan there)
+        // Fallback: try deliverable content in DB (legacy or if agent wrote inline)
         if (!taskPlan) {
-          const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(del.project_id)
-          if (project?.path) {
-            const specPath = join(resolveProjectPath(project.path), 'docs', 'spec.md')
-            try {
-              const specContent = readFileSync(specPath, 'utf8')
-              taskPlan = parseTaskPlan(specContent)
-            } catch { /* file may not exist */ }
+          const fullDel = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
+          if (fullDel?.content) {
+            taskPlan = parseTaskPlan(fullDel.content)
           }
         }
         if (taskPlan) {
@@ -648,7 +657,7 @@ export function reviewDeliverable(id, decision, notes = '') {
         }
       }
 
-      // Save deliverable as doc file in project directory
+      // Fallback: save spec from DB content if agent wrote inline (new agents write to disk directly)
       const fullDelForDoc = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
       if (fullDelForDoc?.content && task) {
         if (task.stage === 'spec') {
