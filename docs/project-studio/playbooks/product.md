@@ -74,6 +74,12 @@ Transform an approved brief into a detailed, actionable product spec that Design
 **Bad:** "Create all database tables" → "Create all API routes" → "Create all UI"
 **Good:** "Build the transaction import feature" — schema + service + API + UI + tests in one task
 
+#### Task scope rules for engineering tasks:
+- **No single task should require writing more than 500 lines of new code.** If a feature needs more, split it into multiple tasks.
+- **Each task description must specify which files to create or modify.** Do not leave file structure to the engineering agent's judgment.
+- **For single-file projects (static HTML/CSS/JS):** each feature task adds to the existing file. Task descriptions must specify exactly which section to implement (e.g. "Add the game loop and rendering to the `<script>` block", not "Build the game").
+- **Task descriptions must include acceptance criteria** — concrete, testable conditions that define "done".
+
 Each task must be completable in a single agent session.
 
 For each task, specify:

@@ -153,6 +153,21 @@ Service projects run as systemd user services (Node.js, Python, etc.).
 
 ---
 
+
+## File Size Rules — Non-Negotiable
+
+These rules prevent tool call truncation and ensure maintainable code:
+
+1. **No single write call may exceed 300 lines.** If a file is longer than 300 lines, write it in multiple sequential write calls. Each call appends to or replaces a section of the file.
+2. **No single file may exceed 500 lines.** If your implementation needs more than 500 lines in one file, split it into separate modules/files. The only exception is single-file projects (runtime_type: static) — see rule 3.
+3. **Single-file projects (static HTML):** The file may exceed 500 lines total, but you must build it in sections:
+   - First write call: HTML structure + CSS (the `<style>` block)
+   - Second write call: Write the complete file including JS (the `<script>` block)
+   - Read the file back after writing to verify it is complete and valid
+   - NEVER attempt to write the entire file in one tool call if it exceeds 300 lines
+4. **After every write call:** Read the file back with `exec cat {file} | wc -l` to confirm the expected line count. If lines are missing, the write was truncated — rewrite the file.
+5. **Multi-file projects:** Prefer many small files over few large files. Each file should have a single responsibility. If a component/module grows beyond 300 lines, split it.
+
 ## Exec Rules — Non-Negotiable (All Runtime Types)
 
 These rules apply to EVERY exec command you run, regardless of runtime type:
