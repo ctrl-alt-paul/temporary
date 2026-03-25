@@ -631,6 +631,8 @@ export default function Chat() {
     const [head, ...rest] = messageQueue
     drainInProgressRef.current = true
     setMessageQueue(rest)
+    // Immediately persist reduced queue to localStorage to prevent reload-duplicates
+    saveQueueToStorage(selectedSession, rest)
     const attPayload: ChatAttachmentPayload[] | undefined = head.attachments?.length
       ? head.attachments.map(({ mimeType, data }) => ({
           mimeType,
@@ -678,9 +680,11 @@ export default function Chat() {
     }
   }, [selectedSession, message])
 
-  // Persist queue to localStorage on change
+  // Persist queue to localStorage on change (skip during session switch to avoid cross-session writes)
   useEffect(() => {
-    saveQueueToStorage(selectedSession, messageQueue)
+    if (prevSessionRef.current === selectedSession) {
+      saveQueueToStorage(selectedSession, messageQueue)
+    }
   }, [selectedSession, messageQueue])
   // Apply URL params when navigating from Sessions (Resume) or on load
   useEffect(() => {
