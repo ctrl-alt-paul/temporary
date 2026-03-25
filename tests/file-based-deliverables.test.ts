@@ -203,9 +203,16 @@ describe('Standard prompt includes PROJECT_DIRECTORY', () => {
     expect(content).toContain('SHORT SUMMARY only')
   })
 
-  it('buildStandardPrompt provides file-writing instructions', () => {
-    const content = readFileSync(join(ROOT, 'server', 'services', 'orchestratorService.js'), 'utf8')
-    expect(content).toContain('Include the file path(s) you wrote to in your response')
+  it('playbook modules provide file-writing instructions', () => {
+    // File-writing instructions are now in playbook modules, not hardcoded in orchestratorService
+    const playbookDir = join(ROOT, 'docs', 'project-studio', 'playbooks')
+    const qaCommon = readFileSync(join(playbookDir, 'qa', 'common.md'), 'utf8')
+    const opsCommon = readFileSync(join(playbookDir, 'ops', 'common.md'), 'utf8')
+    const marketingCommon = readFileSync(join(playbookDir, 'marketing', 'common.md'), 'utf8')
+    // Each department tells agents to include file paths in their summary
+    expect(qaCommon).toContain('file path')
+    expect(opsCommon).toContain('file path')
+    expect(marketingCommon).toContain('file path')
   })
 })
 

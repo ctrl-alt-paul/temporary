@@ -256,7 +256,7 @@ export function usePipelineRunner(projectId: string) {
     taskId: string,
     taskTitle: string,
   ) => {
-    const TASK_TIMEOUT_MS = 10 * 60 * 1000
+    const TASK_TIMEOUT_MS = 30 * 60 * 1000
 
     const promise = new Promise<string>((resolve, reject) => {
       let settled = false
@@ -370,7 +370,7 @@ export function usePipelineRunner(projectId: string) {
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
       // Wait for TASK_COMPLETE
-      const TASK_TIMEOUT_MS = 10 * 60 * 1000
+      const TASK_TIMEOUT_MS = 30 * 60 * 1000
       const response = await new Promise<string>((resolve, reject) => {
         if (cancelledRef.current) { reject(new Error('Pipeline cancelled')); return }
 

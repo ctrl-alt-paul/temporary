@@ -105,11 +105,12 @@ export function listPlaybooks() {
   }))
 }
 
+
 // ─── Prompt Construction ────────────────────────────────────────────────
 
 /**
  * Build the full prompt for a department task execution.
- * Engineering tasks get a specialised prompt with project dir, architecture doc, etc.
+ * Engineering tasks get a specialised prompt with project context + modular playbook.
  * Other departments get the standard playbook-based prompt.
  */
 export function buildTaskPrompt(taskId) {
@@ -139,8 +140,8 @@ export function buildTaskPrompt(taskId) {
   const runNum = updatedTask?.validation_attempts || 1
   const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}:run-${runNum}`
 
-  // Engineering tasks get the specialised build system prompt
-  if (task.department_id === 'engineering' && task.stage === 'build') {
+  // Engineering tasks get the specialised build system prompt (build + launch stages)
+  if (task.department_id === 'engineering') {
     return buildEngineeringPrompt(task, dept, sessionKey)
   }
 
@@ -155,11 +156,11 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   const sections = []
 
   const taskType = task.task_type || 'feature'
-  const projectPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : null
+  const runtimeType = task.project_runtime_type || 'static'
   const techStack = safeParseTechStack(task.project_tech_stack)
 
-  // For scaffolding tasks, ensure project directory exists
-  let resolvedPath = projectPath
+  // Resolve project path
+  let resolvedPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : null
   if (taskType === 'scaffolding' && !resolvedPath) {
     try {
       const dirResult = createProjectDirectory(task.project_id)
@@ -178,7 +179,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
 
   // Project directory
   if (resolvedPath) {
-    sections.push(`**PROJECT_DIRECTORY:** \`${projectPath}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${resolvedPath}\``)
   } else if (task.project_slug) {
     const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
     sections.push(`**PROJECT_DIRECTORY:** \`${defaultPath}\``)
@@ -191,7 +192,6 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   }
 
   // Runtime & testing context
-  const runtimeType = task.project_runtime_type || 'static'
   sections.push(`**RUNTIME_TYPE:** ${runtimeType}`)
   sections.push(`**PROJECT_ID:** ${task.project_id}`)
   if (task.project_test_command) sections.push(`**TEST_COMMAND:** \`${task.project_test_command}\``)
@@ -205,8 +205,8 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   }
   sections.push('')
 
-  // Playbook
-  const playbook = getPlaybook('engineering')
+  // Playbook — assembled from task-specific modules
+  const playbook = assemblePlaybook('engineering', taskType, runtimeType)
   if (playbook) {
     sections.push(`## Your Playbook\n`)
     sections.push(playbook)
@@ -254,7 +254,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   if (priorTasks.length > 0) {
     sections.push(`## Completed Tasks in This Stage\n`)
     for (const pt of priorTasks) {
-      sections.push(`- ✅ \${pt.title}`)
+      sections.push(`- \u2705 ${pt.title}`)
     }
     sections.push('')
   }
@@ -266,44 +266,8 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   sections.push(`\n**Priority:** ${task.priority}`)
   sections.push(`**Task Type:** ${taskType}\n`)
 
-  // Engineering-specific rules
-  sections.push(`## Rules (Non-Negotiable)\n`)
-  sections.push(`1. Read existing files before modifying them.`)
-  sections.push(`2. Follow patterns established in the architecture doc.`)
-  sections.push(`3. Write actual code files using the write tool, not markdown.`)
-  sections.push(`4. Build in vertical slices — your feature should work end-to-end.`)
-  sections.push(`5. Write tests for your changes.`)
-  sections.push(`6. Run ALL tests (not just yours) — your code must not break existing features.`)
-  sections.push(`7. Verify the entire app runs and your feature works end-to-end.`)
-  sections.push(`8. Handle edge cases: null states, empty inputs, error paths, boundary conditions.`)
-  sections.push(`9. If you need to refactor earlier code, do it — update tests and architecture doc.`)
-  sections.push(`10. Update docs/architecture/CURRENT.md if you changed structure, patterns, or decisions.`)
-  sections.push(`11. Update relevant docs/ subfolders for any architecture, API, backend, engine, service, UI, interface, data model, workflow, setup, script, folder structure, testing, or phased rollout changes.`)
-  sections.push(`12. Do NOT run any git commands. Version control is managed by the system.`)
-  sections.push(`13. Do NOT start long-running processes with raw exec. Follow systemd service rules.`)
-  sections.push(`14. If you cannot complete the task after 3 attempts, report what's failing and stop.`)
-  sections.push(`15. Your FINAL response MUST end with \`<!--TASK_COMPLETE-->\` on its own line. This marker signals task completion. Do NOT include it until ALL work is done.\n`)
-
-  // Report format
-  sections.push(`## Report Format (Required)\n`)
-  sections.push(`When complete, provide your report in this exact structure:\n`)
-  sections.push(`### Summary\nWhat was built in plain language.\n`)
-  sections.push(`### Files Created\n- path/to/file.js — what it does\n`)
-  sections.push(`### Files Modified\n- path/to/existing.js — what changed and why\n`)
-  sections.push(`### Tests Added\n- tests/feature.test.js — what it covers\n`)
-  sections.push(`### Decisions Made\n- Chose X over Y because Z\n`)
-  sections.push(`### Edge Cases Handled\n- What happens when [scenario]\n`)
-  sections.push(`### Known Limitations\n- Anything not covered or deferred\n`)
-  sections.push(`### Architecture Changes\n- What was updated in CURRENT.md and why (or "No changes")\n`)
-
-  // Launch stage: include publishing instructions
-  if (task.stage === 'launch') {
-    sections.push(`## Publishing Instructions\n`)
-    sections.push(`If this task involves deploying or publishing the project:`)
-    sections.push(`1. Use the \`here-now\` skill to publish the built project: run the publish script on the dist/build output directory`)
-    sections.push(`2. Include the live URL in your report under a \`### Published URL\` section`)
-    sections.push(`3. The URL format is typically \`https://{slug}.here.now/\`\n`)
-  }
+  // Rules, report format, testing instructions, and TASK_COMPLETE marker
+  // are ALL in the modular playbook files — no hardcoded duplication here.
 
   return {
     prompt: sections.join('\n'),
@@ -323,8 +287,11 @@ function buildStandardPrompt(task, dept, sessionKey) {
   const db = getDb()
   const sections = []
 
+  const runtimeType = task.project_runtime_type || 'static'
+  const taskType = task.task_type || 'feature'
+
   // Resolve project path
-  const stdProjectPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : (
+  const resolvedPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : (
     task.project_slug ? join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug) : null
   )
 
@@ -333,8 +300,8 @@ function buildStandardPrompt(task, dept, sessionKey) {
   sections.push(`You are the **${task.department_name || 'Unassigned'}** department of Project Studio.`)
   sections.push(`Project: **${task.project_name}** (currently at ${task.project_stage} stage)\n`)
 
-  // Playbook
-  const playbook = task.department_id ? getPlaybook(task.department_id) : null
+  // Playbook — assembled from task-specific modules
+  const playbook = task.department_id ? assemblePlaybook(task.department_id, taskType, runtimeType) : null
   if (playbook) {
     sections.push(`## Your Playbook\n`)
     sections.push(playbook)
@@ -342,9 +309,8 @@ function buildStandardPrompt(task, dept, sessionKey) {
   }
 
   // Project Index (lightweight file map)
-  const stdProjectRoot = stdProjectPath ? stdProjectPath : null
-  if (stdProjectRoot) {
-    const indexPath = join(stdProjectRoot, 'docs', 'INDEX.md')
+  if (resolvedPath) {
+    const indexPath = join(resolvedPath, 'docs', 'INDEX.md')
     if (existsSync(indexPath)) {
       try {
         sections.push(`## Project Index\n`)
@@ -355,8 +321,8 @@ function buildStandardPrompt(task, dept, sessionKey) {
   }
 
   // Phase summaries (concise prior stage context)
-  if (stdProjectRoot) {
-    const phaseDir = join(stdProjectRoot, 'docs', 'phase_docs')
+  if (resolvedPath) {
+    const phaseDir = join(resolvedPath, 'docs', 'phase_docs')
     if (existsSync(phaseDir)) {
       try {
         const phaseDocs = readdirSync(phaseDir).filter(f => f.endsWith('.md')).sort()
@@ -381,28 +347,20 @@ function buildStandardPrompt(task, dept, sessionKey) {
   sections.push(`**Stage:** ${task.stage}\n`)
 
   // Project directory for file writing
-  if (stdProjectRoot) {
+  if (resolvedPath) {
     sections.push(`## Project Directory\n`)
-    sections.push(`**PROJECT_DIRECTORY:** \`${stdProjectRoot}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${resolvedPath}\``)
     sections.push(`The \`docs/\` directory exists. Create subdirectories as needed (\`docs/qa/\`, \`docs/ops/\`, \`docs/marketing/\`).\n`)
   }
 
-  sections.push(`## Output Requirements\n`)
-  sections.push(`**Write your deliverable to a file on disk** following the Output Rules in your playbook.`)
-  sections.push(`Your response must be a SHORT SUMMARY only (under 500 words) — not the full deliverable.`)
-  sections.push(`Include the file path(s) you wrote to in your response.`)
-  sections.push(`Be thorough in the file, concise in the response.`)
-  sections.push(`If you have questions or encounter blockers, state them clearly at the end.`)
-
-  // Launch stage: include publishing instructions
-  if (task.stage === 'launch') {
-    sections.push(`\n## Publishing Instructions\n`)
-    sections.push(`If this task involves deploying or publishing the project:`)
-    sections.push(`1. Use the \`here-now\` skill to publish the built project files`)
-    sections.push(`2. Include the live URL in your deliverable under a \`### Published URL\` section`)
-    sections.push(`3. The URL format is typically \`https://{slug}.here.now/\`\n`)
+  // Output requirements and TASK_COMPLETE marker are in the playbook modules.
+  // Only add minimal reinforcement if no playbook was loaded (safety fallback).
+  if (!playbook) {
+    sections.push(`## Output Requirements\n`)
+    sections.push(`**Write your deliverable to a file on disk.**`)
+    sections.push(`Your response must be a SHORT SUMMARY only (under 500 words) — not the full deliverable.`)
+    sections.push(`\n**CRITICAL: Your response MUST end with \`<!--TASK_COMPLETE-->\` on its own line.**`)
   }
-  sections.push(`\n**CRITICAL: Your response MUST end with \`<!--TASK_COMPLETE-->\` on its own line.** This marker signals task completion. Without it, the task will appear stuck.`)
 
   return {
     prompt: sections.join('\n'),
@@ -723,11 +681,24 @@ export function reviewDeliverable(id, decision, notes = '') {
         }
       }
 
-      // Fallback: save spec from DB content if agent wrote inline (new agents write to disk directly)
+      // Save spec from DB only if agent wrote inline (new agents write to disk directly)
       const fullDelForDoc = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
       if (fullDelForDoc?.content && task) {
         if (task.stage === 'spec') {
-          saveDeliverableAsDoc(del.project_id, 'spec.md', fullDelForDoc.content)
+          // Only save from DB if agent did NOT write the full spec to disk
+          const project = del.project_id ? db.prepare('SELECT path FROM projects WHERE id = ?').get(del.project_id) : null
+          let diskSpecExists = false
+          if (project?.path) {
+            try {
+              const specPath = join(resolveProjectPath(project.path), 'docs', 'spec.md')
+              const diskContent = readFileSync(specPath, 'utf8')
+              // If disk file is larger than DB content, agent wrote the real spec — do NOT overwrite
+              diskSpecExists = diskContent.length > fullDelForDoc.content.length
+            } catch { /* file does not exist */ }
+          }
+          if (!diskSpecExists) {
+            saveDeliverableAsDoc(del.project_id, 'spec.md', fullDelForDoc.content)
+          }
         }
         // Design files are written directly by the agent — no need to save from response
       }
