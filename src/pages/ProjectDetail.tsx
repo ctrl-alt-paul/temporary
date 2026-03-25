@@ -181,7 +181,7 @@ const TASK_STATUS_CONFIG: Record<string, { label: string; colour: string; dot: s
 
 const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[]> = {
   queued:       [],
-  in_progress:  [],
+  in_progress:  [{ label: "Reset", to: "queued", icon: RotateCcw }],
   review:       [],
   blocked:      [{ label: 'Unblock', to: 'queued', icon: Activity }],
   done:         [],
@@ -974,7 +974,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const isExpanded = expandedTask === task.id
         const hasDeliverable = task.status === 'review' || task.status === 'done' || task.status === 'pending_review'
         const isNextInSequence = stageKey === 'build' ? task.sort_order === Math.min(...stageTasks.filter(t => t.status === 'queued').map(t => t.sort_order ?? 999)) : true
-        const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence
+        const hasActiveTask = stageTasks.some(t => t.status === 'in_progress' || t.status === 'validating')
+        const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence && !hasActiveTask
 
         return (
           <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
@@ -1007,7 +1008,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
                 )}
-                {(task.status === 'in_progress' || task.status === 'validating' || task.status === 'pending_review' || task.status === 'review' || task.status === 'done') && (
+                {(running === task.id || task.status === 'in_progress' || task.status === 'validating' || task.status === 'pending_review' || task.status === 'review' || task.status === 'done') && (
                   <button
                     type="button"
                     onClick={() => setSessionViewer({

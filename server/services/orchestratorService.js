@@ -115,8 +115,23 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
 
   // Tech stack
   if (techStack.length > 0) {
-    sections.push(`**Tech Stack:** ${techStack.join(', ')}\n`)
+    sections.push(`**Tech Stack:** ${techStack.join(', ')}`)
   }
+
+  // Runtime & testing context
+  const runtimeType = task.project_runtime_type || 'static'
+  sections.push(`**RUNTIME_TYPE:** ${runtimeType}`)
+  sections.push(`**PROJECT_ID:** ${task.project_id}`)
+  if (task.project_test_command) sections.push(`**TEST_COMMAND:** \`${task.project_test_command}\``)
+  if (task.project_verify_command) sections.push(`**VERIFY_COMMAND:** \`${task.project_verify_command}\``)
+
+  // Service project details
+  const projectRow = db.prepare('SELECT service_name, port FROM projects WHERE id = ?').get(task.project_id)
+  if (runtimeType === 'service' && projectRow) {
+    if (projectRow.service_name) sections.push(`**SERVICE_NAME:** ${projectRow.service_name}`)
+    if (projectRow.port) sections.push(`**PORT:** ${projectRow.port}`)
+  }
+  sections.push('')
 
   // Playbook
   const playbook = getPlaybook('engineering')

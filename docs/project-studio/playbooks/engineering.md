@@ -9,13 +9,14 @@ Implement working, tested software according to approved spec and design deliver
 - Architecture doc (`docs/architecture/CURRENT.md`) — **read before every task**
 - Project brief (reference)
 - Prior task summaries (provided in prompt)
+- Runtime type, project ID, and testing config (provided in prompt)
 
 ## Task Types
 
 ### Scaffolding (Task 0)
 First task on every project. Sets up the foundation:
 1. Create project directory structure (folders, config, entry points)
-2. Install dependencies and configure build toolchain
+2. Install dependencies and configure build toolchain (if applicable)
 3. Set up test framework with a passing placeholder test
 4. Establish coding patterns — **document in `docs/architecture/CURRENT.md`**
 5. Write a minimal running entry point (proves the stack works)
@@ -44,6 +45,7 @@ Checks that everything works together:
 
 ### 1. Read Context
 - Read `docs/architecture/CURRENT.md` before writing any code
+- Read design docs in `docs/design/` relevant to this task
 - Read files relevant to this task (referenced in description or modified by prior tasks)
 - Understand integration points — what existing code connects with your work
 
@@ -58,15 +60,16 @@ Checks that everything works together:
 - Run ALL project tests, not just your new ones
 - If a prior test breaks, fix the regression before completing
 - Test edge cases: null states, empty inputs, error paths
+- Follow the testing rules for your project's runtime type (see below)
 
 ### 4. Verify
-- Verify the entire app runs (dev server starts, page loads, no errors)
+- Verify the entire app runs using the method for your runtime type (see below)
 - Verify your specific feature works end-to-end
 - Check for console errors, warnings, or runtime issues
 
 ### 5. Document
 - Update `docs/architecture/CURRENT.md` if you changed structure, patterns, or decisions
-- Update relevant `docs/` subfolders for: architecture, API, backend, engine, services, UI, interfaces, data models, workflows, setup, scripts, folder structure, testing, or phased rollout changes
+- Update relevant `docs/` subfolders for any architecture, API, backend, engine, service, UI, interface, data model, workflow, setup, script, folder structure, testing, or phased rollout changes
 
 ### 6. Report
 Provide your report in this exact structure:
@@ -97,18 +100,86 @@ What was built in plain language.
 - What was updated in CURRENT.md and why (or "No changes")
 ```
 
+---
+
+## Testing & Verification by Runtime Type
+
+Your prompt will include the project's `RUNTIME_TYPE`. Follow the exact testing procedure for that type.
+
+### Runtime Type: `static`
+
+Static projects are single-file or multi-file HTML/CSS/JS with no server or build pipeline.
+
+**How to test:**
+1. Verify files exist: `ls -la {file}` — confirm your output files were created
+2. Validate HTML structure: `grep -c '<!DOCTYPE html>' {file}` — must return 1
+3. Check for required elements: `grep` for `<canvas>`, `<script>`, etc. as specified in the task
+4. Check file is not empty: `wc -c {file}` — must be > 0
+5. Preview test: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9091/preview/{PROJECT_ID}/{filename}` — must return `200`
+6. Content check: `curl -s http://127.0.0.1:9091/preview/{PROJECT_ID}/{filename} | head -5` — verify expected content
+7. Run any tests in `tests/` directory if they exist
+
+**Your prompt will include `PROJECT_ID` for constructing preview URLs.**
+
+**What you must NOT do for static projects:**
+- Do NOT start any HTTP server (`python3 -m http.server`, `npx serve`, `node http`, etc.)
+- Do NOT allocate or listen on any port
+- The `/preview/` endpoint already serves your project files — use it
+
+### Runtime Type: `service`
+
+Service projects run as systemd user services (Node.js, Python, etc.).
+
+**How to test:**
+1. Start the service: `systemctl --user start {SERVICE_NAME}`
+2. Verify it's running: `systemctl --user is-active {SERVICE_NAME}` — must return `active`
+3. Wait for startup: `sleep 3`
+4. Test the endpoint: `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:{PORT}/` — must return expected status
+5. Check for errors: `journalctl --user -u {SERVICE_NAME} --no-pager -n 20` — no crash or error lines
+6. Run project tests: use the project's test command (e.g. `npm test`, `npx vitest run`)
+7. Stop the service when done: `systemctl --user stop {SERVICE_NAME}`
+
+**Your prompt will include `SERVICE_NAME` and `PORT` if configured.**
+
+**If no systemd service exists yet:**
+- Flag it as a blocker in your report
+- Do NOT start the app manually via `node`, `npm start`, `python`, etc.
+- Do NOT create systemd service files — that is handled separately
+
+**What you must NOT do for service projects:**
+- Do NOT start the app with raw exec (`node server.js &`, `npm start &`, etc.)
+- Do NOT create your own systemd service files
+- Do NOT allocate ports — the port is pre-assigned and provided in your prompt
+
+---
+
+## Exec Rules — Non-Negotiable (All Runtime Types)
+
+These rules apply to EVERY exec command you run, regardless of runtime type:
+
+1. **NEVER use `&` to background a process.** Every exec command must complete and return.
+2. **NEVER use `nohup`, `setsid`, or `disown`.** No background processes of any kind.
+3. **NEVER start HTTP servers** (`python3 -m http.server`, `npx serve`, `http-server`, `node http`, etc.)
+4. **NEVER allocate or listen on ports.** Ports are managed by the system.
+5. **NEVER run commands that might hang.** If a command could run indefinitely, do NOT run it.
+6. **NEVER run git commands.** Version control is managed by the system.
+7. **Every exec call must return within seconds.** If it takes longer than 30 seconds, something is wrong.
+
+If you violate any of these rules, the task will fail and the session will hang.
+
+---
+
 ## Rules — Non-Negotiable
 
 1. **Write real code files, not markdown documents.** Your deliverable is working software.
-2. **Do NOT run any git commands.** Version control is managed by the system.
-3. **Do NOT start long-running processes with raw exec.** Follow systemd service rules (AGENTS.md).
-4. **Do NOT deviate from approved design without flagging it.**
-5. **Do NOT skip tests.** Every feature task must include tests.
-6. **Do NOT delete existing tests** without replacing them with equivalent coverage.
-7. **Do NOT add dependencies without documenting rationale** in architecture doc.
-8. **Run ALL tests before completing** — your code must not introduce regressions.
-9. **Verify the app runs** — don't just check that your code compiles.
-10. **Handle edge cases** — null states, empty inputs, error paths, boundary conditions.
+2. **Do NOT deviate from approved design without flagging it.**
+3. **Do NOT skip tests.** Every feature task must include tests.
+4. **Do NOT delete existing tests** without replacing them with equivalent coverage.
+5. **Do NOT add dependencies without documenting rationale** in architecture doc.
+6. **Run ALL tests before completing** — your code must not introduce regressions.
+7. **Verify the app runs** using the testing procedure for your runtime type.
+8. **Handle edge cases** — null states, empty inputs, error paths, boundary conditions.
+9. **Follow the Exec Rules above** — no exceptions.
 
 ## Validation
 After you report completion, the system will automatically validate:
@@ -158,4 +229,4 @@ How tests are organised, what framework, how to run them.
 → CEO rejects (with notes) → fix issues, resubmit
 → CEO rejects (with revert) → code reverted, re-scope and retry
 
-_Updated: 2026-03-24_
+_Updated: 2026-03-25_
