@@ -55,7 +55,7 @@ Verify that implemented code meets the product spec, design spec, and acceptance
 - Bug list with severity and reproduction steps
 
 ## Outputs
-- **Test Report** — written in your response text (system saves it)
+- **Test Report** — written to `docs/qa/{task-title-slug}.md` on disk
 - **Bug reports** (if any) with severity rating
 
 ### Test Report Template

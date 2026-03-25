@@ -112,10 +112,10 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
 
   // Project directory
   if (resolvedPath) {
-    sections.push(`**PROJECT DIRECTORY:** \`${projectPath}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${projectPath}\``)
   } else if (task.project_slug) {
     const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
-    sections.push(`**PROJECT DIRECTORY:** \`${defaultPath}\``)
+    sections.push(`**PROJECT_DIRECTORY:** \`${defaultPath}\``)
   }
   sections.push('')
 
