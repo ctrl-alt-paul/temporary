@@ -1,17 +1,18 @@
 /**
  * StageSettingsDialog — per-project, per-stage model override and approval mode.
- * Shows all task stages (spec → grow) with dropdowns for model and approval.
+ * CEO-grade polish: glass panels, glow accents, token-based spacing/colors.
  */
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { motion, AnimatePresence } from 'framer-motion'
 import { Modal, Button } from '@/components/ui'
 import { getStageSettings, updateStageSettings } from '@/services/ProjectService'
 import type { StageSettingsMap } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check } from 'lucide-react'
+import { Loader2, Check, Sparkles, Shield } from 'lucide-react'
+import { cn } from '@/lib/utils'
 
-// Task stages that support settings (excludes idea/brief which are pre-project)
 const SETTABLE_STAGES = [
   { key: 'spec', emoji: '📐', label: 'Spec' },
   { key: 'design', emoji: '🎨', label: 'Design' },
@@ -50,14 +51,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
 
   const models = modelsQuery.data?.models ?? []
 
-  // Sync local state when server data loads
   useEffect(() => {
-    if (settingsQuery.data) {
-      setLocalSettings(settingsQuery.data)
-    }
+    if (settingsQuery.data) setLocalSettings(settingsQuery.data)
   }, [settingsQuery.data])
 
-  // Reset saved indicator when dialog opens
   useEffect(() => {
     if (open) setSaved(false)
   }, [open])
@@ -68,17 +65,14 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
       queryClient.invalidateQueries({ queryKey: ['stage-settings', projectId] })
       setLocalSettings(data)
       setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
+      setTimeout(() => setSaved(false), 2500)
     },
   })
 
   const handleModelChange = (stage: string, model: string) => {
     setLocalSettings(prev => ({
       ...prev,
-      [stage]: {
-        ...prev[stage],
-        model_override: model || null,
-      },
+      [stage]: { ...prev[stage], model_override: model || null },
     }))
     setSaved(false)
   }
@@ -86,10 +80,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const handleApprovalChange = (stage: string, mode: 'manual' | 'auto') => {
     setLocalSettings(prev => ({
       ...prev,
-      [stage]: {
-        ...prev[stage],
-        approval_mode: mode,
-      },
+      [stage]: { ...prev[stage], approval_mode: mode },
     }))
     setSaved(false)
   }
@@ -97,9 +88,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const handleSetAllModels = (model: string) => {
     setLocalSettings(prev => {
       const next = { ...prev }
-      for (const stage of SETTABLE_STAGES) {
-        next[stage.key] = { ...next[stage.key], model_override: model || null }
-      }
+      for (const s of SETTABLE_STAGES) next[s.key] = { ...next[s.key], model_override: model || null }
       return next
     })
     setSaved(false)
@@ -108,98 +97,163 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const handleSetAllApproval = (mode: 'manual' | 'auto') => {
     setLocalSettings(prev => {
       const next = { ...prev }
-      for (const stage of SETTABLE_STAGES) {
-        next[stage.key] = { ...next[stage.key], approval_mode: mode }
-      }
+      for (const s of SETTABLE_STAGES) next[s.key] = { ...next[s.key], approval_mode: mode }
       return next
     })
     setSaved(false)
   }
 
   const isLoading = settingsQuery.isLoading || modelsQuery.isLoading
+  const autoCount = SETTABLE_STAGES.filter(s => localSettings[s.key]?.approval_mode === 'auto').length
+  const overrideCount = SETTABLE_STAGES.filter(s => localSettings[s.key]?.model_override).length
 
   return (
-    <Modal open={open} onClose={onClose} title="Stage Settings">
-      <div className="space-y-4 min-w-[500px]">
-        <p className="text-xs text-text-tertiary">
-          Override model and approval mode per stage. Defaults come from department settings.
-        </p>
+    <Modal open={open} onClose={onClose} title="Stage Settings" className="max-w-2xl">
+      <div className="space-y-md">
+        {/* Summary bar */}
+        <div className="flex items-center gap-md px-md py-sm rounded-lg bg-bg-primary/50 border border-border-subtle">
+          <div className="flex items-center gap-sm">
+            <Sparkles className="w-3.5 h-3.5 text-accent-purple" />
+            <span className="text-xs text-text-tertiary">
+              {overrideCount > 0 ? (
+                <><span className="text-accent-purple font-medium">{overrideCount}</span> model override{overrideCount !== 1 ? 's' : ''}</>
+              ) : 'No model overrides'}
+            </span>
+          </div>
+          <span className="text-border">·</span>
+          <div className="flex items-center gap-sm">
+            <Shield className="w-3.5 h-3.5 text-accent-cyan" />
+            <span className="text-xs text-text-tertiary">
+              {autoCount > 0 ? (
+                <><span className="text-accent-cyan font-medium">{autoCount}</span> auto-approve</>
+              ) : 'All manual review'}
+            </span>
+          </div>
+        </div>
 
         {isLoading ? (
-          <div className="flex items-center justify-center py-8">
+          <div className="flex items-center justify-center py-xl">
             <Loader2 className="w-5 h-5 text-accent-cyan animate-spin" />
           </div>
         ) : (
           <>
             {/* Bulk actions */}
-            <div className="flex items-center gap-3 pb-2 border-b border-border">
-              <span className="text-xs text-text-tertiary font-medium">Set all:</span>
+            <div className="flex items-center gap-sm flex-wrap">
+              <span className="text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Bulk</span>
               <select
                 onChange={(e) => handleSetAllModels(e.target.value)}
-                className="text-xs bg-bg-tertiary border border-border rounded px-2 py-1 text-text-primary"
+                className="text-xs bg-bg-tertiary border border-border rounded-md px-sm py-xs text-text-primary hover:border-accent-cyan/30 transition-colors focus:outline-none focus:border-accent-cyan/50 cursor-pointer"
                 defaultValue=""
               >
-                <option value="">Model...</option>
-                <option value="">Use department default</option>
+                <option value="">Set all models…</option>
+                <option value="">Department default</option>
                 {models.map(m => (
                   <option key={m.id} value={m.id}>{m.name ?? m.id}</option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={() => handleSetAllApproval('manual')}
-                className="text-xs px-2 py-1 rounded border border-border text-text-secondary hover:bg-bg-tertiary transition-colors"
-              >
-                All Manual
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSetAllApproval('auto')}
-                className="text-xs px-2 py-1 rounded border border-accent-cyan/30 text-accent-cyan hover:bg-accent-cyan/10 transition-colors"
-              >
-                All Auto
-              </button>
+              <div className="flex gap-xs">
+                <button
+                  type="button"
+                  onClick={() => handleSetAllApproval('manual')}
+                  className={cn(
+                    'text-xs px-sm py-xs rounded-md border transition-all font-medium',
+                    autoCount === 0
+                      ? 'border-accent-amber/40 bg-accent-amber/10 text-accent-amber'
+                      : 'border-border text-text-tertiary hover:text-text-secondary hover:border-border/80'
+                  )}
+                >
+                  All Manual
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSetAllApproval('auto')}
+                  className={cn(
+                    'text-xs px-sm py-xs rounded-md border transition-all font-medium',
+                    autoCount === SETTABLE_STAGES.length
+                      ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan'
+                      : 'border-border text-text-tertiary hover:text-text-secondary hover:border-border/80'
+                  )}
+                >
+                  All Auto
+                </button>
+              </div>
             </div>
 
-            {/* Per-stage rows */}
-            <div className="space-y-2">
-              {SETTABLE_STAGES.map(stage => {
+            {/* Column headers */}
+            <div className="flex items-center gap-md px-sm">
+              <div className="w-24 shrink-0" />
+              <div className="flex-1 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Model</div>
+              <div className="w-[100px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Review</div>
+            </div>
+
+            {/* Stage rows */}
+            <div className="space-y-xs">
+              {SETTABLE_STAGES.map((stage, i) => {
                 const setting = localSettings[stage.key] ?? { model_override: null, approval_mode: 'manual' }
+                const hasOverride = !!setting.model_override
+                const isAuto = setting.approval_mode === 'auto'
+
                 return (
-                  <div key={stage.key} className="flex items-center gap-3 py-1.5">
+                  <motion.div
+                    key={stage.key}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: i * 0.03 }}
+                    className={cn(
+                      'flex items-center gap-md px-sm py-sm rounded-lg border transition-all',
+                      'hover:bg-bg-hover/50',
+                      hasOverride || isAuto
+                        ? 'border-border bg-bg-tertiary/30'
+                        : 'border-transparent bg-transparent',
+                    )}
+                  >
                     {/* Stage label */}
-                    <div className="w-24 flex items-center gap-1.5 shrink-0">
-                      <span className="text-sm">{stage.emoji}</span>
-                      <span className="text-sm font-medium text-text-primary">{stage.label}</span>
+                    <div className="w-24 flex items-center gap-sm shrink-0">
+                      <span className="text-base leading-none">{stage.emoji}</span>
+                      <span className={cn(
+                        'text-sm font-medium',
+                        hasOverride || isAuto ? 'text-text-primary' : 'text-text-secondary'
+                      )}>
+                        {stage.label}
+                      </span>
                     </div>
 
                     {/* Model dropdown */}
-                    <select
-                      value={setting.model_override ?? ''}
-                      onChange={(e) => handleModelChange(stage.key, e.target.value)}
-                      className="flex-1 min-w-0 text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1.5 text-text-primary"
-                    >
-                      <option value="">Department default</option>
-                      {models.map(m => (
-                        <option key={m.id} value={m.id}>{m.name ?? m.id}</option>
-                      ))}
-                    </select>
+                    <div className="flex-1 min-w-0">
+                      <select
+                        value={setting.model_override ?? ''}
+                        onChange={(e) => handleModelChange(stage.key, e.target.value)}
+                        className={cn(
+                          'w-full text-xs rounded-md px-sm py-xs transition-all cursor-pointer',
+                          'focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                          hasOverride
+                            ? 'bg-accent-purple/5 border border-accent-purple/30 text-accent-purple'
+                            : 'bg-bg-primary border border-border text-text-tertiary hover:border-border/80'
+                        )}
+                      >
+                        <option value="">Department default</option>
+                        {models.map(m => (
+                          <option key={m.id} value={m.id}>{m.name ?? m.id}</option>
+                        ))}
+                      </select>
+                    </div>
 
                     {/* Approval toggle */}
-                    <div className="flex items-center shrink-0">
+                    <div className="w-[100px] shrink-0 flex justify-center">
                       <button
                         type="button"
-                        onClick={() => handleApprovalChange(stage.key, setting.approval_mode === 'manual' ? 'auto' : 'manual')}
-                        className={`text-xs px-3 py-1.5 rounded-md border transition-colors font-medium ${
-                          setting.approval_mode === 'auto'
-                            ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan'
-                            : 'border-border bg-bg-tertiary text-text-secondary hover:bg-bg-secondary'
-                        }`}
+                        onClick={() => handleApprovalChange(stage.key, isAuto ? 'manual' : 'auto')}
+                        className={cn(
+                          'relative w-[88px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden',
+                          isAuto
+                            ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan shadow-glow-cyan'
+                            : 'border-accent-amber/30 bg-accent-amber/5 text-accent-amber hover:bg-accent-amber/10'
+                        )}
                       >
-                        {setting.approval_mode === 'auto' ? 'Auto' : 'Manual'}
+                        <span className="relative z-10">{isAuto ? '⚡ Auto' : '👁 Manual'}</span>
                       </button>
                     </div>
-                  </div>
+                  </motion.div>
                 )
               })}
             </div>
@@ -207,32 +261,43 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
         )}
 
         {/* Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-border">
-          <div className="text-xs text-text-tertiary">
+        <div className="flex items-center justify-between pt-md border-t border-border">
+          <AnimatePresence mode="wait">
             {saved && (
-              <span className="flex items-center gap-1 text-accent-green">
-                <Check className="w-3.5 h-3.5" /> Saved
-              </span>
+              <motion.div
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -8 }}
+                className="flex items-center gap-xs text-accent-green text-xs font-medium"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Saved
+              </motion.div>
             )}
             {saveMutation.isError && (
-              <span className="text-accent-red">Failed to save. Try again.</span>
+              <motion.span
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                className="text-accent-red text-xs"
+              >
+                Failed to save
+              </motion.span>
             )}
-          </div>
-          <div className="flex gap-2">
-            <Button variant="secondary" size="sm" onClick={onClose}>
-              Close
+            {!saved && !saveMutation.isError && <div />}
+          </AnimatePresence>
+
+          <div className="flex gap-sm">
+            <Button variant="ghost" size="sm" onClick={onClose}>
+              Cancel
             </Button>
             <Button
               variant="primary"
               size="sm"
               onClick={() => saveMutation.mutate()}
               disabled={saveMutation.isPending || isLoading}
+              isLoading={saveMutation.isPending}
             >
-              {saveMutation.isPending ? (
-                <><Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving...</>
-              ) : (
-                'Save'
-              )}
+              Save Settings
             </Button>
           </div>
         </div>
