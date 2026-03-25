@@ -625,6 +625,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [generating, setGenerating] = useState(false)
   const [genError, setGenError] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
+  const [activeSessionKeys, setActiveSessionKeys] = useState<Record<string, string>>({})
   const [expandedTask, setExpandedTask] = useState<string | null>(null)
   const [addingTask, setAddingTask] = useState(false)
   const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium', department_id: '' })
@@ -794,6 +795,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       const emoji = stageEmojis[stageKey] || '📋'
       const label = `${emoji} ${task?.title || 'Task'}`
       await patchSession(sessionKey, { ...(model ? { model } : {}), label })
+      setActiveSessionKeys(prev => ({ ...prev, [taskId]: sessionKey }))
 
       const { runId, error } = await sendMessage(sessionKey, prompt)
       if (error) throw new Error(error.message)
@@ -1016,7 +1018,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                   <button
                     type="button"
                     onClick={() => setSessionViewer({
-                      sessionKey: `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
+                      sessionKey: activeSessionKeys[task.id] || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
                       taskTitle: task.title,
                     })}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"

@@ -916,10 +916,10 @@ export async function processEngineeringCompletion(projectId, taskId) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   if (!project) throw new Error('Project not found')
 
-  // Increment validation attempt counter
-  const attempts = (task.validation_attempts || 0) + 1
-  db.prepare("UPDATE tasks SET validation_attempts = ?, status = 'validating', updated_at = datetime('now') WHERE id = ?")
-    .run(attempts, taskId)
+  // Update status to validating (validation_attempts already incremented by buildTaskPrompt)
+  const attempts = task.validation_attempts || 1
+  db.prepare("UPDATE tasks SET status = 'validating', updated_at = datetime('now') WHERE id = ?")
+    .run(taskId)
 
   // Run validation
   const validationResult = await validateTaskCompletion(projectId, taskId)
