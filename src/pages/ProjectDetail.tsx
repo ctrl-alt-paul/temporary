@@ -1462,6 +1462,7 @@ export default function ProjectDetail() {
             <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Settings</span>
           </button>
         </div>
+      </div>
 
       {/* Brief staleness banner */}
       {staleness?.stale && !activeAssessment && (
