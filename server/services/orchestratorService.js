@@ -16,6 +16,7 @@ import { validateTaskCompletion, getFileManifest, formatValidationFeedback } fro
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
 import { resolveTaskModel, isAutoApproval } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
+import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -259,6 +260,15 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sections.push('')
   }
 
+
+  // Testing instructions — concrete service names/ports/preview URLs for this project
+  if (projectRow) {
+    const testingInstr = buildTestingInstructions(projectRow, task)
+    if (testingInstr) {
+      sections.push(testingInstr)
+      sections.push('')
+    }
+  }
   // Task instruction
   sections.push(`## Your Task\n`)
   sections.push(`**Title:** ${task.title}`)
@@ -353,6 +363,18 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sections.push(`The \`docs/\` directory exists. Create subdirectories as needed (\`docs/qa/\`, \`docs/ops/\`, \`docs/marketing/\`).\n`)
   }
 
+
+  // Testing instructions for QA and Ops — concrete service/preview info
+  if (task.department_id === 'qa' || task.department_id === 'ops') {
+    const stdProject = db.prepare('SELECT id, runtime_type, runtime_config, service_name, port FROM projects WHERE id = ?').get(task.project_id)
+    if (stdProject) {
+      const testingInstr = buildTestingInstructions(stdProject, task)
+      if (testingInstr) {
+        sections.push(testingInstr)
+        sections.push('')
+      }
+    }
+  }
   // Output requirements and TASK_COMPLETE marker are in the playbook modules.
   // Only add minimal reinforcement if no playbook was loaded (safety fallback).
   if (!playbook) {
@@ -887,6 +909,7 @@ export function parseTaskPlan(deliverableContent) {
       runtime_type: parsed.runtime_type || 'none',
       test_approach: parsed.test_approach || null,
       skipped_stages: parsed.skipped_stages || {},
+      services: Array.isArray(parsed.services) ? parsed.services : [],
       tasks: parsed.tasks,
     }
   } catch (e) {
@@ -925,6 +948,23 @@ export function createTasksFromPlan(projectId, taskPlan) {
   if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {
     db.prepare("UPDATE projects SET runtime_type = ?, updated_at = datetime('now') WHERE id = ?")
       .run(taskPlan.runtime_type, projectId)
+  }
+
+  // Auto-configure services for service projects (systemd units, port allocation)
+  let serviceConfigResult = null
+  if (taskPlan.runtime_type === 'service' || taskPlan.runtime_type === 'node' || taskPlan.runtime_type === 'python') {
+    try {
+      serviceConfigResult = configureProjectServices(projectId, taskPlan)
+      if (serviceConfigResult.configured) {
+        logAudit(db, 'SERVICE_CONFIG_CREATED', 'project', projectId, projectId,
+          `Auto-configured ${serviceConfigResult.runtime_config?.services?.length || 0} service(s)`,
+          { runtime_config: serviceConfigResult.runtime_config, warnings: serviceConfigResult.warnings }
+        )
+      }
+    } catch (e) {
+      console.error('[Orchestrator] Service config failed:', e.message)
+      // Non-fatal — project still works, just no systemd auto-setup
+    }
   }
 
   const created = []

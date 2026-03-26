@@ -151,14 +151,14 @@ export function updateProject(id, updates) {
   const allowedFields = [
     'name', 'stage', 'status', 'token_budget', 'token_spent',
     'slug', 'path', 'runtime_type', 'service_name', 'port',
-    'github_repo', 'tech_stack', 'ports', 'description', 'published_url',
+    'github_repo', 'tech_stack', 'ports', 'description', 'published_url', 'runtime_config',
   ]
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowedFields.includes(key)) {
       sets.push(`${key} = ?`)
       // JSON-encode arrays/objects for tech_stack
-      params.push((key === 'tech_stack' || key === 'ports') && Array.isArray(value) ? JSON.stringify(value) : value)
+      params.push((key === 'tech_stack' || key === 'ports') && Array.isArray(value) ? JSON.stringify(value) : (key === 'runtime_config' && typeof value === 'object' && value !== null) ? JSON.stringify(value) : value)
     }
   }
 
@@ -178,7 +178,7 @@ export function listDevOpsProjects() {
   const db = getDb()
   const rows = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
+           port, ports, github_repo, tech_stack, runtime_config, stage, status, published_url, created_at, updated_at
     FROM projects
     WHERE status != 'archived'
     ORDER BY updated_at DESC
@@ -187,7 +187,7 @@ export function listDevOpsProjects() {
   return rows.map(row => ({
     ...row,
     tech_stack: safeParseTechStack(row.tech_stack),
-    ports: safeParseJson(row.ports, []),
+    ports: safeParseJson(row.ports, []), runtime_config: safeParseJson(row.runtime_config, null),
   }))
 }
 
@@ -196,11 +196,11 @@ export function getDevOpsProject(id) {
   const db = getDb()
   const row = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
+           port, ports, github_repo, tech_stack, runtime_config, stage, status, published_url, created_at, updated_at
     FROM projects WHERE id = ?
   `).get(id)
   if (!row) return null
-  return { ...row, tech_stack: safeParseTechStack(row.tech_stack), ports: safeParseJson(row.ports, []) }
+  return { ...row, tech_stack: safeParseTechStack(row.tech_stack), ports: safeParseJson(row.ports, []), runtime_config: safeParseJson(row.runtime_config, null) }
 }
 
 function safeParseJson(val, fallback = []) {
