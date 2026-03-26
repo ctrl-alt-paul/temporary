@@ -205,7 +205,7 @@ export function rejectAdvancement(projectId, reason = '') {
 
 // ─── Send Back (backward transition) ─────────────────────────────────────
 
-export function sendBack(projectId, reason = '') {
+export async function sendBack(projectId, reason = '') {
   const db = getDb()
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
@@ -214,21 +214,51 @@ export function sendBack(projectId, reason = '') {
     return { ok: false, reason: 'Send-back requires a reason (min 5 characters)' }
   }
 
-  const currentIdx = getStageIndex(project.stage)
-  // Projects start at 'spec' (index 2). Can't go below that — idea and brief are pre-project stages.
-  const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
-  if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further — this is the earliest project stage' }
+  // Block if tasks are currently running
+  const running = db.prepare(
+    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating')"
+  ).get(projectId)
+  if (running.count > 0) {
+    return { ok: false, reason: `Cannot send back: ${running.count} task(s) still running.` }
+  }
 
+  const currentIdx = getStageIndex(project.stage)
+  const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
+  if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further \u2014 this is the earliest project stage' }
+
+  const currentStage = project.stage
   const prevStage = PROJECT_STAGES[currentIdx - 1].key
 
+  // Reset tasks in the current stage: delete deliverables, reset to queued
+  const currentStageTasks = db.prepare(
+    'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
+  ).all(projectId, currentStage)
+
+  for (const task of currentStageTasks) {
+    db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
+    db.prepare(
+      "UPDATE tasks SET status = 'queued', validation_attempts = 0, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
+    ).run(task.id)
+  }
+
+  // Git reset to the destination stage's gate tag \u2014 restores filesystem
+  let gitResult = null
+  try {
+    gitResult = await gitResetToGate(projectId, prevStage)
+  } catch (e) {
+    console.error('[Gate] gitResetToGate failed:', e.message)
+    // Non-fatal \u2014 DB state is already correct, files may be stale
+  }
+
+  // Move project stage backward
   db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(prevStage, projectId)
 
   logAudit(db, 'STAGE_SENT_BACK', 'project', projectId, projectId,
-    `Stage sent back: ${project.stage} → ${prevStage}. Reason: ${reason}`,
-    { fromStage: project.stage, toStage: prevStage, reason }
+    `Stage sent back: ${currentStage} -> ${prevStage}. Reason: ${reason}. Tasks reset: ${currentStageTasks.length}`,
+    { fromStage: currentStage, toStage: prevStage, reason, tasksReset: currentStageTasks.length, gitResult }
   )
 
-  return { ok: true, fromStage: project.stage, toStage: prevStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
+  return { ok: true, fromStage: currentStage, toStage: prevStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
 }
 
 // ─── Pending Gates Query ─────────────────────────────────────────────────
