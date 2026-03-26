@@ -197,3 +197,15 @@ export async function returnToIdeas(projectId: string): Promise<{ ok: boolean; i
   })
   return data
 }
+
+export async function archiveProject(projectId: string): Promise<{ ok: boolean; projectName?: string; reason?: string }> {
+  return fetchJson(`/pipeline/projects/${projectId}/archive`, { method: 'POST' })
+}
+
+export async function unarchiveProject(projectId: string): Promise<{ ok: boolean; projectName?: string; reason?: string }> {
+  return fetchJson(`/pipeline/projects/${projectId}/unarchive`, { method: 'POST' })
+}
+
+export async function deleteProject(projectId: string): Promise<{ ok: boolean; projectName?: string; reason?: string }> {
+  return fetchJson(`/pipeline/projects/${projectId}/delete`, { method: 'DELETE' })
+}

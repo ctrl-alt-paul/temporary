@@ -6,7 +6,7 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdirSync, existsSync, writeFileSync } from 'node:fs'
+import { mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs'
 import { join, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -151,14 +151,14 @@ export function updateProject(id, updates) {
   const allowedFields = [
     'name', 'stage', 'status', 'token_budget', 'token_spent',
     'slug', 'path', 'runtime_type', 'service_name', 'port',
-    'github_repo', 'tech_stack', 'ports', 'description', 'published_url',
+    'github_repo', 'tech_stack', 'ports', 'description', 'published_url', 'runtime_config',
   ]
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowedFields.includes(key)) {
       sets.push(`${key} = ?`)
       // JSON-encode arrays/objects for tech_stack
-      params.push((key === 'tech_stack' || key === 'ports') && Array.isArray(value) ? JSON.stringify(value) : value)
+      params.push((key === 'tech_stack' || key === 'ports') && Array.isArray(value) ? JSON.stringify(value) : (key === 'runtime_config' && typeof value === 'object' && value !== null) ? JSON.stringify(value) : value)
     }
   }
 
@@ -178,7 +178,7 @@ export function listDevOpsProjects() {
   const db = getDb()
   const rows = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
+           port, ports, github_repo, tech_stack, runtime_config, stage, status, published_url, created_at, updated_at
     FROM projects
     WHERE status != 'archived'
     ORDER BY updated_at DESC
@@ -187,7 +187,7 @@ export function listDevOpsProjects() {
   return rows.map(row => ({
     ...row,
     tech_stack: safeParseTechStack(row.tech_stack),
-    ports: safeParseJson(row.ports, []),
+    ports: safeParseJson(row.ports, []), runtime_config: safeParseJson(row.runtime_config, null),
   }))
 }
 
@@ -196,11 +196,11 @@ export function getDevOpsProject(id) {
   const db = getDb()
   const row = db.prepare(`
     SELECT id, name, slug, description, path, runtime_type, service_name,
-           port, ports, github_repo, tech_stack, stage, status, published_url, created_at, updated_at
+           port, ports, github_repo, tech_stack, runtime_config, stage, status, published_url, created_at, updated_at
     FROM projects WHERE id = ?
   `).get(id)
   if (!row) return null
-  return { ...row, tech_stack: safeParseTechStack(row.tech_stack), ports: safeParseJson(row.ports, []) }
+  return { ...row, tech_stack: safeParseTechStack(row.tech_stack), ports: safeParseJson(row.ports, []), runtime_config: safeParseJson(row.runtime_config, null) }
 }
 
 function safeParseJson(val, fallback = []) {
@@ -950,6 +950,39 @@ export function returnToIdeas(projectId) {
   // Find linked idea
   const idea = db.prepare('SELECT id, name FROM ideas WHERE project_id = ?').get(projectId)
 
+  // Clean up systemd services if configured
+  if (project.runtime_config) {
+    try {
+      const config = JSON.parse(project.runtime_config)
+      if (config?.services) {
+        for (const svc of config.services) {
+          try {
+            execChild('systemctl --user stop ' + svc.name, () => {})
+            execChild('systemctl --user disable ' + svc.name, () => {})
+          } catch { /* best effort */ }
+          // Remove unit file
+          const unitPath = join(homedir(), '.config', 'systemd', 'user', svc.name + '.service')
+          if (existsSync(unitPath)) {
+            try { rmSync(unitPath) } catch { /* best effort */ }
+          }
+        }
+        try { execChild('systemctl --user daemon-reload', () => {}) } catch { /* best effort */ }
+      }
+    } catch { /* malformed config, skip */ }
+  }
+
+  // Remove project directory from disk
+  if (project.path) {
+    const projectPath = resolveProjectPath(project.path)
+    if (projectPath && existsSync(projectPath)) {
+      try {
+        rmSync(projectPath, { recursive: true, force: true })
+      } catch (e) {
+        console.error('[Project] Failed to remove project directory:', e.message)
+      }
+    }
+  }
+
   db.transaction(() => {
     // Delete task deliverables
     db.prepare('DELETE FROM task_deliverables WHERE project_id = ?').run(projectId)
@@ -972,4 +1005,200 @@ export function returnToIdeas(projectId) {
   })()
 
   return { ok: true, ideaId: idea?.id || null, projectName: project.name }
+}
+
+/**
+ * Archive a project — hides from active list, preserves all data.
+ * Stops running services if any.
+ */
+export function archiveProject(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+  if (project.status === 'archived') return { ok: true, already: true }
+
+  // Stop services if running
+  if (project.runtime_config) {
+    try {
+      const config = JSON.parse(project.runtime_config)
+      if (config?.services) {
+        for (const svc of config.services) {
+          try { execChild('systemctl --user stop ' + svc.name, () => {}) } catch { /* best effort */ }
+        }
+      }
+    } catch { /* malformed config */ }
+  }
+
+  // Check for in_progress tasks — block archive if any are running
+  const running = db.prepare(
+    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating')"
+  ).get(projectId)
+  if (running.count > 0) {
+    return { ok: false, reason: `Cannot archive: ${running.count} task(s) still running. Stop them first.` }
+  }
+
+  db.prepare("UPDATE projects SET status = 'archived', updated_at = datetime('now') WHERE id = ?").run(projectId)
+
+  return { ok: true, projectName: project.name }
+}
+
+/**
+ * Unarchive a project — restore to active status.
+ */
+export function unarchiveProject(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+  if (project.status !== 'archived') return { ok: false, reason: 'Project is not archived' }
+
+  db.prepare("UPDATE projects SET status = 'active', updated_at = datetime('now') WHERE id = ?").run(projectId)
+
+  return { ok: true, projectName: project.name }
+}
+
+/**
+ * Permanently delete a project — removes DB records, project directory, and service config.
+ * This is destructive and irreversible.
+ */
+export function deleteProject(projectId) {
+  const db = getDb()
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { ok: false, reason: 'Project not found' }
+
+  // Block if tasks are running
+  const running = db.prepare(
+    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating')"
+  ).get(projectId)
+  if (running.count > 0) {
+    return { ok: false, reason: `Cannot delete: ${running.count} task(s) still running.` }
+  }
+
+  // Clean up systemd services
+  if (project.runtime_config) {
+    try {
+      const config = JSON.parse(project.runtime_config)
+      if (config?.services) {
+        for (const svc of config.services) {
+          try {
+            execChild('systemctl --user stop ' + svc.name, () => {})
+            execChild('systemctl --user disable ' + svc.name, () => {})
+          } catch { /* best effort */ }
+          const unitPath = join(homedir(), '.config', 'systemd', 'user', svc.name + '.service')
+          if (existsSync(unitPath)) {
+            try { rmSync(unitPath) } catch { /* best effort */ }
+          }
+        }
+        try { execChild('systemctl --user daemon-reload', () => {}) } catch { /* best effort */ }
+      }
+    } catch { /* malformed config */ }
+  }
+
+  // Remove project directory
+  if (project.path) {
+    const projectPath = resolveProjectPath(project.path)
+    if (projectPath && existsSync(projectPath)) {
+      try {
+        rmSync(projectPath, { recursive: true, force: true })
+      } catch (e) {
+        console.error('[Project] Failed to remove project directory:', e.message)
+      }
+    }
+  }
+
+  // Find linked idea
+  const idea = db.prepare('SELECT id FROM ideas WHERE project_id = ?').get(projectId)
+
+  db.transaction(() => {
+    db.prepare('DELETE FROM task_deliverables WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM tasks WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM project_stage_settings WHERE project_id = ?').run(projectId)
+    if (idea) {
+      db.prepare('DELETE FROM briefs WHERE idea_id = ?').run(idea.id)
+    }
+    db.prepare('DELETE FROM audit_log WHERE project_id = ?').run(projectId)
+    if (idea) {
+      db.prepare("UPDATE ideas SET project_id = NULL, status = 'exploring', updated_at = datetime('now') WHERE id = ?").run(idea.id)
+    }
+    db.prepare('DELETE FROM projects WHERE id = ?').run(projectId)
+  })()
+
+  return { ok: true, projectName: project.name }
+}
+
+/**
+ * Git commit + tag at gate advance — captures ALL files at the end of a stage.
+ * Tag format: gate/{stage}-complete
+ * This allows sendBack to git reset --hard to the right point.
+ */
+export async function gitCommitGate(projectId, completedStage) {
+  const project = getProject(projectId)
+  if (!project?.path) return { ok: true, message: 'No project path', hash: null, tag: null }
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) return { ok: true, message: 'No project directory', hash: null, tag: null }
+
+  try {
+    await execAsync('git add -A', { cwd, timeout: 5000 })
+    const { stdout: status } = await execAsync('git status --porcelain', { cwd, timeout: 5000 })
+    let hash = null
+    if (status.trim()) {
+      const message = `[gate] ${completedStage} stage complete`
+      const { stdout } = await execAsync(`git commit -m ${JSON.stringify(message)}`, { cwd, timeout: 10000 })
+      const hashMatch = stdout.match(/\[[\w-]+\s+([a-f0-9]+)\]/)
+      hash = hashMatch ? hashMatch[1] : null
+    }
+
+    // Tag this point — force-update if tag exists (re-run scenario)
+    const tag = `gate/${completedStage}-complete`
+    try {
+      await execAsync(`git tag -f ${tag}`, { cwd, timeout: 5000 })
+    } catch { /* tag may fail if no commits, non-fatal */ }
+
+    return { ok: true, hash, tag }
+  } catch (err) {
+    console.error(`[Project] gitCommitGate failed for ${completedStage}:`, err.message)
+    return { ok: false, error: err.message }
+  }
+}
+
+/**
+ * Git reset to a gate tag — used by sendBack to restore filesystem state.
+ * Resets to gate/{stage}-complete tag.
+ * If tag doesn't exist, resets to initial commit (first commit in repo).
+ */
+export async function gitResetToGate(projectId, targetStage) {
+  const project = getProject(projectId)
+  if (!project?.path) return { ok: true, message: 'No project path' }
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) return { ok: true, message: 'No project directory' }
+
+  const tag = `gate/${targetStage}-complete`
+
+  try {
+    // Check if tag exists
+    const { stdout: tagExists } = await execAsync(`git tag -l ${tag}`, { cwd, timeout: 5000 })
+
+    if (tagExists.trim()) {
+      // Tag exists — reset to it
+      await execAsync(`git reset --hard ${tag}`, { cwd, timeout: 10000 })
+      // Clean untracked files that might have been added after the tag
+      await execAsync('git clean -fd', { cwd, timeout: 5000 })
+      return { ok: true, resetTo: tag }
+    }
+
+    // No tag — check if we need to go all the way back to initial state
+    // For spec stage: reset to the first commit (project creation)
+    if (targetStage === 'spec' || targetStage === 'brief') {
+      const { stdout: firstCommit } = await execAsync('git rev-list --max-parents=0 HEAD', { cwd, timeout: 5000 })
+      if (firstCommit.trim()) {
+        await execAsync(`git reset --hard ${firstCommit.trim()}`, { cwd, timeout: 10000 })
+        await execAsync('git clean -fd', { cwd, timeout: 5000 })
+        return { ok: true, resetTo: 'initial commit' }
+      }
+    }
+
+    return { ok: true, message: `No gate tag for ${targetStage}, filesystem not changed` }
+  } catch (err) {
+    console.error(`[Project] gitResetToGate failed:`, err.message)
+    return { ok: false, error: err.message }
+  }
 }

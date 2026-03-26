@@ -13,7 +13,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square,
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore,
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
@@ -28,7 +28,7 @@ import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
@@ -807,50 +807,83 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       const stageEmojis: Record<string, string> = { spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀' }
       const emoji = stageEmojis[stageKey] || '📋'
       const label = `${emoji} ${task?.title || 'Task'}`
-      await patchSession(sessionKey, { ...(model ? { model } : {}), label })
       setActiveSessionKeys(prev => ({ ...prev, [taskId]: sessionKey }))
 
       const { runId, error } = await sendMessage(sessionKey, prompt)
+
+      // Set session label + model AFTER sendMessage creates the session
+      patchSession(sessionKey, { ...(model ? { model } : {}), label }).catch(() => {})
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
       const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
+      const STALL_CHECK_MS = 2 * 60 * 1000
+      const STALL_THRESHOLD_MS = 5 * 60 * 1000
+      const MAX_NUDGES = 2
+      const MANUAL_TIMEOUT_MS = 30 * 60 * 1000
 
       const response = await new Promise<string>((resolve, reject) => {
+        let settled = false
+        let lastEventAt = Date.now()
+        let nudgeCount = 0
+        const cleanup = () => { settled = true; clearInterval(stallCheck); clearTimeout(manualTimeout) }
+
+        const checkHistoryForCompletion = async (): Promise<string | null> => {
+          try {
+            const { messages: history } = await getChatHistory(sessionKey, 200)
+            for (let i = history.length - 1; i >= 0; i--) {
+              const msg = history[i]
+              if (msg.role !== 'assistant') continue
+              const blocks = Array.isArray(msg.content) ? msg.content : []
+              const fullText = blocks
+                .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                .map((b: any) => b.text)
+                .join('\n')
+              if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                return fullText.replace(TASK_COMPLETE_MARKER, '').trim()
+              }
+            }
+          } catch { /* ignore */ }
+          return null
+        }
+
         const unsub = gateway.onEvent(async (ev: any) => {
+          if (settled) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
-          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          lastEventAt = Date.now()
+          if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            // Fast path: check event payload
             const text = extractTextFromEventMessage(p.message)
             if (text && text.includes(TASK_COMPLETE_MARKER)) {
-              unsub()
+              cleanup(); unsub()
               resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
               return
             }
-            // Fallback: fetch full response from chat history (handles truncated events)
-            try {
-              const { messages: history } = await getChatHistory(sessionKey, 200)
-              for (let i = history.length - 1; i >= 0; i--) {
-                const msg = history[i]
-                if (msg.role !== 'assistant') continue
-                const blocks = Array.isArray(msg.content) ? msg.content : []
-                const fullText = blocks
-                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-                  .map((b: any) => b.text)
-                  .join('\n')
-                if (fullText.includes(TASK_COMPLETE_MARKER)) {
-                  unsub()
-                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
-                  return
-                }
-              }
-            } catch { /* continue listening */ }
-            // No marker found — agent may still be working (tool calls, intermediate events)
+            const histResult = await checkHistoryForCompletion()
+            if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
           }
         })
+
+        // Stall detection: check history + nudge if silent too long
+        const stallCheck = setInterval(async () => {
+          if (settled) return
+          const histResult = await checkHistoryForCompletion()
+          if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
+
+          if (Date.now() - lastEventAt > STALL_THRESHOLD_MS && nudgeCount < MAX_NUDGES) {
+            nudgeCount++
+            try {
+              await sendMessage(sessionKey, 'Your previous response did not complete. Please continue and finish the task. Remember: write your deliverable to disk, then respond with a short summary ending with <!--TASK_COMPLETE--> on its own line.')
+              lastEventAt = Date.now()
+            } catch { /* ignore */ }
+          }
+        }, STALL_CHECK_MS)
+
+        const manualTimeout = setTimeout(() => {
+          if (!settled) { cleanup(); unsub(); reject(new Error('Task timed out after 30 minutes')) }
+        }, MANUAL_TIMEOUT_MS)
       })
 
       // Extract file paths mentioned in the agent's response
@@ -1199,6 +1232,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           </div>
         </div>
       </Modal>
+
       <InputDialog
         open={!!engRejectRevertDialog}
         title="Reject & Revert"
@@ -1391,6 +1425,38 @@ export default function ProjectDetail() {
     },
   })
 
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
+  const [archiveConfirm, setArchiveConfirm] = useState(false)
+  const [deleteConfirmProject, setDeleteConfirmProject] = useState(false)
+
+  const archiveMut = useMutation({
+    mutationFn: () => archiveProject(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+      setArchiveConfirm(false)
+    },
+  })
+
+  const unarchiveMut = useMutation({
+    mutationFn: () => unarchiveProject(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+    },
+  })
+
+  const deleteProjectMut = useMutation({
+    mutationFn: () => deleteProject(id!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+      navigate('/')
+    },
+  })
+
   const handleStartRename = () => {
     setRenameValue(project?.name ?? '')
     setIsRenaming(true)
@@ -1490,6 +1556,33 @@ export default function ProjectDetail() {
               </div>
             )}
             <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
+            {/* Project actions menu */}
+            <div className="relative">
+              <button type="button" onClick={() => setProjectMenuOpen(!projectMenuOpen)}
+                className="p-1 rounded text-text-tertiary hover:bg-bg-tertiary transition-colors" title="Project actions">
+                <MoreVertical className="w-4 h-4" />
+              </button>
+              {projectMenuOpen && (
+                <div className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-bg-secondary border border-border rounded-lg shadow-xl py-1"
+                  onMouseLeave={() => setProjectMenuOpen(false)}>
+                  {project.status === 'archived' ? (
+                    <button type="button" onClick={() => { unarchiveMut.mutate(); setProjectMenuOpen(false) }}
+                      className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
+                      <ArchiveRestore className="w-3.5 h-3.5" /> Unarchive
+                    </button>
+                  ) : (
+                    <button type="button" onClick={() => { setArchiveConfirm(true); setProjectMenuOpen(false) }}
+                      className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
+                      <Archive className="w-3.5 h-3.5" /> Archive Project
+                    </button>
+                  )}
+                  <button type="button" onClick={() => { setDeleteConfirmProject(true); setProjectMenuOpen(false) }}
+                    className="w-full px-3 py-2 text-left text-xs text-accent-red hover:bg-bg-tertiary flex items-center gap-2">
+                    <Trash2 className="w-3.5 h-3.5" /> Delete Project
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
           <p className="text-xs text-text-tertiary mt-1">
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
@@ -1654,6 +1747,52 @@ export default function ProjectDetail() {
       {showStageSettings && (
         <StageSettingsDialog projectId={project.id} open={showStageSettings} onClose={() => setShowStageSettings(false)} />
       )}
+
+      {/* Archive confirmation */}
+      <Modal open={archiveConfirm} onClose={() => setArchiveConfirm(false)} title="Archive Project">
+        <div className="space-y-4">
+          <div className="rounded-lg bg-accent-yellow/5 border border-accent-yellow/20 p-3">
+            <p className="text-sm text-text-primary font-medium">Archive this project?</p>
+            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
+              <li>Project will be hidden from the active list</li>
+              <li>All data, files, and history are preserved</li>
+              <li>Running services will be stopped</li>
+              <li className="text-accent-green font-medium">You can unarchive at any time ✓</li>
+            </ul>
+          </div>
+          {archiveMut.error && <p className="text-xs text-accent-red">{(archiveMut.error as Error).message}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setArchiveConfirm(false)}>Cancel</Button>
+            <Button variant="primary" size="sm" onClick={() => archiveMut.mutate()} disabled={archiveMut.isPending}>
+              {archiveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Archive className="w-3.5 h-3.5 mr-1.5" />}
+              Archive
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete project confirmation */}
+      <Modal open={deleteConfirmProject} onClose={() => setDeleteConfirmProject(false)} title="Delete Project Permanently">
+        <div className="space-y-4">
+          <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
+            <p className="text-sm text-text-primary font-medium">⚠️ This cannot be undone</p>
+            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
+              <li>All tasks, deliverables, and history will be deleted</li>
+              <li>The project folder will be removed from disk</li>
+              <li>Any systemd services will be removed</li>
+              <li>The linked idea will return to Exploring status</li>
+            </ul>
+          </div>
+          {deleteProjectMut.error && <p className="text-xs text-accent-red">{(deleteProjectMut.error as Error).message}</p>}
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={() => setDeleteConfirmProject(false)}>Cancel</Button>
+            <Button variant="danger" size="sm" onClick={() => deleteProjectMut.mutate()} disabled={deleteProjectMut.isPending}>
+              {deleteProjectMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Trash2 className="w-3.5 h-3.5 mr-1.5" />}
+              Delete Forever
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
     </PageContainer>
   )
