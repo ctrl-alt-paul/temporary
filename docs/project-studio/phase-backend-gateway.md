@@ -1,6 +1,7 @@
 # Phase: Backend Gateway — Server-Side Task Execution
 
 _Scoped: 2026-03-26. Builds before Phase 6. Prerequisite for Calendar, Cost Tracking, and all future autonomous work._
+_Updated: 2026-03-26 — engineering validation reframe, cumulative token tracking._
 
 ---
 
@@ -138,6 +139,7 @@ OpenClaw 3.24 added an OpenAI-compatible HTTP API (`/v1/chat/completions`) with 
 - extractTextFromEventMessage duplicated from IdeasLab.
 - checkHistoryForCompletion logic duplicated 4 times.
 - 30-min timeout was actually 10 min due to gateway's 600s default.
+- No automatic engineering validation loop — after deliverable, task waits for manual CEO trigger.
 
 **New flow (server-side):**
 
@@ -169,16 +171,22 @@ Backend (POST /api/tasks/:taskId/run):
     d. On timeout (30 min): abort via AbortController
     e. Check accumulated text for TASK_COMPLETE marker after each delta
     f. On stream end ([DONE]): extract usage { prompt_tokens, completion_tokens }
-8.  Emit SSE event: task_progress { taskId, tokensUsed, elapsed } (periodic)
-9.  Extract file paths from accumulated response
-10. Calculate cost: calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
-11. createDeliverable({
+8.  Record attempt in task_run_attempts table:
+    INSERT { task_id, attempt: 1, session_key, tokens_input, tokens_output, cost_usd, model_used, status: 'completed' }
+9.  Emit SSE event: task_progress { taskId, tokensUsed, elapsed } (periodic)
+10. Extract file paths from accumulated response
+11. If engineering build task: run automatic validation loop (see Section 11.3)
+    - May produce multiple attempts, each recorded in task_run_attempts
+    - On completion (pass or block): query cumulative totals from task_run_attempts
+12. Calculate cumulative cost from task_run_attempts:
+    SELECT SUM(tokens_input), SUM(tokens_output), SUM(cost_usd) FROM task_run_attempts WHERE task_id = ?
+13. createDeliverable({
       task_id, project_id, department_id, content: response,
       summary: response.slice(0, 200),
       model_used: model, session_key: sessionKey,
-      tokens_input: usage.prompt_tokens,
-      tokens_output: usage.completion_tokens,
-      cost_usd: calculatedCost,
+      tokens_input: cumulativeTokensInput,
+      tokens_output: cumulativeTokensOutput,
+      cost_usd: cumulativeCost,
       files_json: fileManifest
     })
     → Existing orchestratorService.createDeliverable handles:
@@ -188,10 +196,10 @@ Backend (POST /api/tasks/:taskId/run):
       - Auto-advance gate check (if all stage tasks done)
       - Published URL extraction (launch stage)
       - Spec task plan parsing (spec stage → creates downstream tasks)
-12. Emit SSE event: task_complete { taskId, deliverableId, tokensInput, tokensOutput, costUsd }
-13. On error handling:
+14. Emit SSE event: task_complete { taskId, deliverableId, tokensInput, tokensOutput, costUsd, attempts }
+15. On error handling:
     - If error during steps 5-7 (gateway send/stream): transitionTask(taskId, 'queued'), emit task_failed
-    - If error during step 11 (createDeliverable DB write fails): persist raw response text to a recovery file
+    - If error during step 13 (createDeliverable DB write fails): persist raw response text to a recovery file
       (`workspace/projects/{slug}/.recovery/task-{id}.txt`), log error, emit task_failed with
       "Deliverable capture failed — response saved for manual recovery". Task stays in_progress for retry.
     - All errors: emit task_failed SSE event with error message
@@ -199,7 +207,7 @@ Backend (POST /api/tasks/:taskId/run):
 Recovery (backend restart during step 7):
 - pipeline_runs table has current_task_id in 'running' state
 - On startup: check chat.history via internal WS for TASK_COMPLETE
-- If found: capture deliverable (step 11)
+- If found: capture deliverable (step 13)
 - If not: re-send prompt via HTTP (nudge)
 ```
 
@@ -310,6 +318,7 @@ Recovery (backend restart):
 - Remove `generating` and `genError` state variables
 - Remove `getTaskGenerationPrompt` import
 - Remove `createTasksFromGeneration` import
+- Remove unused `processEngineeringCompletion` import from ProjectDetail.tsx (imported but never called)
 
 **Cleanup in this phase (frontend services):**
 - Remove `getTaskGenerationPrompt()` from OrchestratorService.ts
@@ -455,6 +464,10 @@ const STALL_THRESHOLD_MS = 5 * 60 * 1000
 const MAX_NUDGES = 2
 const TASK_TIMEOUT_MS = 30 * 60 * 1000
 
+// Attempt tracking:
+function recordAttempt(taskId, attempt, sessionKey, usage, model, status)
+function getCumulativeUsage(taskId)
+
 // SSE event emitter (for frontend progress):
 function emitProgress(projectId, event, data)
 
@@ -466,11 +479,12 @@ async function recoverRunningPipelines()
   // Resumes or re-nudges
 ```
 
-~300 lines.
+~350 lines.
 
 ### 6.4 DB Migration: `015_pipeline_runs.sql`
 
 ```sql
+-- Pipeline execution state
 CREATE TABLE IF NOT EXISTS pipeline_runs (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,
@@ -492,6 +506,26 @@ CREATE TABLE IF NOT EXISTS pipeline_runs (
 
 CREATE INDEX IF NOT EXISTS idx_pipeline_runs_project ON pipeline_runs(project_id);
 CREATE INDEX IF NOT EXISTS idx_pipeline_runs_status ON pipeline_runs(status);
+
+-- Per-attempt token and cost tracking
+-- Records every gateway call, including failed validation retries.
+-- Deliverable gets cumulative SUM of all attempts for accurate cost reporting.
+CREATE TABLE IF NOT EXISTS task_run_attempts (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL,
+  attempt INTEGER NOT NULL,
+  session_key TEXT,
+  tokens_input INTEGER DEFAULT 0,
+  tokens_output INTEGER DEFAULT 0,
+  cost_usd REAL DEFAULT 0,
+  model_used TEXT,
+  status TEXT NOT NULL DEFAULT 'running',
+  started_at TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT,
+  FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_task_run_attempts_task ON task_run_attempts(task_id);
 ```
 
 ### 6.5 New API Routes (in server/index.js)
@@ -521,10 +555,19 @@ event: task_stall_nudge
 data: {"taskId":"...","nudgeCount":1,"maxNudges":2}
 
 event: task_complete
-data: {"taskId":"...","deliverableId":"...","tokensInput":4521,"tokensOutput":1893,"costUsd":0.04}
+data: {"taskId":"...","deliverableId":"...","tokensInput":4521,"tokensOutput":1893,"costUsd":0.04,"attempts":1}
 
 event: task_failed
 data: {"taskId":"...","error":"Validation failed 3 times","blocked":true}
+
+event: task_validating
+data: {"taskId":"...","attempt":1}
+
+event: task_validated
+data: {"taskId":"...","commitHash":"abc123","attempt":1}
+
+event: task_validation_failed
+data: {"taskId":"...","attempt":1,"maxAttempts":3,"feedback":"Build errors: ..."}
 
 event: stage_skipped
 data: {"stage":"design","reason":"no queued tasks"}
@@ -554,7 +597,7 @@ data: {"reason":"user"}
 | File | Change |
 |---|---|
 | `src/hooks/usePipelineRunner.ts` | **Rewrite** — ~400 lines → ~80 lines. SSE consumer + API calls. |
-| `src/pages/ProjectDetail.tsx` | **Simplify** — remove `handleRunTask` event listener/stall/parsing (~120 lines), remove dead `handleGenerateTasks`/`generating`/`genError` (~40 lines), remove `extractTextFromEventMessage`, remove gateway/ChatService imports for task execution. Add running state hydration from backend. |
+| `src/pages/ProjectDetail.tsx` | **Simplify** — remove `handleRunTask` event listener/stall/parsing (~120 lines), remove dead `handleGenerateTasks`/`generating`/`genError` (~40 lines), remove `extractTextFromEventMessage`, remove gateway/ChatService imports for task execution, remove unused `processEngineeringCompletion` import. Add running state hydration from backend. |
 | `src/pages/Chat.tsx` | **Add** — "Thinking..." spinner (~10 lines, matches Ideas Lab) |
 | `src/services/OrchestratorService.ts` | **May simplify** — `getTaskPrompt` and `createDeliverable` calls from frontend may no longer be needed for pipeline/task paths (backend calls them internally). Keep for deliverable review UI. |
 
@@ -577,8 +620,8 @@ data: {"reason":"user"}
 |---|---|
 | `server/services/gatewayHttpClient.js` | ~100 |
 | `server/services/gatewayWsUtil.js` | ~80 |
-| `server/services/taskRunnerService.js` | ~300 |
-| `server/db/migrations/015_pipeline_runs.sql` | ~20 |
+| `server/services/taskRunnerService.js` | ~350 |
+| `server/db/migrations/015_pipeline_runs.sql` | ~35 |
 
 ### 7.4 Code Removed
 
@@ -594,16 +637,18 @@ data: {"reason":"user"}
 | `handleRunTask` event listener + stall | ProjectDetail | ~120 |
 | `handleGenerateTasks` + `generating`/`genError` state (dead code) | ProjectDetail | ~40 |
 | `extractTextFromEventMessage` (duplicate) | ProjectDetail | ~15 |
+| Unused `processEngineeringCompletion` import | ProjectDetail | ~1 |
 | `getTaskGenerationPrompt`, `createTasksFromGeneration`, types | OrchestratorService.ts | ~20 |
-| **Total removed** | | **~570 lines** |
+| **Total removed** | | **~571 lines** |
 
 ### 7.5 Net Change
 
-~570 lines removed from frontend, ~480 lines added to backend (3 new services + migration + routes). Roughly net neutral on line count but:
+~571 lines removed from frontend, ~530 lines added to backend (3 new services + migration + routes). Roughly net neutral on line count but:
 - One implementation instead of four
 - Server-side resilience instead of browser dependency
-- Real token/cost data instead of zeros
+- Real token/cost data instead of zeros (including failed validation attempts)
 - DB persistence instead of localStorage
+- Automatic engineering validation loop (previously manual)
 
 ---
 
@@ -622,7 +667,18 @@ HTTP SSE final chunk includes:
 { "usage": { "prompt_tokens": 4521, "completion_tokens": 1893, "total_tokens": 6414 } }
 ```
 
-Backend passes these to `createDeliverable()`. Existing `calculateCost()` computes USD from `openclaw.json` pricing. No new code needed for the calculation — just real inputs.
+Backend records each attempt in `task_run_attempts` with per-attempt token counts and cost. When creating the final deliverable, it queries cumulative totals:
+
+```javascript
+const cumulative = db.prepare(`
+  SELECT SUM(tokens_input) as total_input, SUM(tokens_output) as total_output, SUM(cost_usd) as total_cost
+  FROM task_run_attempts WHERE task_id = ?
+`).get(taskId)
+```
+
+This means deliverable cost includes ALL gateway calls for that task — initial prompt, stall nudges, and failed validation retries. No token usage is lost.
+
+Existing `calculateCost()` computes USD from `openclaw.json` pricing per attempt. No new calculation code needed — just real inputs at every attempt.
 
 ---
 
@@ -666,21 +722,22 @@ Backend passes these to `createDeliverable()`. Existing `calculateCost()` comput
 | 3 | Verify all PS pages still work | Small | Manual check |
 | 4 | `gatewayHttpClient.js` | Small | HTTP send + SSE parsing |
 | 5 | `gatewayWsUtil.js` | Small | Internal WS for labels/history |
-| 6 | `015_pipeline_runs.sql` migration | Small | DB table |
-| 7 | `taskRunnerService.js` — runTask | Medium | Core single-task execution |
+| 6 | `015_pipeline_runs.sql` migration | Small | DB tables (pipeline_runs + task_run_attempts) |
+| 7 | `taskRunnerService.js` — runTask + attempt tracking | Medium | Core single-task execution with per-attempt token recording |
 | 8 | `taskRunnerService.js` — runPipeline | Medium | Sequential stage execution |
 | 9 | API routes in server/index.js | Small | 6 new endpoints |
 | 10 | SSE progress endpoint | Small | EventSource server |
 | 11 | Restart recovery | Small | Check pipeline_runs on startup |
 | 12 | Rewrite `usePipelineRunner.ts` | Medium | SSE consumer + API calls |
 | 13 | Simplify `ProjectDetail.tsx` handlers | Medium | Remove gateway listeners |
-| 14 | Dead code cleanup (handleGenerateTasks, generating state, OrchestratorService functions) | Small | Grouped with frontend changes |
+| 14 | Dead code cleanup (handleGenerateTasks, generating state, processEngineeringCompletion import, OrchestratorService functions) | Small | Grouped with frontend changes |
 | 15 | Add Chat thinking indicator | Small | ~10 lines |
 | 16 | Integration test: full pipeline, browser closed | — | Smoke test |
 | 17 | Integration test: abort mid-task | — | Verify WS abort path |
 | 18 | Integration test: backend restart recovery | — | Kill and restart backend |
-| 19 | Keep `usePipelineRunner.legacy.ts` as backup | — | Delete after 2-3 successful runs |
-| 20 | Unit tests for new services | Medium | gatewayHttpClient, taskRunner |
+| 19 | Integration test: engineering validation loop (pass + fail + block) | — | Verify attempt tracking + cumulative costs |
+| 20 | Keep `usePipelineRunner.legacy.ts` as backup | — | Delete after 2-3 successful runs |
+| 21 | Unit tests for new services | Medium | gatewayHttpClient, taskRunner, attempt tracking |
 
 ---
 
@@ -713,21 +770,39 @@ Fallback: the reconstruction formula `agent:main:dept-${dept}:proj-${id}:task-${
 
 Approach 1 is cleaner. The `usePipelineRunner` hook signature stays the same; only its internals change.
 
-### 11.3 Engineering Validation Loop
+### 11.3 Engineering Validation Loop — Automated with Cumulative Token Tracking
 
-**Current flow after deliverable creation (engineering build tasks):**
-1. Frontend calls `createDeliverable(...)` → backend stores deliverable, may auto-approve
-2. If NOT auto-approved: frontend calls `processEngineeringCompletion(taskId)` → backend runs validation, git commit
-3. If validation fails: backend sends failure feedback, frontend shows retry prompt
-4. If validation passes: git commit, task → pending_review
+**What exists today:**
+The backend already has full validation machinery in `orchestratorService.js`:
+- `processEngineeringCompletion(projectId, taskId)` — runs validation checks, git commits on pass, returns feedback on fail, blocks after `MAX_VALIDATION_ATTEMPTS` (3)
+- `validation_attempts` counter on the tasks table (incremented by `buildTaskPrompt`)
+- `formatValidationFeedback()` — formats failure details for agent consumption
+- `validateTaskCompletion()` — runs the actual checks (build, lint, type-check, etc.)
 
-**After the move:** The entire validation retry loop runs inside `runTask`. This is a loop within the task execution, not a single step.
+**What exists today is NOT automatic.** The current flow:
+1. Agent completes task → deliverable created → task goes to `pending_review`
+2. CEO manually triggers validation via `POST /api/engineering/complete/:taskId`
+3. If validation fails: result returned to CEO, who decides what to do
+4. No automatic feedback loop to the agent — retries require manual intervention
+
+The `processEngineeringCompletion` function is imported in ProjectDetail.tsx but **never called** from `handleRunTask` or the pipeline runner. It's only used via the API endpoint for manual CEO-triggered validation.
+
+**What this phase adds:** An automatic retry loop inside `runTask` that:
+1. Runs validation automatically after deliverable creation (no CEO trigger needed)
+2. On failure: sends formatted feedback to the agent in the same session
+3. Agent fixes the code and responds with a new `<!--TASK_COMPLETE-->`
+4. Re-validates — up to 3 total attempts
+5. Records every attempt's token usage in `task_run_attempts`
+6. On final success or block: deliverable gets cumulative totals from all attempts
+
+This is new behavior built on existing machinery. The validation functions don't change — only the orchestration around them becomes automatic.
 
 ```javascript
-// In taskRunnerService.runTask — full engineering validation loop:
+// In taskRunnerService.runTask — automatic engineering validation loop:
 
 async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, model, abortFlag) {
   const MAX_VALIDATION_ATTEMPTS = 3
+  let validationFeedback = null
   
   for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
     // Step A: Send prompt (or validation feedback on retry) and stream response
@@ -735,7 +810,21 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
       ? buildTaskPrompt(taskId).prompt
       : validationFeedback  // from previous failed validation
     
+    // Record attempt start
+    const attemptId = crypto.randomUUID()
+    db.prepare(`
+      INSERT INTO task_run_attempts (id, task_id, attempt, session_key, model_used, status)
+      VALUES (?, ?, ?, ?, ?, 'running')
+    `).run(attemptId, taskId, attempt, sessionKey, model)
+    
     const { text, usage } = await sendAndStream(sessionKey, prompt, { model, signal: abortFlag })
+    
+    // Record attempt completion with token usage
+    db.prepare(`
+      UPDATE task_run_attempts
+      SET tokens_input = ?, tokens_output = ?, cost_usd = ?, status = 'completed', completed_at = datetime('now')
+      WHERE id = ?
+    `).run(usage.prompt_tokens, usage.completion_tokens, calculateCost(model, usage.prompt_tokens, usage.completion_tokens), attemptId)
     
     // Check abort flag (user may have clicked Stop during streaming)
     if (abortFlag.aborted) {
@@ -746,39 +835,44 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
     
     // Step B: Check for TASK_COMPLETE marker
     if (!text.includes(TASK_COMPLETE_MARKER)) {
-      // Agent didn't signal completion — treat as stall (nudge logic handles this in sendAndStream)
-      // If we get here, the agent timed out without completing
       emitProgress(projectId, 'task_failed', { taskId, error: 'No completion marker after timeout' })
       transitionTask(taskId, 'blocked')
       return
     }
     
-    // Step C: Create deliverable
+    // Step C: Create deliverable with cumulative tokens from all attempts
     const response = text.replace(TASK_COMPLETE_MARKER, '').trim()
+    const cumulative = db.prepare(`
+      SELECT SUM(tokens_input) as total_input, SUM(tokens_output) as total_output, SUM(cost_usd) as total_cost
+      FROM task_run_attempts WHERE task_id = ?
+    `).get(taskId)
+    
     const deliverable = await createDeliverable({
       task_id: taskId, project_id: projectId,
       content: response, summary: response.slice(0, 200),
       model_used: model, session_key: sessionKey,
-      tokens_input: usage.prompt_tokens,
-      tokens_output: usage.completion_tokens,
-      cost_usd: calculateCost(model, usage.prompt_tokens, usage.completion_tokens),
+      tokens_input: cumulative.total_input,
+      tokens_output: cumulative.total_output,
+      cost_usd: cumulative.total_cost,
       files_json: extractFilePaths(response),
     })
     
-    // Step D: Run validation (engineering build tasks only)
+    // Step D: Run validation (calls existing processEngineeringCompletion)
     emitProgress(projectId, 'task_validating', { taskId, attempt })
     const result = await processEngineeringCompletion(projectId, taskId)
     
     if (result.passed) {
       emitProgress(projectId, 'task_validated', {
-        taskId, commitHash: result.commitResult?.hash, attempt
+        taskId, commitHash: result.commitResult?.hash, attempt,
+        totalCost: cumulative.total_cost
       })
       return // Success — createDeliverable already handled status transitions
     }
     
     if (result.blocked || attempt >= MAX_VALIDATION_ATTEMPTS) {
       emitProgress(projectId, 'task_blocked', {
-        taskId, reason: `Validation failed ${attempt} times`, attempt
+        taskId, reason: `Validation failed ${attempt} times`, attempt,
+        totalCost: cumulative.total_cost
       })
       return // Blocked — task needs CEO intervention
     }
@@ -787,11 +881,11 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
     validationFeedback = result.feedback
     emitProgress(projectId, 'task_validation_failed', {
       taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
-      feedback: result.feedback.slice(0, 200) // summary for UI
+      feedback: result.feedback.slice(0, 200), // summary for UI
+      attemptCost: calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
     })
     
     // Delete the failed deliverable so the next attempt can create a new one
-    // (createDeliverable throws if task already has a deliverable)
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
     
     // Check abort flag before next attempt
@@ -807,11 +901,13 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
 ```
 
 **Key points:**
-- The loop is: send → stream → check marker → create deliverable → validate → if fail: delete deliverable, send feedback → loop
+- The loop is: send → stream → record attempt → check marker → create deliverable (cumulative) → validate → if fail: delete deliverable, send feedback → loop
 - The `abortFlag` is an AbortController signal shared with the HTTP stream. When `POST /api/tasks/:taskId/abort` is called, it sets `abortFlag.abort()`. The loop checks this between iterations.
-- Each validation attempt may use tokens (the agent reads feedback and produces a fix). All token usage is captured in the deliverable for the successful attempt.
+- Every attempt's tokens are recorded in `task_run_attempts` immediately after streaming completes — even if validation subsequently fails. No token data is ever lost.
+- The deliverable always gets cumulative totals from `SUM()` across all attempts. A task that takes 3 tries shows the true cost, not just the last successful attempt.
 - If all 3 attempts fail, the task is marked `blocked` — CEO sees the validation failures and can intervene.
 - The frontend `processEngineeringCompletion` API endpoint stays for manual validation triggers from the deliverable review UI (CEO clicks "Re-validate").
+- **Note on deliverable deletion:** `createDeliverable` inserts with a new UUID each time — no unique constraint on `task_id`. However, downstream logic (auto-approve, gate checks) keys off task status, so deleting the failed deliverable and resetting task status prevents double-processing. Verify this assumption during implementation: check whether `createDeliverable` has any unique constraints or side effects that would conflict with re-insertion after deletion.
 
 ### 11.4 `createDeliverable` Side Effects Chain
 
@@ -829,7 +925,7 @@ These side effects are triggered by `createDeliverable` and `reviewDeliverable`,
 
 ### 11.5 CostsFooter — Automatically Fixed
 
-The `CostsFooter` component on ProjectDetail already renders cost data from `getProjectCosts(projectId)`. Currently shows `$0.0000 total` because deliverables have zero costs. After this phase, deliverables capture real token/cost data. The CostsFooter will display accurate numbers without any frontend changes. Visible, tangible improvement for free.
+The `CostsFooter` component on ProjectDetail already renders cost data from `getProjectCosts(projectId)`. Currently shows `$0.0000 total` because deliverables have zero costs. After this phase, deliverables capture real token/cost data (including all validation attempts). The CostsFooter will display accurate numbers without any frontend changes. Visible, tangible improvement for free.
 
 ### 11.6 Concurrent Pipeline + Manual Task Prevention
 
@@ -929,6 +1025,9 @@ In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRu
 - [ ] Manual "Run Task" works via backend API
 - [ ] Deliverables show real token counts (non-zero)
 - [ ] Deliverables show real cost in USD (non-zero)
+- [ ] Token costs include all attempts (failed validation retries not lost)
+- [ ] `task_run_attempts` table records per-attempt token usage and cost
+- [ ] Deliverable `tokens_input`/`tokens_output`/`cost_usd` are cumulative SUMs from all attempts
 - [ ] CostsFooter shows real project costs without frontend changes
 - [ ] Pipeline state survives browser refresh and navigation
 - [ ] Pipeline state survives backend restart (resumes from DB)
@@ -951,7 +1050,7 @@ In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRu
 - [ ] `pipelineRunning` correctly disables manual Run buttons during pipeline
 - [ ] Multiple browser tabs show consistent pipeline state
 - [ ] `runPipeline` and `runTask` callable with options (future-proofed for scheduler)
-- [ ] Dead code removed: `handleGenerateTasks`, `generating`, `genError`, `getTaskGenerationPrompt`, `createTasksFromGeneration`
+- [ ] Dead code removed: `handleGenerateTasks`, `generating`, `genError`, `getTaskGenerationPrompt`, `createTasksFromGeneration`, unused `processEngineeringCompletion` import
 - [ ] All existing pages work unchanged
 - [ ] All existing tests pass (366+)
 - [ ] Legacy `usePipelineRunner.legacy.ts` removed after confidence
