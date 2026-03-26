@@ -257,10 +257,47 @@ export function usePipelineRunner(projectId: string) {
     taskTitle: string,
   ) => {
     const TASK_TIMEOUT_MS = 30 * 60 * 1000
+    const STALL_CHECK_MS = 2 * 60 * 1000
+    const STALL_THRESHOLD_MS = 5 * 60 * 1000
+    const MAX_NUDGES = 2
 
     const promise = new Promise<string>((resolve, reject) => {
       let settled = false
-      const cleanup = () => { settled = true; clearInterval(cancelCheck); clearTimeout(timeout) }
+      let lastEventAt = Date.now()
+      let nudgeCount = 0
+      const cleanup = () => {
+        settled = true
+        clearInterval(cancelCheck)
+        clearInterval(stallCheck)
+        clearTimeout(timeout)
+      }
+
+      const checkHistoryForCompletion = async (): Promise<string | null> => {
+        try {
+          const { messages: history } = await getChatHistory(sessionKey, 200)
+          for (let i = history.length - 1; i >= 0; i--) {
+            const msg = history[i]
+            if (msg.role !== 'assistant') continue
+            const blocks = Array.isArray(msg.content) ? msg.content : []
+            const fullText = blocks
+              .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+              .map((b: any) => b.text)
+              .join('\n')
+            if (fullText.includes(TASK_COMPLETE_MARKER)) {
+              return fullText.replace(TASK_COMPLETE_MARKER, '').trim()
+            }
+          }
+        } catch { /* ignore */ }
+        return null
+      }
+
+      // Immediately check history on reconnect — task may have completed while page was away
+      checkHistoryForCompletion().then(result => {
+        if (result !== null && !settled) {
+          cleanup()
+          resolve(result)
+        }
+      })
 
       const unsub = gateway.onEvent(async (ev: any) => {
         if (settled) return
@@ -268,6 +305,7 @@ export function usePipelineRunner(projectId: string) {
         if (ev.event !== 'chat' || !ev.payload) return
         const p = ev.payload as any
         if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
+        lastEventAt = Date.now()
         if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
         if (p.state === 'final' || p.state === 'aborted') {
           const eventText = extractTextFromEventMessage(p.message)
@@ -276,29 +314,40 @@ export function usePipelineRunner(projectId: string) {
             resolve(eventText.replace(TASK_COMPLETE_MARKER, '').trim())
             return
           }
-          try {
-            const { messages: history } = await getChatHistory(sessionKey, 200)
-            for (let i = history.length - 1; i >= 0; i--) {
-              const msg = history[i]
-              if (msg.role !== 'assistant') continue
-              const blocks = Array.isArray(msg.content) ? msg.content : []
-              const fullText = blocks
-                .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-                .map((b: any) => b.text)
-                .join('\n')
-              if (fullText.includes(TASK_COMPLETE_MARKER)) {
-                cleanup(); unsub()
-                resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
-                return
-              }
-            }
-          } catch { /* continue listening */ }
+          const histResult = await checkHistoryForCompletion()
+          if (histResult !== null) {
+            cleanup(); unsub()
+            resolve(histResult)
+            return
+          }
         }
       })
 
       const cancelCheck = setInterval(() => {
         if (cancelledRef.current && !settled) { cleanup(); unsub(); reject(new Error('Pipeline cancelled')) }
       }, 1000)
+
+      // Stall detection with history check + nudge
+      const stallCheck = setInterval(async () => {
+        if (settled || cancelledRef.current) return
+        const sinceLastEvent = Date.now() - lastEventAt
+
+        const histResult = await checkHistoryForCompletion()
+        if (histResult !== null) {
+          cleanup(); unsub()
+          resolve(histResult)
+          return
+        }
+
+        if (sinceLastEvent > STALL_THRESHOLD_MS && nudgeCount < MAX_NUDGES) {
+          nudgeCount++
+          addLog(`⚠️ Reconnected task stalled — nudging (attempt ${nudgeCount}/${MAX_NUDGES})...`)
+          try {
+            await sendMessage(sessionKey, 'Your previous response did not complete. Please continue and finish the task. Remember: write your deliverable to disk, then respond with a short summary ending with <!--TASK_COMPLETE--> on its own line.')
+            lastEventAt = Date.now()
+          } catch { /* ignore */ }
+        }
+      }, STALL_CHECK_MS)
 
       const timeout = setTimeout(() => {
         if (!settled) { cleanup(); unsub(); reject(new Error(`Task timed out after ${TASK_TIMEOUT_MS / 60000} minutes`)) }
@@ -371,13 +420,44 @@ export function usePipelineRunner(projectId: string) {
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
-      // Wait for TASK_COMPLETE
+      // Wait for TASK_COMPLETE with stall detection + auto-retry
       const TASK_TIMEOUT_MS = 30 * 60 * 1000
+      const STALL_CHECK_MS = 2 * 60 * 1000   // Check every 2 min
+      const STALL_THRESHOLD_MS = 5 * 60 * 1000 // 5 min with no events = stalled
+      const MAX_NUDGES = 2
+
       const response = await new Promise<string>((resolve, reject) => {
         if (cancelledRef.current) { reject(new Error('Pipeline cancelled')); return }
 
         let settled = false
-        const cleanup = () => { settled = true; clearInterval(cancelCheck); clearTimeout(timeout) }
+        let lastEventAt = Date.now()
+        let nudgeCount = 0
+        const cleanup = () => {
+          settled = true
+          clearInterval(cancelCheck)
+          clearInterval(stallCheck)
+          clearTimeout(timeout)
+        }
+
+        // Helper: check chat history for TASK_COMPLETE
+        const checkHistoryForCompletion = async (): Promise<string | null> => {
+          try {
+            const { messages: history } = await getChatHistory(sessionKey, 200)
+            for (let i = history.length - 1; i >= 0; i--) {
+              const msg = history[i]
+              if (msg.role !== 'assistant') continue
+              const blocks = Array.isArray(msg.content) ? msg.content : []
+              const fullText = blocks
+                .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                .map((b: any) => b.text)
+                .join('\n')
+              if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                return fullText.replace(TASK_COMPLETE_MARKER, '').trim()
+              }
+            }
+          } catch { /* ignore */ }
+          return null
+        }
 
         const unsub = gateway.onEvent(async (ev: any) => {
           if (settled) return
@@ -385,6 +465,7 @@ export function usePipelineRunner(projectId: string) {
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
+          lastEventAt = Date.now()
           if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
             const eventText = extractTextFromEventMessage(p.message)
@@ -393,29 +474,44 @@ export function usePipelineRunner(projectId: string) {
               resolve(eventText.replace(TASK_COMPLETE_MARKER, '').trim())
               return
             }
-            try {
-              const { messages: history } = await getChatHistory(sessionKey, 200)
-              for (let i = history.length - 1; i >= 0; i--) {
-                const msg = history[i]
-                if (msg.role !== 'assistant') continue
-                const blocks = Array.isArray(msg.content) ? msg.content : []
-                const fullText = blocks
-                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-                  .map((b: any) => b.text)
-                  .join('\n')
-                if (fullText.includes(TASK_COMPLETE_MARKER)) {
-                  cleanup(); unsub()
-                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
-                  return
-                }
-              }
-            } catch { /* continue listening */ }
+            const histResult = await checkHistoryForCompletion()
+            if (histResult !== null) {
+              cleanup(); unsub()
+              resolve(histResult)
+              return
+            }
           }
         })
 
         const cancelCheck = setInterval(() => {
           if (cancelledRef.current && !settled) { cleanup(); unsub(); reject(new Error('Pipeline cancelled')) }
         }, 1000)
+
+        // Stall detection: if no events for STALL_THRESHOLD_MS, check history then nudge
+        const stallCheck = setInterval(async () => {
+          if (settled || cancelledRef.current) return
+          const sinceLastEvent = Date.now() - lastEventAt
+
+          // First: always check history — agent may have completed silently
+          const histResult = await checkHistoryForCompletion()
+          if (histResult !== null) {
+            cleanup(); unsub()
+            resolve(histResult)
+            return
+          }
+
+          // If stalled and under nudge limit, resend prompt to wake the agent
+          if (sinceLastEvent > STALL_THRESHOLD_MS && nudgeCount < MAX_NUDGES) {
+            nudgeCount++
+            addLog(`⚠️ Task appears stalled (no activity for ${Math.round(sinceLastEvent / 60000)}min) — nudging agent (attempt ${nudgeCount}/${MAX_NUDGES})...`)
+            try {
+              await sendMessage(sessionKey, 'Your previous response did not complete. Please continue and finish the task. Remember: write your deliverable to disk, then respond with a short summary ending with <!--TASK_COMPLETE--> on its own line.')
+              lastEventAt = Date.now()
+            } catch (e) {
+              addLog(`⚠️ Nudge failed: ${(e as Error).message}`)
+            }
+          }
+        }, STALL_CHECK_MS)
 
         const timeout = setTimeout(() => {
           if (!settled) { cleanup(); unsub(); reject(new Error(`Task timed out after ${TASK_TIMEOUT_MS / 60000} minutes`)) }

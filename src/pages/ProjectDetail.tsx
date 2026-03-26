@@ -817,42 +817,73 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
       const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
+      const STALL_CHECK_MS = 2 * 60 * 1000
+      const STALL_THRESHOLD_MS = 5 * 60 * 1000
+      const MAX_NUDGES = 2
+      const MANUAL_TIMEOUT_MS = 30 * 60 * 1000
 
       const response = await new Promise<string>((resolve, reject) => {
+        let settled = false
+        let lastEventAt = Date.now()
+        let nudgeCount = 0
+        const cleanup = () => { settled = true; clearInterval(stallCheck); clearTimeout(manualTimeout) }
+
+        const checkHistoryForCompletion = async (): Promise<string | null> => {
+          try {
+            const { messages: history } = await getChatHistory(sessionKey, 200)
+            for (let i = history.length - 1; i >= 0; i--) {
+              const msg = history[i]
+              if (msg.role !== 'assistant') continue
+              const blocks = Array.isArray(msg.content) ? msg.content : []
+              const fullText = blocks
+                .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
+                .map((b: any) => b.text)
+                .join('\n')
+              if (fullText.includes(TASK_COMPLETE_MARKER)) {
+                return fullText.replace(TASK_COMPLETE_MARKER, '').trim()
+              }
+            }
+          } catch { /* ignore */ }
+          return null
+        }
+
         const unsub = gateway.onEvent(async (ev: any) => {
+          if (settled) return
           if (ev.event !== 'chat' || !ev.payload) return
           const p = ev.payload as any
           if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
-          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
+          lastEventAt = Date.now()
+          if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
           if (p.state === 'final' || p.state === 'aborted') {
-            // Fast path: check event payload
             const text = extractTextFromEventMessage(p.message)
             if (text && text.includes(TASK_COMPLETE_MARKER)) {
-              unsub()
+              cleanup(); unsub()
               resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
               return
             }
-            // Fallback: fetch full response from chat history (handles truncated events)
-            try {
-              const { messages: history } = await getChatHistory(sessionKey, 200)
-              for (let i = history.length - 1; i >= 0; i--) {
-                const msg = history[i]
-                if (msg.role !== 'assistant') continue
-                const blocks = Array.isArray(msg.content) ? msg.content : []
-                const fullText = blocks
-                  .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-                  .map((b: any) => b.text)
-                  .join('\n')
-                if (fullText.includes(TASK_COMPLETE_MARKER)) {
-                  unsub()
-                  resolve(fullText.replace(TASK_COMPLETE_MARKER, '').trim())
-                  return
-                }
-              }
-            } catch { /* continue listening */ }
-            // No marker found — agent may still be working (tool calls, intermediate events)
+            const histResult = await checkHistoryForCompletion()
+            if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
           }
         })
+
+        // Stall detection: check history + nudge if silent too long
+        const stallCheck = setInterval(async () => {
+          if (settled) return
+          const histResult = await checkHistoryForCompletion()
+          if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
+
+          if (Date.now() - lastEventAt > STALL_THRESHOLD_MS && nudgeCount < MAX_NUDGES) {
+            nudgeCount++
+            try {
+              await sendMessage(sessionKey, 'Your previous response did not complete. Please continue and finish the task. Remember: write your deliverable to disk, then respond with a short summary ending with <!--TASK_COMPLETE--> on its own line.')
+              lastEventAt = Date.now()
+            } catch { /* ignore */ }
+          }
+        }, STALL_CHECK_MS)
+
+        const manualTimeout = setTimeout(() => {
+          if (!settled) { cleanup(); unsub(); reject(new Error('Task timed out after 30 minutes')) }
+        }, MANUAL_TIMEOUT_MS)
       })
 
       // Extract file paths mentioned in the agent's response
