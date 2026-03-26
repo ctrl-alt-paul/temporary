@@ -358,6 +358,25 @@ const server = http.createServer(async (req, res) => {
       if (apiPath === 'health' && method === 'GET') {
         return sendCors(res, 200, { ok: true })
       }
+
+      // ── Chat drafts: get ──────────────────────────────────────────────────
+      if (pathParts[0] === 'chat-draft' && pathParts.length === 2 && method === 'GET') {
+        const row = db.prepare('SELECT draft_text FROM chat_drafts WHERE context_key = ?').get(pathParts[1])
+        return sendCors(res, 200, { draft: row?.draft_text || '' })
+      }
+
+      // ── Chat drafts: save ─────────────────────────────────────────────────
+      if (pathParts[0] === 'chat-draft' && pathParts.length === 2 && method === 'PUT') {
+        const body = await readBody(req)
+        const draft = typeof body.draft === 'string' ? body.draft : ''
+        if (draft) {
+          db.prepare("INSERT INTO chat_drafts (context_key, draft_text, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(context_key) DO UPDATE SET draft_text = ?, updated_at = datetime('now')")
+            .run(pathParts[1], draft, draft)
+        } else {
+          db.prepare('DELETE FROM chat_drafts WHERE context_key = ?').run(pathParts[1])
+        }
+        return sendCors(res, 200, { ok: true })
+      }
       if (apiPath === 'models' && method === 'GET') {
         try {
           const configPath = join(homedir(), '.openclaw', 'openclaw.json')
