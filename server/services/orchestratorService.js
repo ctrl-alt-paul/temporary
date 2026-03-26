@@ -604,21 +604,17 @@ export function createDeliverable(params) {
     ).all(project_id, taskFull.stage)
     const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
     if (allDone) {
-      try {
-        
-        const advResult = directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
-        if (advResult.ok) {
-          // Write phase doc + update index on auto-advance
-          
-          updateProjectIndex(project_id)
-          logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
-            `Stage auto-advanced: ${advResult.fromStage} → ${advResult.toStage}`,
-            { fromStage: advResult.fromStage, toStage: advResult.toStage }
-          )
-        }
-      } catch (e) {
-        console.error('[Orchestrator] Auto-advance failed:', e.message)
-      }
+      directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
+        .then(advResult => {
+          if (advResult.ok) {
+            updateProjectIndex(project_id)
+            logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
+              `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+              { fromStage: advResult.fromStage, toStage: advResult.toStage }
+            )
+          }
+        })
+        .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
     }
     return getDeliverable(id)
   }

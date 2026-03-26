@@ -7,7 +7,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
-import { PROJECT_STAGES } from './projectService.js'
+import { PROJECT_STAGES, gitCommitGate, gitResetToGate } from './projectService.js'
 
 // Gate definitions per stage transition (matching gates.md)
 const GATE_DEFINITIONS = {
@@ -278,7 +278,7 @@ function logAudit(db, eventType, entityType, entityId, projectId, message, metad
 }
 
 // Direct advance — skips request/approve workflow. Used when CEO approves inline.
-export function directAdvance(projectId, notes = '') {
+export async function directAdvance(projectId, notes = '') {
   const db = getDb()
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
@@ -289,12 +289,21 @@ export function directAdvance(projectId, notes = '') {
   const fromStage = validation.currentStage
   const toStage = validation.nextStage
 
+  // Git commit + tag at gate — captures all stage files for revert capability
+  let gateCommit = null
+  try {
+    gateCommit = await gitCommitGate(projectId, fromStage)
+  } catch (e) {
+    console.error('[Gate] gitCommitGate failed:', e.message)
+    // Non-fatal — advance anyway
+  }
+
   // Advance project stage
   db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(toStage, projectId)
 
   logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
-    `Stage advanced (direct): ${fromStage} → ${toStage}`,
-    { fromStage, toStage, notes: notes || undefined, direct: true }
+    `Stage advanced (direct): ${fromStage} -> ${toStage}`,
+    { fromStage, toStage, notes: notes || undefined, direct: true, gateCommit: gateCommit?.tag }
   )
 
   return { ok: true, fromStage, toStage }

@@ -758,6 +758,27 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, result)
       }
 
+      // ── Pipeline: archive project ──────────────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'archive' && pathParts.length === 4 && method === 'POST') {
+        const result = projects.archiveProject(pathParts[2])
+        if (!result.ok) return sendCors(res, 400, result)
+        return sendCors(res, 200, result)
+      }
+
+      // ── Pipeline: unarchive project ────────────────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'unarchive' && pathParts.length === 4 && method === 'POST') {
+        const result = projects.unarchiveProject(pathParts[2])
+        if (!result.ok) return sendCors(res, 400, result)
+        return sendCors(res, 200, result)
+      }
+
+      // ── Pipeline: delete project permanently ───────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'delete' && pathParts.length === 4 && method === 'DELETE') {
+        const result = projects.deleteProject(pathParts[2])
+        if (!result.ok) return sendCors(res, 400, result)
+        return sendCors(res, 200, result)
+      }
+
       // ── Pipeline: update published URL ──────────────────────────────────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'published-url' && pathParts.length === 4 && method === 'PUT') {
         const body = await readBody(req)
@@ -1078,7 +1099,7 @@ const server = http.createServer(async (req, res) => {
       // ── Gates: approve advancement ────────────────────────────────────────
       if (pathParts[0] === 'gates' && pathParts[1] === 'approve' && pathParts.length === 3 && method === 'POST') {
         const body = await readBody(req)
-        const result = gates.approveAdvancement(pathParts[2], body.notes)
+        const result = await gates.approveAdvancement(pathParts[2], body.notes)
         return sendCors(res, result.ok ? 200 : 400, result)
       }
 
@@ -1092,13 +1113,13 @@ const server = http.createServer(async (req, res) => {
       // ── Gates: send back (backward transition) ──────────────────────────
       if (pathParts[0] === 'gates' && pathParts[1] === 'sendback' && pathParts.length === 3 && method === 'POST') {
         const body = await readBody(req)
-        const result = gates.sendBack(pathParts[2], body.reason)
+        const result = await gates.sendBack(pathParts[2], body.reason)
         return sendCors(res, result.ok ? 200 : 400, result)
       }
 
       if (pathParts[0] === 'gates' && pathParts[1] === 'advance' && pathParts.length === 3 && method === 'POST') {
         const body = await readBody(req)
-        const result = gates.directAdvance(pathParts[2], body.notes)
+        const result = await gates.directAdvance(pathParts[2], body.notes)
         // Write phase summary + update INDEX on stage advancement
         if (result.ok && result.fromStage) {
           try {
