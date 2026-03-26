@@ -10,7 +10,7 @@ import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
+import { Send, StopCircle, Loader2, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
@@ -508,7 +508,7 @@ export default function Chat() {
 
   const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
     queryKey: ['chatHistory', selectedSession],
-    queryFn: () => getChatHistory(selectedSession, 50),
+    queryFn: () => getChatHistory(selectedSession, 200),
     enabled: isConnected && !!selectedSession,
     refetchInterval: isStreaming ? 2000 : (selectedSession ? 5000 : false),
   })
@@ -1288,6 +1288,14 @@ export default function Chat() {
           )}
         </div>
 
+        {/* Thinking indicator — shows while agent is processing */}
+        {isStreaming && (
+          <div className="flex items-center gap-2 px-4 py-2">
+            <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+            <span className="text-xs text-text-tertiary">Thinking...</span>
+          </div>
+        )}
+
         {/* Scroll to bottom strip */}
         {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
           <div className="flex-shrink-0 border-t border-border bg-bg-primary">
@@ -1790,6 +1798,14 @@ export default function Chat() {
                 ))
               )}
             </div>
+
+            {/* Thinking indicator — shows while agent is processing */}
+            {isStreaming && (
+              <div className="flex items-center gap-2 px-4 py-2">
+                <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                <span className="text-xs text-text-tertiary">Thinking...</span>
+              </div>
+            )}
 
             {/* New Messages: show when user has scrolled up; click scrolls to bottom */}
             {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
