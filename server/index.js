@@ -25,6 +25,7 @@ import * as impact from './services/impactService.js'
 import * as orchestrator from './services/orchestratorService.js'
 import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
+import * as taskRunner from './services/taskRunnerService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -38,6 +39,9 @@ const DB_PATH = join(__dirname, 'data', 'project-studio.db')
 const MIGRATIONS_DIR = join(__dirname, 'db', 'migrations')
 const db = initDb(DB_PATH, MIGRATIONS_DIR)
 
+
+// Recover orphaned pipeline runs from before restart
+taskRunner.recoverRunningPipelines().catch(err => console.error("[TaskRunner] Recovery failed:", err.message))
 // Clean shutdown
 process.on('SIGTERM', () => { closeDb(); process.exit(0) })
 process.on('SIGINT', () => { closeDb(); process.exit(0) })
@@ -352,6 +356,25 @@ const server = http.createServer(async (req, res) => {
 
     try {
       if (apiPath === 'health' && method === 'GET') {
+        return sendCors(res, 200, { ok: true })
+      }
+
+      // ── Chat drafts: get ──────────────────────────────────────────────────
+      if (pathParts[0] === 'chat-draft' && pathParts.length === 2 && method === 'GET') {
+        const row = db.prepare('SELECT draft_text FROM chat_drafts WHERE context_key = ?').get(pathParts[1])
+        return sendCors(res, 200, { draft: row?.draft_text || '' })
+      }
+
+      // ── Chat drafts: save ─────────────────────────────────────────────────
+      if (pathParts[0] === 'chat-draft' && pathParts.length === 2 && method === 'PUT') {
+        const body = await readBody(req)
+        const draft = typeof body.draft === 'string' ? body.draft : ''
+        if (draft) {
+          db.prepare("INSERT INTO chat_drafts (context_key, draft_text, updated_at) VALUES (?, ?, datetime('now')) ON CONFLICT(context_key) DO UPDATE SET draft_text = ?, updated_at = datetime('now')")
+            .run(pathParts[1], draft, draft)
+        } else {
+          db.prepare('DELETE FROM chat_drafts WHERE context_key = ?').run(pathParts[1])
+        }
         return sendCors(res, 200, { ok: true })
       }
       if (apiPath === 'models' && method === 'GET') {
@@ -1178,6 +1201,95 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { playbook })
       }
 
+
+      // ── Task Runner: run single task ──────────────────────────────────────
+      if (pathParts[0] === "tasks" && pathParts[2] === "run" && pathParts.length === 3 && method === "POST") {
+        try {
+          const taskId = pathParts[1]
+          // Validate synchronously before responding — throws on invalid state
+          const task = tasks.getTask(taskId)
+          if (!task) return sendCors(res, 404, { error: 'Task not found' })
+          const runningPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(task.project_id)
+          if (runningPipeline) return sendCors(res, 409, { error: 'A pipeline is already running for this project' })
+          const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(task.project_id)
+          if (activeTask) return sendCors(res, 409, { error: `Task "${activeTask.title}" is already in progress` })
+          if (task.status !== 'queued') return sendCors(res, 409, { error: `Task is in '${task.status}' status, not queued` })
+          // Validation passed — respond 202 and execute in background
+          sendCors(res, 202, { ok: true, message: 'Task execution started' })
+          taskRunner.runTask(taskId).catch(err => {
+            console.error(`[TaskRunner] Task ${taskId} execution error:`, err.message)
+          })
+          return
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Task Runner: abort task ───────────────────────────────────────────
+      if (pathParts[0] === "tasks" && pathParts[2] === "abort" && pathParts.length === 3 && method === "POST") {
+        try {
+          await taskRunner.abortTask(pathParts[1])
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Pipeline: start ───────────────────────────────────────────────────
+      if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "start" && pathParts.length === 4 && method === "POST") {
+        try {
+          const body = await readBody(req)
+          const projectId = pathParts[1]
+          const fromStage = body.fromStage
+          if (!fromStage) return sendCors(res, 400, { error: 'fromStage is required' })
+          // Validate synchronously
+          const existingPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
+          if (existingPipeline) return sendCors(res, 409, { error: 'A pipeline is already running for this project' })
+          const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(projectId)
+          if (activeTask) return sendCors(res, 409, { error: `Task "${activeTask.title}" is already in progress` })
+          // Validation passed — respond 202 and execute in background
+          sendCors(res, 202, { ok: true, message: 'Pipeline started' })
+          taskRunner.runPipeline(projectId, fromStage).catch(err => {
+            console.error(`[TaskRunner] Pipeline error for ${projectId}:`, err.message)
+          })
+          return
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Pipeline: cancel ──────────────────────────────────────────────────
+      if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "cancel" && pathParts.length === 4 && method === "POST") {
+        try {
+          await taskRunner.cancelPipeline(pathParts[1])
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Pipeline: status ──────────────────────────────────────────────────
+      if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "status" && pathParts.length === 4 && method === "GET") {
+        const status = taskRunner.getPipelineStatus(pathParts[1])
+        return sendCors(res, 200, status || { status: "none" })
+      }
+
+      // ── Pipeline: SSE events ──────────────────────────────────────────────
+      if (apiPath === "pipeline/events" && method === "GET") {
+        const rawQuery = (req.url || "").split("?")[1] || ""
+        const params = new URLSearchParams(rawQuery)
+        const projectId = params.get("projectId")
+        if (!projectId) { res.writeHead(400); res.end("projectId required"); return }
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          "Connection": "keep-alive",
+          "Access-Control-Allow-Origin": "*",
+        })
+        res.write("event: connected\ndata: {}\n\n")
+        taskRunner.addSseClient(projectId, res)
+        return
+      }
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {
       console.error('[Project Studio API]', err)

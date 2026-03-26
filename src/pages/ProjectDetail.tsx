@@ -17,14 +17,11 @@ import {
 } from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
-  getTaskGenerationPrompt, createTasksFromGeneration, getTaskDeliverable,
-  getProjectCosts, getTaskPrompt, createDeliverable, reviewDeliverable,
-  processEngineeringCompletion, approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes,
+  getTaskDeliverable,
+  getProjectCosts, reviewDeliverable,
+  approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes,
 } from '@/services/OrchestratorService'
 import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } from '@/services/OrchestratorService'
-import { sendMessage, getChatHistory } from '@/services/ChatService'
-import { patchSession } from '@/services/SessionService'
-import { gateway } from '@/services'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
@@ -37,18 +34,6 @@ import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { usePipelineRunner } from '@/hooks/usePipelineRunner'
 
-/** Extract assistant text from a gateway chat event's payload.message */
-function extractTextFromEventMessage(message: unknown): string | null {
-  if (!message || typeof message !== 'object') return null
-  const msg = message as any
-  if (Array.isArray(msg.content)) {
-    const parts = msg.content.filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text)
-    if (parts.length > 0) return parts.join('\n')
-  }
-  if (typeof msg.text === 'string' && msg.text.trim()) return msg.text
-  if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
-  return null
-}
 
 
 // ─── Dialog Components ──────────────────────────────────────────────
@@ -607,8 +592,8 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ─── Stage Content (tasks + deliverables + gate) ────────────────────
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning }: {
-  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean;
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys }: {
+  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
 }) {
   const queryClient = useQueryClient()
@@ -625,10 +610,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const doneTasks = stageTasks.filter(t => t.status === 'done')
 
   // State
-  const [generating, setGenerating] = useState(false)
-  const [genError, setGenError] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
-  const [activeSessionKeys, setActiveSessionKeys] = useState<Record<string, string>>({})
   const [expandedTask, setExpandedTask] = useState<string | null>(null)
   const [addingTask, setAddingTask] = useState(false)
   const [newTask, setNewTask] = useState({ title: '', description: '', priority: 'medium', department_id: '' })
@@ -759,154 +741,16 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     setSendBackDialog(true)
   }
 
-  const handleGenerateTasks = async () => {
-    setGenerating(true)
-    setGenError(null)
-    try {
-      const { prompt, sessionKey } = await getTaskGenerationPrompt(projectId)
-      await patchSession(sessionKey, { label: '📐 Generate Tasks from Spec' })
-      const { runId, error: sendError } = await sendMessage(sessionKey, prompt)
-      if (sendError) throw new Error(`Send failed: ${sendError.message}`)
-      if (!runId) throw new Error('Send succeeded but no runId returned')
-
-      const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
-
-      const response = await new Promise<string>((resolve, reject) => {
-        const unsub = gateway.onEvent((ev: any) => {
-          if (ev.event !== 'chat' || !ev.payload) return
-          const p = ev.payload as any
-          if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
-          if (p.state === 'error') { unsub(); reject(new Error(p.errorMessage || 'Agent error')); return }
-          if (p.state === 'final' || p.state === 'aborted') {
-            const text = extractTextFromEventMessage(p.message)
-            if (text && text.includes(TASK_COMPLETE_MARKER)) {
-              unsub()
-              resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
-              return
-            }
-          }
-        })
-      })
-
-      await createTasksFromGeneration(projectId, response)
-      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
-      queryClient.invalidateQueries({ queryKey: ['kanban'] })
-    } catch (err) {
-      setGenError((err as Error).message)
-    } finally {
-      setGenerating(false)
-    }
-  }
-
   const handleRunTask = async (taskId: string) => {
     setRunning(taskId)
     try {
-      await transitionTask(taskId, 'in_progress')
-      const { prompt, sessionKey, model } = await getTaskPrompt(taskId)
-      const task = stageTasks.find(t => t.id === taskId)
-      const stageEmojis: Record<string, string> = { spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀' }
-      const emoji = stageEmojis[stageKey] || '📋'
-      const label = `${emoji} ${task?.title || 'Task'}`
-      setActiveSessionKeys(prev => ({ ...prev, [taskId]: sessionKey }))
-
-      const { runId, error } = await sendMessage(sessionKey, prompt)
-
-      // Set session label + model AFTER sendMessage creates the session
-      patchSession(sessionKey, { ...(model ? { model } : {}), label }).catch(() => {})
-      if (error) throw new Error(error.message)
-      if (!runId) throw new Error('Send succeeded but no runId returned')
-
-      const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
-      const STALL_CHECK_MS = 2 * 60 * 1000
-      const STALL_THRESHOLD_MS = 5 * 60 * 1000
-      const MAX_NUDGES = 2
-      const MANUAL_TIMEOUT_MS = 30 * 60 * 1000
-
-      const response = await new Promise<string>((resolve, reject) => {
-        let settled = false
-        let lastEventAt = Date.now()
-        let nudgeCount = 0
-        const cleanup = () => { settled = true; clearInterval(stallCheck); clearTimeout(manualTimeout) }
-
-        const checkHistoryForCompletion = async (): Promise<string | null> => {
-          try {
-            const { messages: history } = await getChatHistory(sessionKey, 200)
-            for (let i = history.length - 1; i >= 0; i--) {
-              const msg = history[i]
-              if (msg.role !== 'assistant') continue
-              const blocks = Array.isArray(msg.content) ? msg.content : []
-              const fullText = blocks
-                .filter((b: any) => b?.type === 'text' && typeof b.text === 'string')
-                .map((b: any) => b.text)
-                .join('\n')
-              if (fullText.includes(TASK_COMPLETE_MARKER)) {
-                return fullText.replace(TASK_COMPLETE_MARKER, '').trim()
-              }
-            }
-          } catch { /* ignore */ }
-          return null
-        }
-
-        const unsub = gateway.onEvent(async (ev: any) => {
-          if (settled) return
-          if (ev.event !== 'chat' || !ev.payload) return
-          const p = ev.payload as any
-          if (p.sessionKey !== sessionKey && p.session !== sessionKey) return
-          lastEventAt = Date.now()
-          if (p.state === 'error') { cleanup(); unsub(); reject(new Error(p.errorMessage || 'Task failed')); return }
-          if (p.state === 'final' || p.state === 'aborted') {
-            const text = extractTextFromEventMessage(p.message)
-            if (text && text.includes(TASK_COMPLETE_MARKER)) {
-              cleanup(); unsub()
-              resolve(text.replace(TASK_COMPLETE_MARKER, '').trim())
-              return
-            }
-            const histResult = await checkHistoryForCompletion()
-            if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
-          }
-        })
-
-        // Stall detection: check history + nudge if silent too long
-        const stallCheck = setInterval(async () => {
-          if (settled) return
-          const histResult = await checkHistoryForCompletion()
-          if (histResult !== null) { cleanup(); unsub(); resolve(histResult); return }
-
-          if (Date.now() - lastEventAt > STALL_THRESHOLD_MS && nudgeCount < MAX_NUDGES) {
-            nudgeCount++
-            try {
-              await sendMessage(sessionKey, 'Your previous response did not complete. Please continue and finish the task. Remember: write your deliverable to disk, then respond with a short summary ending with <!--TASK_COMPLETE--> on its own line.')
-              lastEventAt = Date.now()
-            } catch { /* ignore */ }
-          }
-        }, STALL_CHECK_MS)
-
-        const manualTimeout = setTimeout(() => {
-          if (!settled) { cleanup(); unsub(); reject(new Error('Task timed out after 30 minutes')) }
-        }, MANUAL_TIMEOUT_MS)
-      })
-
-      // Extract file paths mentioned in the agent's response
-      const filePathRegex = /(?:docs|src|tests|scripts)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html)/g
-      const filePaths: string[] = []
-      let fpMatch
-      while ((fpMatch = filePathRegex.exec(response)) !== null) {
-        if (!filePaths.includes(fpMatch[0])) filePaths.push(fpMatch[0])
-      }
-
-      await createDeliverable({
-        task_id: taskId, project_id: projectId,
-        department_id: task?.department_id || undefined,
-        content: response, summary: response.slice(0, 200),
-        model_used: model || undefined, session_key: sessionKey,
-        files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
-      })
-
+      const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Failed to start task')
+      // Task is now running server-side — SSE events will update the UI
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
-      queryClient.invalidateQueries({ queryKey: ['kanban'] })
     } catch (err) {
       setErrorNotice((err as Error).message)
-      try { await transitionTask(taskId, 'queued') } catch {}
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } finally {
       setRunning(null)
@@ -1089,7 +933,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                   <button
                     type="button"
                     onClick={() => setSessionViewer({
-                      sessionKey: activeSessionKeys[task.id] || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
+                      sessionKey: taskSessionKeys?.[task.id] || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
                       taskTitle: task.title,
                     })}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
@@ -1733,6 +1577,7 @@ export default function ProjectDetail() {
           briefExists={!!project.brief}
           brief={project.brief}
           pipelineRunning={pipeline.isRunning}
+          taskSessionKeys={pipeline.taskSessionKeys}
         />
       </Card>
 

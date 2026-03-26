@@ -10,7 +10,7 @@ import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
+import { Send, StopCircle, Loader2, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
@@ -383,28 +383,31 @@ function AssistantMessageStats({
 }
 
 
-// ─── localStorage draft persistence ──────────────────────────────────
-const DRAFT_STORAGE_KEY = 'ps-chat-drafts'
+// ─── Server-backed draft persistence ─────────────────────────────────
 const QUEUE_STORAGE_KEY = 'ps-chat-queue'
+
+// Debounce timer for save — avoids hammering the server on every keystroke
+let _draftSaveTimer: ReturnType<typeof setTimeout> | null = null
 
 function saveDraftToStorage(sessionKey: string, message: string) {
   if (!sessionKey) return
-  try {
-    const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}')
-    if (message.trim()) {
-      drafts[sessionKey] = message
-    } else {
-      delete drafts[sessionKey]
-    }
-    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(drafts))
-  } catch { /* localStorage unavailable */ }
+  if (_draftSaveTimer) clearTimeout(_draftSaveTimer)
+  _draftSaveTimer = setTimeout(() => {
+    fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ draft: message }),
+    }).catch(() => {})
+  }, 500)
 }
 
-function loadDraftFromStorage(sessionKey: string): string {
+async function loadDraftFromStorage(sessionKey: string): Promise<string> {
   if (!sessionKey) return ''
   try {
-    const drafts = JSON.parse(localStorage.getItem(DRAFT_STORAGE_KEY) || '{}')
-    return typeof drafts[sessionKey] === 'string' ? drafts[sessionKey] : ''
+    const res = await fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`)
+    if (!res.ok) return ''
+    const data = await res.json()
+    return typeof data.draft === 'string' ? data.draft : ''
   } catch { return '' }
 }
 
@@ -508,7 +511,7 @@ export default function Chat() {
 
   const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
     queryKey: ['chatHistory', selectedSession],
-    queryFn: () => getChatHistory(selectedSession, 50),
+    queryFn: () => getChatHistory(selectedSession, 200),
     enabled: isConnected && !!selectedSession,
     refetchInterval: isStreaming ? 2000 : (selectedSession ? 5000 : false),
   })
@@ -742,15 +745,21 @@ export default function Chat() {
     const prev = prevSessionRef.current
     if (prev !== selectedSession) {
       draftsRef.current[prev] = { message, attachments }
-      // Also persist outgoing draft to localStorage
       saveDraftToStorage(prev, message)
     }
     const memDraft = draftsRef.current[selectedSession]
-    const storedMessage = loadDraftFromStorage(selectedSession)
-    const nextMessage = memDraft?.message || storedMessage || ''
-    const nextAttachments = memDraft?.attachments ?? []
-    setMessage(nextMessage)
-    setAttachments(nextAttachments)
+    if (memDraft?.message) {
+      // Have in-memory draft — use it immediately
+      setMessage(memDraft.message)
+      setAttachments(memDraft.attachments ?? [])
+    } else {
+      // No in-memory draft — load from server
+      setMessage('')
+      setAttachments([])
+      loadDraftFromStorage(selectedSession).then(stored => {
+        if (stored) setMessage(stored)
+      })
+    }
     prevSessionRef.current = selectedSession
   }, [selectedSession])
   // Default to main agent (or first) when none selected and no URL param
@@ -1288,6 +1297,14 @@ export default function Chat() {
           )}
         </div>
 
+        {/* Thinking indicator — shows while agent is processing */}
+        {isStreaming && (
+          <div className="flex items-center gap-2 px-4 py-2">
+            <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+            <span className="text-xs text-text-tertiary">Thinking...</span>
+          </div>
+        )}
+
         {/* Scroll to bottom strip */}
         {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
           <div className="flex-shrink-0 border-t border-border bg-bg-primary">
@@ -1790,6 +1807,14 @@ export default function Chat() {
                 ))
               )}
             </div>
+
+            {/* Thinking indicator — shows while agent is processing */}
+            {isStreaming && (
+              <div className="flex items-center gap-2 px-4 py-2">
+                <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                <span className="text-xs text-text-tertiary">Thinking...</span>
+              </div>
+            )}
 
             {/* New Messages: show when user has scrolled up; click scrolls to bottom */}
             {selectedSession && enrichedMessages.length > 0 && !isAtBottom && (
