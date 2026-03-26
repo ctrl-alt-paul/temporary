@@ -363,9 +363,11 @@ export function usePipelineRunner(projectId: string) {
 
       const emoji = STAGE_EMOJIS[task.stage] || '📋'
       const label = `${emoji} ${task.title}`
-      await patchSession(sessionKey, { ...(model ? { model } : {}), label })
 
       const { runId, error } = await sendMessage(sessionKey, prompt)
+
+      // Set session label + model AFTER sendMessage creates the session
+      patchSession(sessionKey, { ...(model ? { model } : {}), label }).catch(() => {})
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 

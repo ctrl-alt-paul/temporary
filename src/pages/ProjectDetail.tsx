@@ -807,10 +807,12 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       const stageEmojis: Record<string, string> = { spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀' }
       const emoji = stageEmojis[stageKey] || '📋'
       const label = `${emoji} ${task?.title || 'Task'}`
-      await patchSession(sessionKey, { ...(model ? { model } : {}), label })
       setActiveSessionKeys(prev => ({ ...prev, [taskId]: sessionKey }))
 
       const { runId, error } = await sendMessage(sessionKey, prompt)
+
+      // Set session label + model AFTER sendMessage creates the session
+      patchSession(sessionKey, { ...(model ? { model } : {}), label }).catch(() => {})
       if (error) throw new Error(error.message)
       if (!runId) throw new Error('Send succeeded but no runId returned')
 
