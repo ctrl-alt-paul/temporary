@@ -115,6 +115,7 @@ export function usePipelineRunner(projectId: string) {
           : prev.taskSessionKeys,
       }))
       addLog(`▶ Running: ${data.title} (${data.stage})`)
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('task_progress', (e) => {
@@ -130,6 +131,7 @@ export function usePipelineRunner(projectId: string) {
     es.addEventListener('task_validating', (e) => {
       const data = JSON.parse(e.data)
       addLog(`🔍 Validating (attempt ${data.attempt})...`)
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('task_validated', (e) => {
@@ -186,6 +188,7 @@ export function usePipelineRunner(projectId: string) {
         currentStage: data.to,
       }))
       addLog(`➡️ Advanced: ${data.from} → ${data.to}`)
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('pipeline_paused', (e) => {
@@ -193,6 +196,7 @@ export function usePipelineRunner(projectId: string) {
       setState(prev => ({ ...prev, isRunning: false }))
       addLog(`⏸ Pipeline paused at ${data.stage} — ${data.reason}`)
       es.close()
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('pipeline_complete', (e) => {
@@ -237,7 +241,9 @@ export function usePipelineRunner(projectId: string) {
     setState({
       isRunning: true, currentTaskId: null, currentTaskTitle: null,
       currentStage, tasksCompleted: 0, stagesCompleted: 0,
-      error: null, log: [], taskSessionKeys: {},
+      error: null,
+      log: [{ time: formatTime(), message: `🚀 Starting pipeline from ${currentStage} stage...` }],
+      taskSessionKeys: {},
     })
 
     connectSse()

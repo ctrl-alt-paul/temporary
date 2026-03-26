@@ -1049,9 +1049,12 @@ export async function processEngineeringCompletion(projectId, taskId) {
   if (!project) throw new Error('Project not found')
 
   // Update status to validating (validation_attempts already incremented by buildTaskPrompt)
+  // Only set validating if task isn't already done (auto-approve may have advanced it)
   const attempts = task.validation_attempts || 1
-  db.prepare("UPDATE tasks SET status = 'validating', updated_at = datetime('now') WHERE id = ?")
-    .run(taskId)
+  if (task.status !== 'done') {
+    db.prepare("UPDATE tasks SET status = 'validating', updated_at = datetime('now') WHERE id = ?")
+      .run(taskId)
+  }
 
   // Run validation
   const validationResult = await validateTaskCompletion(projectId, taskId)
@@ -1076,8 +1079,11 @@ export async function processEngineeringCompletion(projectId, taskId) {
         .run(JSON.stringify(fileManifest), JSON.stringify(validationResult), deliverable.id)
     }
 
-    // Move to pending_review
-    db.prepare("UPDATE tasks SET status = 'pending_review', updated_at = datetime('now') WHERE id = ?").run(taskId)
+    // Move to pending_review — but only if not already done (auto-approve may have advanced it)
+    const currentTask = db.prepare('SELECT status FROM tasks WHERE id = ?').get(taskId)
+    if (currentTask?.status !== 'done') {
+      db.prepare("UPDATE tasks SET status = 'pending_review', updated_at = datetime('now') WHERE id = ?").run(taskId)
+    }
 
     logAudit(db, 'TASK_VALIDATION_PASSED', 'task', taskId, projectId,
       `Validation passed (attempt ${attempts}): ${validationResult.checks.filter(c => c.passed).length}/${validationResult.checks.length} checks`,

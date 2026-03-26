@@ -665,3 +665,64 @@ describe('Token and cost calculation chain', () => {
     expect(cumulative.total_cost).toBe(0)
   })
 })
+
+// ─── Deliverable Content Validation ─────────────────────────────────────────
+
+describe('Deliverable content validation', () => {
+  it('should detect valid TASK_PLAN in spec deliverable', () => {
+    const content = `Here is the spec.
+<!--TASK_PLAN
+{
+  "runtime_type": "static",
+  "tasks": [
+    { "title": "Build scaffolding", "stage": "build", "department": "engineering", "task_type": "scaffolding" }
+  ]
+}
+TASK_PLAN-->
+<!--TASK_COMPLETE-->`
+
+    const hasMarker = /<!--TASK_PLAN[\s\S]*?TASK_PLAN-->/.test(content)
+    expect(hasMarker).toBe(true)
+
+    const match = content.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
+    const parsed = JSON.parse(match![1].trim())
+    expect(parsed.tasks).toHaveLength(1)
+    expect(parsed.runtime_type).toBe('static')
+  })
+
+  it('should detect missing TASK_PLAN', () => {
+    const content = 'Here is a spec without a task plan.\n<!--TASK_COMPLETE-->'
+    const hasMarker = /<!--TASK_PLAN[\s\S]*?TASK_PLAN-->/.test(content)
+    expect(hasMarker).toBe(false)
+  })
+
+  it('should detect invalid TASK_PLAN JSON', () => {
+    const content = '<!--TASK_PLAN\n{not valid json}\nTASK_PLAN-->'
+    const match = content.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
+    expect(match).toBeTruthy()
+    expect(() => JSON.parse(match![1].trim())).toThrow()
+  })
+
+  it('should detect TASK_PLAN missing required fields', () => {
+    const content = '<!--TASK_PLAN\n{"tasks": [{"title": "foo"}]}\nTASK_PLAN-->'
+    const match = content.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
+    const parsed = JSON.parse(match![1].trim())
+    // Missing runtime_type, and task missing stage and department
+    expect(parsed.runtime_type).toBeUndefined()
+    expect(parsed.tasks[0].stage).toBeUndefined()
+    expect(parsed.tasks[0].department).toBeUndefined()
+  })
+
+  it('should detect here.now URL in launch deliverable', () => {
+    const content = 'Deployed successfully to https://gloworm.here.now/\n<!--TASK_COMPLETE-->'
+    const urlMatch = content.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
+    expect(urlMatch).toBeTruthy()
+    expect(urlMatch![0]).toBe('https://gloworm.here.now/')
+  })
+
+  it('should detect missing here.now URL', () => {
+    const content = 'Deployment completed.\n<!--TASK_COMPLETE-->'
+    const urlMatch = content.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
+    expect(urlMatch).toBeNull()
+  })
+})

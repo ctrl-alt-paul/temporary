@@ -16,6 +16,7 @@ import { randomUUID } from 'crypto'
 import { sendAndStream, getGatewayConfig } from './gatewayHttpClient.js'
 import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
+import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval } from './stageSettingsService.js'
 
@@ -284,43 +285,96 @@ async function executeTask(taskId, projectId, abortController) {
 }
 
 /**
- * Standard (non-engineering) task execution.
+ * Standard (non-engineering) task execution with deliverable validation.
+ * Validates output (TASK_PLAN for spec, files on disk for design/QA/ops, URL for launch).
+ * Retries up to MAX_VALIDATION_ATTEMPTS if validation fails.
  */
 async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abortController) {
-  const attemptId = recordAttemptStart(taskId, 1, sessionKey, model)
+  let currentPrompt = prompt
+  const db = getDb()
 
-  const { text, usage, error } = await sendWithStallDetection(sessionKey, prompt, model, abortController)
-
-  if (error === 'Aborted') {
-    recordAttemptEnd(attemptId, usage, model, 'aborted')
-    transitionTask(taskId, 'queued')
-    emitProgress(projectId, 'task_cancelled', { taskId })
-    return
-  }
-
-  if (error) {
-    recordAttemptEnd(attemptId, usage, model, 'failed')
-    transitionTask(taskId, 'queued')
-    emitProgress(projectId, 'task_failed', { taskId, error })
-    return
-  }
-
-  recordAttemptEnd(attemptId, usage, model, 'completed')
-
-  if (!text.includes(TASK_COMPLETE_MARKER)) {
-    // Try checking history as fallback
-    const historyText = await checkHistoryForCompletion(sessionKey)
-    if (!historyText) {
+  for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
+    if (abortController.signal.aborted) {
       transitionTask(taskId, 'queued')
-      emitProgress(projectId, 'task_failed', { taskId, error: 'Agent did not produce TASK_COMPLETE marker' })
+      emitProgress(projectId, 'task_cancelled', { taskId })
       return
     }
-    // Use history text instead
-    await captureDeliverable(taskId, projectId, historyText, sessionKey, model)
+
+    const attemptId = recordAttemptStart(taskId, attempt, sessionKey, model)
+
+    if (attempt > 1) {
+      emitProgress(projectId, 'task_progress', {
+        taskId, message: `Validation retry ${attempt}/${MAX_VALIDATION_ATTEMPTS}...`,
+      })
+    }
+
+    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController)
+
+    if (error === 'Aborted') {
+      recordAttemptEnd(attemptId, usage, model, 'aborted')
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_cancelled', { taskId })
+      return
+    }
+
+    if (error) {
+      recordAttemptEnd(attemptId, usage, model, 'failed')
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_failed', { taskId, error })
+      return
+    }
+
+    recordAttemptEnd(attemptId, usage, model, 'completed')
+
+    // Get the response text (from stream or history fallback)
+    let responseText = text
+    if (!text.includes(TASK_COMPLETE_MARKER)) {
+      const historyText = await checkHistoryForCompletion(sessionKey)
+      if (!historyText) {
+        if (attempt >= MAX_VALIDATION_ATTEMPTS) {
+          transitionTask(taskId, 'queued')
+          emitProgress(projectId, 'task_failed', { taskId, error: 'Agent did not produce TASK_COMPLETE marker' })
+          return
+        }
+        currentPrompt = 'Your response did not include the <!--TASK_COMPLETE--> marker. Please complete the task and end with the marker on its own line.'
+        continue
+      }
+      responseText = historyText
+    }
+
+    const cleanResponse = responseText.replace(TASK_COMPLETE_MARKER, '').trim()
+
+    // Run deliverable validation (content checks per stage/department)
+    const validation = await validateDeliverable(projectId, taskId, cleanResponse)
+
+    if (!validation.passed && attempt < MAX_VALIDATION_ATTEMPTS) {
+      // Validation failed — send feedback and retry
+      const failedChecks = validation.checks.filter(c => !c.passed)
+      const feedback = [
+        '## Deliverable Validation Failed\n',
+        ...failedChecks.map(c => `✗ **${c.name.replace(/_/g, ' ')}**: ${c.detail}`),
+        '\n**Fix the issues above and try again. Follow the playbook output rules exactly.**',
+      ].join('\n')
+
+      emitProgress(projectId, 'task_validation_failed', {
+        taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
+        feedback: failedChecks.map(c => c.detail).join('; ').slice(0, 200),
+      })
+
+      currentPrompt = feedback
+      // Sync validation_attempts for accurate logging
+      db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+      continue
+    }
+
+    // Validation passed (or max attempts reached — capture what we have)
+    if (!validation.passed) {
+      console.warn(`[TaskRunner] Deliverable validation failed after ${attempt} attempts for task ${taskId} — capturing anyway`)
+    }
+
+    await captureDeliverable(taskId, projectId, responseText, sessionKey, model)
     return
   }
-
-  await captureDeliverable(taskId, projectId, text, sessionKey, model)
 }
 
 /**

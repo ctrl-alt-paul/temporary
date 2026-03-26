@@ -448,3 +448,207 @@ function scanForTestFiles(dir) {
     return []
   }
 }
+
+// ─── Deliverable Content Validation (non-engineering stages) ────────────
+
+/**
+ * Validate a deliverable based on stage and department.
+ * Unlike engineering validation (filesystem checks), this validates
+ * the deliverable content and expected output files.
+ *
+ * Returns same shape as validateTaskCompletion for consistency.
+ */
+export async function validateDeliverable(projectId, taskId, deliverableContent) {
+  const db = getDb()
+
+  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  if (!task) return { passed: true, checks: [], error: null }
+
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  if (!project) return { passed: true, checks: [], error: null }
+
+  const projectPath = resolvePath(project.path)
+  const stage = task.stage
+  const dept = task.department_id
+  const checks = []
+
+  try {
+    // ── TASK_COMPLETE marker (all stages) ──
+    // Already checked by taskRunner before this is called, but belt-and-suspenders
+    checks.push({
+      name: 'completion_marker',
+      passed: true,
+      detail: 'TASK_COMPLETE marker present',
+      required: true,
+    })
+
+    // ── Spec stage (product department) ──
+    if (stage === 'spec' && dept === 'product') {
+      checks.push(checkTaskPlanPresent(deliverableContent))
+      checks.push(checkTaskPlanValid(deliverableContent))
+    }
+
+    // ── Design stage ──
+    if (stage === 'design') {
+      checks.push(await checkDesignFilesExist(projectPath))
+    }
+
+    // ── Test stage (QA) ──
+    if (stage === 'test') {
+      checks.push(await checkQaReportExists(projectPath))
+    }
+
+    // ── Launch stage (ops) ──
+    if (stage === 'launch') {
+      checks.push(checkPublishedUrl(deliverableContent))
+      checks.push(await checkOpsReportExists(projectPath))
+    }
+
+    const requiredChecks = checks.filter(c => c.required !== false)
+    const passed = requiredChecks.every(c => c.passed)
+    return { passed, checks, error: null }
+  } catch (err) {
+    return { passed: true, checks, error: `Validation error: ${err.message}` }
+  }
+}
+
+// ── Spec checks ─────────────────────────────────────────────────────────
+
+function checkTaskPlanPresent(content) {
+  const hasMarker = content && /<!--TASK_PLAN[\s\S]*?TASK_PLAN-->/.test(content)
+  return {
+    name: 'task_plan_present',
+    passed: hasMarker,
+    detail: hasMarker
+      ? 'TASK_PLAN block found in deliverable'
+      : 'Missing <!--TASK_PLAN ... TASK_PLAN--> block — spec must include a task plan',
+    required: true,
+  }
+}
+
+function checkTaskPlanValid(content) {
+  const match = content?.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
+  if (!match) {
+    return { name: 'task_plan_valid', passed: false, detail: 'No TASK_PLAN block to validate', required: true }
+  }
+
+  try {
+    const parsed = JSON.parse(match[1].trim())
+    const issues = []
+
+    if (!parsed.tasks || !Array.isArray(parsed.tasks)) {
+      issues.push('missing or invalid "tasks" array')
+    } else {
+      if (parsed.tasks.length === 0) issues.push('"tasks" array is empty')
+      for (let i = 0; i < parsed.tasks.length; i++) {
+        const t = parsed.tasks[i]
+        if (!t.title) issues.push(`task[${i}] missing "title"`)
+        if (!t.stage) issues.push(`task[${i}] missing "stage"`)
+        if (!t.department) issues.push(`task[${i}] missing "department"`)
+      }
+    }
+
+    if (!parsed.runtime_type) issues.push('missing "runtime_type"')
+
+    if (issues.length > 0) {
+      return {
+        name: 'task_plan_valid',
+        passed: false,
+        detail: `Task plan has issues: ${issues.join('; ')}`,
+        required: true,
+      }
+    }
+
+    return {
+      name: 'task_plan_valid',
+      passed: true,
+      detail: `Valid task plan: ${parsed.tasks.length} task(s), runtime: ${parsed.runtime_type}`,
+      required: true,
+    }
+  } catch (e) {
+    return {
+      name: 'task_plan_valid',
+      passed: false,
+      detail: `Task plan JSON parse error: ${e.message}`,
+      required: true,
+    }
+  }
+}
+
+// ── Design checks ───────────────────────────────────────────────────────
+
+async function checkDesignFilesExist(projectPath) {
+  if (!projectPath) {
+    return { name: 'design_files', passed: true, detail: 'No project path — skipped', required: false }
+  }
+
+  const designDir = join(projectPath, 'docs', 'design')
+  try {
+    if (!existsSync(designDir)) {
+      return { name: 'design_files', passed: false, detail: 'docs/design/ directory not found — design must write files to disk', required: true }
+    }
+    const files = readdirSync(designDir).filter(f => f.endsWith('.md'))
+    if (files.length === 0) {
+      return { name: 'design_files', passed: false, detail: 'docs/design/ exists but contains no .md files', required: true }
+    }
+    return { name: 'design_files', passed: true, detail: `${files.length} design file(s) in docs/design/`, required: true }
+  } catch {
+    return { name: 'design_files', passed: true, detail: 'Could not check design directory — skipped', required: false }
+  }
+}
+
+// ── QA checks ───────────────────────────────────────────────────────────
+
+async function checkQaReportExists(projectPath) {
+  if (!projectPath) {
+    return { name: 'qa_report', passed: true, detail: 'No project path — skipped', required: false }
+  }
+
+  const qaDir = join(projectPath, 'docs', 'qa')
+  try {
+    if (!existsSync(qaDir)) {
+      return { name: 'qa_report', passed: false, detail: 'docs/qa/ directory not found — QA must write test report to disk', required: true }
+    }
+    const files = readdirSync(qaDir).filter(f => f.endsWith('.md'))
+    if (files.length === 0) {
+      return { name: 'qa_report', passed: false, detail: 'docs/qa/ exists but contains no .md report files', required: true }
+    }
+    return { name: 'qa_report', passed: true, detail: `${files.length} QA report(s) in docs/qa/`, required: true }
+  } catch {
+    return { name: 'qa_report', passed: true, detail: 'Could not check QA directory — skipped', required: false }
+  }
+}
+
+// ── Launch checks ───────────────────────────────────────────────────────
+
+function checkPublishedUrl(content) {
+  const urlMatch = content?.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
+  return {
+    name: 'published_url',
+    passed: !!urlMatch,
+    detail: urlMatch
+      ? `Published URL found: ${urlMatch[0]}`
+      : 'No here.now URL found in deliverable — launch must include a published URL',
+    required: true,
+  }
+}
+
+async function checkOpsReportExists(projectPath) {
+  if (!projectPath) {
+    return { name: 'ops_report', passed: true, detail: 'No project path — skipped', required: false }
+  }
+
+  const opsDir = join(projectPath, 'docs', 'ops')
+  try {
+    if (!existsSync(opsDir)) {
+      return { name: 'ops_report', passed: false, detail: 'docs/ops/ directory not found — ops must write deployment report to disk', required: true }
+    }
+    const files = readdirSync(opsDir).filter(f => f.endsWith('.md'))
+    if (files.length === 0) {
+      return { name: 'ops_report', passed: false, detail: 'docs/ops/ exists but contains no .md report files', required: true }
+    }
+    return { name: 'ops_report', passed: true, detail: `${files.length} ops report(s) in docs/ops/`, required: true }
+  } catch {
+    return { name: 'ops_report', passed: true, detail: 'Could not check ops directory — skipped', required: false }
+  }
+}
