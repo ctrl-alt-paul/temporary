@@ -483,9 +483,21 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
     })
 
     // ── Spec stage (product department) ──
+    // Agents write the full spec (including TASK_PLAN) to docs/spec.md on disk.
+    // Their response is a short summary — validate the disk file, not the response.
     if (stage === 'spec' && dept === 'product') {
-      checks.push(checkTaskPlanPresent(deliverableContent))
-      checks.push(checkTaskPlanValid(deliverableContent))
+      let specContent = deliverableContent
+      if (projectPath) {
+        try {
+          const specPath = join(projectPath, 'docs', 'spec.md')
+          if (existsSync(specPath)) {
+            const diskContent = readFileSync(specPath, 'utf8')
+            if (diskContent.length > 0) specContent = diskContent
+          }
+        } catch { /* fall back to response content */ }
+      }
+      checks.push(checkTaskPlanPresent(specContent))
+      checks.push(checkTaskPlanValid(specContent))
     }
 
     // ── Design stage ──
@@ -544,7 +556,7 @@ function checkTaskPlanValid(content) {
         const t = parsed.tasks[i]
         if (!t.title) issues.push(`task[${i}] missing "title"`)
         if (!t.stage) issues.push(`task[${i}] missing "stage"`)
-        if (!t.department) issues.push(`task[${i}] missing "department"`)
+        if (!t.department_id) issues.push(`task[${i}] missing "department_id"`)
       }
     }
 

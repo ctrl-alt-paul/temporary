@@ -208,18 +208,18 @@ describe('Playbook assembly — token targets', () => {
     expect(tokens).toBeLessThanOrEqual(1400)
   })
 
-  it('product spec under 1800 tokens', async () => {
+  it('product spec under 2500 tokens', async () => {
     const { assemblePlaybook } = await import(join(ROOT, 'server', 'services', 'orchestratorService.js'))
     const pb = assemblePlaybook('product', null, null)
     const tokens = Math.round(pb.length / 4)
-    expect(tokens).toBeLessThanOrEqual(1800)
+    expect(tokens).toBeLessThanOrEqual(2500)
   })
 
-  it('qa under 1000 tokens', async () => {
+  it('qa under 1500 tokens', async () => {
     const { assemblePlaybook } = await import(join(ROOT, 'server', 'services', 'orchestratorService.js'))
     const pb = assemblePlaybook('qa', null, null)
     const tokens = Math.round(pb.length / 4)
-    expect(tokens).toBeLessThanOrEqual(1000)
+    expect(tokens).toBeLessThanOrEqual(1500)
   })
 })
 

@@ -52,37 +52,100 @@ Tasks ordered by dependency. Each task is a complete vertical slice, NOT a horiz
 - `target_services` (optional) — which services this task affects
 
 ## Step 7: Write to docs/spec.md
+
+⚠️ **CRITICAL — Read carefully before writing anything:**
+
+**Your chat response is a SHORT SUMMARY only** (under 500 words). It tells the CEO what you did.
+**The full spec and TASK_PLAN go in the file `docs/spec.md` — NOT in your response.**
+
+The system validates `docs/spec.md` on disk. If the TASK_PLAN block is missing from the file, validation fails and you will be asked to retry. Do not put the TASK_PLAN in your response — put it in the file.
+
 Write the complete spec file containing:
 - Part 1: Product requirements (user stories, features, flows, edge cases, technical notes)
-- Part 2: Task plan as JSON block wrapped in `<!--TASK_PLAN ... TASK_PLAN-->` markers
+- Part 2: Task plan as a JSON block wrapped in `<!--TASK_PLAN ... TASK_PLAN-->` markers
 
 ### TASK_PLAN Format
-```json
+
+The TASK_PLAN block goes inside `docs/spec.md`. Use exactly these markers:
+
+```
+<!--TASK_PLAN
+{ ... json ... }
+TASK_PLAN-->
+```
+
+Field reference:
+- `runtime_type`: `"static"` | `"service"` | `"node"` | `"python"` | `"none"`
+- `test_approach`: string describing how the project should be tested
+- `services`: array of service definitions (optional — omit for static/simple projects)
+- `skipped_stages`: object with a key for every stage — value is reason string if skipped, `null` if has tasks
+- `tasks`: array of task objects (see below)
+
+### Task object fields (Non-Negotiable)
+
+Every task in the `tasks` array MUST include ALL of:
+- `"title"`: short descriptive title
+- `"type"`: `"scaffolding"` | `"feature"` | `"integration"` (required for engineering; use `"feature"` for others)
+- `"department_id"`: `"engineering"` | `"design"` | `"qa"` | `"ops"` | `"marketing"` | `"product"`
+- `"stage"`: `"design"` | `"build"` | `"test"` | `"launch"`
+- `"priority"`: `"critical"` | `"high"` | `"medium"` | `"low"`
+- `"description"`: what to do, acceptance criteria, edge cases
+
+⚠️ The field is `"department_id"` — NOT `"department"`. Using `"department"` will fail validation.
+
+### Full TASK_PLAN example
+
+```
 <!--TASK_PLAN
 {
-  "runtime_type": "static|service|node|python|none",
-  "test_approach": "Description of how to test this project",
-  "services": [
-    {
-      "name": "api",
-      "directory": "backend",
-      "startCommand": "npm run dev"
-    }
-  ],
+  "runtime_type": "static",
+  "test_approach": "Manual QA of all features in browser. Automated tests in tests/ directory.",
+  "services": [],
   "skipped_stages": {
-    "design": "reason or null if has tasks",
+    "design": null,
     "test": null,
     "launch": null
   },
   "tasks": [
     {
-      "title": "Clear specific title",
-      "type": "scaffolding|feature|integration",
-      "department_id": "engineering|design|qa|ops",
-      "stage": "design|build|test|launch",
-      "priority": "critical|high|medium|low",
-      "description": "What to do. Acceptance criteria. Edge cases.",
-      "target_services": ["api"]
+      "title": "Visual system and layout",
+      "type": "feature",
+      "department_id": "design",
+      "stage": "design",
+      "priority": "critical",
+      "description": "Define colour palette, typography, component styles. Write to docs/design/."
+    },
+    {
+      "title": "Project scaffolding",
+      "type": "scaffolding",
+      "department_id": "engineering",
+      "stage": "build",
+      "priority": "critical",
+      "description": "Create file structure, HTML/CSS/JS stubs, architecture doc."
+    },
+    {
+      "title": "Core feature implementation",
+      "type": "feature",
+      "department_id": "engineering",
+      "stage": "build",
+      "priority": "critical",
+      "description": "Implement main feature. Acceptance criteria: X, Y, Z. Edge cases: A, B."
+    },
+    {
+      "title": "Full QA pass",
+      "type": "feature",
+      "department_id": "qa",
+      "stage": "test",
+      "priority": "high",
+      "description": "Test all acceptance criteria. Write report to docs/qa/."
+    },
+    {
+      "title": "Publish to here.now",
+      "type": "feature",
+      "department_id": "ops",
+      "stage": "launch",
+      "priority": "high",
+      "description": "Deploy static site. Write deployment report to docs/ops/."
     }
   ]
 }
@@ -105,3 +168,5 @@ Before submitting, verify:
 - [ ] All engineering tasks are vertical slices with acceptance criteria
 - [ ] Runtime type declared
 - [ ] Task order respects dependencies
+- [ ] TASK_PLAN is written to `docs/spec.md` — NOT in your response
+- [ ] Every task has `department_id` (not `department`)

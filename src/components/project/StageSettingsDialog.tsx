@@ -6,11 +6,11 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Modal, Button } from '@/components/ui'
-import { getStageSettings, updateStageSettings } from '@/services/ProjectService'
+import { getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting } from '@/services/ProjectService'
 import type { StageSettingsMap } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Sparkles, Shield } from 'lucide-react'
+import { Loader2, Check, Sparkles, Shield, Bug } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SETTABLE_STAGES = [
@@ -33,6 +33,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const { isConnected } = useGatewayStatus()
   const queryClient = useQueryClient()
   const [localSettings, setLocalSettings] = useState<StageSettingsMap>({})
+  const [qaBugRouting, setQaBugRouting_] = useState<'pause' | 'auto'>('pause')
   const [saved, setSaved] = useState(false)
 
   const settingsQuery = useQuery({
@@ -40,6 +41,21 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
     queryFn: () => getStageSettings(projectId),
     enabled: open && !!projectId,
     staleTime: 5_000,
+  })
+
+  const qaRoutingQuery = useQuery({
+    queryKey: ['qa-routing', projectId],
+    queryFn: () => getQaBugRouting(projectId),
+    enabled: open && !!projectId,
+    staleTime: 10_000,
+  })
+
+  const qaRoutingMutation = useMutation({
+    mutationFn: (routing: 'pause' | 'auto') => setQaBugRouting(projectId, routing),
+    onSuccess: (_d, routing) => {
+      setQaBugRouting_(routing)
+      queryClient.invalidateQueries({ queryKey: ['qa-routing', projectId] })
+    },
   })
 
   const modelsQuery = useQuery({
@@ -54,6 +70,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   useEffect(() => {
     if (settingsQuery.data) setLocalSettings(settingsQuery.data)
   }, [settingsQuery.data])
+
+  useEffect(() => {
+    if (qaRoutingQuery.data) setQaBugRouting_(qaRoutingQuery.data)
+  }, [qaRoutingQuery.data])
 
   useEffect(() => {
     if (open) setSaved(false)
@@ -184,6 +204,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
               <div className="w-24 shrink-0" />
               <div className="flex-1 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Model</div>
               <div className="w-[100px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Review</div>
+              <div className="w-[110px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Bug Routing</div>
             </div>
 
             {/* Stage rows */}
@@ -252,6 +273,32 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                       >
                         <span className="relative z-10">{isAuto ? '⚡ Auto' : '👁 Manual'}</span>
                       </button>
+                    </div>
+
+                    {/* Bug routing toggle — test stage only */}
+                    <div className="w-[110px] shrink-0 flex justify-center">
+                      {stage.key === 'test' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = qaBugRouting === 'auto' ? 'pause' : 'auto'
+                            setQaBugRouting_(next)
+                            qaRoutingMutation.mutate(next)
+                          }}
+                          className={cn(
+                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1',
+                            qaBugRouting === 'auto'
+                              ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
+                              : 'border-accent-purple/30 bg-accent-purple/5 text-accent-purple hover:bg-accent-purple/10'
+                          )}
+                          title={qaBugRouting === 'auto' ? 'Auto-resume: fix tasks run automatically' : 'Pause: CEO reviews bug fix tasks before they run'}
+                        >
+                          <Bug className="w-3 h-3" />
+                          {qaBugRouting === 'auto' ? 'Auto-fix' : 'CEO Review'}
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-text-quaternary">—</span>
+                      )}
                     </div>
                   </motion.div>
                 )

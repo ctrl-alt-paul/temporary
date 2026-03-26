@@ -13,8 +13,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore,
-} from 'lucide-react'
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText} from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
 import {
   getTaskDeliverable,
@@ -29,6 +28,7 @@ import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject,
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
+import { PipelineLogDialog } from '@/components/project/PipelineLogDialog'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -1315,7 +1315,8 @@ export default function ProjectDetail() {
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
   const pipeline = usePipelineRunner(id || '')
-  const [showPipelineLog, setShowPipelineLog] = useState(() => pipeline.log.length > 0)
+  const [showPipelineLog, setShowPipelineLog] = useState(false)
+  const [showPipelineLogDialog, setShowPipelineLogDialog] = useState(false)
 
   // Update selected stage when project loads or stage changes
   // Auto-follow when pipeline is running (so UI shows the active stage)
@@ -1446,7 +1447,7 @@ export default function ProjectDetail() {
           </Button>
         ) : (
           <Button variant="primary" size="sm"
-            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], project.stage) }}
+            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], pipeline.resumeFromStage || project.stage) }}
             disabled={!project.tasks?.some((t: any) => t.status === 'queued')} className="shrink-0">
             <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Run Pipeline
@@ -1484,6 +1485,16 @@ export default function ProjectDetail() {
           >
             <Settings className="w-5 h-5 text-accent-cyan/70" />
             <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Settings</span>
+          </button>
+          <button
+            onClick={() => setShowPipelineLogDialog(true)}
+            className={cn(
+              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              'hover:bg-accent-purple/5 opacity-80 hover:opacity-100',
+            )}
+          >
+            <ScrollText className="w-5 h-5 text-accent-purple/70" />
+            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Log</span>
           </button>
         </div>
       </div>
@@ -1591,6 +1602,14 @@ export default function ProjectDetail() {
 
       {showStageSettings && (
         <StageSettingsDialog projectId={project.id} open={showStageSettings} onClose={() => setShowStageSettings(false)} />
+      )}
+      {showPipelineLogDialog && (
+        <PipelineLogDialog
+          open={showPipelineLogDialog}
+          onClose={() => setShowPipelineLogDialog(false)}
+          projectId={project.id}
+          projectName={project.name}
+        />
       )}
 
       {/* Archive confirmation */}

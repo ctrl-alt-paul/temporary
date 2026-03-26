@@ -26,6 +26,7 @@ import * as orchestrator from './services/orchestratorService.js'
 import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
 import * as taskRunner from './services/taskRunnerService.js'
+import { getQaBugRouting, setQaBugRouting } from './services/qaBugRoutingService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -1272,6 +1273,33 @@ const server = http.createServer(async (req, res) => {
       if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "status" && pathParts.length === 4 && method === "GET") {
         const status = taskRunner.getPipelineStatus(pathParts[1])
         return sendCors(res, 200, status || { status: "none" })
+      }
+
+      // ── Pipeline: QA bug routing setting ──────────────────────────────────
+      if (pathParts[0] === "projects" && pathParts[2] === "qa-routing" && pathParts.length === 3) {
+        const projectId = pathParts[1]
+        if (method === 'GET') {
+          const routing = getQaBugRouting(projectId)
+          return sendCors(res, 200, { routing })
+        }
+        if (method === 'PUT') {
+          const body = await parseBody(req)
+          const routing = body?.routing
+          if (!['pause', 'auto'].includes(routing)) return sendCors(res, 400, { error: 'routing must be pause or auto' })
+          setQaBugRouting(projectId, routing)
+          return sendCors(res, 200, { routing })
+        }
+      }
+
+      // ── Pipeline: full run history (for log dialog) ──────────────────────
+      if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "runs" && pathParts.length === 4 && method === "GET") {
+        const runs = db.prepare(`
+          SELECT id, project_id, status, current_stage, from_stage, tasks_completed, stages_completed,
+                 total_cost_usd, error, log_json, started_at, updated_at, completed_at
+          FROM pipeline_runs WHERE project_id = ? ORDER BY started_at DESC
+        `).all(pathParts[1])
+        const result = runs.map(r => ({ ...r, log: JSON.parse(r.log_json || '[]') }))
+        return sendCors(res, 200, { runs: result })
       }
 
       // ── Pipeline: SSE events ──────────────────────────────────────────────

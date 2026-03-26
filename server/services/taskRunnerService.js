@@ -19,6 +19,7 @@ import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCo
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval } from './stageSettingsService.js'
+import { processQaCompletion } from './qaBugRoutingService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -598,6 +599,7 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
   const db = getDb()
   let tasksCompleted = 0
   let stagesProcessed = 0
+  let qaAutoResume = false  // set true when QA triggers auto-resume to skip build gate check
 
   for (let si = startIdx; si < STAGE_ORDER.length; si++) {
     if (abortController.signal.aborted) break
@@ -609,14 +611,18 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       .run(stage, pipelineId)
 
     // Check auto-approve for stages beyond the starting stage
-    if (si > startIdx) {
+    // Skip gate check when looping back from QA auto-resume — that decision already had CEO approval via routing setting
+    if (si > startIdx && !qaAutoResume) {
       if (!isAutoApproval(projectId, stage)) {
         db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
         emitProgress(projectId, 'pipeline_paused', { stage, reason: 'Manual review required' })
         return
       }
+    }
+    if (si > startIdx) {
       emitProgress(projectId, 'stage_advanced', { from: STAGE_ORDER[si - 1], to: stage })
     }
+    qaAutoResume = false  // reset after passing through the gate
 
     // Fetch queued tasks for this stage (fresh from DB each time)
     const stageTasks = db.prepare(
@@ -698,6 +704,57 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       db.prepare("UPDATE pipeline_runs SET tasks_completed = ?, updated_at = datetime('now') WHERE id = ?")
         .run(tasksCompleted, pipelineId)
 
+      // ── QA Bug Routing ────────────────────────────────────────────────────
+      // After a test-stage QA task completes, check the recommendation.
+      // If Fix Required, create fix tasks + re-test task and route accordingly.
+      if (task.stage === 'test' && task.department_id === 'qa' && !abortController.signal.aborted) {
+        const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+        const qaResult = await processQaCompletion(projectId, task.id, project?.path || null)
+
+        if (qaResult.action === 'pause') {
+          // Store resume hint: CEO should resume from 'build' (fix tasks live there), not current stage
+          const resumeFrom = qaResult.fixTaskIds?.length > 0 ? 'build' : stage
+          db.prepare("UPDATE pipeline_runs SET status = 'paused', current_stage = ?, updated_at = datetime('now') WHERE id = ?").run(resumeFrom, pipelineId)
+          emitProgress(projectId, 'pipeline_paused', { stage: resumeFrom, reason: qaResult.reason })
+          emitProgress(projectId, 'qa_bugs_found', {
+            recommendation: qaResult.recommendation,
+            bugCount: qaResult.bugCount,
+            round: qaResult.round,
+            fixTaskIds: qaResult.fixTaskIds || [],
+            qaTaskId: qaResult.qaTaskId || null,
+            resumeFromStage: resumeFrom,
+          })
+          return
+        }
+
+        if (qaResult.action === 'auto_resume') {
+          // Tasks created — pipeline will re-enter build stage on next iteration
+          emitProgress(projectId, 'qa_bugs_found', {
+            recommendation: qaResult.recommendation,
+            bugCount: qaResult.bugCount,
+            round: qaResult.round,
+            fixTaskIds: qaResult.fixTaskIds,
+            qaTaskId: qaResult.qaTaskId,
+            autoResume: true,
+          })
+          emitProgress(projectId, 'task_progress', {
+            message: `QA found ${qaResult.bugCount} bug(s) — ${qaResult.fixTaskIds.length} fix task(s) queued, re-running build + test (round ${qaResult.round})`,
+          })
+          // Reset si to build stage index so pipeline loops back
+          // We do this by signalling the outer loop to restart from build
+          // We break out of the task loop and let the stage loop continue from build
+          // by adjusting stageIndex. We return to outer loop with a special signal.
+          // Implementation: set si back to build stage before breaking outer loop.
+          qaAutoResume = true  // skip the build-stage auto-approve gate on re-entry
+          si = STAGE_ORDER.indexOf('build') - 1 // -1 because the for loop will ++ it
+          break // break out of task loop back to stage loop
+        }
+
+        // action === 'continue' → fall through, pipeline proceeds normally
+        if (qaResult.recommendation === 'ship') {
+          emitProgress(projectId, 'task_progress', { message: 'QA: Ship ✅ — advancing to launch' })
+        }
+      }
       // NOTE: New tasks created by spec plan go to OTHER stages (design, build, etc.)
       // They'll be picked up when the pipeline enters those stages.
       // We don't re-query the current stage's task list mid-loop.

@@ -163,6 +163,7 @@ export async function getProjectFileContent(projectId: string, filePath: string)
 export interface StageSetting {
   model_override: string | null
   approval_mode: 'manual' | 'auto'
+  qa_bug_routing?: 'pause' | 'auto'
 }
 
 export type StageSettingsMap = Record<string, StageSetting>
@@ -178,6 +179,18 @@ export async function updateStageSettings(projectId: string, settings: StageSett
     body: JSON.stringify({ settings }),
   })
   return data.settings
+}
+
+export async function getQaBugRouting(projectId: string): Promise<'pause' | 'auto'> {
+  const data = await fetchJson(`/projects/${projectId}/qa-routing`)
+  return data.routing === 'auto' ? 'auto' : 'pause'
+}
+
+export async function setQaBugRouting(projectId: string, routing: 'pause' | 'auto'): Promise<void> {
+  await fetchJson(`/projects/${projectId}/qa-routing`, {
+    method: 'PUT',
+    body: JSON.stringify({ routing }),
+  })
 }
 
 // ─── Published URL ──────────────────────────────────────────────────────

@@ -18,18 +18,19 @@ const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain'
 export function getStageSettings(projectId) {
   const db = getDb()
   const rows = db.prepare(
-    'SELECT stage, model_override, approval_mode FROM project_stage_settings WHERE project_id = ?'
+    'SELECT stage, model_override, approval_mode, qa_bug_routing FROM project_stage_settings WHERE project_id = ?'
   ).all(projectId)
 
   const result = {}
   for (const stage of SETTABLE_STAGES) {
-    result[stage] = { model_override: null, approval_mode: 'manual' }
+    result[stage] = { model_override: null, approval_mode: 'manual', qa_bug_routing: 'pause' }
   }
   for (const row of rows) {
     if (SETTABLE_STAGES.includes(row.stage)) {
       result[row.stage] = {
         model_override: row.model_override || null,
         approval_mode: VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
+        qa_bug_routing: row.qa_bug_routing === 'auto' ? 'auto' : 'pause',
       }
     }
   }
@@ -42,11 +43,12 @@ export function getStageSettings(projectId) {
 export function getStageSetting(projectId, stage) {
   const db = getDb()
   const row = db.prepare(
-    'SELECT model_override, approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+    'SELECT model_override, approval_mode, qa_bug_routing FROM project_stage_settings WHERE project_id = ? AND stage = ?'
   ).get(projectId, stage)
   return {
     model_override: row?.model_override || null,
     approval_mode: row?.approval_mode && VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
+    qa_bug_routing: row?.qa_bug_routing === 'auto' ? 'auto' : 'pause',
   }
 }
 
@@ -57,11 +59,12 @@ export function getStageSetting(projectId, stage) {
 export function updateStageSettings(projectId, settings) {
   const db = getDb()
   const upsert = db.prepare(`
-    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode)
-    VALUES (?, ?, ?, ?, ?)
+    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing)
+    VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id, stage) DO UPDATE SET
       model_override = excluded.model_override,
       approval_mode = excluded.approval_mode,
+      qa_bug_routing = excluded.qa_bug_routing,
       updated_at = datetime('now')
   `)
 
@@ -80,15 +83,19 @@ export function updateStageSettings(projectId, settings) {
       const approvalMode = values.approval_mode !== undefined && VALID_APPROVAL_MODES.includes(values.approval_mode)
         ? values.approval_mode
         : (current?.approval_mode || 'manual')
+      const qaBugRouting = values.qa_bug_routing !== undefined && ['pause', 'auto'].includes(values.qa_bug_routing)
+        ? values.qa_bug_routing
+        : (current?.qa_bug_routing === 'auto' ? 'auto' : 'pause')
 
       upsert.run(
         randomUUID(),
         projectId,
         stage,
         modelOverride,
-        approvalMode
+        approvalMode,
+        qaBugRouting
       )
-      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode })
+      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode, qa_bug_routing: qaBugRouting })
     }
   })
   txn()

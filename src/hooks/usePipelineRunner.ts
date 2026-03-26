@@ -25,12 +25,76 @@ interface PipelineState {
   error: string | null
   log: { time: string; message: string }[]
   taskSessionKeys: Record<string, string>
+  resumeFromStage: string | null
 }
 
 const API_BASE = '/api'
 
 function formatTime(): string {
   return new Date().toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
+
+function formatTimeFromIso(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  } catch { return iso }
+}
+
+/**
+ * Format a raw DB log entry (event object) into a human-readable message.
+ * Mirrors the formatLogEntry logic in PipelineLogDialog.
+ * Raw entries have shape: { time, event, ...eventData }
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function formatRawLogEntry(entry: Record<string, any>): { time: string; message: string } | null {
+  const time = formatTimeFromIso(entry.time)
+  switch (entry.event) {
+    case 'pipeline_started':
+      return { time, message: `🚀 Pipeline started from ${entry.fromStage ?? '?'} stage` }
+    case 'task_started':
+      return { time, message: `▶ Running: ${entry.title ?? 'task'} (${entry.stage ?? '?'})` }
+    case 'task_progress':
+      return entry.message ? { time, message: `📋 ${entry.message}` } : null
+    case 'task_stall_nudge':
+      return { time, message: `⚠️ Task stalled — nudging (${entry.nudgeCount ?? '?'}/${entry.maxNudges ?? '?'})` }
+    case 'task_validating':
+      return { time, message: `🔍 Validating (attempt ${entry.attempt ?? '?'})...` }
+    case 'task_validated':
+      return { time, message: `✅ Validation passed${entry.commitHash ? ` (${String(entry.commitHash).slice(0, 7)})` : ''} — attempt ${entry.attempt ?? '?'}` }
+    case 'task_validation_failed':
+      return { time, message: `⚠️ Validation failed (${entry.attempt ?? '?'}/${entry.maxAttempts ?? '?'})${entry.feedback ? ': ' + String(entry.feedback).slice(0, 120) : ''}` }
+    case 'task_complete': {
+      const cost = entry.costUsd ? ` (${Number(entry.costUsd).toFixed(4)})` : ''
+      return { time, message: `✅ Task complete${cost}` }
+    }
+    case 'task_failed':
+      return { time, message: `❌ Task failed: ${entry.error ?? 'unknown'}` }
+    case 'task_blocked':
+      return { time, message: `🚫 Task blocked: ${entry.reason ?? ''}` }
+    case 'task_cancelled':
+      return { time, message: '⏹ Task cancelled' }
+    case 'stage_skipped':
+      return { time, message: `⏭ ${entry.stage ?? ''} — ${entry.reason ?? 'skipped'}` }
+    case 'stage_advanced':
+      return { time, message: `➡️ Advanced: ${entry.from ?? '?'} → ${entry.to ?? '?'}` }
+    case 'pipeline_paused':
+      return { time, message: `⏸ Pipeline paused at ${entry.stage ?? '?'} — ${entry.reason ?? ''}` }
+    case 'pipeline_complete': {
+      const cost = entry.totalCost ? ` · ${Number(entry.totalCost).toFixed(4)}` : ''
+      return { time, message: `🏁 Pipeline complete — ${entry.tasksCompleted ?? '?'} tasks${entry.elapsed ? ` · ${entry.elapsed}s` : ''}${cost}` }
+    }
+    case 'pipeline_error':
+      return { time, message: `❌ Pipeline error: ${entry.error ?? ''}` }
+    case 'pipeline_cancelled':
+      return { time, message: '⏹ Pipeline cancelled' }
+    case 'qa_bugs_found': {
+      const rec = entry.recommendation === 'block' ? '🔴 Block' : '🟡 Fix Required'
+      const autoMsg = entry.autoResume ? ' — auto-resuming build' : ' — paused for CEO review'
+      return { time, message: `🐛 QA ${rec}: ${entry.bugCount ?? 0} bug(s) found (round ${entry.round ?? '?'})${autoMsg}` }
+    }
+    default:
+      return entry.message ? { time, message: entry.message } : null
+  }
 }
 
 export function usePipelineRunner(projectId: string) {
@@ -40,7 +104,7 @@ export function usePipelineRunner(projectId: string) {
   const [state, setState] = useState<PipelineState>({
     isRunning: false, currentTaskId: null, currentTaskTitle: null,
     currentStage: null, tasksCompleted: 0, stagesCompleted: 0,
-    error: null, log: [], taskSessionKeys: {},
+    error: null, log: [], taskSessionKeys: {}, resumeFromStage: null,
   })
 
   const addLog = useCallback((message: string) => {
@@ -67,7 +131,17 @@ export function usePipelineRunner(projectId: string) {
           tasksCompleted: status.tasks_completed || 0,
           stagesCompleted: status.stages_completed || 0,
           error: status.error || null,
-          log: status.log || prev.log,
+          resumeFromStage: status.current_stage || null,
+          log: Array.isArray(status.log)
+            ? status.log
+                .map((e: Record<string, any>) =>
+                  // If entry already has a message field it was stored pre-formatted;
+                  // otherwise format the raw event object.
+                  e.message ? { time: formatTimeFromIso(e.time), message: e.message }
+                             : formatRawLogEntry(e)
+                )
+                .filter((e: { time: string; message: string } | null): e is { time: string; message: string } => e !== null)
+            : prev.log,
           taskSessionKeys: status.taskSessionKeys || {},
         }))
 
@@ -189,6 +263,21 @@ export function usePipelineRunner(projectId: string) {
       }))
       addLog(`➡️ Advanced: ${data.from} → ${data.to}`)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    })
+
+    es.addEventListener('qa_bugs_found', (e) => {
+      const data = JSON.parse(e.data)
+      const rec = data.recommendation === 'block' ? '🔴 Block' : '🟡 Fix Required'
+      const autoMsg = data.autoResume ? ' — auto-resuming build' : ' — paused, resume from build'
+      addLog(`🐛 QA ${rec}: ${data.bugCount ?? 0} bug(s) found (round ${data.round ?? '?'})${autoMsg}`)
+      // Store resume hint so Run Pipeline button uses the correct fromStage
+      if (data.resumeFromStage) {
+        setState(prev => ({ ...prev, resumeFromStage: data.resumeFromStage }))
+      }
+      // Always invalidate tasks — new fix + re-test tasks were just created
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['kanban'] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-runs', projectId] })
     })
 
     es.addEventListener('pipeline_paused', (e) => {
