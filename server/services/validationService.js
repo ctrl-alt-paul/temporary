@@ -633,13 +633,23 @@ async function checkQaReportExists(projectPath) {
 
 // ── Launch checks ───────────────────────────────────────────────────────
 
+/**
+ * Clean a here.now URL — strip trailing non-URL characters that may be
+ * captured from markdown formatting (backticks, periods, commas, etc.)
+ */
+function sanitiseHereNowUrl(raw) {
+  if (!raw) return raw
+  return raw.replace(/[\`.,;:!?]+$/, '').replace(/\/+$/, '')
+}
+
 function checkPublishedUrl(content) {
   const urlMatch = content?.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
+  const url = urlMatch ? sanitiseHereNowUrl(urlMatch[0]) : null
   return {
     name: 'published_url',
-    passed: !!urlMatch,
-    detail: urlMatch
-      ? `Published URL found: ${urlMatch[0]}`
+    passed: !!url,
+    detail: url
+      ? `Published URL found: ${url}`
       : 'No here.now URL found in deliverable — launch must include a published URL',
     required: true,
   }

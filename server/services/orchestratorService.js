@@ -581,10 +581,12 @@ export function createDeliverable(params) {
   if (taskFull?.stage === 'launch' && content) {
     const urlMatch = content.match(/https?:\/\/[\w-]+\.here\.now\/[^\s)"]*/)
     if (urlMatch) {
-      db.prepare("UPDATE projects SET published_url = ?, updated_at = datetime('now') WHERE id = ?").run(urlMatch[0], project_id)
+      // Strip trailing non-URL chars (backticks, periods from markdown formatting)
+      const cleanUrl = urlMatch[0].replace(/[`.,;:!?]+$/, '').replace(/\/+$/, '')
+      db.prepare("UPDATE projects SET published_url = ?, updated_at = datetime('now') WHERE id = ?").run(cleanUrl, project_id)
       logAudit(db, 'PUBLISHED_URL_SET', 'project', project_id, project_id,
-        `Published URL set: ${urlMatch[0]}`,
-        { url: urlMatch[0], task_id, source: 'deliverable' }
+        `Published URL set: ${cleanUrl}`,
+        { url: cleanUrl, task_id, source: 'deliverable' }
       )
     }
   }
