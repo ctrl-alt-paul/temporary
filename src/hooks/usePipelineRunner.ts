@@ -9,7 +9,7 @@
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { gateway } from '@/services'
-import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { sendMessage, getChatHistory, abortChat } from '@/services/ChatService'
 import { patchSession } from '@/services/SessionService'
 import { transitionTask } from '@/services/TaskService'
 import { getTaskPrompt, createDeliverable } from '@/services/OrchestratorService'
@@ -166,6 +166,9 @@ export function usePipelineRunner(projectId: string) {
       error: null, log: [],
     }
   })
+
+  const stateRef = useRef(state)
+  stateRef.current = state
 
   // Persist state to localStorage on every change
   useEffect(() => {
@@ -636,9 +639,23 @@ export function usePipelineRunner(projectId: string) {
 
   // ─── Cancel ───────────────────────────────────────────────────────────
 
-  const cancel = useCallback(() => {
+  const cancel = useCallback(async () => {
     cancelledRef.current = true
     addLog('⏹ Cancelling...')
+
+    // Force-abort the current session and reset the task
+    const currentTask = stateRef.current.currentTaskId
+    const currentSession = sessionKeyRef.current
+    if (currentSession) {
+      try { await abortChat(currentSession, '') } catch { /* best effort */ }
+    }
+    if (currentTask) {
+      try { await transitionTask(currentTask, 'queued') } catch { /* best effort */ }
+    }
+
+    setState(prev => ({ ...prev, isRunning: false, currentTaskId: null, currentTaskTitle: null, error: null }))
+    runningRef.current = false
+    addLog('⏹ Pipeline cancelled')
   }, [addLog])
 
   // ─── Clear log (for dismissing completed/errored pipeline) ────────────
