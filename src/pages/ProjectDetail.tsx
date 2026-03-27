@@ -24,7 +24,7 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
@@ -592,6 +592,98 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ─── Stage Content (tasks + deliverables + gate) ────────────────────
 
+
+// ── Task Expanded Details ─────────────────────────────────────────────────────
+function TaskExpandedDetails({ task, projectId, isCurrent }: {
+  task: { id: string; title: string; description?: string; department_id?: string; department_name?: string; priority: string; task_type?: string; status: string; stage: string; created_at: string; validation_attempts?: number; model_used?: string; token_actual?: number };
+  projectId: string; isCurrent: boolean;
+}) {
+  const queryClient = useQueryClient()
+  const [editing, setEditing] = useState(false)
+  const [editForm, setEditForm] = useState({ title: task.title, description: task.description || '', priority: task.priority })
+  const canEdit = task.status === 'queued'
+
+  const editMut = useMutation({
+    mutationFn: (updates: Record<string, unknown>) => updateTask(task.id, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      setEditing(false)
+    },
+  })
+
+  if (editing && canEdit) {
+    return (
+      <div className="border-t border-border/50 pt-3 space-y-2">
+        <input
+          type="text"
+          value={editForm.title}
+          onChange={e => setEditForm(prev => ({ ...prev, title: e.target.value }))}
+          className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50"
+          autoFocus
+        />
+        <textarea
+          value={editForm.description}
+          onChange={e => setEditForm(prev => ({ ...prev, description: e.target.value }))}
+          placeholder="Description"
+          rows={3}
+          className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50 resize-none"
+        />
+        <div className="flex items-center gap-2">
+          <select value={editForm.priority} onChange={e => setEditForm(prev => ({ ...prev, priority: e.target.value }))}
+            className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <div className="flex-1" />
+          <button onClick={() => setEditing(false)} className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-tertiary hover:text-text-primary transition-colors">
+            <X className="w-3 h-3" /> Cancel
+          </button>
+          <button
+            onClick={() => editMut.mutate(editForm)}
+            disabled={editMut.isPending || !editForm.title.trim()}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50"
+          >
+            <Check className="w-3 h-3" /> {editMut.isPending ? 'Saving…' : 'Save'}
+          </button>
+        </div>
+        {editMut.isError && <p className="text-[10px] text-accent-red">{(editMut.error as Error).message}</p>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="border-t border-border/50 pt-3">
+      <div className="space-y-2">
+        {/* Description */}
+        {task.description ? (
+          <p className="text-xs text-text-secondary leading-relaxed">{task.description}</p>
+        ) : (
+          <p className="text-xs text-text-tertiary/50 italic">No description</p>
+        )}
+        {/* Metadata row */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-text-tertiary">
+          {task.task_type && task.task_type !== 'feature' && <span>Type: <span className="text-text-secondary">{task.task_type}</span></span>}
+          {task.model_used && <span>Model: <span className="text-text-secondary">{task.model_used}</span></span>}
+          {task.token_actual ? <span>Tokens: <span className="text-text-secondary">{task.token_actual.toLocaleString()}</span></span> : null}
+          {task.validation_attempts ? <span>Attempts: <span className="text-text-secondary">{task.validation_attempts}</span></span> : null}
+          <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
+        </div>
+        {/* Edit button (queued tasks only) */}
+        {canEdit && isCurrent && (
+          <button
+            onClick={() => { setEditForm({ title: task.title, description: task.description || '', priority: task.priority }); setEditing(true) }}
+            className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors"
+          >
+            <Pencil className="w-3 h-3" /> Edit
+          </button>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys }: {
   projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
@@ -901,8 +993,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         return (
           <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
             <div
-              className={cn('p-3 flex items-center gap-3', hasDeliverable && 'cursor-pointer hover:bg-bg-tertiary/30 transition-colors')}
-              onClick={() => (hasDeliverable || task.status === 'in_progress') && setExpandedTask(isExpanded ? null : task.id)}
+              className="p-3 flex items-center gap-3 cursor-pointer hover:bg-bg-tertiary/30 transition-colors"
+              onClick={() => setExpandedTask(isExpanded ? null : task.id)}
             >
               <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
               <div className="flex-1 min-w-0">
@@ -929,7 +1021,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
                 )}
-                {(running === task.id || task.status === 'in_progress' || task.status === 'validating' || task.status === 'pending_review' || task.status === 'review' || task.status === 'done') && (
+                {(running === task.id || task.status !== 'queued') && (
                   <button
                     type="button"
                     onClick={() => setSessionViewer({
@@ -957,20 +1049,21 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                   </button>
                 )}
               </div>
-              {hasDeliverable && (
-                <ChevronDown className={cn('w-3 h-3 text-text-tertiary transition-transform shrink-0', isExpanded && 'rotate-180')} />
-              )}
+              <ChevronDown className={cn('w-3 h-3 text-text-tertiary transition-transform shrink-0', isExpanded && 'rotate-180')} />
             </div>
             {isExpanded && (
-              <div className="px-3 pb-3">
-                <DeliverablePanel taskId={task.id} taskStatus={task.status}
-                  isEngineering={task.department_id === 'engineering' && task.stage === 'build'}
-                  onReview={(delId, decision, notes) => reviewMut.mutate({ id: delId, decision, notes })}
-                  onReject={(delId) => setRejectDialog(delId)}
-                  onEngineeringApprove={(tid) => engApproveMut.mutate(tid)}
-                  onEngineeringRejectRevert={(tid) => setEngRejectRevertDialog(tid)}
-                  onEngineeringRejectNotes={(tid) => setEngRejectNotesDialog(tid)}
-                  reviewing={reviewMut.isPending || engApproveMut.isPending || engRejectRevertMut.isPending || engRejectNotesMut.isPending} />
+              <div className="px-3 pb-3 space-y-3">
+                <TaskExpandedDetails task={task} projectId={projectId} isCurrent={isCurrent} />
+                {hasDeliverable && (
+                  <DeliverablePanel taskId={task.id} taskStatus={task.status}
+                    isEngineering={task.department_id === 'engineering' && task.stage === 'build'}
+                    onReview={(delId, decision, notes) => reviewMut.mutate({ id: delId, decision, notes })}
+                    onReject={(delId) => setRejectDialog(delId)}
+                    onEngineeringApprove={(tid) => engApproveMut.mutate(tid)}
+                    onEngineeringRejectRevert={(tid) => setEngRejectRevertDialog(tid)}
+                    onEngineeringRejectNotes={(tid) => setEngRejectNotesDialog(tid)}
+                    reviewing={reviewMut.isPending || engApproveMut.isPending || engRejectRevertMut.isPending || engRejectNotesMut.isPending} />
+                )}
               </div>
             )}
           </div>

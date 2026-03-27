@@ -223,3 +223,8 @@ export async function unarchiveProject(projectId: string): Promise<{ ok: boolean
 export async function deleteProject(projectId: string): Promise<{ ok: boolean; projectName?: string; reason?: string }> {
   return fetchJson(`/pipeline/projects/${projectId}/delete`, { method: 'DELETE' })
 }
+
+export async function updateTask(taskId: string, updates: Record<string, unknown>) {
+  const res = await fetchJson(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(updates) })
+  return res.task
+}
