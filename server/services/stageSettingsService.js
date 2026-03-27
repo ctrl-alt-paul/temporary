@@ -134,3 +134,13 @@ export function getWireframeMode(projectId) {
   const setting = getStageSetting(projectId, 'design')
   return setting.wireframe_mode || 'manual'
 }
+
+/**
+ * Check if a task is a wireframe task — by type or title fallback.
+ * Belt-and-suspenders: catches cases where the product agent forgot to set type='wireframe'.
+ */
+export function isWireframeTask(task) {
+  if (task.task_type === 'wireframe') return true
+  if (task.stage === 'design' && task.title && task.title.toLowerCase().includes('wireframe')) return true
+  return false
+}

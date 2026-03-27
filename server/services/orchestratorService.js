@@ -303,7 +303,11 @@ function buildStandardPrompt(task, dept, sessionKey) {
   const sections = []
 
   const runtimeType = task.project_runtime_type || 'static'
-  const taskType = task.task_type || 'feature'
+  let taskType = task.task_type || 'feature'
+  // Wireframe title fallback: if design task has 'wireframe' in title, treat as wireframe
+  if (taskType !== 'wireframe' && task.stage === 'design' && task.title?.toLowerCase().includes('wireframe')) {
+    taskType = 'wireframe'
+  }
 
   // Resolve project path
   const resolvedPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : (

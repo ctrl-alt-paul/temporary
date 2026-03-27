@@ -502,7 +502,7 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
 
     // ── Design stage ──
     if (stage === 'design') {
-      if (task.task_type === 'wireframe') {
+      if (task.task_type === 'wireframe' || (task.title && task.title.toLowerCase().includes('wireframe'))) {
         checks.push(await checkWireframeExists(projectPath))
       } else {
         checks.push(await checkDesignFilesExist(projectPath))

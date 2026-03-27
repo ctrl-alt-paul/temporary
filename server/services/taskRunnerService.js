@@ -18,7 +18,7 @@ import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { isAutoApproval, getWireframeMode } from './stageSettingsService.js'
+import { isAutoApproval, getWireframeMode, isWireframeTask } from './stageSettingsService.js'
 import { processQaCompletion } from './qaBugRoutingService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -646,7 +646,7 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         .run(task.id, pipelineId)
 
       // ── Wireframe mode check ────────────────────────────────────────────
-      if (task.task_type === 'wireframe') {
+      if (isWireframeTask(task)) {
         const wireMode = getWireframeMode(projectId)
         if (wireMode === 'off') {
           db.prepare("UPDATE tasks SET status = 'done', updated_at = datetime('now') WHERE id = ?").run(task.id)

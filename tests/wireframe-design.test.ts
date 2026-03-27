@@ -391,3 +391,43 @@ describe('wireframe skip in pipeline', () => {
     // The skip logic only fires for task_type='wireframe'
   })
 })
+
+// ─── Wireframe title fallback ─────────────────────────────────────────────────
+
+describe('wireframe title fallback (isWireframeTask)', () => {
+  it('recognises task_type=wireframe', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'wireframe', stage: 'design', title: 'Anything' })).toBe(true)
+  })
+
+  it('recognises wireframe in title for design stage', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: 'Interactive wireframe' })).toBe(true)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: 'Build Wireframe for dashboard' })).toBe(true)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: 'WIREFRAME - all screens' })).toBe(true)
+  })
+
+  it('does NOT match wireframe in title for non-design stages', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'feature', stage: 'build', title: 'Implement wireframe styles' })).toBe(false)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'test', title: 'Test wireframe output' })).toBe(false)
+  })
+
+  it('does NOT match non-wireframe design tasks', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: 'Visual system and components' })).toBe(false)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: 'Responsive layout specs' })).toBe(false)
+  })
+
+  it('handles missing title gracefully', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design' })).toBe(false)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: null })).toBe(false)
+    expect(isWireframeTask({ task_type: 'feature', stage: 'design', title: '' })).toBe(false)
+  })
+
+  it('task_type=wireframe wins regardless of title or stage', async () => {
+    const { isWireframeTask } = await import(join(ROOT, 'server', 'services', 'stageSettingsService.js'))
+    expect(isWireframeTask({ task_type: 'wireframe', stage: 'build', title: 'Something random' })).toBe(true)
+  })
+})
