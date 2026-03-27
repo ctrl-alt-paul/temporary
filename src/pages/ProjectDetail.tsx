@@ -684,8 +684,8 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
   )
 }
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys }: {
-  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>;
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId }: {
+  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
 }) {
   const queryClient = useQueryClient()
@@ -991,7 +991,18 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence && !hasActiveTask
 
         return (
-          <div key={task.id} className="rounded-lg border border-border bg-bg-secondary overflow-hidden">
+          <div key={task.id} className={cn(
+              'rounded-lg border bg-bg-secondary overflow-hidden transition-all duration-300',
+              (running === task.id || task.status === 'in_progress' || task.status === 'validating' || pipelineCurrentTaskId === task.id)
+                ? 'border-accent-cyan/60 shadow-[0_0_12px_rgba(34,211,238,0.15)]'
+                : (task.status === 'review' || task.status === 'pending_review')
+                ? 'border-accent-yellow/50 shadow-[0_0_8px_rgba(234,179,8,0.1)]'
+                : task.status === 'done'
+                ? 'border-accent-green/40'
+                : task.status === 'blocked'
+                ? 'border-accent-red/40'
+                : 'border-border'
+            )}>
             <div
               className="p-3 flex items-center gap-3 cursor-pointer hover:bg-bg-tertiary/30 transition-colors"
               onClick={() => setExpandedTask(isExpanded ? null : task.id)}
@@ -1021,7 +1032,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
                 )}
-                {(running === task.id || task.status !== 'queued') && (
+                {(running === task.id || task.status !== 'queued' || pipelineCurrentTaskId === task.id) && (
                   <button
                     type="button"
                     onClick={() => setSessionViewer({
@@ -1682,6 +1693,7 @@ export default function ProjectDetail() {
           brief={project.brief}
           pipelineRunning={pipeline.isRunning}
           taskSessionKeys={pipeline.taskSessionKeys}
+          pipelineCurrentTaskId={pipeline.currentTaskId}
         />
       </Card>
 
