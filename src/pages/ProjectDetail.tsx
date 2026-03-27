@@ -1553,7 +1553,7 @@ export default function ProjectDetail() {
         ) : (
           <Button variant="primary" size="sm"
             onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], pipeline.resumeFromStage || project.stage) }}
-            disabled={!project.tasks?.some((t: any) => t.status === 'queued')} className="shrink-0">
+            disabled={!project.tasks?.some((t: any) => t.status === 'queued') && !pipeline.resumeFromStage} className="shrink-0">
             <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Run Pipeline
           </Button>
