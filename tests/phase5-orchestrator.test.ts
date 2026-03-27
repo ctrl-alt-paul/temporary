@@ -207,9 +207,9 @@ describe('Cost calculation', () => {
 })
 
 describe('Migration count', () => {
-  it('should have 17 migration files', () => {
+  it('should have 18 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(17)
+    expect(files).toHaveLength(18)
     expect(files[6]).toBe('007_deliverables.sql')
   })
 })

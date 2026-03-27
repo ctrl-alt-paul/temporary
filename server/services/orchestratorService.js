@@ -14,7 +14,7 @@ import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
-import { resolveTaskModel, isAutoApproval } from './stageSettingsService.js'
+import { resolveTaskModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 
@@ -572,7 +572,7 @@ export function createDeliverable(params) {
   `).run(id, task_id, project_id, department_id || null, content, summary || null, model_used || null, session_key || null, tokens_input || 0, tokens_output || 0, cost_usd || 0, files_json || null, validation_json || null)
 
   // Move task to pending_review (for engineering with validation) or review (for others)
-  const taskFull = db.prepare('SELECT department_id, stage FROM tasks WHERE id = ?').get(task_id)
+  const taskFull = db.prepare('SELECT department_id, stage, task_type FROM tasks WHERE id = ?').get(task_id)
   const isEngineeringBuild = taskFull?.department_id === 'engineering' && taskFull?.stage === 'build'
   const newStatus = isEngineeringBuild ? 'pending_review' : 'review'
   db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(newStatus, task_id)
@@ -597,8 +597,13 @@ export function createDeliverable(params) {
   }
 
 
-  // Auto-approve if stage is configured for it
-  if (taskFull && isAutoApproval(project_id, taskFull.stage)) {
+  // Auto-approve: wireframe tasks use wireframe_mode (authoritative), all others use stage approval
+  const shouldAutoApprove = taskFull && (
+    taskFull.task_type === 'wireframe'
+      ? getWireframeMode(project_id) === 'auto'
+      : isAutoApproval(project_id, taskFull.stage)
+  )
+  if (shouldAutoApprove) {
     logAudit(db, 'AUTO_APPROVED', 'task_deliverable', id, project_id,
       `Deliverable auto-approved for task: ${params.title || task_id}`,
       { task_id, stage: taskFull.stage }

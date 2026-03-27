@@ -103,6 +103,8 @@ function formatLogEntry(entry: LogEntry): { icon: string; text: string; color: s
       return { icon: '🚫', text: `Task blocked: ${entry.reason ?? ''}`, color: 'text-accent-red' }
     case 'task_cancelled':
       return { icon: '⏹', text: 'Task cancelled', color: 'text-text-tertiary' }
+    case 'task_skipped':
+      return { icon: '⏭', text: `Skipped: ${entry.title ?? 'task'} — ${entry.reason ?? ''}`, color: 'text-text-tertiary' }
     case 'stage_skipped':
       return { icon: '⏭', text: `${entry.stage ?? ''} — ${entry.reason ?? 'skipped'}`, color: 'text-text-tertiary' }
     case 'stage_advanced':

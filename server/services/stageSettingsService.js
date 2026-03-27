@@ -18,12 +18,12 @@ const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain'
 export function getStageSettings(projectId) {
   const db = getDb()
   const rows = db.prepare(
-    'SELECT stage, model_override, approval_mode, qa_bug_routing FROM project_stage_settings WHERE project_id = ?'
+    'SELECT stage, model_override, approval_mode, qa_bug_routing, wireframe_mode FROM project_stage_settings WHERE project_id = ?'
   ).all(projectId)
 
   const result = {}
   for (const stage of SETTABLE_STAGES) {
-    result[stage] = { model_override: null, approval_mode: 'manual', qa_bug_routing: 'pause' }
+    result[stage] = { model_override: null, approval_mode: 'manual', qa_bug_routing: 'pause', wireframe_mode: 'manual' }
   }
   for (const row of rows) {
     if (SETTABLE_STAGES.includes(row.stage)) {
@@ -31,6 +31,7 @@ export function getStageSettings(projectId) {
         model_override: row.model_override || null,
         approval_mode: VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
         qa_bug_routing: row.qa_bug_routing === 'auto' ? 'auto' : 'pause',
+        wireframe_mode: ['off', 'auto', 'manual'].includes(row.wireframe_mode) ? row.wireframe_mode : 'manual',
       }
     }
   }
@@ -43,12 +44,13 @@ export function getStageSettings(projectId) {
 export function getStageSetting(projectId, stage) {
   const db = getDb()
   const row = db.prepare(
-    'SELECT model_override, approval_mode, qa_bug_routing FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+    'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
   ).get(projectId, stage)
   return {
     model_override: row?.model_override || null,
     approval_mode: row?.approval_mode && VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
     qa_bug_routing: row?.qa_bug_routing === 'auto' ? 'auto' : 'pause',
+    wireframe_mode: ['off', 'auto', 'manual'].includes(row?.wireframe_mode) ? row.wireframe_mode : 'manual',
   }
 }
 
@@ -59,12 +61,13 @@ export function getStageSetting(projectId, stage) {
 export function updateStageSettings(projectId, settings) {
   const db = getDb()
   const upsert = db.prepare(`
-    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing)
-    VALUES (?, ?, ?, ?, ?, ?)
+    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing, wireframe_mode)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id, stage) DO UPDATE SET
       model_override = excluded.model_override,
       approval_mode = excluded.approval_mode,
       qa_bug_routing = excluded.qa_bug_routing,
+      wireframe_mode = excluded.wireframe_mode,
       updated_at = datetime('now')
   `)
 
@@ -86,6 +89,9 @@ export function updateStageSettings(projectId, settings) {
       const qaBugRouting = values.qa_bug_routing !== undefined && ['pause', 'auto'].includes(values.qa_bug_routing)
         ? values.qa_bug_routing
         : (current?.qa_bug_routing === 'auto' ? 'auto' : 'pause')
+      const wireframeMode = values.wireframe_mode !== undefined && ['off', 'auto', 'manual'].includes(values.wireframe_mode)
+        ? values.wireframe_mode
+        : (current?.wireframe_mode || 'manual')
 
       upsert.run(
         randomUUID(),
@@ -93,9 +99,10 @@ export function updateStageSettings(projectId, settings) {
         stage,
         modelOverride,
         approvalMode,
-        qaBugRouting
+        qaBugRouting,
+        wireframeMode
       )
-      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode, qa_bug_routing: qaBugRouting })
+      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode, qa_bug_routing: qaBugRouting, wireframe_mode: wireframeMode })
     }
   })
   txn()
@@ -117,4 +124,13 @@ export function resolveTaskModel(projectId, stage, departmentModel) {
 export function isAutoApproval(projectId, stage) {
   const setting = getStageSetting(projectId, stage)
   return setting.approval_mode === 'auto'
+}
+
+
+/**
+ * Get wireframe mode for a project: 'off' | 'manual' | 'auto'. Defaults to 'manual'.
+ */
+export function getWireframeMode(projectId) {
+  const setting = getStageSetting(projectId, 'design')
+  return setting.wireframe_mode || 'manual'
 }

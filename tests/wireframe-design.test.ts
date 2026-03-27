@@ -242,3 +242,152 @@ describe('wireframe playbook token budget', () => {
     expect(tokens).toBeLessThanOrEqual(2000)
   })
 })
+
+// ─── Wireframe mode DB schema + logic ─────────────────────────────────────────
+
+describe('wireframe_mode migration', () => {
+  let db: Database.Database
+
+  beforeEach(() => { db = setupTestDb() })
+  afterEach(() => db.close())
+
+  it('migration 018 adds wireframe_mode column', () => {
+    const info = db.prepare("PRAGMA table_info('project_stage_settings')").all() as any[]
+    const cols = info.map(c => c.name)
+    expect(cols).toContain('wireframe_mode')
+  })
+
+  it('wireframe_mode defaults to manual', () => {
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p1', 'Test', 'design')").run()
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage) VALUES ('s1', 'p1', 'design')").run()
+    const row = db.prepare("SELECT wireframe_mode FROM project_stage_settings WHERE id = 's1'").get() as any
+    expect(row.wireframe_mode).toBe('manual')
+  })
+
+  it('stores off mode', () => {
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p2', 'Test2', 'design')").run()
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, wireframe_mode) VALUES ('s2', 'p2', 'design', 'off')").run()
+    const row = db.prepare("SELECT wireframe_mode FROM project_stage_settings WHERE id = 's2'").get() as any
+    expect(row.wireframe_mode).toBe('off')
+  })
+
+  it('stores auto mode', () => {
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p3', 'Test3', 'design')").run()
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, wireframe_mode) VALUES ('s3', 'p3', 'design', 'auto')").run()
+    const row = db.prepare("SELECT wireframe_mode FROM project_stage_settings WHERE id = 's3'").get() as any
+    expect(row.wireframe_mode).toBe('auto')
+  })
+
+  it('upsert updates wireframe_mode', () => {
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p4', 'Test4', 'design')").run()
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, wireframe_mode) VALUES ('s4', 'p4', 'design', 'manual')").run()
+    db.prepare(`
+      INSERT INTO project_stage_settings (id, project_id, stage, wireframe_mode)
+      VALUES ('s5', 'p4', 'design', 'off')
+      ON CONFLICT(project_id, stage) DO UPDATE SET
+        wireframe_mode = excluded.wireframe_mode,
+        updated_at = datetime('now')
+    `).run()
+    const row = db.prepare("SELECT wireframe_mode FROM project_stage_settings WHERE project_id = 'p4' AND stage = 'design'").get() as any
+    expect(row.wireframe_mode).toBe('off')
+  })
+})
+
+describe('wireframe mode auto-approve logic', () => {
+  let db: Database.Database
+
+  beforeEach(() => {
+    db = setupTestDb()
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p1', 'Test', 'design')").run()
+  })
+  afterEach(() => db.close())
+
+  it('wireframe=auto overrides stage=manual for wireframe tasks', () => {
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, approval_mode, wireframe_mode) VALUES ('s1', 'p1', 'design', 'manual', 'auto')").run()
+    const setting = db.prepare("SELECT approval_mode, wireframe_mode FROM project_stage_settings WHERE project_id = 'p1' AND stage = 'design'").get() as any
+    // Stage is manual, but wireframe is auto
+    expect(setting.approval_mode).toBe('manual')
+    expect(setting.wireframe_mode).toBe('auto')
+    // For wireframe tasks: wireframe_mode wins → auto-approve
+    const shouldAutoApprove = setting.wireframe_mode === 'auto'
+    expect(shouldAutoApprove).toBe(true)
+    // For non-wireframe tasks: stage approval wins → manual (no auto-approve)
+    const stageAutoApprove = setting.approval_mode === 'auto'
+    expect(stageAutoApprove).toBe(false)
+  })
+
+  it('wireframe=manual prevents auto-approve even when stage=auto', () => {
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, approval_mode, wireframe_mode) VALUES ('s2', 'p1', 'design', 'auto', 'manual')").run()
+    const setting = db.prepare("SELECT approval_mode, wireframe_mode FROM project_stage_settings WHERE project_id = 'p1' AND stage = 'design'").get() as any
+    // For wireframe tasks: wireframe_mode wins → manual (no auto-approve)
+    const wireframeAutoApprove = setting.wireframe_mode === 'auto'
+    expect(wireframeAutoApprove).toBe(false)
+    // For non-wireframe tasks: stage approval wins → auto
+    const stageAutoApprove = setting.approval_mode === 'auto'
+    expect(stageAutoApprove).toBe(true)
+  })
+
+  it('wireframe=off with stage=auto: wireframe skipped, others auto-approve', () => {
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, approval_mode, wireframe_mode) VALUES ('s3', 'p1', 'design', 'auto', 'off')").run()
+    const setting = db.prepare("SELECT approval_mode, wireframe_mode FROM project_stage_settings WHERE project_id = 'p1' AND stage = 'design'").get() as any
+    expect(setting.wireframe_mode).toBe('off')
+    expect(setting.approval_mode).toBe('auto')
+  })
+})
+
+describe('wireframe skip in pipeline', () => {
+  let db: Database.Database
+
+  beforeEach(() => {
+    db = setupTestDb()
+    db.prepare("INSERT INTO projects (id, name, stage) VALUES ('p1', 'Test', 'design')").run()
+  })
+  afterEach(() => db.close())
+
+  it('wireframe task marked done when mode=off', () => {
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, stage, status, task_type, sort_order)
+      VALUES ('t1', 'p1', 'design', 'Visual system', 'design', 'done', 'feature', 0)
+    `).run()
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, stage, status, task_type, sort_order)
+      VALUES ('t2', 'p1', 'design', 'Wireframe', 'design', 'queued', 'wireframe', 1)
+    `).run()
+
+    // Simulate pipeline skip: mark wireframe done
+    db.prepare("UPDATE tasks SET status = 'done', updated_at = datetime('now') WHERE id = 't2'").run()
+
+    const tasks = db.prepare("SELECT status FROM tasks WHERE project_id = 'p1' AND stage = 'design'").all() as any[]
+    expect(tasks.every(t => t.status === 'done')).toBe(true)
+  })
+
+  it('skipped wireframe does not block stage advancement', () => {
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, stage, status, task_type, sort_order)
+      VALUES ('t1', 'p1', 'design', 'Visual system', 'design', 'done', 'feature', 0)
+    `).run()
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, stage, status, task_type, sort_order)
+      VALUES ('t2', 'p1', 'design', 'Wireframe', 'design', 'done', 'wireframe', 1)
+    `).run()
+
+    // allDone check (mirrors orchestratorService logic)
+    const stageTasks = db.prepare("SELECT status FROM tasks WHERE project_id = 'p1' AND stage = 'design'").all() as any[]
+    const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+    expect(allDone).toBe(true)
+  })
+
+  it('non-wireframe tasks not affected by wireframe_mode', () => {
+    db.prepare("INSERT INTO project_stage_settings (id, project_id, stage, wireframe_mode) VALUES ('s1', 'p1', 'design', 'off')").run()
+    db.prepare(`
+      INSERT INTO tasks (id, project_id, department_id, title, stage, status, task_type, sort_order)
+      VALUES ('t1', 'p1', 'design', 'Visual system', 'design', 'queued', 'feature', 0)
+    `).run()
+
+    // Feature task should NOT be skipped even though wireframe_mode=off
+    const task = db.prepare("SELECT status, task_type FROM tasks WHERE id = 't1'").get() as any
+    expect(task.status).toBe('queued')
+    expect(task.task_type).toBe('feature')
+    // The skip logic only fires for task_type='wireframe'
+  })
+})

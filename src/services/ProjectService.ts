@@ -164,6 +164,7 @@ export interface StageSetting {
   model_override: string | null
   approval_mode: 'manual' | 'auto'
   qa_bug_routing?: 'pause' | 'auto'
+  wireframe_mode?: 'off' | 'manual' | 'auto'
 }
 
 export type StageSettingsMap = Record<string, StageSetting>

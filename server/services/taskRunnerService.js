@@ -18,7 +18,7 @@ import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { isAutoApproval } from './stageSettingsService.js'
+import { isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { processQaCompletion } from './qaBugRoutingService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -626,7 +626,7 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
 
     // Fetch queued tasks for this stage (fresh from DB each time)
     const stageTasks = db.prepare(
-      "SELECT id, title, department_id, stage FROM tasks WHERE project_id = ? AND stage = ? AND status = 'queued' ORDER BY sort_order ASC, created_at ASC"
+      "SELECT id, title, department_id, stage, task_type FROM tasks WHERE project_id = ? AND stage = ? AND status = 'queued' ORDER BY sort_order ASC, created_at ASC"
     ).all(projectId, stage)
 
     if (stageTasks.length === 0) {
@@ -644,6 +644,19 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       // Update pipeline state
       db.prepare("UPDATE pipeline_runs SET current_task_id = ?, updated_at = datetime('now') WHERE id = ?")
         .run(task.id, pipelineId)
+
+      // ── Wireframe mode check ────────────────────────────────────────────
+      if (task.task_type === 'wireframe') {
+        const wireMode = getWireframeMode(projectId)
+        if (wireMode === 'off') {
+          db.prepare("UPDATE tasks SET status = 'done', updated_at = datetime('now') WHERE id = ?").run(task.id)
+          emitProgress(projectId, 'task_skipped', { taskId: task.id, title: task.title, reason: 'Wireframe disabled in project settings' })
+          tasksCompleted++
+          db.prepare("UPDATE pipeline_runs SET tasks_completed = ?, updated_at = datetime('now') WHERE id = ?")
+            .run(tasksCompleted, pipelineId)
+          continue
+        }
+      }
 
       // Transition task to in_progress
       try {

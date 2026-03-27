@@ -2,6 +2,7 @@
 
 _Depends on: Backend Gateway (complete), Pipeline runs with token tracking (complete)._
 _Supersedes the cost-related sections of the original phase-6-calendar-costs.md._
+_Wireframe reference: https://crisp-anchor-7cj4.here.now/_
 
 ---
 
@@ -21,44 +22,101 @@ _Supersedes the cost-related sections of the original phase-6-calendar-costs.md.
 
 ### 2.1 OC Gateway — `sessions.list` WS RPC (PRIMARY)
 
-Every OC session returns:
+**Response envelope** (verified live 2026-03-27):
+
+The RPC returns data in `frame.payload` (NOT `frame.result`). The payload shape is:
 ```json
 {
-  "key": "agent:main:dept-engineering:proj-xxx:task-yyy:run-1",
-  "model": "claude-sonnet-4-6",
-  "modelProvider": "anthropic",
-  "inputTokens": 18,
-  "outputTokens": 22281,
-  "totalTokens": 55046,
-  "estimatedCostUsd": 0.635,
-  "startedAt": 1774562663494,
-  "endedAt": 1774562998975,
-  "runtimeMs": 335481,
-  "status": "done",
-  "label": "🔨 Project scaffolding..."
+  "ts": 1774585054112,
+  "path": "(multiple)",
+  "count": 81,
+  "defaults": {
+    "modelProvider": "anthropic",
+    "model": "claude-sonnet-4-6",
+    "contextTokens": 1000000
+  },
+  "sessions": [ ... ]
 }
 ```
 
-79 sessions currently, 14 agents. Session keys encode agent, department, project, task, and run number — parseable for grouping into sub-agent breakdowns.
+**`defaults` object:** Sessions that don't specify a model/provider inherit from `defaults`. The cost service MUST fall back to `defaults.model` and `defaults.modelProvider` for any session missing those fields.
 
-**Sub-agent parsing from session keys:**
-- `agent:main:d75a6663...` → Dex (main agent, direct chat)
-- `agent:main:dept-engineering:proj-xxx:task-yyy:run-1` → Dex > Engineering sub-agent
-- `agent:main:dept-qa:proj-xxx:task-yyy:run-1` → Dex > QA sub-agent
-- `agent:main:dept-product:...` → Dex > Product sub-agent
-- `agent:harbourmaster:...` → Harbourmaster agent
+**Individual session shape:**
+```json
+{
+  "key": "agent:main:dept-engineering:proj-xxx:task-yyy:run-1",
+  "kind": "direct",
+  "label": "🔨 Project scaffolding...",
+  "displayName": "🔨 Project scaffolding...",
+  "model": "claude-sonnet-4-6",
+  "modelProvider": "anthropic",
+  "inputTokens": 8,
+  "outputTokens": 1515,
+  "totalTokens": 17579,
+  "totalTokensFresh": true,
+  "estimatedCostUsd": 0.07470489500000001,
+  "status": "done",
+  "startedAt": 1774563802773,
+  "endedAt": 1774563961213,
+  "runtimeMs": 158440,
+  "contextTokens": 1000000,
+  "sessionId": "f3009a04-af78-4b0f-8d90-32c9c643e43f"
+}
+```
 
-This gives us: agent → sub-agent (department) → project → task drilldown.
+81 sessions currently. Session keys encode agent, department, project, task, and run number — parseable for grouping into sub-agent breakdowns.
 
-**Important fix needed:** `gatewayWsUtil.js` currently resolves `frame.result`, but these RPCs return data in `frame.payload`. Must read both.
+**Cost field:** Use `estimatedCostUsd` as the **authoritative cost** for all gateway sessions. Do NOT recalculate from input/output tokens × pricing — the gateway's estimate includes cache-aware pricing (cacheRead/cacheWrite rates) which a simple recalculation would miss. The `totalTokens` field is larger than `inputTokens + outputTokens` because it includes context/cache tokens.
+
+**Token field edge case:** ~5% of sessions (4 out of 81 observed) have only `totalTokens` without `inputTokens`/`outputTokens` breakdown. The UI must handle this gracefully — show `totalTokens` with a "breakdown unavailable" note, and use `estimatedCostUsd` for cost (always present).
+
+**Session key parsing — complete taxonomy (verified live):**
+
+| Pattern | Category | Display Name | Example |
+|---------|----------|-------------|---------|
+| `agent:main:<uuid>` | Direct chat | Dex — Direct | `agent:main:d75a6663-...` |
+| `agent:main:dept-<dept>:proj-<id>:task-<id>:run-<N>` | Department work | Dex > Engineering | `agent:main:dept-engineering:proj-xxx:task-yyy:run-1` |
+| `agent:main:dept-<dept>:proj-<id>:task-<id>` | Department work (legacy, no run suffix) | Dex > Product | `agent:main:dept-product:proj-xxx:task-yyy` |
+| `agent:main:ideas-lab:<uuid>` | Ideas Lab | Dex — Ideas Lab | `agent:main:ideas-lab:83842825-...` |
+| `agent:main:concept:<ts>:<id>` | Ideas Lab concept | Dex — Ideas Lab | `agent:main:concept:1772361184749-...` |
+| `agent:orchestrator:concept:<ts>:orchestrator` | Orchestrator agent | Orchestrator | `agent:orchestrator:concept:1772780471337-...` |
+| `agent:main:openresponses:<uuid>` | API call | Dex — API (OpenResponses) | `agent:main:openresponses:0a065792-...` |
+| `agent:main:openai:<uuid>` | API call | Dex — API (OpenAI-compat) | `agent:main:openai:59471b95-...` |
+| `agent:main:mission-control:<uuid>` | Mission Control internal | Dex — Mission Control | `agent:main:mission-control:30e21aa2-...` |
+| `agent:main:telegram:direct:<id>` | Telegram DM | Dex — Telegram | `agent:main:telegram:direct:6869966788` |
+| `agent:main:telegram:slash:<id>` | Telegram slash | Dex — Telegram | `agent:main:telegram:slash:6869966788` |
+| `agent:main:cron:<uuid>` | Cron/heartbeat | Dex — Cron | `agent:main:cron:798eb5e7-...` |
+| `agent:main:main` | Main fallback | Dex — Main | `agent:main:main` |
+| `agent:main:test-session-123` | Test | Dex — Test | `agent:main:test-session-123` |
+
+**Recommended parser grouping for agent breakdown:**
+
+```
+parseSessionKey(key) → { agent, category, department?, projectId?, taskId?, runNumber? }
+```
+
+Categories:
+- **Department work** → key contains `dept-` → extract dept name, project ID, task ID, run number
+- **Direct chat** → `agent:main:<uuid>` (bare UUID after `agent:main:`)
+- **Ideas Lab** → key contains `ideas-lab:` or `concept:`
+- **API calls** → key contains `openresponses:` or `openai:`
+- **Telegram** → key contains `telegram:`
+- **System** → key contains `cron:`, `mission-control:`, or is `agent:main:main` or `test-`
+- **Orchestrator** → key starts with `agent:orchestrator:`
+- **Unknown** → anything else (future-proof fallback)
+
+For the Agent breakdown UI, group into top-level agents (`Dex (main)`, `Orchestrator`) then sub-categories within each.
+
+**Important fix needed:** `gatewayWsUtil.js` currently resolves `frame.result`, but these RPCs return data in `frame.payload`. Must read both — see §6.2.
 
 ### 2.2 OC Gateway — `usage.status` WS RPC (ANTHROPIC LIMITS)
 
-Returns Anthropic provider usage windows. The endpoint calls `api.anthropic.com/api/oauth/usage` using the stored OAuth token.
+Returns Anthropic provider usage windows. The endpoint calls `api.anthropic.com/api/oauth/usage` using the stored OAuth token. Also returns in `frame.payload` (not `frame.result`).
 
 **Response shape (when working):**
 ```json
 {
+  "updatedAt": 1774585083444,
   "providers": [{
     "provider": "anthropic",
     "displayName": "Claude",
@@ -71,6 +129,21 @@ Returns Anthropic provider usage windows. The endpoint calls `api.anthropic.com/
   }]
 }
 ```
+
+**Response shape (current — 403 state):**
+```json
+{
+  "updatedAt": 1774585083444,
+  "providers": [{
+    "provider": "anthropic",
+    "displayName": "Claude",
+    "windows": [],
+    "error": "HTTP 403: OAuth token does not meet scope requirement user:profile"
+  }]
+}
+```
+
+**Detection logic:** Usage limits are available when `providers[0].windows.length > 0`. When `windows` is empty (regardless of whether an `error` field is present), treat as unavailable and hide the limits panel.
 
 **Window breakdown (matches Claude `/usage` command):**
 - `5h` → Current Session — resets every 5 hours
@@ -89,7 +162,7 @@ Returns Anthropic provider usage windows. The endpoint calls `api.anthropic.com/
 
 OC already has a web-cookie fallback: if the OAuth token fails with 403 and the env var `CLAUDE_AI_SESSION_KEY` or `CLAUDE_WEB_SESSION_KEY` is set (with a `sk-ant-...` session cookie), it falls back to `claude.ai/api/organizations/{orgId}/usage`. This is a secondary option if re-auth isn't desired.
 
-**Graceful degradation:** If `usage.status` returns 403 or no data, the gateway status bar and Overview tab omit the limits panels entirely — no error states, just invisible. Once the token is upgraded, they appear automatically.
+**Graceful degradation:** If `usage.status` returns 403 or empty windows, the gateway status bar and Overview tab omit the limits panels entirely — no error states, just invisible. Once the token is upgraded, they appear automatically.
 
 ### 2.3 PS Internal DB (PROJECT-LEVEL)
 
@@ -104,12 +177,14 @@ Already tracking in `task_deliverables`:
 - Cumulative `tokens_input`, `tokens_output`, `cost_usd` per deliverable
 
 Model pricing dynamically read from `~/.openclaw/openclaw.json` providers config — NOT hardcoded. Current models:
-- `anthropic/claude-sonnet-4-6`: $3 / $15 per Mtok
-- `anthropic/claude-opus-4-6`: $15 / $75 per Mtok
-- `anthropic/claude-haiku-4-5`: $0.80 / $4 per Mtok
-- `minimax/MiniMax-M2.5`: $0.30 / $1.20 per Mtok
+- `claude-sonnet-4-6`: $3 / $15 per Mtok (input/output)
+- `claude-opus-4-6`: $15 / $75 per Mtok
+- `claude-haiku-4-5`: $0.80 / $4 per Mtok
+- `MiniMax-M2.5`: $0.30 / $1.20 per Mtok
 
-Any new model added to OC config is automatically picked up — no code changes needed.
+**Note:** Session data uses **short model names** (e.g., `claude-sonnet-4-6`), which match the `id` field in `openclaw.json` provider model entries. Pricing lookup must search by `model.id` within each provider's models array — not by provider-prefixed names.
+
+Any new model added to OC config is automatically picked up — no code changes needed. Reuse `orchestratorService.getModelPricing()` which already implements this lookup.
 
 ---
 
@@ -124,15 +199,17 @@ The existing "Connected to gateway" bar gets Anthropic usage meters appended. Th
 
 **Components (left to right):**
 1. **Gateway status** — existing (green dot + "Connected to gateway")
-2. **Daily spend** — `$X.XX today` — sum of `estimatedCostUsd` from sessions started today (from `sessions.list`)
+2. **Daily spend** — `$X.XX today` — sum of `estimatedCostUsd` from sessions active today (from `sessions.list`)
 3. **Session window** — `Session X% (resets Xpm)` — current 5-hour window usage + reset time (from `usage.status`)
 4. **Week all models** — `Week X% (resets DATE)` — weekly usage all models + reset date
 5. **Week Sonnet** — `Sonnet X% (resets DATE)` — weekly Sonnet-specific usage
 6. **Week Opus** — `Opus X%` — if Opus window data is available (may not have reset time)
 
+**Daily spend calculation:** Sum `estimatedCostUsd` for all sessions where `startedAt` falls on today (in AEST timezone). For running sessions (`status: "running"` with no `endedAt`), include their current `estimatedCostUsd` — it updates live on the gateway side.
+
 **Conditional display:**
-- Items 3-6 only shown if `usage.status` returns data (not 403)
-- If 403: only show item 2 (daily spend from sessions.list — always available)
+- Items 3-6 only shown if `usage.status` returns data with non-empty `windows` (not 403)
+- If 403/empty: only show item 2 (daily spend from sessions.list — always available)
 - Compact on mobile: collapse to icons + percentages only
 
 **Visual style:**
@@ -151,6 +228,8 @@ The existing "Connected to gateway" bar gets Anthropic usage meters appended. Th
 
 CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, practical, polished.
 
+**Must match the wireframe at https://crisp-anchor-7cj4.here.now/ — use it as the definitive layout reference. The ASCII diagrams below describe content/logic; the wireframe defines visual layout and hierarchy.**
+
 ### 4.1 Tab: Overview
 
 #### Header Stats Row (5 glassmorphism cards, horizontal):
@@ -159,7 +238,7 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐ ┌─────────────────┐
 │  Month to Date  │ │  Daily Average  │ │   Projected     │ │    Budget       │ │  Token Usage    │
 │    $47.23       │ │    $1.75        │ │   Monthly       │ │   Remaining     │ │   Summary       │
-│  ████████░░ 63% │ │  ▼ 12% vs last  │ │    $52.50       │ │    $52.77       │ │  2.4M in        │
+│  ████████░░ 63% │ │  ▼ 12% vs last  │ │    $52.50       │ │    $27.77       │ │  2.4M in        │
 │  of $75 budget  │ │     week        │ │  (on track)     │ │  ████████░░     │ │  18.1M out      │
 └─────────────────┘ └─────────────────┘ └─────────────────┘ └─────────────────┘ └─────────────────┘
 ```
@@ -169,6 +248,10 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 - **Projected Monthly** — daily avg × days in month, status label: "on track" / "over budget" / "under budget"
 - **Budget Remaining** — budget cap minus MTD spend, progress bar, accent-red glow if <20%
 - **Token Usage Summary** — total input tokens, total output tokens for the month
+
+**Empty state (no budget set):** Budget Remaining card shows "No budget set" with a "Set budget →" link to Budget tab. Projected Monthly status shows spend projection without on-track/over-budget labels.
+
+**Empty state (no sessions):** All cards show $0.00 / 0 tokens with "No usage data yet" subtitle. Charts show centered empty state message.
 
 #### Anthropic Limits Panel (conditional — only if `usage.status` available):
 
@@ -191,9 +274,9 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 ```
 
 - Full-width progress bars with colour gradients (green→amber→red as % increases)
-- Reset countdown: "Resets in 3h 42m" or exact date/time in user's timezone
+- Reset countdown: "Resets in 3h 42m" or exact date/time in user's timezone (AEST)
 - Stale indicator: pulse if last poll >5 min old
-- Hidden entirely if usage.status returns 403 or no data
+- Hidden entirely if usage.status returns 403 or empty windows array
 
 #### Daily Cost Trend (bar chart, last 30 days):
 
@@ -211,9 +294,13 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 ```
 
 - Stacked bars: each model gets a distinct colour (from config, not hardcoded)
-- Budget line: horizontal dashed line at monthly budget ÷ days in month
+- Budget line: horizontal dashed line at monthly budget ÷ days in month (hidden if no budget set)
 - Hover tooltip: exact $ per model for that day
-- Source: aggregate `sessions.list` by `startedAt` date + model
+- Source: aggregate `sessions.list` by date + model
+
+**Daily aggregation rule:** Group sessions by the AEST calendar date of their `startedAt` timestamp. For completed sessions, use `startedAt` date (not `endedAt`). For running sessions (`status: "running"`), use `startedAt` date — their cost accumulates on the day they began.
+
+**Timezone: All date grouping and display must use AEST (Australia/Brisbane, UTC+10). `startedAt` is a Unix ms timestamp — convert to AEST before extracting the date.**
 
 #### Week-over-Week Comparison:
 
@@ -232,24 +319,27 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 └──────────────────────────────────────────┘
 ```
 
-#### Cost by Model (donut chart + table):
+**Edge case:** If fewer than 7 days of data exist, show "Not enough data for comparison" instead of a misleading 0% delta. Requires at least 7 days of session history to render.
+
+#### Cost by Model (table):
 
 ```
 ┌────────────────────────────────────────────────────────────────┐
 │  Cost by Model                                                 │
 │                                                                │
-│      ╭───────╮   Model          Sessions  Tokens    Cost  %   │
-│     ╱  ████  ╲   ────────────   ────────  ──────    ────  ──  │
-│    │  ██  ██  │  Sonnet 4.6    45        1.2M      $18   62% │
-│    │  ██████  │  Opus 4.6      12        890K      $9.50 33% │
-│     ╲  ░░░░  ╱   Haiku 4.5    8         210K      $0.84  3% │
-│      ╰───────╯   MiniMax M2.5 3         65K       $0.08  1% │
+│  Model          Sessions  Tokens    Cost       %               │
+│  ────────────   ────────  ──────    ────       ──              │
+│  Sonnet 4.6    45        1.2M      $18.00     62%             │
+│  Opus 4.6      12        890K      $9.50      33%             │
+│  Haiku 4.5     8         210K      $0.84      3%              │
+│  MiniMax M2.5  3         65K       $0.08      1%              │
 │                                                                │
 └────────────────────────────────────────────────────────────────┘
 ```
 
-- Dynamic: reads all models from OC config + session data
+- Dynamic: reads all models from session data (not config — handles deprecated models still appearing in history)
 - Sortable table columns
+- If a model appears in sessions but not in `openclaw.json`, display it with cost from `estimatedCostUsd` (no recalculation needed)
 
 #### Cost by Agent & Sub-Agent (tree view + bars):
 
@@ -263,15 +353,19 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 │    ├─ QA                                   $3.50   █          │
 │    ├─ Product                              $1.20   ░          │
 │    ├─ Design                               $0.80   ░          │
-│    └─ Ops                                  $0.50   ░          │
+│    ├─ Ops                                  $0.50   ░          │
+│    ├─ Ideas Lab                            $0.30   ░          │
+│    ├─ API calls                            $0.10   ░          │
+│    ├─ Telegram                             $0.05   ░          │
+│    └─ System (cron, internal)              $0.05   ░          │
 │                                                                │
-│  ▶ Harbourmaster                           $0.12   ░          │
+│  ▶ Orchestrator                            $0.12   ░          │
 │                                                                │
 └────────────────────────────────────────────────────────────────┘
 ```
 
-- Expandable: click agent → shows sub-agent breakdown (departments parsed from session keys)
-- Each row: agent name, cost, proportion bar, session count
+- Expandable: click agent → shows sub-agent/category breakdown (parsed from session keys per §2.1 taxonomy)
+- Each row: category name, cost, proportion bar, session count
 
 #### Budget Runway:
 
@@ -290,6 +384,8 @@ CEO-grade visual: dark glass panels, neon accents, glow effects. Colourful, prac
 │                                                                │
 └────────────────────────────────────────────────────────────────┘
 ```
+
+**Empty state (no budget set):** Show "Set a monthly budget to see runway projections" with link to Budget tab. Do not render the progress bar or days remaining.
 
 ### 4.2 Tab: Projects
 
@@ -359,14 +455,15 @@ Raw session data from OC gateway — full audit trail.
 │  📐 Write product spec           Product    Sonnet   10K       $0.09  2m 13s    │
 │  💬 Direct chat (Paul ↔ Dex)    Main       Opus     188K      $21.6  ongoing   │
 │                                                                                  │
-│  Showing 1-50 of 79   [← Prev]  [Next →]                                       │
+│  Showing 1-50 of 81   [← Prev]  [Next →]                                       │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- Parse session key for agent/department/project/task
-- Filter by: model, agent, date range, project, status
+- Parse session key for agent/department/project/task using §2.1 taxonomy
+- Filter by: model, agent category, date range, project, status
 - Search by session label
 - Expandable: click row → full detail (session key, token breakdown, cost calculation, link to PS task if applicable)
+- Sessions without `inputTokens`/`outputTokens`: show `totalTokens` in the Tokens column, show "N/A" for input/output in expanded detail
 
 ---
 
@@ -412,17 +509,22 @@ CREATE TABLE IF NOT EXISTS cost_snapshots (
 ### 6.1 `costService.js` (new)
 
 **Gateway data:**
-- `fetchAllSessions()` — `sessions.list` via WS RPC
-- `fetchUsageLimits()` — `usage.status` via WS RPC, returns null on 403
+- `fetchAllSessions()` — `sessions.list` via WS RPC → returns `{ defaults, sessions }` from `frame.payload`
+- `fetchUsageLimits()` — `usage.status` via WS RPC → returns `{ providers }` from `frame.payload`, returns null on 403/empty windows
 - In-memory cache: 60s TTL for sessions, 120s for limits
 
+**Session key parser:**
+- `parseSessionKey(key)` → `{ agent, category, department?, projectId?, taskId?, runNumber? }`
+- Must handle all patterns from §2.1 taxonomy table
+- Unknown patterns → `category: 'unknown'` (future-proof)
+
 **Aggregation:**
-- `getOverviewStats(sessions)` → MTD, daily avg, projected, budget remaining, token summary
-- `getDailyTrend(sessions, days)` → grouped by date + model
-- `getWeekOverWeek(sessions)` → this week vs last week, per-model delta
-- `getModelBreakdown(sessions)` → per-model stats (dynamic — reads all models from data)
-- `getAgentBreakdown(sessions)` → per-agent + sub-agent tree (parsed from session keys)
-- `getBudgetRunway(budget, sessions)` → days remaining, daily budget, on-track status
+- `getOverviewStats(sessions, defaults)` → MTD, daily avg, projected, budget remaining, token summary
+- `getDailyTrend(sessions, days)` → grouped by AEST date + model (use `startedAt` for date assignment)
+- `getWeekOverWeek(sessions)` → this week vs last week, per-model delta; returns null if <7 days of data
+- `getModelBreakdown(sessions, defaults)` → per-model stats (dynamic — reads all models from data, falls back to defaults.model for sessions without explicit model)
+- `getAgentBreakdown(sessions)` → per-agent + sub-category tree (parsed from session keys per §2.1)
+- `getBudgetRunway(budget, sessions)` → days remaining, daily budget, on-track status; returns null if no budget set
 - `getProjectCosts()` → from PS DB `task_run_attempts` + `task_deliverables`
 
 **Budget:**
@@ -506,7 +608,7 @@ Add "Costs" to sidebar:
 
 ### 10.1 Foundation
 1. Fix `gatewayWsUtil.js` payload handling
-2. New `costService.js` with session fetching, caching, all aggregation functions
+2. New `costService.js` with session fetching, caching, session key parser, all aggregation functions
 3. Migration 018 (budgets + cost_snapshots tables)
 4. API endpoints: overview, daily, models, agents, weekly-comparison, budget-runway
 5. `/costs` page with Overview tab (all panels + charts)
@@ -540,15 +642,47 @@ Add "Costs" to sidebar:
 
 **Critical requirement:** All model references must be dynamic.
 
-- Model list: read from `sessions.list` data (whatever models appear in sessions)
-- Model pricing: read from `~/.openclaw/openclaw.json` providers config
+- Model list: read from `sessions.list` data (whatever models appear in sessions — handles deprecated models still in history)
+- Model pricing: read from `~/.openclaw/openclaw.json` providers config via `orchestratorService.getModelPricing()` — already implemented
+- Model name matching: session data uses short names (`claude-sonnet-4-6`) which match `model.id` in the config — no provider prefix needed for lookup
 - Chart colours: auto-assigned from a palette based on model name hash (not hardcoded per model)
 - New model added to OC → automatically appears in all charts, tables, breakdowns
+- Model removed from OC config but still in session history → still displays, cost from `estimatedCostUsd` (no recalculation needed)
 - No `if (model === 'claude-sonnet')` anywhere — all logic is model-agnostic
 
 ---
 
-## 12. Out of Scope (deferred)
+## 12. Edge Cases & Defensive Rules
+
+### 12.1 Cost Authority
+- **Always use `estimatedCostUsd` from session data as the authoritative cost.** Do not recalculate from token counts × pricing. The gateway's estimate is cache-aware (accounts for cacheRead/cacheWrite rates) — recalculation from raw input/output tokens would produce a less accurate number.
+
+### 12.2 Token Fields
+- ~5% of sessions have only `totalTokens` (no `inputTokens`/`outputTokens`). Always check for field presence.
+- `totalTokens > inputTokens + outputTokens` is normal — the difference is context/cache tokens.
+
+### 12.3 Timezone
+- All date grouping (daily trend, daily spend, week boundaries) must use **AEST (Australia/Brisbane, UTC+10)**.
+- `startedAt` and `endedAt` are Unix ms timestamps — convert to AEST before extracting calendar dates.
+
+### 12.4 Running Sessions
+- Running sessions have `status: "running"`, no `endedAt`, and their `estimatedCostUsd` grows over time.
+- Long direct chat sessions can exceed $100+.
+- For daily aggregation: assign to the `startedAt` date (AEST).
+- For "today" calculations in the status bar: include running sessions whose `startedAt` falls on today.
+
+### 12.5 Empty States
+- **Zero sessions:** All cards show $0.00 / 0 tokens. Charts show "No usage data yet" centered message.
+- **No budget configured:** Budget Remaining card, Budget Runway panel, and budget line on daily chart all gracefully hidden or show "Set budget →" link.
+- **<7 days of data:** Week-over-week comparison shows "Not enough data for comparison" instead of misleading 0%.
+- **No matching sessions after filter:** Sessions tab shows "No sessions match your filters" empty state.
+
+### 12.6 Session Defaults
+- The `sessions.list` response includes a `defaults` object. Sessions missing `model` or `modelProvider` fields inherit from `defaults`. Always merge defaults before processing.
+
+---
+
+## 13. Out of Scope (deferred)
 
 - Calendar page and scheduling (Phase 6b)
 - Dashboard widgets (Phase 6c)

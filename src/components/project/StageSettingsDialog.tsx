@@ -10,7 +10,7 @@ import { getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting
 import type { StageSettingsMap } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Sparkles, Shield, Bug } from 'lucide-react'
+import { Loader2, Check, Sparkles, Shield, Bug, Palette } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SETTABLE_STAGES = [
@@ -34,6 +34,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const queryClient = useQueryClient()
   const [localSettings, setLocalSettings] = useState<StageSettingsMap>({})
   const [qaBugRouting, setQaBugRouting_] = useState<'pause' | 'auto'>('pause')
+  const [wireframeMode, setWireframeMode_] = useState<'off' | 'manual' | 'auto'>('manual')
   const [saved, setSaved] = useState(false)
 
   const settingsQuery = useQuery({
@@ -74,6 +75,12 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   useEffect(() => {
     if (qaRoutingQuery.data) setQaBugRouting_(qaRoutingQuery.data)
   }, [qaRoutingQuery.data])
+
+  useEffect(() => {
+    if (settingsQuery.data?.design?.wireframe_mode) {
+      setWireframeMode_(settingsQuery.data.design.wireframe_mode as 'off' | 'manual' | 'auto')
+    }
+  }, [settingsQuery.data])
 
   useEffect(() => {
     if (open) setSaved(false)
@@ -205,6 +212,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
               <div className="flex-1 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Model</div>
               <div className="w-[100px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Review</div>
               <div className="w-[110px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Bug Routing</div>
+              <div className="w-[110px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Wireframe</div>
             </div>
 
             {/* Stage rows */}
@@ -295,6 +303,43 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                         >
                           <Bug className="w-3 h-3" />
                           {qaBugRouting === 'auto' ? 'Auto-fix' : 'CEO Review'}
+                        </button>
+                      ) : (
+                        <span className="text-[10px] text-text-quaternary">—</span>
+                      )}
+                    </div>
+
+                    {/* Wireframe mode toggle — design stage only */}
+                    <div className="w-[110px] shrink-0 flex justify-center">
+                      {stage.key === 'design' ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cycle = { off: 'manual' as const, manual: 'auto' as const, auto: 'off' as const }
+                            const next = cycle[wireframeMode]
+                            setWireframeMode_(next)
+                            setLocalSettings(prev => {
+                              const updated = { ...prev, design: { ...prev.design, wireframe_mode: next } }
+                              // Save immediately with updated settings
+                              updateStageSettings(projectId, updated).then(data => {
+                                queryClient.invalidateQueries({ queryKey: ['stage-settings', projectId] })
+                                setLocalSettings(data)
+                              })
+                              return updated
+                            })
+                          }}
+                          className={cn(
+                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1',
+                            wireframeMode === 'auto'
+                              ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
+                              : wireframeMode === 'manual'
+                              ? 'border-accent-cyan/30 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10'
+                              : 'border-border bg-bg-tertiary/50 text-text-tertiary hover:text-text-secondary'
+                          )}
+                          title={wireframeMode === 'auto' ? 'Wireframe auto-approves' : wireframeMode === 'manual' ? 'Wireframe pauses for CEO review' : 'Wireframe tasks skipped'}
+                        >
+                          <Palette className="w-3 h-3" />
+                          {wireframeMode === 'auto' ? '⚡ Auto' : wireframeMode === 'manual' ? '👁 Review' : '⏭ Off'}
                         </button>
                       ) : (
                         <span className="text-[10px] text-text-quaternary">—</span>

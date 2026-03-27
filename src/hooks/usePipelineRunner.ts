@@ -73,6 +73,8 @@ function formatRawLogEntry(entry: Record<string, any>): { time: string; message:
       return { time, message: `🚫 Task blocked: ${entry.reason ?? ''}` }
     case 'task_cancelled':
       return { time, message: '⏹ Task cancelled' }
+    case 'task_skipped':
+      return { time, message: `⏭ Skipped: ${entry.title ?? 'task'} — ${entry.reason ?? ''}` }
     case 'stage_skipped':
       return { time, message: `⏭ ${entry.stage ?? ''} — ${entry.reason ?? 'skipped'}` }
     case 'stage_advanced':
@@ -252,6 +254,12 @@ export function usePipelineRunner(projectId: string) {
     es.addEventListener('stage_skipped', (e) => {
       const data = JSON.parse(e.data)
       addLog(`⏭ ${data.stage} — ${data.reason}`)
+    })
+
+    es.addEventListener('task_skipped', (e) => {
+      const data = JSON.parse(e.data)
+      addLog(`⏭ Skipped: ${data.title ?? 'task'} — ${data.reason ?? ''}`)
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('stage_advanced', (e) => {
