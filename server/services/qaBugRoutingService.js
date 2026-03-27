@@ -34,9 +34,11 @@ import { homedir } from 'node:os'
 const MAX_QA_ROUNDS = 3
 
 // Recommendation patterns — match the QA report's Recommendation line
-const SHIP_PATTERN = /Recommendation:\s*Ship\s*✅/i
-const FIX_PATTERN = /Recommendation:\s*Fix Required\s*🟡/i
-const BLOCK_PATTERN = /Recommendation:\s*Block\s*🔴/i
+// Patterns handle optional markdown bold (**Recommendation:**), headings (## Recommendation),
+// or plain text (Recommendation:)
+const SHIP_PATTERN = /\*{0,2}Recommendation:\*{0,2}\s*Ship\s*✅/i
+const FIX_PATTERN = /\*{0,2}Recommendation:\*{0,2}\s*Fix Required\s*🟡/i
+const BLOCK_PATTERN = /\*{0,2}Recommendation:\*{0,2}\s*Block\s*🔴/i
 
 /**
  * Parse the recommendation from a QA report file's content.

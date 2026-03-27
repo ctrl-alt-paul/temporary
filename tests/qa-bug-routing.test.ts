@@ -18,9 +18,9 @@ const MIGRATIONS_DIR = join(ROOT, 'server', 'db', 'migrations')
 
 function parseQaRecommendation(content: string): string {
   if (!content) return 'unknown'
-  if (/Recommendation:\s*Ship\s*✅/i.test(content)) return 'ship'
-  if (/Recommendation:\s*Fix Required\s*🟡/i.test(content)) return 'fix_required'
-  if (/Recommendation:\s*Block\s*🔴/i.test(content)) return 'block'
+  if (/\*{0,2}Recommendation:\*{0,2}\s*Ship\s*✅/i.test(content)) return 'ship'
+  if (/\*{0,2}Recommendation:\*{0,2}\s*Fix Required\s*🟡/i.test(content)) return 'fix_required'
+  if (/\*{0,2}Recommendation:\*{0,2}\s*Block\s*🔴/i.test(content)) return 'block'
   return 'unknown'
 }
 
@@ -92,6 +92,21 @@ describe('parseQaRecommendation', () => {
 
   it('is case-insensitive', () => {
     expect(parseQaRecommendation('recommendation: ship ✅')).toBe('ship')
+  })
+
+  it('handles markdown bold formatting (**Recommendation:**)', () => {
+    expect(parseQaRecommendation('**Recommendation:** Ship ✅')).toBe('ship')
+    expect(parseQaRecommendation('**Recommendation:** Fix Required 🟡')).toBe('fix_required')
+    expect(parseQaRecommendation('**Recommendation:** Block 🔴')).toBe('block')
+  })
+
+  it('matches real QA report format with bold and surrounding content', () => {
+    const realReport = `## Summary\n**Recommendation:** Fix Required 🟡\nOne medium-priority issue identified.`
+    expect(parseQaRecommendation(realReport)).toBe('fix_required')
+  })
+
+  it('still matches plain text (backward compat)', () => {
+    expect(parseQaRecommendation('Recommendation: Ship ✅')).toBe('ship')
   })
 
   it('handles recommendation anywhere in the document', () => {
