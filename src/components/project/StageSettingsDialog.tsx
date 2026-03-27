@@ -213,7 +213,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
               <div className="flex-1 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Model</div>
               <div className="w-[100px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Review</div>
               <div className="w-[110px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Bug Routing</div>
-              <div className="w-[110px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Wireframe</div>
+              <div className="w-[120px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Wireframe</div>
             </div>
 
             {/* Stage rows */}
@@ -315,7 +315,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                     </div>
 
                     {/* Wireframe mode toggle — design stage only */}
-                    <div className="w-[110px] shrink-0 flex justify-center">
+                    <div className="w-[120px] shrink-0 flex justify-center">
                       {stage.key === 'design' ? (
                         <button
                           type="button"
@@ -334,7 +334,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                             })
                           }}
                           className={cn(
-                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1 whitespace-nowrap',
+                            'relative w-[110px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1 whitespace-nowrap',
                             wireframeMode === 'auto'
                               ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
                               : wireframeMode === 'manual'
