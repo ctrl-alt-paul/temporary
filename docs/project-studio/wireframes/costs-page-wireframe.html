@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Costs Page Wireframe — Project Studio</title>
+<style>
+  :root {
+    --bg-primary: #0a0e17;
+    --bg-secondary: #111827;
+    --bg-tertiary: #1a2235;
+    --bg-card: rgba(26, 34, 53, 0.7);
+    --border: rgba(55, 65, 81, 0.5);
+    --border-subtle: rgba(55, 65, 81, 0.3);
+    --text-primary: #f0f2f5;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+    --text-quaternary: #4b5563;
+    --accent-cyan: #22d3ee;
+    --accent-purple: #a78bfa;
+    --accent-green: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-red: #f87171;
+    --accent-blue: #60a5fa;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); line-height: 1.5; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+
+  /* Gateway Status Bar */
+  .gateway-bar { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 10px 16px; display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+  .gateway-status { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; }
+  .gateway-status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-green); box-shadow: 0 0 6px var(--accent-green); }
+  .gateway-divider { width: 1px; height: 20px; background: var(--border); }
+  .gateway-stat { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); }
+  .gateway-stat .value { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .usage-pill { display: flex; align-items: center; gap: 6px; background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 4px 10px; font-size: 11px; }
+  .usage-pill .label { color: var(--text-tertiary); }
+  .usage-pill .pct { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .usage-pill .mini-bar { width: 40px; height: 4px; background: rgba(255,255,255,0.1); border-radius: 2px; overflow: hidden; }
+  .usage-pill .mini-bar .fill { height: 100%; border-radius: 2px; }
+  .usage-pill .reset { font-size: 10px; color: var(--text-tertiary); }
+
+  /* Page Header */
+  .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .page-title { font-size: 24px; font-weight: 700; }
+  .tabs { display: flex; gap: 2px; background: var(--bg-secondary); border-radius: 10px; padding: 3px; border: 1px solid var(--border-subtle); }
+  .tab { padding: 8px 18px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; color: var(--text-tertiary); transition: all 0.2s; user-select: none; }
+  .tab.active { background: var(--bg-tertiary); color: var(--text-primary); box-shadow: 0 0 20px rgba(34, 211, 238, 0.15); border: 1px solid rgba(34, 211, 238, 0.2); }
+  .tab:hover:not(.active) { color: var(--text-secondary); }
+  .tab-content { display: none; animation: fadeIn 0.25s ease; }
+  .tab-content.active { display: block; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Stat Cards */
+  .stats-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 20px; }
+  .stat-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 16px; backdrop-filter: blur(10px); position: relative; overflow: hidden; }
+  .stat-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; border-radius: 14px 14px 0 0; }
+  .stat-card:nth-child(1)::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+  .stat-card:nth-child(2)::before { background: linear-gradient(90deg, var(--accent-purple), transparent); }
+  .stat-card:nth-child(3)::before { background: linear-gradient(90deg, var(--accent-blue), transparent); }
+  .stat-card:nth-child(4)::before { background: linear-gradient(90deg, var(--accent-green), transparent); }
+  .stat-card:nth-child(5)::before { background: linear-gradient(90deg, var(--accent-amber), transparent); }
+  .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); margin-bottom: 6px; font-weight: 600; }
+  .stat-value { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+  .stat-sub { font-size: 11px; color: var(--text-tertiary); }
+  .stat-bar { height: 4px; background: rgba(255,255,255,0.08); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  .stat-bar .fill { height: 100%; border-radius: 2px; }
+  .delta { font-size: 11px; font-weight: 600; }
+  .delta.positive { color: var(--accent-green); }
+  .delta.negative { color: var(--accent-red); }
+
+  /* Panels */
+  .panel { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px; backdrop-filter: blur(10px); }
+  .panel-title { font-size: 14px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; }
+  .panel-title .stale { font-size: 10px; color: var(--text-tertiary); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
+  .mb-20 { margin-bottom: 20px; }
+
+  /* Limits */
+  .limit-row { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .limit-row:last-child { margin-bottom: 0; }
+  .limit-label { width: 180px; font-size: 13px; font-weight: 500; }
+  .limit-bar-wrap { flex: 1; }
+  .limit-bar { height: 10px; background: rgba(255,255,255,0.06); border-radius: 5px; overflow: hidden; }
+  .limit-bar .fill { height: 100%; border-radius: 5px; }
+  .limit-pct { width: 50px; text-align: right; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .limit-reset { font-size: 10px; color: var(--text-tertiary); margin-top: 2px; }
+
+  /* Chart */
+  .chart-bars { display: flex; align-items: flex-end; gap: 4px; height: 160px; padding-top: 20px; }
+  .chart-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; border-radius: 4px 4px 0 0; overflow: hidden; }
+  .chart-segment { width: 100%; border-radius: 2px; }
+  .chart-legend { display: flex; gap: 16px; margin-top: 12px; }
+  .chart-legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-tertiary); }
+  .chart-legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* Tables */
+  .tbl { width: 100%; border-collapse: collapse; }
+  .tbl th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle); }
+  .tbl th.right, .tbl td.right { text-align: right; }
+  .tbl td { font-size: 13px; padding: 10px; border-bottom: 1px solid rgba(55,65,81,0.2); vertical-align: middle; }
+  .tbl tr:last-child td { border-bottom: none; }
+  .tbl .model-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+  .tbl .mono { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tbl .sub { color: var(--text-tertiary); font-size: 12px; }
+  .tbl .expand { cursor: pointer; color: var(--text-secondary); }
+  .tbl .indent { padding-left: 32px; color: var(--text-secondary); }
+  .tbl .total-row td { border-top: 1px solid var(--border); font-weight: 600; color: var(--text-primary); }
+  .prop-bar { display: inline-block; height: 6px; border-radius: 3px; vertical-align: middle; }
+
+  /* Agent tree */
+  .agent-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+  .agent-row:last-child { border-bottom: none; }
+  .agent-indent { padding-left: 24px; }
+  .agent-name { flex: 1; font-size: 13px; }
+  .agent-cost { width: 80px; text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .agent-bar-wrap { width: 120px; }
+  .agent-bar { height: 6px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; }
+
+  /* Week comparison */
+  .week-row { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .week-label { width: 80px; font-size: 12px; color: var(--text-secondary); }
+  .week-value { width: 60px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .week-bar { flex: 1; height: 10px; background: rgba(255,255,255,0.06); border-radius: 5px; overflow: hidden; }
+
+  /* Runway */
+  .runway-bar { height: 14px; background: rgba(255,255,255,0.06); border-radius: 7px; overflow: hidden; margin: 12px 0; position: relative; }
+  .runway-fill { height: 100%; border-radius: 7px; }
+  .runway-marker { position: absolute; top: -4px; width: 2px; height: 22px; background: var(--text-primary); border-radius: 1px; }
+  .runway-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-tertiary); }
+
+  /* Filters */
+  .filter-bar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+  .filter-select { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 12px; font-size: 12px; color: var(--text-primary); cursor: pointer; appearance: none; -webkit-appearance: none; padding-right: 28px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%236b7280' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10z'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; }
+  .filter-search { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 6px 12px; font-size: 12px; color: var(--text-primary); flex: 1; min-width: 150px; }
+  .filter-search::placeholder { color: var(--text-quaternary); }
+
+  /* Budget */
+  .budget-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px; margin-bottom: 16px; }
+  .budget-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .budget-amount { font-size: 32px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .budget-input { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 8px 12px; font-size: 14px; color: var(--text-primary); width: 120px; text-align: right; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+  .toggle-track { width: 36px; height: 20px; border-radius: 10px; position: relative; transition: background 0.2s; }
+  .toggle-track.on { background: var(--accent-cyan); }
+  .toggle-track.off { background: var(--text-quaternary); }
+  .toggle-thumb { width: 16px; height: 16px; border-radius: 50%; background: white; position: absolute; top: 2px; transition: left 0.2s; }
+  .toggle-track.on .toggle-thumb { left: 18px; }
+  .toggle-track.off .toggle-thumb { left: 2px; }
+  .threshold-row { display: flex; align-items: center; gap: 16px; margin-top: 12px; font-size: 13px; }
+  .threshold-input { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 4px 8px; font-size: 13px; color: var(--text-primary); width: 60px; text-align: right; }
+
+  /* Session status */
+  .status-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px; }
+  .status-done { background: var(--accent-green); }
+  .status-running { background: var(--accent-cyan); animation: pulse 1.5s infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  /* Pagination */
+  .pagination { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 12px; color: var(--text-tertiary); }
+  .page-btn { background: var(--bg-tertiary); border: 1px solid var(--border-subtle); border-radius: 6px; padding: 4px 12px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+  .page-btn:hover { border-color: var(--accent-cyan); color: var(--text-primary); }
+
+  @media (max-width: 768px) {
+    .stats-row { grid-template-columns: repeat(2, 1fr); }
+    .grid-2 { grid-template-columns: 1fr; }
+    .gateway-bar { gap: 8px; }
+    .usage-pill .reset { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<!-- GATEWAY STATUS BAR -->
+<div class="gateway-bar">
+  <div class="gateway-status"><span class="dot"></span>Connected to gateway</div>
+  <div class="gateway-divider"></div>
+  <div class="gateway-stat"><span class="value" style="color:var(--accent-cyan);">$4.23</span> today</div>
+  <div class="usage-pill">
+    <span class="label">⏱ Session</span><span class="pct" style="color:var(--accent-cyan);">0%</span>
+    <div class="mini-bar"><div class="fill" style="width:0%;background:var(--accent-cyan);"></div></div>
+    <span class="reset">resets 4pm</span>
+  </div>
+  <div class="usage-pill">
+    <span class="label">📊 Week</span><span class="pct" style="color:var(--accent-purple);">26%</span>
+    <div class="mini-bar"><div class="fill" style="width:26%;background:var(--accent-purple);"></div></div>
+    <span class="reset">Apr 1</span>
+  </div>
+  <div class="usage-pill">
+    <span class="label">Sonnet</span><span class="pct" style="color:var(--accent-blue);">7%</span>
+    <div class="mini-bar"><div class="fill" style="width:7%;background:var(--accent-blue);"></div></div>
+    <span class="reset">Apr 2</span>
+  </div>
+  <div class="usage-pill">
+    <span class="label">Opus</span><span class="pct" style="color:var(--accent-amber);">45%</span>
+    <div class="mini-bar"><div class="fill" style="width:45%;background:var(--accent-amber);"></div></div>
+  </div>
+</div>
+
+<!-- PAGE HEADER -->
+<div class="page-header">
+  <h1 class="page-title">💰 Costs</h1>
+  <div class="tabs">
+    <div class="tab active" data-tab="overview">Overview</div>
+    <div class="tab" data-tab="projects">Projects</div>
+    <div class="tab" data-tab="budget">Budget</div>
+    <div class="tab" data-tab="sessions">Sessions</div>
+  </div>
+</div>
+
+<!-- ═══════════════════ TAB: OVERVIEW ═══════════════════ -->
+<div class="tab-content active" id="tab-overview">
+
+  <!-- Stat Cards -->
+  <div class="stats-row">
+    <div class="stat-card">
+      <div class="stat-label">Month to Date</div>
+      <div class="stat-value" style="color:var(--accent-cyan);">$47.23</div>
+      <div class="stat-sub">of $75.00 budget</div>
+      <div class="stat-bar"><div class="fill" style="width:63%;background:linear-gradient(90deg,var(--accent-cyan),var(--accent-blue));"></div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Daily Average</div>
+      <div class="stat-value" style="color:var(--accent-purple);">$1.75</div>
+      <div class="delta positive">▼ 12% vs last week</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Projected Monthly</div>
+      <div class="stat-value" style="color:var(--accent-blue);">$52.50</div>
+      <div class="stat-sub" style="color:var(--accent-green);">✅ Under budget</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Budget Remaining</div>
+      <div class="stat-value" style="color:var(--accent-green);">$27.77</div>
+      <div class="stat-sub">37% remaining</div>
+      <div class="stat-bar"><div class="fill" style="width:37%;background:var(--accent-green);"></div></div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Token Usage</div>
+      <div class="stat-value" style="color:var(--accent-amber);font-size:20px;">2.4M <span style="font-size:12px;color:var(--text-tertiary);">in</span></div>
+      <div style="font-size:18px;font-weight:700;color:var(--accent-amber);">18.1M <span style="font-size:12px;color:var(--text-tertiary);font-weight:400;">out</span></div>
+    </div>
+  </div>
+
+  <!-- Limits Panel -->
+  <div class="panel mb-20">
+    <div class="panel-title">Claude Usage Limits <span class="stale">🔄 Updated 2m ago</span></div>
+    <div class="limit-row">
+      <div class="limit-label">⏱ Current Session</div>
+      <div class="limit-bar-wrap">
+        <div class="limit-bar"><div class="fill" style="width:0%;background:linear-gradient(90deg,var(--accent-cyan),var(--accent-blue));"></div></div>
+        <div class="limit-reset">Resets 4:00 PM AEST</div>
+      </div>
+      <div class="limit-pct" style="color:var(--accent-cyan);">0%</div>
+    </div>
+    <div class="limit-row">
+      <div class="limit-label">📊 Week (all models)</div>
+      <div class="limit-bar-wrap">
+        <div class="limit-bar"><div class="fill" style="width:26%;background:linear-gradient(90deg,var(--accent-purple),var(--accent-blue));"></div></div>
+        <div class="limit-reset">Resets Apr 1, 8:00 PM AEST</div>
+      </div>
+      <div class="limit-pct" style="color:var(--accent-purple);">26%</div>
+    </div>
+    <div class="limit-row">
+      <div class="limit-label">🔷 Week (Sonnet)</div>
+      <div class="limit-bar-wrap">
+        <div class="limit-bar"><div class="fill" style="width:7%;background:linear-gradient(90deg,var(--accent-blue),#3b82f6);"></div></div>
+        <div class="limit-reset">Resets Apr 2, 8:00 AM AEST</div>
+      </div>
+      <div class="limit-pct" style="color:var(--accent-blue);">7%</div>
+    </div>
+    <div class="limit-row">
+      <div class="limit-label">🟡 Week (Opus)</div>
+      <div class="limit-bar-wrap">
+        <div class="limit-bar"><div class="fill" style="width:45%;background:linear-gradient(90deg,var(--accent-amber),#f59e0b);"></div></div>
+      </div>
+      <div class="limit-pct" style="color:var(--accent-amber);">45%</div>
+    </div>
+  </div>
+
+  <!-- Daily Cost Trend -->
+  <div class="panel mb-20" style="position:relative;">
+    <div class="panel-title">Daily Cost Trend (Last 30 Days)</div>
+    <div class="chart-bars">
+      <div class="chart-bar"><div class="chart-segment" style="height:30px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:10px;background:var(--accent-amber);"></div><div class="chart-segment" style="height:40px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:25px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:20px;background:var(--accent-purple);"></div><div class="chart-segment" style="height:50px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:35px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:5px;background:var(--accent-amber);"></div><div class="chart-segment" style="height:28px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:45px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:15px;background:var(--accent-purple);"></div><div class="chart-segment" style="height:55px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:22px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:38px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:8px;background:var(--accent-amber);"></div><div class="chart-segment" style="height:42px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:30px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:25px;background:var(--accent-purple);"></div><div class="chart-segment" style="height:60px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:18px;background:var(--accent-cyan);"></div></div>
+      <div class="chart-bar"><div class="chart-segment" style="height:35px;background:var(--accent-cyan);"></div></div>
+    </div>
+    <div style="position:absolute;left:20px;right:20px;top:85px;border-top:2px dashed rgba(251,191,36,0.3);"><span style="position:absolute;right:0;top:-16px;font-size:10px;color:var(--accent-amber);">budget $2.50/day</span></div>
+    <div class="chart-legend">
+      <div class="chart-legend-item"><div class="chart-legend-dot" style="background:var(--accent-cyan);"></div>Sonnet</div>
+      <div class="chart-legend-item"><div class="chart-legend-dot" style="background:var(--accent-purple);"></div>Opus</div>
+      <div class="chart-legend-item"><div class="chart-legend-dot" style="background:var(--accent-amber);"></div>Haiku</div>
+      <div class="chart-legend-item" style="color:var(--accent-amber);">── Budget</div>
+    </div>
+  </div>
+
+  <!-- Two Column: Model + Agent -->
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-title">Cost by Model</div>
+      <table class="tbl">
+        <tr><th>Model</th><th class="right">Sessions</th><th class="right">Cost</th><th class="right">%</th></tr>
+        <tr><td><span class="model-dot" style="background:var(--accent-cyan);"></span>claude-sonnet-4-6</td><td class="right">45</td><td class="right mono">$18.40</td><td class="right">62%</td></tr>
+        <tr><td><span class="model-dot" style="background:var(--accent-purple);"></span>claude-opus-4-6</td><td class="right">12</td><td class="right mono">$9.50</td><td class="right">33%</td></tr>
+        <tr><td><span class="model-dot" style="background:var(--accent-amber);"></span>claude-haiku-4-5</td><td class="right">8</td><td class="right mono">$0.84</td><td class="right">3%</td></tr>
+        <tr><td><span class="model-dot" style="background:var(--accent-green);"></span>MiniMax-M2.5</td><td class="right">3</td><td class="right mono">$0.08</td><td class="right">1%</td></tr>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Cost by Agent & Sub-Agent</div>
+      <div class="agent-row"><span class="agent-name" style="font-weight:600;">▼ Dex (main)</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:95%;background:linear-gradient(90deg,var(--accent-cyan),var(--accent-purple));height:100%;border-radius:3px;"></div></div></div><span class="agent-cost" style="color:var(--accent-cyan);">$28.50</span></div>
+      <div class="agent-row agent-indent"><span class="agent-name sub">├─ Direct chat</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:50%;background:var(--accent-purple);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$14.20</span></div>
+      <div class="agent-row agent-indent"><span class="agent-name sub">├─ Engineering</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:29%;background:var(--accent-cyan);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$8.30</span></div>
+      <div class="agent-row agent-indent"><span class="agent-name sub">├─ QA</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:12%;background:var(--accent-green);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$3.50</span></div>
+      <div class="agent-row agent-indent"><span class="agent-name sub">├─ Product</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:4%;background:var(--accent-blue);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$1.20</span></div>
+      <div class="agent-row agent-indent"><span class="agent-name sub">└─ Design / Ops</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:3%;background:var(--accent-amber);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$1.30</span></div>
+      <div class="agent-row" style="opacity:0.6;"><span class="agent-name">▶ Harbourmaster</span><div class="agent-bar-wrap"><div class="agent-bar"><div class="fill" style="width:1%;background:var(--accent-green);height:100%;border-radius:3px;"></div></div></div><span class="agent-cost">$0.12</span></div>
+    </div>
+  </div>
+
+  <!-- Two Column: Week + Runway -->
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-title">Week over Week</div>
+      <div class="week-row"><span class="week-label">This week</span><span class="week-value" style="color:var(--accent-cyan);">$12.34</span><div class="week-bar"><div class="fill" style="width:62%;background:var(--accent-cyan);height:100%;border-radius:5px;"></div></div></div>
+      <div class="week-row"><span class="week-label">Last week</span><span class="week-value" style="color:var(--text-secondary);">$14.02</span><div class="week-bar"><div class="fill" style="width:70%;background:var(--text-tertiary);height:100%;border-radius:5px;"></div></div></div>
+      <div style="margin-top:12px;"><span class="delta positive" style="font-size:14px;">▼ 12% decrease</span><span style="font-size:12px;color:var(--text-tertiary);margin-left:8px;">($1.68 saved)</span></div>
+      <div style="margin-top:12px;font-size:12px;color:var(--text-tertiary);">
+        <div style="margin-bottom:4px;">Sonnet: $8.20 → $7.10 <span class="delta positive">▼ 13%</span></div>
+        <div>Opus: $5.82 → $5.24 <span class="delta positive">▼ 10%</span></div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Budget Runway</div>
+      <div style="font-size:13px;color:var(--text-secondary);margin-bottom:4px;">At current pace ($1.75/day), budget lasts until:</div>
+      <div class="runway-bar"><div class="runway-fill" style="width:63%;background:linear-gradient(90deg,var(--accent-green),var(--accent-cyan));"></div><div class="runway-marker" style="left:63%;"></div></div>
+      <div class="runway-labels"><span>Mar 1</span><span style="color:var(--text-primary);font-weight:600;">Mar 27 (today)</span><span style="color:var(--accent-green);">Apr 17 (est)</span></div>
+      <div style="margin-top:14px;display:flex;gap:24px;font-size:12px;"><div><span style="color:var(--text-tertiary);">Days remaining:</span> <span style="font-weight:600;">21 days</span></div><div><span style="color:var(--text-tertiary);">Daily budget:</span> <span style="font-weight:600;">$2.50</span></div></div>
+      <div style="margin-top:8px;font-size:13px;color:var(--accent-green);font-weight:600;">✅ On track (30% headroom)</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ TAB: PROJECTS ═══════════════════ -->
+<div class="tab-content" id="tab-projects">
+  <div class="panel mb-20">
+    <div class="panel-title">Cost by Project</div>
+    <table class="tbl">
+      <tr><th>Project</th><th>Stage</th><th class="right">Tasks</th><th class="right">Attempts</th><th class="right">Tokens</th><th class="right">Cost</th></tr>
+      <tr class="expand"><td>▼ Gloworm Test 3</td><td><span style="color:var(--accent-green);">maintain</span></td><td class="right">7</td><td class="right">7</td><td class="right mono">203K</td><td class="right mono" style="color:var(--accent-cyan);">$1.50</td></tr>
+      <tr><td class="indent">├─ Product (spec)</td><td></td><td class="right sub">1</td><td class="right sub">1</td><td class="right sub">6.3K</td><td class="right sub">$0.09</td></tr>
+      <tr><td class="indent">├─ Design</td><td></td><td class="right sub">1</td><td class="right sub">1</td><td class="right sub">6.2K</td><td class="right sub">$0.09</td></tr>
+      <tr><td class="indent">├─ Engineering (build)</td><td></td><td class="right sub">3</td><td class="right sub">3</td><td class="right sub">62K</td><td class="right sub">$0.94</td></tr>
+      <tr><td class="indent">├─ QA (test)</td><td></td><td class="right sub">1</td><td class="right sub">1</td><td class="right sub">23K</td><td class="right sub">$0.35</td></tr>
+      <tr><td class="indent">└─ Ops (launch)</td><td></td><td class="right sub">1</td><td class="right sub">1</td><td class="right sub">1.5K</td><td class="right sub">$0.02</td></tr>
+      <tr class="expand"><td>▶ Gloworm 2</td><td><span style="color:var(--accent-green);">maintain</span></td><td class="right">7</td><td class="right">10</td><td class="right mono">178K</td><td class="right mono" style="color:var(--accent-cyan);">$1.52</td></tr>
+      <tr class="expand"><td>▶ Gloworm</td><td><span style="color:var(--accent-green);">maintain</span></td><td class="right">7</td><td class="right">7</td><td class="right mono">195K</td><td class="right mono" style="color:var(--accent-cyan);">$1.44</td></tr>
+      <tr class="total-row"><td>Total</td><td></td><td class="right">21</td><td class="right">24</td><td class="right mono">576K</td><td class="right mono" style="color:var(--accent-cyan);">$4.46</td></tr>
+    </table>
+  </div>
+
+  <div class="grid-2">
+    <div class="panel">
+      <div class="panel-title">Cost by Stage (All Projects)</div>
+      <table class="tbl">
+        <tr><th>Stage</th><th class="right">Cost</th><th>Distribution</th></tr>
+        <tr><td>📐 Spec</td><td class="right mono">$0.28</td><td><span class="prop-bar" style="width:8%;background:var(--accent-purple);"></span></td></tr>
+        <tr><td>🎨 Design</td><td class="right mono">$0.28</td><td><span class="prop-bar" style="width:8%;background:var(--accent-blue);"></span></td></tr>
+        <tr><td>🔨 Build</td><td class="right mono">$2.82</td><td><span class="prop-bar" style="width:76%;background:var(--accent-cyan);"></span></td></tr>
+        <tr><td>🧪 Test</td><td class="right mono">$1.04</td><td><span class="prop-bar" style="width:28%;background:var(--accent-green);"></span></td></tr>
+        <tr><td>🚀 Launch</td><td class="right mono">$0.07</td><td><span class="prop-bar" style="width:2%;background:var(--accent-amber);"></span></td></tr>
+      </table>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Avg Pipeline Cost</div>
+      <div style="font-size:32px;font-weight:800;color:var(--accent-cyan);margin-bottom:8px;">$1.49</div>
+      <div style="font-size:12px;color:var(--text-tertiary);margin-bottom:16px;">per project (spec → launch)</div>
+      <table class="tbl">
+        <tr><th>Metric</th><th class="right">Value</th></tr>
+        <tr><td>Avg tasks per project</td><td class="right mono">7</td></tr>
+        <tr><td>Avg tokens per project</td><td class="right mono">192K</td></tr>
+        <tr><td>Avg pipeline duration</td><td class="right mono">28 min</td></tr>
+        <tr><td>Cost per task (avg)</td><td class="right mono">$0.21</td></tr>
+        <tr><td>Token efficiency</td><td class="right mono">128K tok/$</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ TAB: BUDGET ═══════════════════ -->
+<div class="tab-content" id="tab-budget">
+  <div class="budget-card">
+    <div class="budget-header">
+      <div>
+        <div class="stat-label">Global Monthly Budget</div>
+        <div class="budget-amount" style="color:var(--accent-cyan);">$75.00</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-size:12px;color:var(--text-tertiary);margin-bottom:8px;">Monthly Cap</div>
+        <input type="text" class="budget-input" value="$75.00">
+      </div>
+    </div>
+    <div class="stat-bar" style="height:8px;margin-bottom:12px;"><div class="fill" style="width:63%;background:linear-gradient(90deg,var(--accent-cyan),var(--accent-blue));border-radius:4px;"></div></div>
+    <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-tertiary);">
+      <span>$47.23 spent (63%)</span><span>$27.77 remaining</span>
+    </div>
+    <div style="margin-top:16px;display:flex;gap:24px;align-items:center;">
+      <div class="toggle"><div class="toggle-track on"><div class="toggle-thumb"></div></div> Pause pipelines when exceeded</div>
+    </div>
+  </div>
+
+  <div class="panel mb-20">
+    <div class="panel-title">Alert Thresholds</div>
+    <div class="threshold-row">
+      <span style="color:var(--accent-amber);">⚠️ Warning</span>
+      <input type="text" class="threshold-input" value="80%">
+      <span style="font-size:12px;color:var(--text-tertiary);">of budget ($60.00) — show amber banner</span>
+    </div>
+    <div class="threshold-row">
+      <span style="color:var(--accent-red);">🔴 Critical</span>
+      <input type="text" class="threshold-input" value="95%">
+      <span style="font-size:12px;color:var(--text-tertiary);">of budget ($71.25) — show red banner + block pipelines</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">Per-Project Budgets</div>
+    <table class="tbl">
+      <tr><th>Project</th><th class="right">Budget</th><th class="right">Spent</th><th>Progress</th><th class="right">Enforce</th></tr>
+      <tr><td>Gloworm Test 3</td><td class="right"><input type="text" class="budget-input" value="—" style="width:70px;font-size:12px;"></td><td class="right mono">$1.50</td><td>—</td><td class="right"><div class="toggle" style="font-size:0;"><div class="toggle-track off" style="width:28px;height:16px;"><div class="toggle-thumb" style="width:12px;height:12px;"></div></div></div></td></tr>
+      <tr><td>Gloworm 2</td><td class="right"><input type="text" class="budget-input" value="—" style="width:70px;font-size:12px;"></td><td class="right mono">$1.52</td><td>—</td><td class="right"><div class="toggle" style="font-size:0;"><div class="toggle-track off" style="width:28px;height:16px;"><div class="toggle-thumb" style="width:12px;height:12px;"></div></div></div></td></tr>
+      <tr><td>Gloworm</td><td class="right"><input type="text" class="budget-input" value="—" style="width:70px;font-size:12px;"></td><td class="right mono">$1.44</td><td>—</td><td class="right"><div class="toggle" style="font-size:0;"><div class="toggle-track off" style="width:28px;height:16px;"><div class="toggle-thumb" style="width:12px;height:12px;"></div></div></div></td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════════════════ TAB: SESSIONS ═══════════════════ -->
+<div class="tab-content" id="tab-sessions">
+  <div class="panel">
+    <div class="filter-bar">
+      <select class="filter-select"><option>All models</option><option>claude-sonnet-4-6</option><option>claude-opus-4-6</option><option>claude-haiku-4-5</option><option>MiniMax-M2.5</option></select>
+      <select class="filter-select"><option>All agents</option><option>Dex (main)</option><option>Harbourmaster</option></select>
+      <select class="filter-select"><option>Last 7 days</option><option>Last 24 hours</option><option>Last 30 days</option><option>This month</option><option>All time</option></select>
+      <input type="text" class="filter-search" placeholder="Search session labels...">
+    </div>
+    <table class="tbl">
+      <tr><th>Session</th><th>Agent</th><th>Model</th><th class="right">Input</th><th class="right">Output</th><th class="right">Cost</th><th class="right">Duration</th><th>Status</th></tr>
+      <tr><td>🔨 Project scaffolding — file structure...</td><td class="sub">Engineering</td><td class="sub">Sonnet</td><td class="right mono">18</td><td class="right mono">22K</td><td class="right mono" style="color:var(--accent-cyan);">$0.33</td><td class="right sub">5m 28s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>🔨 Core gameplay — snake movement...</td><td class="sub">Engineering</td><td class="sub">Sonnet</td><td class="right mono">18</td><td class="right mono">20K</td><td class="right mono" style="color:var(--accent-cyan);">$0.30</td><td class="right sub">5m 35s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>🔨 Power-ups, audio, and visual polish</td><td class="sub">Engineering</td><td class="sub">Sonnet</td><td class="right mono">17</td><td class="right mono">20K</td><td class="right mono" style="color:var(--accent-cyan);">$0.30</td><td class="right sub">5m 30s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>🧪 Full QA pass — gameplay, edge cases...</td><td class="sub">QA</td><td class="sub">Sonnet</td><td class="right mono">24</td><td class="right mono">23K</td><td class="right mono" style="color:var(--accent-cyan);">$0.35</td><td class="right sub">7m 48s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>📐 Write product spec</td><td class="sub">Product</td><td class="sub">Sonnet</td><td class="right mono">4</td><td class="right mono">6.3K</td><td class="right mono" style="color:var(--accent-cyan);">$0.09</td><td class="right sub">2m 13s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>🎨 Visual system — neon aesthetic...</td><td class="sub">Design</td><td class="sub">Sonnet</td><td class="right mono">5</td><td class="right mono">6.2K</td><td class="right mono" style="color:var(--accent-cyan);">$0.09</td><td class="right sub">2m 16s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td>🚀 Deploy to here.now</td><td class="sub">Ops</td><td class="sub">Sonnet</td><td class="right mono">8</td><td class="right mono">1.5K</td><td class="right mono" style="color:var(--accent-cyan);">$0.02</td><td class="right sub">2m 40s</td><td><span class="status-dot status-done"></span>done</td></tr>
+      <tr><td style="color:var(--accent-purple);">💬 Direct chat (Paul ↔ Dex)</td><td class="sub">Main</td><td class="sub" style="color:var(--accent-purple);">Opus</td><td class="right mono">4</td><td class="right mono">704</td><td class="right mono" style="color:var(--accent-purple);">$21.61</td><td class="right sub">ongoing</td><td><span class="status-dot status-running"></span>running</td></tr>
+    </table>
+    <div class="pagination">
+      <span>Showing 1–8 of 79 sessions</span>
+      <div style="display:flex;gap:6px;"><button class="page-btn">← Prev</button><button class="page-btn">Next →</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- Footer -->
+<div style="text-align:center;padding:20px;font-size:12px;color:var(--text-tertiary);">
+  Wireframe — Project Studio Phase 6a: Cost Tracking & Analytics · All data is sample/placeholder
+</div>
+
+</div>
+
+<script>
+// Tab switching
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-' + tab.dataset.tab).classList.add('active');
+  });
+});
+
+// Toggle switches
+document.querySelectorAll('.toggle-track').forEach(track => {
+  track.addEventListener('click', () => {
+    track.classList.toggle('on');
+    track.classList.toggle('off');
+  });
+});
+</script>
+</body>
+</html>

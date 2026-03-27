@@ -502,7 +502,11 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
 
     // ── Design stage ──
     if (stage === 'design') {
-      checks.push(await checkDesignFilesExist(projectPath))
+      if (task.task_type === 'wireframe') {
+        checks.push(await checkWireframeExists(projectPath))
+      } else {
+        checks.push(await checkDesignFilesExist(projectPath))
+      }
     }
 
     // ── Test stage (QA) ──
@@ -606,6 +610,35 @@ async function checkDesignFilesExist(projectPath) {
     return { name: 'design_files', passed: true, detail: `${files.length} design file(s) in docs/design/`, required: true }
   } catch {
     return { name: 'design_files', passed: true, detail: 'Could not check design directory — skipped', required: false }
+  }
+}
+
+// ── Wireframe checks ──
+
+async function checkWireframeExists(projectPath) {
+  if (!projectPath) {
+    return { name: 'wireframe_files', passed: true, detail: 'No project path — skipped', required: false }
+  }
+  const wireDir = join(projectPath, 'docs', 'design', 'wireframes')
+  try {
+    if (!existsSync(wireDir)) {
+      return { name: 'wireframe_files', passed: false, detail: 'docs/design/wireframes/ directory not found — wireframe must write files to disk', required: true }
+    }
+    const htmlFiles = readdirSync(wireDir).filter(f => f.endsWith('.html'))
+    if (htmlFiles.length === 0) {
+      return { name: 'wireframe_files', passed: false, detail: 'docs/design/wireframes/ exists but contains no .html files', required: true }
+    }
+    const mainFile = join(wireDir, 'index.html')
+    if (!existsSync(mainFile)) {
+      return { name: 'wireframe_files', passed: false, detail: 'wireframes/index.html not found — wireframe must have an index.html entry point', required: true }
+    }
+    const stat = statSync(mainFile)
+    if (stat.size < 500) {
+      return { name: 'wireframe_files', passed: false, detail: `wireframes/index.html too small (${stat.size} bytes) — wireframe appears incomplete`, required: true }
+    }
+    return { name: 'wireframe_files', passed: true, detail: `${htmlFiles.length} wireframe file(s) in docs/design/wireframes/`, required: true }
+  } catch {
+    return { name: 'wireframe_files', passed: true, detail: 'Could not check wireframe directory — skipped', required: false }
   }
 }
 

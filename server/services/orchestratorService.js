@@ -70,8 +70,13 @@ export function assemblePlaybook(department, taskType, runtimeType) {
       const sizing = readModule(join(dirPath, 'task-sizing.md'))
       if (sizing) modules.push(sizing)
     } else if (department === 'design') {
-      const vs = readModule(join(dirPath, 'visual-system.md'))
-      if (vs) modules.push(vs)
+      if (taskType === 'wireframe') {
+        const wf = readModule(join(dirPath, 'wireframe.md'))
+        if (wf) modules.push(wf)
+      } else {
+        const vs = readModule(join(dirPath, 'visual-system.md'))
+        if (vs) modules.push(vs)
+      }
     } else if (department === 'qa') {
       const tr = readModule(join(dirPath, 'test-report.md'))
       if (tr) modules.push(tr)
@@ -845,7 +850,7 @@ export function createTasksFromGeneration(projectId, llmResponse) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe'])
 
   const created = []
   const warnings = []
@@ -940,7 +945,7 @@ export function createTasksFromPlan(projectId, taskPlan) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe'])
 
   // Update project runtime type
   if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {

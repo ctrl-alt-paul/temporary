@@ -5,7 +5,7 @@ Write these files to `{PROJECT_DIRECTORY}/docs/design/`:
 
 1. **`visual-system.md`** — colour palette (with CSS custom property names), typography scale, spacing system, elevation/shadow tokens, glow/effect definitions
 2. **`components.md`** — every UI component: name, purpose, variants/states, props, responsive behavior
-3. **`wireframes.md`** — screen layouts as structured descriptions (not images). Include element positioning, sizing, and responsive breakpoints
+3. **`layouts.md`** — screen layouts as structured descriptions (not images). Include element positioning, sizing, and responsive breakpoints
 4. **`interactions.md`** — animations, transitions, micro-interactions, hover/focus/active states, timing curves
 5. **`responsive.md`** — breakpoint definitions, layout shifts, touch targets, mobile-specific adaptations
 6. **`accessibility.md`** — colour contrast ratios, focus indicators, ARIA roles, keyboard navigation, screen reader considerations

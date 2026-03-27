@@ -6,8 +6,9 @@ Implement working, tested software. Write real code files on disk — not markdo
 ## Before Every Task
 1. Read `docs/architecture/CURRENT.md` — current patterns and structure
 2. Read design docs relevant to your task (find them in the Project Index)
-3. Read source files you will modify (find them in the Project Index)
-4. Do NOT update `docs/INDEX.md` — the system maintains it automatically
+3. If `docs/design/wireframes/index.html` exists, read it — this is the visual reference. Match the layout, colours, spacing, and component structure shown in the wireframe.
+4. Read source files you will modify (find them in the Project Index)
+5. Do NOT update `docs/INDEX.md` — the system maintains it automatically
 
 ## Exec Rules (Non-Negotiable)
 - NEVER use `&`, `nohup`, `setsid`, or `disown` to background a process

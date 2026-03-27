@@ -30,8 +30,12 @@ Plan tasks across ALL relevant pipeline stages.
 
 ### Stage coverage (include tasks or explicitly skip with reason):
 
-**Design** (`design` department): Visual system, components, wireframes, responsive specs.
+**Design** (`design` department): Visual system, components, layouts, responsive specs.
 Skip ONLY if zero visual/UI elements (e.g. CLI tool, pure API).
+- Task 1: Visual system (always included when design stage has tasks) — type: `"feature"`
+- Task 2: Interactive wireframe (include for UI-heavy projects: apps, dashboards, pages) — type: `"wireframe"`
+  - Skip for non-visual projects (CLI tools, APIs, pure backend services)
+  - The wireframe task depends on the visual system task (reads its output)
 
 **Build** (`engineering` department): Scaffolding first, vertical slice features, integration last.
 Tasks ordered by dependency. Each task is a complete vertical slice, NOT a horizontal layer.
@@ -85,7 +89,7 @@ Field reference:
 
 Every task in the `tasks` array MUST include ALL of:
 - `"title"`: short descriptive title
-- `"type"`: `"scaffolding"` | `"feature"` | `"integration"` (required for engineering; use `"feature"` for others)
+- `"type"`: `"scaffolding"` | `"feature"` | `"integration"` | `"wireframe"` (required for engineering; use `"feature"` for others, `"wireframe"` for interactive wireframe tasks)
 - `"department_id"`: `"engineering"` | `"design"` | `"qa"` | `"ops"` | `"marketing"` | `"product"`
 - `"stage"`: `"design"` | `"build"` | `"test"` | `"launch"`
 - `"priority"`: `"critical"` | `"high"` | `"medium"` | `"low"`
