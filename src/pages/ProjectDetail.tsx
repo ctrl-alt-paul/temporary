@@ -525,6 +525,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
             [&_table]:border-collapse [&_table]:mt-2 [&_table]:w-full
             [&_th]:border [&_td]:border [&_th]:border-border/50 [&_td]:border-border/50
             [&_th]:px-3 [&_td]:px-3 [&_th]:py-1.5 [&_td]:py-1.5 [&_th]:text-left [&_th]:text-text-primary [&_th]:font-medium [&_th]:text-xs
+            [&_a]:text-accent-cyan [&_a]:underline [&_a]:underline-offset-2 [&_a]:decoration-accent-cyan/40 hover:[&_a]:decoration-accent-cyan/80 [&_a]:transition-colors
             [&_blockquote]:border-l-2 [&_blockquote]:border-accent-cyan/30 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-tertiary
             [&_hr]:border-border/50 [&_hr]:my-3"
           dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(deliverable.content) }}

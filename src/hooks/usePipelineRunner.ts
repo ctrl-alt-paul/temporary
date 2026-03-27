@@ -290,7 +290,7 @@ export function usePipelineRunner(projectId: string) {
 
     es.addEventListener('pipeline_paused', (e) => {
       const data = JSON.parse(e.data)
-      setState(prev => ({ ...prev, isRunning: false }))
+      setState(prev => ({ ...prev, isRunning: false, currentTaskId: null, currentTaskTitle: null }))
       addLog(`⏸ Pipeline paused at ${data.stage} — ${data.reason}`)
       es.close()
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })

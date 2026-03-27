@@ -11,10 +11,22 @@ Build a standalone, interactive HTML wireframe that the CEO can review visually 
 - Project Index (`docs/INDEX.md` — provided in your prompt)
 
 ## Output (Non-Negotiable)
-Write files to `{PROJECT_DIRECTORY}/docs/design/wireframes/`:
-- **`index.html`** — main wireframe file (structure + content)
-- **`styles.css`** — all CSS (design tokens, layout, components, responsive)
-- **`wireframe.js`** — page switching, interactive elements (optional, inline in HTML if small)
+
+⚠️ **File location is CRITICAL — validation WILL fail if files are in the wrong place.**
+
+Write files to **exactly** `{PROJECT_DIRECTORY}/docs/design/wireframes/`:
+```
+{PROJECT_DIRECTORY}/docs/design/wireframes/
+├── index.html    ← REQUIRED (validation checks this exact path)
+├── styles.css    ← REQUIRED (linked from index.html)
+└── wireframe.js  ← Optional (only if JS exceeds ~30 lines inline)
+```
+
+- `index.html` — main wireframe file (structure + content)
+- `styles.css` — all CSS (design tokens, layout, components, responsive)
+- `wireframe.js` — page switching, interactive elements (optional, inline in HTML if small)
+
+**Do NOT** create files anywhere else first and move them. Write directly to `docs/design/wireframes/`.
 
 **Your response is a SHORT SUMMARY** (under 500 words): screens covered, key design decisions, here.now URL.
 

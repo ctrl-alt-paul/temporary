@@ -13,6 +13,8 @@ marked.setOptions({
 // Render assistant-visible markdown to HTML, after stripping internal tags.
 export function renderAssistantMarkdown(raw: string): string {
   const visible = stripThinkingTags(raw ?? "");
-  return marked.parse(visible) as string;
+  // Open external links in new tabs
+  const html = marked.parse(visible) as string;
+  return html.replace(/<a href="/g, '<a target="_blank" rel="noopener noreferrer" href="');
 }
 
