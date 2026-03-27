@@ -74,6 +74,7 @@ export interface PipelineProject {
 }
 
 export interface ProjectDetail extends PipelineProject {
+  ideaId?: string
   brief: {
     id: string
     content: Record<string, unknown>

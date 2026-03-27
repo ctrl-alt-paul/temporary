@@ -992,15 +992,15 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
 
         return (
           <div key={task.id} className={cn(
-              'rounded-lg border bg-bg-secondary overflow-hidden transition-all duration-300',
+              'rounded-lg border-2 bg-bg-secondary overflow-hidden transition-all duration-300',
               (running === task.id || task.status === 'in_progress' || task.status === 'validating' || pipelineCurrentTaskId === task.id)
-                ? 'border-accent-cyan/60 shadow-[0_0_12px_rgba(34,211,238,0.15)]'
+                ? 'border-accent-cyan shadow-[0_0_20px_rgba(34,211,238,0.25),0_0_40px_rgba(34,211,238,0.1)] bg-accent-cyan/[0.03]'
                 : (task.status === 'review' || task.status === 'pending_review')
-                ? 'border-accent-yellow/50 shadow-[0_0_8px_rgba(234,179,8,0.1)]'
+                ? 'border-accent-yellow shadow-[0_0_16px_rgba(234,179,8,0.2),0_0_32px_rgba(234,179,8,0.08)] bg-accent-yellow/[0.03]'
                 : task.status === 'done'
-                ? 'border-accent-green/40'
+                ? 'border-accent-green/50'
                 : task.status === 'blocked'
-                ? 'border-accent-red/40'
+                ? 'border-accent-red/60 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
                 : 'border-border'
             )}>
             <div
