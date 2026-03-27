@@ -292,6 +292,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                             const next = qaBugRouting === 'auto' ? 'pause' : 'auto'
                             setQaBugRouting_(next)
                             qaRoutingMutation.mutate(next)
+                            setLocalSettings(prev => ({
+                              ...prev,
+                              test: { ...prev.test, qa_bug_routing: next },
+                            }))
                           }}
                           className={cn(
                             'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1',
@@ -336,10 +340,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                               ? 'border-accent-cyan/30 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10'
                               : 'border-border bg-bg-tertiary/50 text-text-tertiary hover:text-text-secondary'
                           )}
-                          title={wireframeMode === 'auto' ? 'Wireframe auto-approves' : wireframeMode === 'manual' ? 'Wireframe pauses for CEO review' : 'Wireframe tasks skipped'}
+                          title={wireframeMode === 'auto' ? 'Wireframe auto-approves' : wireframeMode === 'manual' ? 'CEO reviews wireframe before build starts' : 'Wireframe tasks skipped'}
                         >
                           <Palette className="w-3 h-3" />
-                          {wireframeMode === 'auto' ? '⚡ Auto' : wireframeMode === 'manual' ? '👁 Review' : '⏭ Off'}
+                          {wireframeMode === 'auto' ? '⚡ Auto' : wireframeMode === 'manual' ? '👁 CEO Review' : '⏭ Off'}
                         </button>
                       ) : (
                         <span className="text-[10px] text-text-quaternary">—</span>
