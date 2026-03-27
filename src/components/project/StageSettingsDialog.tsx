@@ -135,7 +135,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const overrideCount = SETTABLE_STAGES.filter(s => localSettings[s.key]?.model_override).length
 
   return (
-    <Modal open={open} onClose={onClose} title="Stage Settings" className="max-w-2xl">
+    <Modal open={open} onClose={onClose} title="Stage Settings" className="max-w-3xl">
       <div className="space-y-md">
         {/* Summary bar */}
         <div className="flex items-center gap-md px-md py-sm rounded-lg bg-bg-primary/50 border border-border-subtle">
@@ -206,8 +206,9 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
               </div>
             </div>
 
-            {/* Column headers */}
-            <div className="flex items-center gap-md px-sm">
+            {/* Column headers + rows — scrollable on mobile */}
+            <div className="overflow-x-auto -mx-md px-md">
+            <div className="flex items-center gap-md px-sm min-w-[600px]">
               <div className="w-24 shrink-0" />
               <div className="flex-1 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Model</div>
               <div className="w-[100px] shrink-0 text-[10px] uppercase tracking-wider text-text-tertiary font-medium text-center">Review</div>
@@ -216,7 +217,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
             </div>
 
             {/* Stage rows */}
-            <div className="space-y-xs">
+            <div className="space-y-xs min-w-[600px]">
               {SETTABLE_STAGES.map((stage, i) => {
                 const setting = localSettings[stage.key] ?? { model_override: null, approval_mode: 'manual' }
                 const hasOverride = !!setting.model_override
@@ -253,7 +254,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                         value={setting.model_override ?? ''}
                         onChange={(e) => handleModelChange(stage.key, e.target.value)}
                         className={cn(
-                          'w-full text-xs rounded-md px-sm py-xs transition-all cursor-pointer',
+                          'w-full text-xs rounded-md px-sm py-xs transition-all cursor-pointer min-w-[140px]',
                           'focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
                           hasOverride
                             ? 'bg-accent-purple/5 border border-accent-purple/30 text-accent-purple'
@@ -333,11 +334,11 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                             })
                           }}
                           className={cn(
-                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1',
+                            'relative w-full max-w-[110px] h-7 rounded-md border text-[11px] font-medium transition-all overflow-hidden flex items-center justify-center gap-0.5 whitespace-nowrap',
                             wireframeMode === 'auto'
                               ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
                               : wireframeMode === 'manual'
-                              ? 'border-accent-cyan/30 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10'
+                              ? 'border-accent-purple/30 bg-accent-purple/5 text-accent-purple hover:bg-accent-purple/10'
                               : 'border-border bg-bg-tertiary/50 text-text-tertiary hover:text-text-secondary'
                           )}
                           title={wireframeMode === 'auto' ? 'Wireframe auto-approves' : wireframeMode === 'manual' ? 'CEO reviews wireframe before build starts' : 'Wireframe tasks skipped'}
@@ -352,6 +353,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                   </motion.div>
                 )
               })}
+            </div>
             </div>
           </>
         )}

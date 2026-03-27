@@ -1283,7 +1283,7 @@ const server = http.createServer(async (req, res) => {
           return sendCors(res, 200, { routing })
         }
         if (method === 'PUT') {
-          const body = await parseBody(req)
+          const body = await readBody(req)
           const routing = body?.routing
           if (!['pause', 'auto'].includes(routing)) return sendCors(res, 400, { error: 'routing must be pause or auto' })
           setQaBugRouting(projectId, routing)
