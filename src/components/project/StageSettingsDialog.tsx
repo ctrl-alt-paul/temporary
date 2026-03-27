@@ -299,7 +299,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                             }))
                           }}
                           className={cn(
-                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1',
+                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1 whitespace-nowrap',
                             qaBugRouting === 'auto'
                               ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
                               : 'border-accent-purple/30 bg-accent-purple/5 text-accent-purple hover:bg-accent-purple/10'
@@ -334,7 +334,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
                             })
                           }}
                           className={cn(
-                            'relative w-full max-w-[110px] h-7 rounded-md border text-[11px] font-medium transition-all overflow-hidden flex items-center justify-center gap-0.5 whitespace-nowrap',
+                            'relative w-[98px] h-7 rounded-md border text-xs font-medium transition-all overflow-hidden flex items-center justify-center gap-1 whitespace-nowrap',
                             wireframeMode === 'auto'
                               ? 'border-accent-green/40 bg-accent-green/10 text-accent-green'
                               : wireframeMode === 'manual'
