@@ -506,6 +506,49 @@ export async function gitRevertLast(projectId) {
   }
 }
 
+/**
+ * Git revert a specific task commit by hash.
+ * Creates a new revert commit (non-destructive).
+ * If the hash is HEAD, uses simple HEAD revert.
+ * If not HEAD, uses git revert <hash> which may fail if there are conflicts —
+ * in that case we fall back to a warning (non-fatal, DB reset still proceeds).
+ */
+export async function gitRevertTaskCommit(projectId, commitHash) {
+  if (!commitHash) return { ok: true, message: 'No commit hash — skip' }
+  const project = getProject(projectId)
+  if (!project?.path) return { ok: true, message: 'No project path' }
+  const cwd = resolveProjectPath(project.path)
+  if (!cwd || !existsSync(cwd)) return { ok: true, message: 'No project directory' }
+
+  try {
+    // Check if this hash even exists in the repo
+    await execAsync(`git cat-file -e ${commitHash}^{commit}`, { cwd, timeout: 5000 })
+
+    // Check if it's HEAD (short or full hash match)
+    const { stdout: headHash } = await execAsync('git rev-parse HEAD', { cwd, timeout: 5000 })
+    const head = headHash.trim()
+    const isHead = head.startsWith(commitHash) || commitHash.startsWith(head.slice(0, commitHash.length))
+
+    if (!isHead) {
+      // Later commits exist on top of this one.
+      // Attempting git revert risks silent breakage or conflicts.
+      // Safe course: skip git, reset DB only, advise using Send Back for full stage revert.
+      return {
+        ok: false,
+        skipped: true,
+        message: 'Later commits exist on top — git not reverted. DB has been reset. Use Send Back to revert the full stage cleanly.',
+      }
+    }
+
+    await execAsync('git revert HEAD --no-edit', { cwd, timeout: 10000 })
+    return { ok: true, message: `Reverted commit ${commitHash}` }
+  } catch (err) {
+    // Ensure no revert is left in progress
+    try { await execAsync('git revert --abort', { cwd, timeout: 5000 }) } catch { /* already clean */ }
+    return { ok: false, error: err.message }
+  }
+}
+
 // ─── Deliverable → Doc Helpers ──────────────────────────────────────────
 
 /**

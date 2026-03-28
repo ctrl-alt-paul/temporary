@@ -17,6 +17,13 @@ Each feature task is a vertical slice — end-to-end functionality, not an isola
 - Reuse existing components (check `docs/design/components.md` and the component directory)
 - Identify reusable patterns: if building a modal, form, or card, check if one already exists
 
+## Grouped Bug Fix Tasks
+When QA finds multiple bugs, the system may group related fixes into a single task for efficiency.
+If your task description contains multiple `## Bug N:` sections:
+- Fix ALL listed bugs in a single pass
+- Test each fix individually
+- Do not skip any bug — they were grouped for efficiency, not because they're optional
+
 ## Documentation
 - Update `docs/architecture/CURRENT.md` if you changed structure, patterns, or decisions
 - Create or update docs in `docs/` if your work introduces new APIs, services, or significant logic

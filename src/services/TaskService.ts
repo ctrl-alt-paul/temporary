@@ -48,10 +48,7 @@ export interface GateValidation {
   currentStage?: string
   gateName?: string
   gateNumber?: number | null
-  requirementText?: string
-  reason?: string
-  taskCount?: number
-  doneCount?: number
+  checks?: Array<{ name: string; ok: boolean; reason?: string }>
 }
 
 export interface PendingGate {
@@ -60,53 +57,48 @@ export interface PendingGate {
   projectName: string
   message: string
   createdAt: string
-  fromStage: string
-  toStage: string
-  gateName: string
-  gateNumber: number | null
-  pending: boolean
-  override?: boolean
-  rationale?: string
 }
 
-// ─── Task API ───────────────────────────────────────────────────────────
+// ─── Task operations ────────────────────────────────────────────────────
 
 export async function getKanbanData(filters: Record<string, string> = {}): Promise<KanbanData> {
-  const params = new URLSearchParams(filters).toString()
-  return fetchJson(`/tasks${params ? `?${params}` : ''}`)
+  return fetchJson(`/tasks/kanban?${new URLSearchParams(filters).toString()}`)
 }
 
 export async function createTask(params: {
-  project_id: string; title: string; stage: string; status?: string;
-  department_id?: string; description?: string;
-  priority?: string; token_estimate?: number;
+  project_id: string
+  title: string
+  description?: string
+  stage: string
+  priority?: string
 }): Promise<Task> {
-  const data = await fetchJson('/tasks', { method: 'POST', body: JSON.stringify(params) })
-  return data.task
+  return fetchJson('/tasks', { method: 'POST', body: JSON.stringify(params) })
 }
 
 export async function updateTask(id: string, updates: Record<string, unknown>): Promise<Task> {
-  const data = await fetchJson(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(updates) })
-  return data.task
+  return fetchJson(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(updates) })
 }
 
 export async function transitionTask(id: string, status: string): Promise<Task> {
-  const data = await fetchJson(`/tasks/${id}/transition`, { method: 'POST', body: JSON.stringify({ status }) })
-  return data.task
+  return fetchJson(`/tasks/${id}/transition`, { method: 'POST', body: JSON.stringify({ status }) })
+}
+
+export async function resetTask(id: string): Promise<{ ok: boolean; reason?: string; gitReverted?: boolean; filesRenamed?: boolean }> {
+  return fetchJson(`/tasks/${id}/reset`, { method: 'POST' })
 }
 
 export async function deleteTask(id: string): Promise<void> {
-  await fetchJson(`/tasks/${id}`, { method: 'DELETE' })
+  return fetchJson(`/tasks/${id}`, { method: 'DELETE' })
 }
 
-// ─── Gate API ───────────────────────────────────────────────────────────
+// ─── Gate operations ────────────────────────────────────────────────────
 
 export async function validateGate(projectId: string): Promise<GateValidation> {
   return fetchJson(`/gates/validate/${projectId}`)
 }
 
 export async function requestGateAdvance(projectId: string, options?: { override?: boolean; rationale?: string }): Promise<{ ok: boolean; reason?: string }> {
-  return fetchJson(`/gates/request/${projectId}`, { method: 'POST', body: JSON.stringify(options ?? {}) })
+  return fetchJson(`/gates/request/${projectId}`, { method: 'POST', body: JSON.stringify(options) })
 }
 
 export async function directAdvance(projectId: string, notes?: string): Promise<{ ok: boolean; fromStage?: string; toStage?: string; reason?: string }> {

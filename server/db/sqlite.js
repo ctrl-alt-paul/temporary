@@ -48,7 +48,13 @@ export function runMigrations(db, migrationsDir) {
     const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8')
     console.log(`[DB] Applying migration: ${file}`)
 
-    db.exec(sql)
+    try {
+      db.exec(sql)
+    } catch (err) {
+      // Tolerate "duplicate column" errors — migration already partially applied
+      if (!err.message?.includes('duplicate column')) throw err
+      console.warn(`[DB] Migration ${file} skipped partial re-apply: ${err.message}`)
+    }
     db.prepare('INSERT INTO migrations (id) VALUES (?)').run(file)
   }
 }

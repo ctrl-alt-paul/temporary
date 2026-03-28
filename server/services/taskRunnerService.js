@@ -19,7 +19,8 @@ import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCo
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval, getWireframeMode, isWireframeTask } from './stageSettingsService.js'
-import { processQaCompletion } from './qaBugRoutingService.js'
+import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
+import { directAdvance } from './gateService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -272,11 +273,14 @@ async function executeTask(taskId, projectId, abortController) {
     }
   })()
 
-  // Determine if this is an engineering build task needing validation
+  // Determine task runner path
   const isEngineeringBuild = isEngineering && task.stage === 'build'
+  const isQaTask = task.department_id === 'qa'
 
   if (isEngineeringBuild) {
     await runEngineeringTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController)
+  } else if (isQaTask) {
+    await runQaTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController)
   } else {
     await runStandardTask(taskId, projectId, sessionKey, model, prompt, abortController)
   }
@@ -456,9 +460,10 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
         files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
       })
     } catch (err) {
-      // Deliverable creation failed — save raw response for recovery
+      // Deliverable creation failed — save raw response for recovery, mark task blocked
       console.error(`[TaskRunner] Deliverable creation failed: ${err.message}`)
       await saveRecoveryFile(projectId, taskId, cleanResponse)
+      transitionTask(taskId, 'blocked')
       emitProgress(projectId, 'task_failed', { taskId, error: `Deliverable capture failed: ${err.message}` })
       return
     }
@@ -521,6 +526,108 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
 }
 
 /**
+ * QA task with report validation and targeted retry nudges.
+ * Mirrors the engineering validation loop but validates the disk report file.
+ *
+ * Validation checks (up to MAX_VALIDATION_ATTEMPTS = 3):
+ * A) Recommendation line is valid
+ * B) BUG_FIXES block present + valid when fix_required or block
+ *
+ * On failure: sends specific feedback to the agent in the same session.
+ * Agent rewrites the report file and responds with TASK_COMPLETE again.
+ */
+async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController) {
+  let currentPrompt = prompt
+  const db = getDb()
+
+  // Get project path and qa_round for file validation
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  const task = db.prepare('SELECT qa_round FROM tasks WHERE id = ?').get(taskId)
+  const projectPath = project?.path || null
+  const qaRound = task?.qa_round || 1
+
+  for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
+    if (abortController.signal.aborted) {
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_cancelled', { taskId })
+      return
+    }
+
+    const attemptId = recordAttemptStart(taskId, attempt, sessionKey, model)
+
+    if (attempt > 1) {
+      emitProgress(projectId, 'task_progress', {
+        taskId, message: `QA validation retry ${attempt}/${MAX_VALIDATION_ATTEMPTS}...`,
+      })
+    }
+
+    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController)
+
+    if (error === 'Aborted') {
+      recordAttemptEnd(attemptId, usage, model, 'aborted')
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_cancelled', { taskId })
+      return
+    }
+
+    if (error) {
+      recordAttemptEnd(attemptId, usage, model, 'failed')
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_failed', { taskId, error })
+      return
+    }
+
+    recordAttemptEnd(attemptId, usage, model, 'completed')
+
+    // Ensure TASK_COMPLETE marker present (same as runStandardTask)
+    let responseText = text
+    if (!text.includes(TASK_COMPLETE_MARKER)) {
+      const historyText = await checkHistoryForCompletion(sessionKey)
+      if (!historyText) {
+        if (attempt >= MAX_VALIDATION_ATTEMPTS) {
+          transitionTask(taskId, 'queued')
+          emitProgress(projectId, 'task_failed', { taskId, error: 'Agent did not produce TASK_COMPLETE marker' })
+          return
+        }
+        currentPrompt = 'Your response did not include the <!--TASK_COMPLETE--> marker. Please complete the task and end with the marker on its own line.'
+        db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+        continue
+      }
+      responseText = historyText
+    }
+
+    // ── QA-specific validation: check report file on disk ─────────────────
+    const qaValidation = validateQaReport(projectPath, qaRound)
+
+    if (!qaValidation.valid && attempt < MAX_VALIDATION_ATTEMPTS) {
+      const feedback = [
+        '## QA Report Validation Failed\n',
+        'Your QA report has the following issues:\n',
+        ...qaValidation.issues.map(i => `✗ ${i}`),
+        `\n**Fix the report file at docs/qa/round-${qaRound}.md to address the issues above,`,
+        'then respond with your short summary ending with <!--TASK_COMPLETE--> on its own line.**',
+      ].join('\n')
+
+      emitProgress(projectId, 'task_validation_failed', {
+        taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
+        feedback: qaValidation.issues.join('; ').slice(0, 200),
+      })
+
+      currentPrompt = feedback
+      db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+      continue
+    }
+
+    if (!qaValidation.valid) {
+      console.warn(`[TaskRunner] QA report validation failed after ${attempt} attempts for task ${taskId} — capturing anyway`)
+    }
+
+    await captureDeliverable(taskId, projectId, responseText, sessionKey, model)
+    return
+  }
+}
+
+/**
  * Capture deliverable for non-engineering tasks (standard flow).
  */
 async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
@@ -549,6 +656,7 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
   } catch (err) {
     console.error(`[TaskRunner] Deliverable creation failed: ${err.message}`)
     await saveRecoveryFile(projectId, taskId, cleanResponse)
+    transitionTask(taskId, 'blocked')
     emitProgress(projectId, 'task_failed', { taskId, error: `Deliverable capture failed: ${err.message}` })
   }
 }
@@ -696,7 +804,12 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
 
       // Check result — task should now be in review/pending_review/done/blocked
       const completedTask = getTask(task.id)
-      if (completedTask?.status === 'blocked') {
+      // Abnormal: task still in_progress after executeTask returned — something failed silently
+      if (completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
+        console.error(`[Pipeline] Task ${task.id} still ${completedTask.status} after execution — marking blocked`)
+        transitionTask(task.id, 'blocked')
+      }
+      if (completedTask?.status === 'blocked' || completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
         db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
           .run(`Task blocked: ${task.title}`, pipelineId)
         emitProgress(projectId, 'pipeline_error', { error: `Task blocked after validation: ${task.title}`, taskId: task.id })
@@ -763,9 +876,15 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
           break // break out of task loop back to stage loop
         }
 
-        // action === 'continue' → fall through, pipeline proceeds normally
+        // action === 'continue' (ship) → advance the gate now (createDeliverable skipped it for QA)
         if (qaResult.recommendation === 'ship') {
           emitProgress(projectId, 'task_progress', { message: 'QA: Ship ✅ — advancing to launch' })
+          try {
+            await directAdvance(projectId, 'QA passed — auto-advancing stage')
+          } catch (e) {
+            console.error('[Pipeline] directAdvance after QA ship failed:', e.message)
+            // Non-fatal — pipeline continues regardless
+          }
         }
       }
       // NOTE: New tasks created by spec plan go to OTHER stages (design, build, etc.)
@@ -881,7 +1000,7 @@ export function getPipelineStatus(projectId) {
     FROM task_run_attempts tra
     JOIN tasks t ON t.id = tra.task_id
     WHERE t.project_id = ?
-    ORDER BY tra.attempt DESC
+    ORDER BY tra.rowid DESC
   `).all(projectId)
 
   const taskSessionKeys = {}

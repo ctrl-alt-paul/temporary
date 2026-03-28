@@ -128,12 +128,12 @@ export function usePipelineRunner(projectId: string) {
         setState(prev => ({
           ...prev,
           isRunning: status.status === 'running',
-          currentTaskId: status.current_task_id || null,
-          currentStage: status.current_stage || null,
+          currentTaskId: status.status === 'running' ? (status.current_task_id || null) : null,
+          currentStage: (status.status === 'running' || status.status === 'paused') ? (status.current_stage || null) : null,
           tasksCompleted: status.tasks_completed || 0,
           stagesCompleted: status.stages_completed || 0,
           error: status.error || null,
-          resumeFromStage: status.current_stage || null,
+          resumeFromStage: status.status === 'paused' ? (status.current_stage || null) : null,
           log: Array.isArray(status.log)
             ? status.log
                 .map((e: Record<string, any>) =>
@@ -144,7 +144,7 @@ export function usePipelineRunner(projectId: string) {
                 )
                 .filter((e: { time: string; message: string } | null): e is { time: string; message: string } => e !== null)
             : prev.log,
-          taskSessionKeys: status.taskSessionKeys || {},
+          taskSessionKeys: (status.status === 'running' || status.status === 'paused') ? (status.taskSessionKeys || {}) : {},
         }))
 
         // If running, connect to SSE
@@ -344,6 +344,9 @@ export function usePipelineRunner(projectId: string) {
     })
 
     connectSse()
+
+    // Small delay to ensure SSE connection is established before pipeline fires task_started
+    await new Promise(r => setTimeout(r, 300))
 
     try {
       await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/start`, {

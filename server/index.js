@@ -1087,6 +1087,13 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { task })
       }
 
+      // ── Tasks: reset (soft-delete deliverable, requeue, git revert if engineering) ──
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'reset' && pathParts.length === 3 && method === 'POST') {
+        const result = await resetTask(pathParts[1])
+        if (!result.ok) return sendCors(res, 400, { error: result.reason })
+        return sendCors(res, 200, result)
+      }
+
       // ── Tasks: transition status ──────────────────────────────────────────
       if (pathParts[0] === 'tasks' && pathParts[2] === 'transition' && pathParts.length === 3 && method === 'POST') {
         const body = await readBody(req)

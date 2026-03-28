@@ -375,6 +375,20 @@ function buildStandardPrompt(task, dept, sessionKey) {
 
   // Testing instructions for QA and Ops — concrete service/preview info
   if (task.department_id === 'qa' || task.department_id === 'ops') {
+    // QA round context — helps agent write round-specific report filename
+    if (task.department_id === 'qa' && task.qa_round) {
+      sections.push(`## QA Round\n`)
+      sections.push(`This is **round ${task.qa_round}** of testing.`)
+      if (task.qa_round === 1) {
+        sections.push(`This is the initial full QA pass.`)
+      } else {
+        sections.push(`This is a re-test after engineering fixed bugs found in previous rounds.`)
+        sections.push(`**Reference the previous QA reports** to verify all previously-found bugs are fixed.`)
+        sections.push(`Test any newly fixed areas thoroughly.`)
+      }
+      sections.push(`\n`)
+    }
+
     const stdProject = db.prepare('SELECT id, runtime_type, runtime_config, service_name, port FROM projects WHERE id = ?').get(task.project_id)
     if (stdProject) {
       const testingInstr = buildTestingInstructions(stdProject, task)
@@ -559,9 +573,12 @@ export function createDeliverable(params) {
   const db = getDb()
   const { task_id, project_id, department_id, content, summary, model_used, session_key, tokens_input, tokens_output, cost_usd, files_json, validation_json } = params
 
-  // Check for existing deliverable
-  const existing = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ?').get(task_id)
+  // Check for existing active deliverable
+  const existing = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL').get(task_id)
   if (existing) throw new Error('Task already has a deliverable')
+
+  // Remove any archived (soft-deleted) deliverables for this task — task_id has UNIQUE constraint
+  db.prepare('DELETE FROM task_deliverables WHERE task_id = ? AND archived_at IS NOT NULL').run(task_id)
 
   // Check task exists and is in a valid state for deliverable creation
   const task = db.prepare('SELECT status FROM tasks WHERE id = ?').get(task_id)
@@ -614,23 +631,30 @@ export function createDeliverable(params) {
     )
     reviewDeliverable(id, 'approved', 'Auto-approved per stage settings')
 
-    // Check if all tasks in this stage are now done — if so, auto-advance the gate
-    const stageTasks = db.prepare(
-      'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
-    ).all(project_id, taskFull.stage)
-    const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
-    if (allDone) {
-      directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
-        .then(advResult => {
-          if (advResult.ok) {
-            updateProjectIndex(project_id)
-            logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
-              `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
-              { fromStage: advResult.fromStage, toStage: advResult.toStage }
-            )
-          }
-        })
-        .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+    // Check if all tasks in this stage are now done — if so, auto-advance the gate.
+    // EXCEPTION: QA (test stage) tasks must NOT auto-advance here.
+    // The pipeline runner calls processQaCompletion() AFTER this returns,
+    // which handles routing (fix tasks, pause, or continue to next stage).
+    // If we advance here, the gate fires before bugs are routed — critical race condition.
+    const isQaTask = taskFull.department_id === 'qa'
+    if (!isQaTask) {
+      const stageTasks = db.prepare(
+        'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+      ).all(project_id, taskFull.stage)
+      const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+      if (allDone) {
+        directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
+          .then(advResult => {
+            if (advResult.ok) {
+              updateProjectIndex(project_id)
+              logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
+                `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                { fromStage: advResult.fromStage, toStage: advResult.toStage }
+              )
+            }
+          })
+          .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+      }
     }
     return getDeliverable(id)
   }
@@ -644,7 +668,7 @@ export function getDeliverable(id) {
     FROM task_deliverables td
     LEFT JOIN tasks t ON t.id = td.task_id
     LEFT JOIN departments d ON d.id = td.department_id
-    WHERE td.id = ?
+    WHERE td.id = ? AND td.archived_at IS NULL
   `).get(id)
 }
 
@@ -655,7 +679,8 @@ export function getTaskDeliverable(taskId) {
     FROM task_deliverables td
     LEFT JOIN tasks t ON t.id = td.task_id
     LEFT JOIN departments d ON d.id = td.department_id
-    WHERE td.task_id = ?
+    WHERE td.task_id = ? AND td.archived_at IS NULL
+    ORDER BY td.created_at DESC LIMIT 1
   `).get(taskId)
 }
 
@@ -666,7 +691,7 @@ export function getProjectDeliverables(projectId) {
     FROM task_deliverables td
     LEFT JOIN tasks t ON t.id = td.task_id
     LEFT JOIN departments d ON d.id = td.department_id
-    WHERE td.project_id = ?
+    WHERE td.project_id = ? AND td.archived_at IS NULL
     ORDER BY td.created_at DESC
   `).all(projectId)
 }
@@ -810,7 +835,7 @@ export function getProjectCostSummary(projectId) {
       COALESCE(SUM(tokens_output), 0) as total_output,
       COALESCE(SUM(cost_usd), 0) as total_cost,
       COUNT(*) as deliverable_count
-    FROM task_deliverables WHERE project_id = ?
+    FROM task_deliverables WHERE project_id = ? AND archived_at IS NULL
   `).get(projectId)
 
   const byDepartment = db.prepare(`
@@ -821,7 +846,7 @@ export function getProjectCostSummary(projectId) {
       COUNT(*) as deliverable_count
     FROM task_deliverables td
     LEFT JOIN departments d ON d.id = td.department_id
-    WHERE td.project_id = ?
+    WHERE td.project_id = ? AND td.archived_at IS NULL
     GROUP BY td.department_id
   `).all(projectId)
 
@@ -1089,7 +1114,7 @@ export async function processEngineeringCompletion(projectId, taskId) {
     const fileManifest = projectPath ? await getFileManifest(project.path) : []
 
     // Store validation results and file manifest on deliverable
-    const deliverable = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ?').get(taskId)
+    const deliverable = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL').get(taskId)
     if (deliverable) {
       db.prepare('UPDATE task_deliverables SET files_json = ?, validation_json = ? WHERE id = ?')
         .run(JSON.stringify(fileManifest), JSON.stringify(validationResult), deliverable.id)

@@ -70,16 +70,109 @@ export function parseBugFixes(reportContent) {
 }
 
 /**
+ * Validate a QA report on disk after the agent completes.
+ * Checks:
+ * A) Recommendation line is valid (ship/fix_required/block)
+ * B) If fix_required or block: BUG_FIXES block present, valid JSON, tasks have required fields
+ *
+ * Returns { valid: bool, issues: string[], recommendation: string|null }
+ * Used by runQaTaskWithValidation to decide whether to nudge the agent.
+ */
+export function validateQaReport(projectPath, qaRound) {
+  const resolvedPath = projectPath ? projectPath.replace(/^~/, homedir()) : null
+  const report = findLatestQaReport(resolvedPath, qaRound)
+
+  if (!report) {
+    return {
+      valid: false,
+      issues: [`QA report file not found. You must write the report to docs/qa/round-${qaRound}.md before completing.`],
+      recommendation: null,
+    }
+  }
+
+  const issues = []
+  const recommendation = parseQaRecommendation(report.content)
+
+  // A: Check recommendation line
+  if (recommendation === 'unknown') {
+    issues.push(
+      'Your report is missing a valid Recommendation line. Add exactly one of these as the last line of the report:\n' +
+      '  Recommendation: Ship ✅\n' +
+      '  Recommendation: Fix Required 🟡\n' +
+      '  Recommendation: Block 🔴'
+    )
+    return { valid: false, issues, recommendation: null }
+  }
+
+  // B: If fix_required or block, validate BUG_FIXES
+  if (recommendation === 'fix_required' || recommendation === 'block') {
+    const rawFixes = parseBugFixes(report.content)
+
+    if (rawFixes === null) {
+      issues.push(
+        `Your recommendation is "${recommendation === 'block' ? 'Block 🔴' : 'Fix Required 🟡'}" but the BUG_FIXES block is missing or has invalid JSON.\n` +
+        'Add a BUG_FIXES block to the report file in this exact format:\n' +
+        '<!--BUG_FIXES\n[\n  {\n    "title": "Fix: description",\n    "department_id": "engineering",\n    "priority": "high",\n    "description": "Detailed description"\n  }\n]\nBUG_FIXES-->'
+      )
+      return { valid: false, issues, recommendation }
+    }
+
+    if (rawFixes.length === 0 && recommendation === 'fix_required') {
+      issues.push('BUG_FIXES block is empty. Either add bug entries or change the recommendation to Ship ✅ if there are no bugs.')
+      return { valid: false, issues, recommendation }
+    }
+
+    // Check each task for required fields
+    const taskIssues = []
+    rawFixes.forEach((fix, i) => {
+      const num = i + 1
+      if (!fix.title || !fix.title.trim()) taskIssues.push(`Task ${num}: missing or empty "title"`)
+      if (!fix.description || !fix.description.trim()) taskIssues.push(`Task ${num}: missing or empty "description"`)
+      const validDepts = ['engineering', 'design', 'qa', 'ops', 'marketing', 'product']
+      if (!fix.department_id || !validDepts.includes(fix.department_id)) {
+        taskIssues.push(`Task ${num}: "department_id" must be one of: ${validDepts.join(', ')}`)
+      }
+      const validPriorities = ['critical', 'high', 'medium', 'low']
+      if (!fix.priority || !validPriorities.includes(fix.priority)) {
+        taskIssues.push(`Task ${num}: "priority" must be one of: ${validPriorities.join(', ')}`)
+      }
+    })
+
+    if (taskIssues.length > 0) {
+      issues.push('BUG_FIXES block has invalid task entries. Fix these issues:\n' + taskIssues.map(i => `  - ${i}`).join('\n'))
+      return { valid: false, issues, recommendation }
+    }
+  }
+
+  return { valid: true, issues: [], recommendation }
+}
+
+/**
  * Find and read the most recent QA report from docs/qa/ in the project directory.
+ * 
+ * Preference order:
+ * 1. round-{currentRound}.md (explicit, unambiguous)
+ * 2. Newest .md file by mtime (backward compat, old agent output)
+ * 
  * Returns { content, filePath } or null.
  */
-function findLatestQaReport(projectPath) {
+function findLatestQaReport(projectPath, currentRound) {
   if (!projectPath || !existsSync(projectPath)) return null
   const qaDir = join(projectPath, 'docs', 'qa')
   if (!existsSync(qaDir)) return null
   try {
+    // Try round-specific filename first
+    if (currentRound) {
+      const roundFile = join(qaDir, `round-${currentRound}.md`)
+      if (existsSync(roundFile)) {
+        const content = readFileSync(roundFile, 'utf8')
+        return { content, filePath: roundFile }
+      }
+    }
+
+    // Fallback: newest .md file (for backward compat with old agents)
     const files = readdirSync(qaDir)
-      .filter(f => f.endsWith('.md'))
+      .filter(f => f.endsWith('.md') && !f.includes('.archived-'))
       .map(f => ({ name: f, mtime: statSync(join(qaDir, f)).mtimeMs }))
       .sort((a, b) => b.mtime - a.mtime) // newest first
     if (files.length === 0) return null
@@ -159,6 +252,76 @@ function sanitizeBugFixTask(raw, index) {
 }
 
 /**
+ * Consolidate sanitized bug fixes into grouped engineering tasks.
+ *
+ * Rules:
+ * - Each critical bug gets its own task (never buried in a group)
+ * - High/medium/low bugs are grouped by file path similarity or category
+ * - If a bug mentions a specific file in its description, extract it for grouping
+ * - Target: max 3 tasks per round (fewer sessions, lower cost)
+ * - Each grouped task description lists all bugs it covers
+ *
+ * @param {Array} fixes - sanitized bug fix objects from sanitizeBugFixTask
+ * @returns {Array} consolidated tasks (same shape as input, descriptions merged)
+ */
+function consolidateBugFixes(fixes) {
+  if (!fixes || fixes.length <= 3) return fixes // no consolidation needed
+
+  const critical = []
+  const nonCritical = []
+
+  for (const fix of fixes) {
+    if (fix.priority === 'critical') {
+      critical.push(fix)
+    } else {
+      nonCritical.push(fix)
+    }
+  }
+
+  // If criticals alone fill 3+ slots, keep them separate, group all non-critical into 1
+  if (critical.length >= 3) {
+    if (nonCritical.length === 0) return critical
+    const grouped = {
+      title: `Fix: ${nonCritical.length} non-critical bug${nonCritical.length > 1 ? 's' : ''} from QA`,
+      department_id: 'engineering',
+      stage: 'build',
+      priority: nonCritical.some(f => f.priority === 'high') ? 'high' : 'medium',
+      description: nonCritical.map((f, i) => `## Bug ${i + 1}: ${f.title}\n${f.description}`).join('\n\n'),
+      task_type: 'feature',
+    }
+    return [...critical, grouped]
+  }
+
+  // Budget: 3 slots total. Criticals take N, non-criticals get (3 - N) groups.
+  const nonCritSlots = Math.max(1, 3 - critical.length)
+
+  if (nonCritical.length <= nonCritSlots) {
+    return [...critical, ...nonCritical]
+  }
+
+  // Group non-criticals into chunks
+  const chunkSize = Math.ceil(nonCritical.length / nonCritSlots)
+  const groups = []
+  for (let i = 0; i < nonCritical.length; i += chunkSize) {
+    const chunk = nonCritical.slice(i, i + chunkSize)
+    if (chunk.length === 1) {
+      groups.push(chunk[0])
+    } else {
+      groups.push({
+        title: `Fix: ${chunk.length} bug${chunk.length > 1 ? 's' : ''} — ${chunk.map(f => f.title.replace(/^Fix:\s*/i, '')).join(', ').slice(0, 80)}`,
+        department_id: 'engineering',
+        stage: 'build',
+        priority: chunk.some(f => f.priority === 'high') ? 'high' : 'medium',
+        description: chunk.map((f, i) => `## Bug ${i + 1}: ${f.title}\n${f.description}`).join('\n\n'),
+        task_type: 'feature',
+      })
+    }
+  }
+
+  return [...critical, ...groups]
+}
+
+/**
  * Create bug fix tasks and a QA re-test task in the DB.
  * Returns { fixTaskIds, qaTaskId, round }.
  */
@@ -231,7 +394,7 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
 
   // ── Read QA report from disk ──────────────────────────────────────────
   const resolvedPath = projectPath ? projectPath.replace(/^~/, homedir()) : null
-  const report = findLatestQaReport(resolvedPath)
+  const report = findLatestQaReport(resolvedPath, currentRound)
 
   if (!report) {
     return {
@@ -261,33 +424,36 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
     }
   }
 
-  // ── Block → always pause regardless of routing setting ────────────────
-  if (recommendation === 'block') {
-    return {
-      action: 'pause',
-      reason: 'QA recommends Block 🔴 — critical issues must be resolved before continuing',
-      recommendation: 'block',
-      bugCount: 0,
-      round: currentRound,
-    }
-  }
-
-  // ── Fix Required → parse BUG_FIXES ───────────────────────────────────
+  // ── Block or Fix Required → parse BUG_FIXES and create fix tasks ──────
+  // Both 'block' and 'fix_required' can include a BUG_FIXES block.
+  // We parse it for both — if BUG_FIXES present, create tasks.
+  // Block always pauses (never auto-resumes) regardless of routing setting.
   const rawFixes = parseBugFixes(report.content)
 
   // BUG_FIXES block missing → QA didn't follow playbook → pause
   if (rawFixes === null) {
     return {
       action: 'pause',
-      reason: 'QA says Fix Required but no BUG_FIXES block found in report — manual review required',
-      recommendation: 'fix_required',
+      reason: `QA says ${recommendation === 'block' ? 'Block 🔴' : 'Fix Required 🟡'} but no BUG_FIXES block found — manual review required`,
+      recommendation,
       bugCount: 0,
       round: currentRound,
     }
   }
 
-  // BUG_FIXES is an empty array → no actual bugs, treat as ship
+  // BUG_FIXES is an empty array:
+  // For fix_required: treat as ship (agent said fix but found nothing)
+  // For block: still pause — agent said block, trust that judgement
   if (rawFixes.length === 0) {
+    if (recommendation === 'block') {
+      return {
+        action: 'pause',
+        reason: 'QA recommends Block 🔴 but BUG_FIXES is empty — manual review required',
+        recommendation: 'block',
+        bugCount: 0,
+        round: currentRound,
+      }
+    }
     return { action: 'continue', recommendation: 'ship', reason: 'BUG_FIXES empty — treating as Ship' }
   }
 
@@ -318,13 +484,30 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
     }
   }
 
+  // Consolidate fixes into efficient grouped tasks (max ~3 per round)
+  const consolidatedFixes = consolidateBugFixes(cleanFixes)
+
   // Create fix tasks + re-test task in DB
   const { fixTaskIds, qaTaskId, round: nextRound } = createBugFixTasksAndRetest(
-    db, projectId, cleanFixes, currentRound, task.title
+    db, projectId, consolidatedFixes, currentRound, task.title
   )
 
   // Check routing setting
   const routing = getQaBugRouting(projectId)
+
+  // Block + manual routing → pause for CEO review
+  // Block + auto routing → auto-resume (same as fix_required)
+  if (recommendation === 'block' && routing !== 'auto') {
+    return {
+      action: 'pause',
+      reason: `QA recommends Block 🔴 — ${cleanFixes.length} fix task(s) created. CEO review required.`,
+      recommendation: 'block',
+      fixTaskIds,
+      qaTaskId,
+      bugCount: cleanFixes.length,
+      round: nextRound,
+    }
+  }
 
   if (routing === 'auto') {
     return {

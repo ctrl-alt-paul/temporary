@@ -14,7 +14,7 @@ import {
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText} from 'lucide-react'
-import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage } from '@/services/TaskService'
+import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask } from '@/services/TaskService'
 import {
   getTaskDeliverable,
   getProjectCosts, reviewDeliverable,
@@ -177,9 +177,10 @@ const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[
 
 // ─── Tappable Stage Breadcrumb ──────────────────────────────────────
 
-function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect }: {
+function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect, stagesWithQueuedTasks }: {
   currentStage: string; selectedStage: string; stages: StageDefinition[];
   onSelect: (key: string) => void;
+  stagesWithQueuedTasks?: Set<string>;
 }) {
   const currentIdx = stages.findIndex(s => s.key === currentStage)
 
@@ -187,7 +188,7 @@ function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect }: {
     <div className="flex items-center gap-0 overflow-x-auto scrollbar-none py-1">
       {stages.map((stage, i) => {
         const isCurrent = i === currentIdx
-        const isCompleted = i < currentIdx
+        const isCompleted = i < currentIdx && !stagesWithQueuedTasks?.has(stage.key)
         const isFuture = i > currentIdx
         const isSelected = stage.key === selectedStage
 
@@ -685,7 +686,7 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
   )
 }
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId }: {
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut }: {
   projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
 }) {
@@ -710,6 +711,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [deleteConfirm, setDeleteConfirm] = useState<{ id: string; title: string } | null>(null)
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
   const [sendBackDialog, setSendBackDialog] = useState(false)
+  const [sendBackReason, setSendBackReason] = useState('')
   const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string } | null>(null)
@@ -1053,11 +1055,20 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     <t.icon className="w-3 h-3" />{t.label}
                   </button>
                 ))}
+                
                 {task.status !== 'in_progress' && (
                   <button type="button" onClick={() => handleDeleteTask(task.id, task.title)}
                     disabled={deleteMut.isPending}
                     className="p-1 rounded text-text-tertiary/40 hover:text-accent-red hover:bg-accent-red/10 transition-colors disabled:opacity-50">
                     <Trash2 className="w-3 h-3" />
+                  </button>
+                )}
+                {task.status !== 'queued' && task.status !== 'in_progress' && task.status !== 'validating' && setResetTaskConfirm && (
+                  <button type="button" onClick={() => setResetTaskConfirm({ id: task.id, title: task.title, department_id: task.department_id })}
+                    disabled={resetTaskMut?.isPending}
+                    className="p-1 rounded text-text-tertiary/40 hover:text-accent-magenta hover:bg-accent-magenta/10 transition-colors disabled:opacity-50"
+                    title="Reset task to queued">
+                    <RotateCcw className="w-3 h-3" />
                   </button>
                 )}
               </div>
@@ -1148,16 +1159,41 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         onSubmit={(notes) => { if (rejectDialog) { reviewMut.mutate({ id: rejectDialog, decision: 'rejected', notes }); setRejectDialog(null) } }}
         onCancel={() => setRejectDialog(null)}
       />
-      <InputDialog
-        open={sendBackDialog}
-        title="Send Back to Previous Stage"
-        placeholder="Why is this being sent back?"
-        submitLabel="Send Back"
-        submitVariant="danger"
-        minLength={5}
-        onSubmit={(reason) => { sendBackMut.mutate(reason); setSendBackDialog(false) }}
-        onCancel={() => setSendBackDialog(false)}
-      />
+      {/* Send Back confirmation */}
+      {sendBackDialog && (
+        <Modal open={true} onClose={() => { setSendBackDialog(false); setSendBackReason('') }} title="Send Back to Previous Stage">
+          <div className="space-y-4">
+            <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
+              <p className="text-sm text-text-primary font-medium">Send back from <strong>{stages.find(s => s.key === currentStage)?.label ?? currentStage}</strong> to <strong>{prevStage?.label ?? 'previous stage'}</strong>?</p>
+              <ul className="mt-3 text-xs text-text-secondary space-y-1.5 list-disc list-inside">
+                <li>All tasks in <strong>{currentStage}</strong> will be reset to "queued"</li>
+                <li>Files from this stage will be reverted to end-of-previous-stage state</li>
+                <li className="text-accent-yellow">⚠️ This cannot be undone</li>
+              </ul>
+            </div>
+            <div>
+              <label className="text-xs text-text-secondary block mb-1.5">Reason (required)</label>
+              <textarea
+                value={sendBackReason}
+                onChange={(e) => setSendBackReason(e.target.value)}
+                placeholder="Why is this being sent back?"
+                rows={3}
+                className="w-full rounded-md bg-bg-tertiary border border-border text-xs text-text-primary px-3 py-2 focus:outline-none focus:ring-1 focus:ring-accent-cyan/50 resize-none"
+              />
+            </div>
+            {sendBackMut.error && <p className="text-xs text-accent-red">{(sendBackMut.error as Error).message}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => { setSendBackDialog(false); setSendBackReason('') }}>Cancel</Button>
+              <Button variant="danger" size="sm"
+                onClick={() => { if (sendBackReason.trim().length >= 5) { sendBackMut.mutate(sendBackReason); setSendBackDialog(false); setSendBackReason('') } }}
+                disabled={sendBackMut.isPending || sendBackReason.trim().length < 5}>
+                {sendBackMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
+                Send Back
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {/* Return to Ideas confirmation */}
       <Modal open={returnToIdeasConfirm} onClose={() => setReturnToIdeasConfirm(false)} title="Return to Ideas Lab">
         <div className="space-y-4">
@@ -1339,6 +1375,7 @@ export default function ProjectDetail() {
   const [isRenaming, setIsRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
+  const [resetTaskConfirm, setResetTaskConfirm] = useState<{ id: string; title: string; department_id: string | null } | null>(null)
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
@@ -1377,6 +1414,20 @@ export default function ProjectDetail() {
   const [projectMenuOpen, setProjectMenuOpen] = useState(false)
   const [archiveConfirm, setArchiveConfirm] = useState(false)
   const [deleteConfirmProject, setDeleteConfirmProject] = useState(false)
+
+  const resetTaskMut = useMutation({
+    mutationFn: (taskId: string) => resetTask(taskId),
+    onSuccess: (result) => {
+      setResetTaskConfirm(null)
+      if (result.ok) {
+        queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
+        if (result.gitSkipReason) {
+          setErrorNotice(result.gitSkipReason)
+        }
+      }
+    },
+    onError: () => setResetTaskConfirm(null),
+  })
 
   const archiveMut = useMutation({
     mutationFn: () => archiveProject(id!),
@@ -1569,6 +1620,7 @@ export default function ProjectDetail() {
               selectedStage={effectiveStage}
               stages={stages}
               onSelect={setSelectedStage}
+              stagesWithQueuedTasks={new Set((project.tasks ?? []).filter((t: any) => t.status === 'queued').map((t: any) => t.stage))}
             />
           </div>
           <button
@@ -1678,7 +1730,7 @@ export default function ProjectDetail() {
         <div className="flex items-center gap-2 mb-3">
           <span className="text-xl">{selectedStageInfo?.emoji}</span>
           <h2 className="text-base font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
-          {selectedIdx < currentIdx && <Badge variant="green" className="text-[9px]">Completed</Badge>}
+          {selectedIdx < currentIdx && !(project.tasks ?? []).some((t: any) => t.stage === effectiveStage && t.status === 'queued') && <Badge variant="green" className="text-[9px]">Completed</Badge>}
           {selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
           {selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
         </div>
@@ -1695,6 +1747,9 @@ export default function ProjectDetail() {
           pipelineRunning={pipeline.isRunning}
           taskSessionKeys={pipeline.taskSessionKeys}
           pipelineCurrentTaskId={pipeline.currentTaskId}
+          resetTaskConfirm={resetTaskConfirm}
+          setResetTaskConfirm={setResetTaskConfirm}
+          resetTaskMut={resetTaskMut}
         />
       </Card>
 
@@ -1764,6 +1819,35 @@ export default function ProjectDetail() {
         </div>
       </Modal>
 
+
+
+      {/* Reset task confirmation */}
+      {resetTaskConfirm && (
+        <Modal open={true} onClose={() => setResetTaskConfirm(null)} title="Reset Task">
+          <div className="space-y-4">
+            <div className="rounded-lg bg-accent-magenta/5 border border-accent-magenta/20 p-3">
+              <p className="text-sm text-text-primary font-medium">Reset "{resetTaskConfirm.title}" to queued?</p>
+              <ul className="mt-3 text-xs text-text-secondary space-y-1.5 list-disc list-inside">
+                <li><strong>Deliverable:</strong> Archived — history preserved in database</li>
+                <li><strong>Status:</strong> Reset to "queued", can be re-run</li>
+                <li><strong>Session:</strong> Cleared, next run starts fresh</li>
+                {resetTaskConfirm.department_id === 'engineering'
+                  ? <li className="text-accent-magenta font-medium"><strong>Files:</strong> Git changes will be reverted</li>
+                  : <li className="text-accent-magenta font-medium"><strong>Files:</strong> Output files will be renamed with timestamp</li>
+                }
+                <li className="pt-1 text-accent-yellow">⚠️ This cannot be undone</li>
+              </ul>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" size="sm" onClick={() => setResetTaskConfirm(null)}>Cancel</Button>
+              <Button variant="primary" size="sm" onClick={() => resetTaskMut.mutate(resetTaskConfirm.id)} disabled={resetTaskMut.isPending}>
+                {resetTaskMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <RotateCcw className="w-3.5 h-3.5 mr-1.5" />}
+                Reset Task
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </PageContainer>
   )
 }
