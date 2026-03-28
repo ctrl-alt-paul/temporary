@@ -289,7 +289,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary),
+    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
     isEngineering: true,
     taskType,
     projectPath: resolvedPath || task.project_path,
@@ -412,7 +412,7 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary),
+    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
     isEngineering: false,
   }
 }

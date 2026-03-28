@@ -164,7 +164,7 @@ export function updateTask(id, updates) {
   if (!task) return null
 
   // Only allow editing queued tasks (in_progress+ are locked)
-  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on', 'sort_order']
+  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on', 'sort_order', 'engine_override', 'model_override']
   // These can be updated at any status (set by system during execution)
   const systemFields = ['token_actual', 'model_used', 'validation_attempts']
   const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields

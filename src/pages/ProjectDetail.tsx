@@ -24,7 +24,8 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getBuildEngine, getEngineModels } from '@/services/ProjectService'
+import type { BuildEngine, EngineModel } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
@@ -672,6 +673,10 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           {task.validation_attempts ? <span>Attempts: <span className="text-text-secondary">{task.validation_attempts}</span></span> : null}
           <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
         </div>
+        {/* Engine/Model override (queued engineering build tasks only) */}
+        {canEdit && isCurrent && task.department_id === 'engineering' && task.stage === 'build' && (
+          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={(task as any).engine_override} currentModel={(task as any).model_override} />
+        )}
         {/* Edit button (queued tasks only) */}
         {canEdit && isCurrent && (
           <button
@@ -682,6 +687,82 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           </button>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * Engine/Model override chips for queued engineering build tasks.
+ * Allows per-task engine and model selection.
+ */
+function EngineOverrideChips({ taskId, projectId, currentEngine, currentModel }: {
+  taskId: string; projectId: string; currentEngine: string | null; currentModel: string | null;
+}) {
+  const queryClient = useQueryClient()
+
+  const engineModelsQuery = useQuery({
+    queryKey: ['engine-models'],
+    queryFn: getEngineModels,
+    staleTime: 60_000,
+  })
+
+  const updateMut = useMutation({
+    mutationFn: (updates: Record<string, unknown>) => updateTask(taskId, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    },
+  })
+
+  const engines = engineModelsQuery.data || {}
+  const selectedEngine = currentEngine || ''
+  const cursorModels = engines['cursor'] || []
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1">
+      <span className="text-[10px] text-text-tertiary font-medium">Engine:</span>
+      <select
+        value={selectedEngine}
+        onChange={(e) => {
+          const val = e.target.value || null
+          updateMut.mutate({ engine_override: val, model_override: null })
+        }}
+        className={cn(
+          'text-[10px] rounded-md px-1.5 py-0.5 border transition-all cursor-pointer',
+          'focus:outline-none focus:ring-1 focus:ring-accent-yellow/30',
+          selectedEngine
+            ? 'bg-accent-yellow/10 border-accent-yellow/30 text-accent-yellow font-medium'
+            : 'bg-bg-tertiary border-border text-text-tertiary'
+        )}
+      >
+        <option value="">(project default)</option>
+        <option value="openclaw">🤖 OpenClaw</option>
+        <option value="claude-code">⚡ Claude Code</option>
+        <option value="cursor">⚡ Cursor</option>
+      </select>
+
+      {(selectedEngine === 'cursor' || (!selectedEngine && cursorModels.length > 0)) && (
+        <>
+          <span className="text-[10px] text-text-tertiary font-medium">Model:</span>
+          <select
+            value={currentModel || ''}
+            onChange={(e) => updateMut.mutate({ model_override: e.target.value || null })}
+            className={cn(
+              'text-[10px] rounded-md px-1.5 py-0.5 border transition-all cursor-pointer',
+              'focus:outline-none focus:ring-1 focus:ring-accent-purple/30',
+              currentModel
+                ? 'bg-accent-purple/10 border-accent-purple/30 text-accent-purple font-medium'
+                : 'bg-bg-tertiary border-border text-text-tertiary'
+            )}
+          >
+            <option value="">(engine default)</option>
+            {cursorModels.map((m: any) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
+        </>
+      )}
+
+      {updateMut.isPending && <Loader2 className="w-3 h-3 text-text-tertiary animate-spin" />}
     </div>
   )
 }
