@@ -6,6 +6,7 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 
 const VALID_APPROVAL_MODES = ['manual', 'auto']
+const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto']
 
 // Stages that support settings (post-project creation stages)
 const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
@@ -111,9 +112,11 @@ export function updateStageSettings(projectId, settings) {
 }
 
 /**
- * Resolve model for a task: project stage override > department model > null.
+ * Resolve model for a task.
+ * Priority: task.model_override → stage setting → department model → null.
  */
-export function resolveTaskModel(projectId, stage, departmentModel) {
+export function resolveTaskModel(projectId, stage, departmentModel, taskModelOverride = null) {
+  if (taskModelOverride) return taskModelOverride
   const setting = getStageSetting(projectId, stage)
   return setting.model_override || departmentModel || null
 }
@@ -126,6 +129,26 @@ export function isAutoApproval(projectId, stage) {
   return setting.approval_mode === 'auto'
 }
 
+/**
+ * Get the build engine for a project.
+ * Returns 'openclaw' | 'claude-code' | 'cursor' | 'auto'
+ */
+export function getBuildEngine(projectId) {
+  const db = getDb()
+  const row = db.prepare('SELECT build_engine FROM projects WHERE id = ?').get(projectId)
+  const engine = row?.build_engine || 'openclaw'
+  return VALID_ENGINES.includes(engine) ? engine : 'openclaw'
+}
+
+/**
+ * Set the build engine for a project.
+ */
+export function setBuildEngine(projectId, engine) {
+  if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
+  const db = getDb()
+  db.prepare("UPDATE projects SET build_engine = ?, updated_at = datetime('now') WHERE id = ?").run(engine, projectId)
+  return engine
+}
 
 /**
  * Get wireframe mode for a project: 'off' | 'manual' | 'auto'. Defaults to 'manual'.

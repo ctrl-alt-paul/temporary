@@ -1025,6 +1025,11 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     'text-text-tertiary bg-bg-tertiary'
                   )}>{task.priority}</span>
                   {task.description && <span className="text-[10px] text-text-tertiary/60 truncate max-w-[180px]">{task.description}</span>}
+                  {task.engine_override && task.stage === 'build' && (
+                    <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow">
+                      ⚡ {task.engine_override === 'claude-code' ? 'CC' : task.engine_override === 'cursor' ? 'Cur' : task.engine_override}
+                    </span>
+                  )}
                 </div>
               </div>
               <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
@@ -1557,6 +1562,16 @@ export default function ProjectDetail() {
               </div>
             )}
             <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
+            {project.build_engine && project.build_engine !== 'openclaw' && (
+              <span className={cn(
+                'text-[9px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1',
+                project.build_engine === 'claude-code' ? 'bg-accent-yellow/10 text-accent-yellow' :
+                project.build_engine === 'cursor' ? 'bg-accent-purple/10 text-accent-purple' :
+                'bg-bg-tertiary text-text-tertiary'
+              )}>
+                ⚡ {project.build_engine === 'claude-code' ? 'Claude Code' : project.build_engine === 'cursor' ? 'Cursor' : 'Auto'}
+              </span>
+            )}
             {/* Project actions menu */}
             <div className="relative">
               <button type="button" onClick={() => setProjectMenuOpen(!projectMenuOpen)}

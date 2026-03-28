@@ -1250,3 +1250,50 @@ export async function setupProjectScaffolding(projectId) {
   const gitResult = await gitInit(projectId)
   return { dirResult, gitResult }
 }
+
+// ─── CLI Engine Prompt (No Side Effects) ────────────────────────────────
+
+/**
+ * Build a prompt for CLI engine execution.
+ * Same query + playbook assembly as buildTaskPrompt, but:
+ * - NO validation_attempts increment
+ * - NO session key generation
+ * - Returns raw prompt content for system prompt file
+ *
+ * @param {string} taskId
+ * @returns {{ prompt: string, model: string, projectPath: string, taskType: string, runtimeType: string }}
+ */
+export function buildCliTaskPrompt(taskId) {
+  const db = getDb()
+
+  const task = db.prepare(`
+    SELECT t.*, d.name as department_name, p.name as project_name, p.stage as project_stage,
+           p.slug as project_slug, p.path as project_path, p.tech_stack as project_tech_stack,
+           p.runtime_type as project_runtime_type, p.test_command as project_test_command,
+           p.verify_command as project_verify_command
+    FROM tasks t
+    LEFT JOIN departments d ON d.id = t.department_id
+    LEFT JOIN projects p ON p.id = t.project_id
+    WHERE t.id = ?
+  `).get(taskId)
+  if (!task) throw new Error('Task not found')
+
+  const dept = task.department_id
+    ? db.prepare('SELECT * FROM departments WHERE id = ?').get(task.department_id)
+    : null
+
+  // Reuse the internal engineering prompt builder but extract just the prompt
+  // We pass a dummy session key since it's not used for CLI execution
+  const result = buildEngineeringPrompt(task, dept, '__cli_unused__')
+
+  return {
+    prompt: result.prompt,
+    model: result.model,
+    projectPath: result.projectPath,
+    taskType: result.taskType || task.task_type || 'feature',
+    runtimeType: task.project_runtime_type || 'static',
+    taskTitle: task.title,
+    taskId: task.id,
+    projectId: task.project_id,
+  }
+}

@@ -62,6 +62,8 @@ export interface StageDefinition {
   label: string
 }
 
+export type BuildEngine = 'openclaw' | 'claude-code' | 'cursor' | 'auto'
+
 export interface PipelineProject {
   id: string
   name: string
@@ -71,6 +73,7 @@ export interface PipelineProject {
   updated_at: string
   token_budget: number | null
   token_spent: number
+  build_engine: BuildEngine
 }
 
 export interface ProjectDetail extends PipelineProject {
@@ -87,6 +90,15 @@ export interface ProjectDetail extends PipelineProject {
     status: string
     department_name: string | null
     stage: string
+    engine_override: string | null
+    model_override: string | null
+    department_id: string | null
+    task_type: string | null
+    priority: string
+    description: string | null
+    sort_order: number | null
+    validation_attempts: number
+    qa_round: number | null
   }>
   stageIndex: number
 }
@@ -228,4 +240,31 @@ export async function deleteProject(projectId: string): Promise<{ ok: boolean; p
 export async function updateTask(taskId: string, updates: Record<string, unknown>) {
   const res = await fetchJson(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(updates) })
   return res.task
+}
+
+// ─── Build Engine ───────────────────────────────────────────────────────
+
+export async function getBuildEngine(projectId: string): Promise<BuildEngine> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`)
+  return data.engine as BuildEngine
+}
+
+export async function setBuildEngine(projectId: string, engine: BuildEngine): Promise<BuildEngine> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`, {
+    method: 'PUT',
+    body: JSON.stringify({ engine }),
+  })
+  return data.engine as BuildEngine
+}
+
+export interface EngineModel {
+  id: string
+  label: string
+}
+
+export type EngineModelsMap = Record<string, EngineModel[]>
+
+export async function getEngineModels(): Promise<EngineModelsMap> {
+  const data = await fetchJson('/engines/models')
+  return data.engines
 }

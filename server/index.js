@@ -26,6 +26,8 @@ import * as orchestrator from './services/orchestratorService.js'
 import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
 import * as taskRunner from './services/taskRunnerService.js'
+import { ENGINE_MODELS } from './services/cliEngineService.js'
+import { getBuildEngine, setBuildEngine } from './services/stageSettingsService.js'
 import { getQaBugRouting, setQaBugRouting } from './services/qaBugRoutingService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
@@ -774,6 +776,29 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { settings })
       }
 
+
+      // ── Build Engine: get engine for project ──────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'GET') {
+        const engine = getBuildEngine(pathParts[2])
+        return sendCors(res, 200, { engine })
+      }
+
+      // ── Build Engine: set engine for project ──────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'PUT') {
+        const body = await readBody(req)
+        if (!body.engine) return sendCors(res, 400, { error: 'engine required' })
+        try {
+          const engine = setBuildEngine(pathParts[2], body.engine)
+          return sendCors(res, 200, { engine })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Engine Models: curated model list per engine ─────────────────
+      if (apiPath === 'engines/models' && method === 'GET') {
+        return sendCors(res, 200, { engines: ENGINE_MODELS })
+      }
 
       // ── Pipeline: return project to ideas ───────────────────────────────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'return-to-ideas' && pathParts.length === 4 && method === 'POST') {

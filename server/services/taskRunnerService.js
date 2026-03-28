@@ -15,12 +15,13 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { sendAndStream, getGatewayConfig } from './gatewayHttpClient.js'
 import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
-import { buildTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
+import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { isAutoApproval, getWireframeMode, isWireframeTask } from './stageSettingsService.js'
+import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveTaskModel as resolveTaskModelFromSettings } from './stageSettingsService.js'
 import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
+import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, ensureCursorGitignore, runProjectTests, discardChanges, getGitDiffSummary, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -248,11 +249,33 @@ export async function runTask(taskId, options = {}) {
  */
 async function executeTask(taskId, projectId, abortController) {
   const db = getDb()
+  const task = getTask(taskId)
 
+  // ── CLI Engine Routing ────────────────────────────────────────────────
+  // For engineering build tasks, check if a CLI engine should be used
+  const isEngineeringBuild = task.department_id === 'engineering' && task.stage === 'build'
+  const isQaTask = task.department_id === 'qa'
+
+  if (isEngineeringBuild) {
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+    const engine = getEffectiveEngine(project, task)
+
+    if (engine !== 'openclaw') {
+      // CLI Engine path — uses child_process.spawn, not OC gateway
+      const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'
+      emitProgress(projectId, 'task_started', {
+        taskId, title: task.title, stage: task.stage, engine,
+        message: `Running via ${engineLabel}`,
+      })
+      await runCliEngineeringTask(engine, taskId, projectId, abortController)
+      return
+    }
+  }
+
+  // ── Standard OC Gateway Path ──────────────────────────────────────────
   // Build prompt (also increments validation_attempts for fresh session key)
   const promptData = buildTaskPrompt(taskId)
   const { prompt, sessionKey, model, isEngineering } = promptData
-  const task = getTask(taskId)
 
   const emoji = STAGE_EMOJIS[task.stage] || '📋'
   const label = `${emoji} ${task.title}`
@@ -262,9 +285,7 @@ async function executeTask(taskId, projectId, abortController) {
   })
 
   // Set session label (fire and forget — must be after first message creates session)
-  // We'll do this after sendAndStream starts, but since it's async we handle it inline
   const labelPromise = (async () => {
-    // Small delay to ensure the session exists (created by first HTTP request)
     await new Promise(r => setTimeout(r, 2000))
     try {
       await setSessionLabel(sessionKey, label, model)
@@ -273,10 +294,7 @@ async function executeTask(taskId, projectId, abortController) {
     }
   })()
 
-  // Determine task runner path
-  const isEngineeringBuild = isEngineering && task.stage === 'build'
-  const isQaTask = task.department_id === 'qa'
-
+  // Determine OC task runner path
   if (isEngineeringBuild) {
     await runEngineeringTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController)
   } else if (isQaTask) {
@@ -536,15 +554,294 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
  * On failure: sends specific feedback to the agent in the same session.
  * Agent rewrites the report file and responds with TASK_COMPLETE again.
  */
+/**
+ * CLI Engine engineering task — uses Claude Code or Cursor CLI instead of OC gateway.
+ * Fresh child_process.spawn per attempt; no OC sessions involved.
+ * Git checkout on retry to discard failed changes.
+ */
+async function runCliEngineeringTask(engine, taskId, projectId, abortController) {
+  const db = getDb()
+
+  // Pre-flight checks
+  const availability = await checkEngineAvailability(engine)
+  if (!availability.available) {
+    transitionTask(taskId, 'blocked')
+    emitProgress(projectId, 'task_blocked', { taskId, reason: availability.reason })
+    return
+  }
+
+  const auth = await checkEngineAuth(engine)
+  if (!auth.authenticated) {
+    transitionTask(taskId, 'blocked')
+    emitProgress(projectId, 'task_blocked', { taskId, reason: auth.reason })
+    return
+  }
+
+  // Build prompt (no side effects — no validation_attempts increment, no session key)
+  const promptData = buildCliTaskPrompt(taskId)
+  const { prompt, projectPath, taskType } = promptData
+
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const stageModel = resolveTaskModelFromSettings(projectId, 'build', null, null)
+  const task = getTask(taskId)
+  const model = getEffectiveModel(engine, task, stageModel)
+
+  const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'
+  const modelLabel = model || 'default'
+
+  // Ensure Cursor gitignore for task.mdc
+  if (engine === 'cursor') {
+    ensureCursorGitignore(projectPath)
+  }
+
+  // Get timeout from runtime_config or use default
+  let runtimeConfig = {}
+  try { runtimeConfig = JSON.parse(project?.runtime_config || '{}') } catch {}
+  const timeout = (runtimeConfig.cli_timeout_ms) || 600_000
+
+  for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
+    if (abortController.signal.aborted) {
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_cancelled', { taskId })
+      return
+    }
+
+    // On retry: discard failed changes to restore clean state
+    if (attempt > 1) {
+      emitProgress(projectId, 'task_progress', {
+        taskId, message: `Discarding failed changes and retrying (${attempt}/${MAX_VALIDATION_ATTEMPTS})...`,
+      })
+      await discardChanges(projectPath)
+    }
+
+    // Write system prompt / rules file (engine-specific)
+    let systemPromptFile = null
+    if (engine === 'claude-code') {
+      systemPromptFile = writeCliSystemPrompt(taskId, prompt)
+    } else if (engine === 'cursor') {
+      writeCursorTaskRules(projectPath, prompt)
+    }
+
+    // Build CLI task prompt (short trigger for Cursor, full prompt for Claude Code)
+    const cliPrompt = engine === 'cursor'
+      ? `Execute the engineering task as described in .cursor/rules/task.mdc. Read the rules file first, then complete all work.`
+      : `Execute the task described in the system prompt. Complete all work, run tests, and verify everything works.`
+
+    const attemptId = recordAttemptStart(taskId, attempt, `cli:${engine}:${taskId}:${attempt}`, model || engineLabel)
+
+    emitProgress(projectId, 'task_progress', {
+      taskId,
+      message: attempt === 1
+        ? `Running via ${engineLabel}${model ? ` [${modelLabel}]` : ''}...`
+        : `Retry ${attempt}/${MAX_VALIDATION_ATTEMPTS} via ${engineLabel}...`,
+    })
+
+    // Spawn CLI engine
+    const result = await spawnCliEngine(engine, {
+      projectPath,
+      prompt: cliPrompt,
+      systemPromptFile,
+      model,
+      timeout,
+      abortController,
+      onProgress: (type, message) => {
+        emitProgress(projectId, 'task_progress', { taskId, message })
+      },
+    })
+
+    // Clean up temp files immediately
+    cleanupCliFiles(engine, taskId, projectPath)
+
+    // Record usage
+    const usage = {
+      prompt_tokens: result.usage?.tokens_input || 0,
+      completion_tokens: result.usage?.tokens_output || 0,
+    }
+    const cost = result.cost ?? calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
+
+    // Update attempt record with real data
+    const dbInner = getDb()
+    dbInner.prepare(`
+      UPDATE task_run_attempts
+      SET tokens_input = ?, tokens_output = ?, cost_usd = ?, status = ?, completed_at = datetime('now')
+      WHERE id = ?
+    `).run(usage.prompt_tokens, usage.completion_tokens, cost, result.error ? 'failed' : 'completed', attemptId)
+
+    // Handle abort
+    if (result.error === 'Aborted') {
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_cancelled', { taskId })
+      return
+    }
+
+    // Handle rate limit
+    if (result.isRateLimit) {
+      transitionTask(taskId, 'queued')
+      emitProgress(projectId, 'task_blocked', {
+        taskId,
+        reason: `Rate limit reached on ${engineLabel}. Switch engine in Stage Settings or wait for reset.`,
+        isRateLimit: true,
+      })
+      return
+    }
+
+    // Handle auth error
+    if (result.error && (result.error.includes('not authenticated') || result.error.includes('Re-authenticate'))) {
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_blocked', { taskId, reason: result.error })
+      return
+    }
+
+    // Handle timeout with partial work detection
+    if (result.timedOut) {
+      const diff = await getGitDiffSummary(projectPath)
+      if (diff) {
+        emitProgress(projectId, 'task_progress', {
+          taskId, message: `Engine timed out but found partial work — validating...`,
+        })
+        // Fall through to validation below
+      } else if (attempt < MAX_VALIDATION_ATTEMPTS) {
+        emitProgress(projectId, 'task_progress', {
+          taskId, message: `Engine timed out with no changes — retrying...`,
+        })
+        continue
+      } else {
+        await discardChanges(projectPath)
+        transitionTask(taskId, 'blocked')
+        emitProgress(projectId, 'task_blocked', { taskId, reason: `Engine timed out ${MAX_VALIDATION_ATTEMPTS} times with no output` })
+        return
+      }
+    }
+
+    // Handle other errors
+    if (result.error && !result.timedOut) {
+      if (attempt < MAX_VALIDATION_ATTEMPTS) {
+        emitProgress(projectId, 'task_progress', {
+          taskId, message: `${engineLabel} error: ${result.error.slice(0, 100)} — retrying...`,
+        })
+        continue
+      }
+      await discardChanges(projectPath)
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_blocked', { taskId, reason: `${engineLabel} failed: ${result.error.slice(0, 200)}` })
+      return
+    }
+
+    // Success path — check for file changes via git diff
+    const diff = await getGitDiffSummary(projectPath)
+    if (!diff && !result.timedOut) {
+      // CLI returned success but made no file changes
+      if (attempt < MAX_VALIDATION_ATTEMPTS) {
+        emitProgress(projectId, 'task_progress', {
+          taskId, message: `${engineLabel} completed but no file changes detected — retrying...`,
+        })
+        continue
+      }
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_blocked', { taskId, reason: 'CLI engine completed without creating any files' })
+      return
+    }
+
+    // Create deliverable from CLI result text + cumulative usage
+    const cumulative = getCumulativeUsage(taskId)
+    try {
+      createDeliverable({
+        task_id: taskId,
+        project_id: projectId,
+        department_id: 'engineering',
+        content: result.result || `[${engineLabel} task completed — see git diff for changes]`,
+        summary: (result.result || '').slice(0, 200) || `Completed via ${engineLabel}`,
+        model_used: model || engineLabel,
+        session_key: `cli:${engine}:${taskId}:${attempt}`,
+        tokens_input: cumulative.total_input,
+        tokens_output: cumulative.total_output,
+        cost_usd: cumulative.total_cost,
+      })
+    } catch (err) {
+      console.error(`[TaskRunner] CLI deliverable creation failed: ${err.message}`)
+      await saveRecoveryFile(projectId, taskId, result.result || '')
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_failed', { taskId, error: `Deliverable capture failed: ${err.message}` })
+      return
+    }
+
+    // Sync validation_attempts for processEngineeringCompletion
+    dbInner.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+
+    // Run validation (same as OC path — git commit, test, etc.)
+    emitProgress(projectId, 'task_validating', { taskId, attempt })
+
+    let validationResult
+    try {
+      validationResult = await processEngineeringCompletion(projectId, taskId)
+    } catch (err) {
+      console.error(`[TaskRunner] CLI validation error: ${err.message}`)
+      emitProgress(projectId, 'task_failed', { taskId, error: `Validation error: ${err.message}` })
+      return
+    }
+
+    if (validationResult.passed) {
+      const cumFinal = getCumulativeUsage(taskId)
+      emitProgress(projectId, 'task_validated', {
+        taskId, commitHash: validationResult.commitResult?.hash, attempt,
+        totalCost: cumFinal.total_cost, engine,
+      })
+      emitProgress(projectId, 'task_complete', {
+        taskId, tokensInput: cumFinal.total_input, tokensOutput: cumFinal.total_output,
+        costUsd: cumFinal.total_cost, attempts: attempt, engine,
+      })
+      return
+    }
+
+    if (validationResult.blocked || attempt >= MAX_VALIDATION_ATTEMPTS) {
+      // Final failure — clean up broken state
+      await discardChanges(projectPath)
+      const cumFinal = getCumulativeUsage(taskId)
+      emitProgress(projectId, 'task_blocked', {
+        taskId, reason: `Validation failed ${attempt} time(s)`, attempt,
+        totalCost: cumFinal.total_cost, engine,
+      })
+      return
+    }
+
+    // Validation failed, retries remaining — discard changes for clean retry
+    // Delete failed deliverable (createDeliverable has UNIQUE constraint on task_id)
+    dbInner.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
+    dbInner.prepare("UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(taskId)
+
+    emitProgress(projectId, 'task_validation_failed', {
+      taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
+      feedback: typeof validationResult.feedback === 'string' ? validationResult.feedback.slice(0, 200) : 'Validation failed',
+      engine,
+    })
+  }
+}
+
 async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController) {
   let currentPrompt = prompt
   const db = getDb()
 
   // Get project path and qa_round for file validation
-  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   const task = db.prepare('SELECT qa_round FROM tasks WHERE id = ?').get(taskId)
   const projectPath = project?.path || null
   const qaRound = task?.qa_round || 1
+
+  // ── QA Test Injection ─────────────────────────────────────────────────
+  // If the project uses a CLI engine and has a test command, run tests first
+  // and inject results into the QA prompt for real pass/fail data.
+  const effectiveEngine = project ? getEffectiveEngine(project, { engine_override: null }) : 'openclaw'
+  if (effectiveEngine !== 'openclaw' && project?.test_command && projectPath) {
+    try {
+      emitProgress(projectId, 'task_progress', { taskId, message: 'Running project tests for QA context...' })
+      const testOutput = await runProjectTests(projectPath, project.test_command)
+      const testBlock = `\n\n## Automated Test Results\n\nThe following test results were captured by running \`${project.test_command}\`:\n\n\`\`\`\n${testOutput.slice(0, 5000)}\n\`\`\`\n\n**Use these results in your QA report.** If tests are failing, report those as bugs.\n`
+      currentPrompt = testBlock + currentPrompt
+    } catch (err) {
+      console.warn(`[TaskRunner] QA test injection failed: ${err.message}`)
+      // Non-fatal — QA continues without test data
+    }
+  }
 
   for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
     if (abortController.signal.aborted) {

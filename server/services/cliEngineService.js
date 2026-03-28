@@ -1,0 +1,567 @@
+/**
+ * CLI Engine Service — unified interface for spawning Claude Code and Cursor CLI
+ * as execution engines for engineering tasks.
+ *
+ * Uses Node.js child_process.spawn() directly — runs server-side in the PS backend.
+ * NOT the OC agent's exec tool; not subject to OpenClaw capability restrictions.
+ */
+import { spawn, exec as execCb } from 'node:child_process'
+import { promisify } from 'node:util'
+import { writeFileSync, unlinkSync, existsSync, mkdirSync, readFileSync as readFileSyncFs, appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+
+const execAsync = promisify(execCb)
+
+// ─── Constants ──────────────────────────────────────────────────────────────
+
+const DEFAULT_HARD_TIMEOUT_MS = 600_000  // 10 min
+const STALL_WARN_MS = 90_000             // 90s no output → warn
+const STALL_KILL_MS = 180_000            // 180s no output → kill
+const TEST_TIMEOUT_MS = 60_000           // 60s for test command
+
+const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor']
+
+// ─── Model Registry (curated for UI dropdowns) ─────────────────────────────
+
+export const ENGINE_MODELS = {
+  'openclaw': [],  // Uses stage settings model — no separate picker needed
+  'claude-code': [
+    { id: 'subscription-default', label: 'Subscription Default' },
+  ],
+  'cursor': [
+    { id: 'claude-4.6-sonnet-medium', label: 'Sonnet 4.6' },
+    { id: 'claude-4.6-sonnet-medium-thinking', label: 'Sonnet 4.6 (thinking)' },
+    { id: 'claude-4.6-opus-high-thinking', label: 'Opus 4.6 (thinking)' },
+    { id: 'composer-2', label: 'Composer 2' },
+    { id: 'composer-2-fast', label: 'Composer 2 Fast' },
+    { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
+  ],
+}
+
+// ─── Engine Availability Check ──────────────────────────────────────────────
+
+/**
+ * Check if a CLI engine is installed and accessible.
+ * Returns { available: true } or { available: false, reason: string }
+ */
+export async function checkEngineAvailability(engine) {
+  if (engine === 'openclaw') return { available: true }
+
+  const cmd = engine === 'claude-code' ? 'claude' : 'agent'
+  try {
+    await execAsync(`which ${cmd}`)
+    return { available: true }
+  } catch {
+    return { available: false, reason: `${cmd} CLI not found in PATH` }
+  }
+}
+
+/**
+ * Check if a CLI engine is authenticated.
+ * Returns { authenticated: true } or { authenticated: false, reason: string }
+ */
+export async function checkEngineAuth(engine) {
+  if (engine === 'openclaw') return { authenticated: true }
+
+  if (engine === 'claude-code') {
+    try {
+      const { stdout } = await execAsync('claude auth status 2>&1', { timeout: 10_000 })
+      if (stdout.toLowerCase().includes('logged in') || stdout.toLowerCase().includes('authenticated')) {
+        return { authenticated: true }
+      }
+      return { authenticated: false, reason: 'Claude Code not authenticated. Run: claude auth login' }
+    } catch {
+      return { authenticated: false, reason: 'Claude Code auth check failed. Run: claude auth login' }
+    }
+  }
+
+  if (engine === 'cursor') {
+    // Cursor auth is checked via config file presence
+    const configPath = join(homedir(), '.cursor', 'cli-config.json')
+    if (existsSync(configPath)) return { authenticated: true }
+    return { authenticated: false, reason: 'Cursor CLI not configured. Run: agent login' }
+  }
+
+  return { authenticated: false, reason: `Unknown engine: ${engine}` }
+}
+
+// ─── Engine Resolution ──────────────────────────────────────────────────────
+
+/**
+ * Resolve the effective engine for a task.
+ * Priority: task.engine_override → project.build_engine → auto resolution
+ */
+export function getEffectiveEngine(project, task) {
+  // Task-level override takes priority
+  if (task.engine_override && VALID_ENGINES.includes(task.engine_override)) {
+    return task.engine_override
+  }
+
+  const projectEngine = project.build_engine || 'openclaw'
+
+  // Direct engine selection
+  if (projectEngine !== 'auto') return projectEngine
+
+  // Auto resolution based on runtime type
+  const runtimeType = project.runtime_type || 'static'
+  return runtimeType === 'static' ? 'openclaw' : 'claude-code'
+}
+
+/**
+ * Resolve the effective model for a CLI engine task.
+ * Priority: task.model_override → stage model → engine default
+ */
+export function getEffectiveModel(engine, task, stageModelOverride) {
+  if (task.model_override) return task.model_override
+  if (stageModelOverride) return stageModelOverride
+
+  // Engine defaults
+  if (engine === 'cursor') return 'claude-4.6-sonnet-medium'
+  if (engine === 'claude-code') return null  // Uses subscription default
+  return null
+}
+
+// ─── CLI Spawn ──────────────────────────────────────────────────────────────
+
+/**
+ * Spawn a CLI engine process and wait for JSON result.
+ *
+ * @param {string} engine - 'claude-code' | 'cursor'
+ * @param {Object} options
+ * @param {string} options.projectPath - Working directory for the CLI
+ * @param {string} options.prompt - Task prompt text
+ * @param {string|null} options.systemPromptFile - Path to system prompt file (Claude Code only)
+ * @param {string|null} options.model - Model override (Cursor only; Claude Code uses subscription)
+ * @param {number} options.timeout - Hard timeout in ms
+ * @param {AbortController} options.abortController - For cancellation
+ * @param {function} options.onProgress - Progress callback (type, message)
+ * @returns {Promise<{ result: string, usage: object, cost: number|null, sessionId: string|null, error: string|null, timedOut: boolean, isRateLimit: boolean }>}
+ */
+export async function spawnCliEngine(engine, {
+  projectPath,
+  prompt,
+  systemPromptFile = null,
+  model = null,
+  timeout = DEFAULT_HARD_TIMEOUT_MS,
+  abortController = null,
+  onProgress = null,
+}) {
+  const args = buildCliArgs(engine, { prompt, systemPromptFile, model })
+  const cmd = engine === 'claude-code' ? 'claude' : 'agent'
+
+  return new Promise((resolve) => {
+    let stdout = ''
+    let stderr = ''
+    let lastDataTime = Date.now()
+    let stallWarnTimer = null
+    let stallKillTimer = null
+    let hardTimer = null
+    let resolved = false
+
+    const finish = (result) => {
+      if (resolved) return
+      resolved = true
+      clearTimeout(stallWarnTimer)
+      clearTimeout(stallKillTimer)
+      clearTimeout(hardTimer)
+      resolve(result)
+    }
+
+    const child = spawn(cmd, args, {
+      cwd: projectPath,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, NO_COLOR: '1' },
+    })
+
+    // Handle abort
+    if (abortController) {
+      const onAbort = () => {
+        child.kill('SIGTERM')
+        setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+        finish({ result: '', usage: {}, cost: null, sessionId: null, error: 'Aborted', timedOut: false, isRateLimit: false })
+      }
+      if (abortController.signal.aborted) {
+        child.kill('SIGTERM')
+        finish({ result: '', usage: {}, cost: null, sessionId: null, error: 'Aborted', timedOut: false, isRateLimit: false })
+        return
+      }
+      abortController.signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    // Hard timeout
+    hardTimer = setTimeout(() => {
+      if (onProgress) onProgress('warning', 'Engine timed out — checking for partial work...')
+      child.kill('SIGTERM')
+      setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+      // Don't finish yet — let the 'close' handler parse whatever we got
+    }, timeout)
+
+    // Stall detection — reset on any stdout data
+    const resetStallTimers = () => {
+      lastDataTime = Date.now()
+      clearTimeout(stallWarnTimer)
+      clearTimeout(stallKillTimer)
+      stallWarnTimer = setTimeout(() => {
+        if (onProgress) onProgress('warning', 'No output for 90s — engine may be stalled...')
+      }, STALL_WARN_MS)
+      stallKillTimer = setTimeout(() => {
+        if (onProgress) onProgress('warning', 'Engine stalled (180s no output) — killing process...')
+        child.kill('SIGTERM')
+        setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+      }, STALL_KILL_MS)
+    }
+
+    resetStallTimers()
+
+    child.stdout.on('data', (data) => {
+      stdout += data.toString()
+      resetStallTimers()
+    })
+
+    child.stderr.on('data', (data) => {
+      stderr += data.toString()
+      resetStallTimers()
+    })
+
+    child.on('error', (err) => {
+      finish({
+        result: '',
+        usage: {},
+        cost: null,
+        sessionId: null,
+        error: `Failed to spawn ${cmd}: ${err.message}`,
+        timedOut: false,
+        isRateLimit: false,
+      })
+    })
+
+    child.on('close', (code) => {
+      const wasTimeout = Date.now() - lastDataTime >= STALL_KILL_MS - 1000 ||
+                          (hardTimer === null) // hardTimer was already cleared by timeout
+
+      // Parse JSON output
+      const parsed = parseCliOutput(engine, stdout)
+      const timedOut = wasTimeout && !parsed.result
+
+      // Check for rate limit
+      const isRateLimit = detectRateLimit(parsed)
+
+      // Check for auth errors
+      const authError = detectAuthError(engine, parsed, stderr)
+
+      finish({
+        result: parsed.result || '',
+        usage: parsed.usage || {},
+        cost: parsed.cost ?? null,
+        sessionId: parsed.sessionId || null,
+        error: authError || parsed.error || (code !== 0 && !parsed.result ? `CLI exited with code ${code}` : null),
+        timedOut,
+        isRateLimit,
+      })
+    })
+  })
+}
+
+// ─── CLI Argument Building ──────────────────────────────────────────────────
+
+function buildCliArgs(engine, { prompt, systemPromptFile, model }) {
+  if (engine === 'claude-code') {
+    const args = ['-p', prompt, '--allowedTools', 'Read,Write,Edit,Bash', '--output-format', 'json']
+    if (systemPromptFile) args.push('--append-system-prompt-file', systemPromptFile)
+    return args
+  }
+
+  if (engine === 'cursor') {
+    const args = ['-p', '-f', '--output-format', 'json']
+    if (model && model !== 'subscription-default') args.push('--model', model)
+    args.push(prompt)
+    return args
+  }
+
+  throw new Error(`Unknown CLI engine: ${engine}`)
+}
+
+// ─── Output Parsing ─────────────────────────────────────────────────────────
+
+/**
+ * Parse CLI JSON output into a normalized result object.
+ * Both CLIs output JSON, but with different schemas.
+ */
+function parseCliOutput(engine, stdout) {
+  try {
+    // Try to find the last valid JSON object in stdout
+    // (CLIs may output progress text before the final JSON)
+    const jsonMatch = findLastJson(stdout)
+    if (!jsonMatch) {
+      return { result: stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
+    }
+
+    const json = JSON.parse(jsonMatch)
+
+    if (engine === 'claude-code') {
+      return {
+        result: json.result || '',
+        usage: normalizeClaudeCodeUsage(json.usage || {}),
+        cost: json.total_cost_usd ?? null,
+        sessionId: json.session_id || null,
+        error: json.is_error ? (json.result || 'Unknown error') : null,
+        durationMs: json.duration_ms || null,
+        modelUsage: json.modelUsage || null,
+      }
+    }
+
+    if (engine === 'cursor') {
+      return {
+        result: json.result || '',
+        usage: normalizeCursorUsage(json.usage || {}),
+        cost: null,  // Cursor doesn't return cost — must calculate
+        sessionId: json.session_id || null,
+        error: json.is_error ? (json.result || 'Unknown error') : null,
+        durationMs: json.duration_ms || null,
+      }
+    }
+
+    return { result: json.result || stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
+  } catch {
+    return { result: stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
+  }
+}
+
+/**
+ * Find the last complete JSON object in a string.
+ * Handles cases where CLIs output text before JSON.
+ */
+function findLastJson(text) {
+  // Look for the last { ... } block
+  let depth = 0
+  let end = -1
+  let start = -1
+
+  for (let i = text.length - 1; i >= 0; i--) {
+    if (text[i] === '}') {
+      if (end === -1) end = i
+      depth++
+    } else if (text[i] === '{') {
+      depth--
+      if (depth === 0) {
+        start = i
+        break
+      }
+    }
+  }
+
+  if (start !== -1 && end !== -1) {
+    return text.slice(start, end + 1)
+  }
+  return null
+}
+
+/**
+ * Normalize Claude Code usage to common format.
+ * tokens_input = input_tokens + cache_read_input_tokens (total tokens processed)
+ * tokens_output = output_tokens
+ */
+function normalizeClaudeCodeUsage(usage) {
+  return {
+    tokens_input: (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0),
+    tokens_output: usage.output_tokens || 0,
+    cache_creation: usage.cache_creation_input_tokens || 0,
+    cache_read: usage.cache_read_input_tokens || 0,
+    raw_input: usage.input_tokens || 0,
+  }
+}
+
+/**
+ * Normalize Cursor usage to common format.
+ * tokens_input = inputTokens + cacheReadTokens (total tokens processed)
+ * tokens_output = outputTokens
+ */
+function normalizeCursorUsage(usage) {
+  return {
+    tokens_input: (usage.inputTokens || 0) + (usage.cacheReadTokens || 0),
+    tokens_output: usage.outputTokens || 0,
+    cache_creation: usage.cacheWriteTokens || 0,
+    cache_read: usage.cacheReadTokens || 0,
+    raw_input: usage.inputTokens || 0,
+  }
+}
+
+// ─── Error Detection ────────────────────────────────────────────────────────
+
+/**
+ * Detect rate limit from CLI output.
+ */
+function detectRateLimit(parsed) {
+  if (!parsed.error) return false
+  const msg = parsed.error.toLowerCase()
+  return msg.includes('rate limit') || msg.includes('quota') || msg.includes('429')
+}
+
+/**
+ * Detect authentication errors.
+ */
+function detectAuthError(engine, parsed, stderr) {
+  const combined = ((parsed.error || '') + ' ' + stderr).toLowerCase()
+
+  if (engine === 'claude-code') {
+    if (combined.includes('not logged in') || combined.includes('authentication') || combined.includes('unauthorized')) {
+      return 'Claude Code not authenticated. Re-authenticate with: claude auth login'
+    }
+  }
+
+  if (engine === 'cursor') {
+    if (combined.includes('not logged in') || combined.includes('authentication') || combined.includes('unauthorized')) {
+      return 'Cursor CLI not authenticated. Re-authenticate with: agent login'
+    }
+  }
+
+  return null
+}
+
+// ─── Prompt File Management ─────────────────────────────────────────────────
+
+const TASK_COMPLETE_PATTERN = /<!--\s*TASK_COMPLETE\s*-->/g
+const TASK_COMPLETE_INSTRUCTION_PATTERN = /^.*(?:TASK_COMPLETE|<!--TASK_COMPLETE-->).*$/gm
+
+/**
+ * Write a system prompt file for CLI engine use.
+ * Filters out TASK_COMPLETE marker instructions (CLI done signal is process exit).
+ *
+ * @returns {string} Path to the written file
+ */
+export function writeCliSystemPrompt(taskId, content) {
+  const filePath = join('/tmp', `ps-system-${taskId}.txt`)
+
+  // Filter out TASK_COMPLETE marker references
+  let filtered = content
+    .replace(TASK_COMPLETE_PATTERN, '')
+    .replace(TASK_COMPLETE_INSTRUCTION_PATTERN, '')
+
+  // Prepend CLI-specific preamble
+  const preamble = 'When you have completed all work, simply finish your response. Do not include any completion markers or special tags.\n\n'
+  filtered = preamble + filtered.trim()
+
+  writeFileSync(filePath, filtered, 'utf8')
+  return filePath
+}
+
+/**
+ * Write a Cursor task.mdc rules file.
+ * @returns {string} Path to the written file
+ */
+export function writeCursorTaskRules(projectPath, content) {
+  const rulesDir = join(projectPath, '.cursor', 'rules')
+  if (!existsSync(rulesDir)) mkdirSync(rulesDir, { recursive: true })
+
+  const filePath = join(rulesDir, 'task.mdc')
+
+  // Filter out TASK_COMPLETE marker references
+  let filtered = content
+    .replace(TASK_COMPLETE_PATTERN, '')
+    .replace(TASK_COMPLETE_INSTRUCTION_PATTERN, '')
+
+  const preamble = 'When you have completed all work, simply finish your response. Do not include any completion markers or special tags.\n\n'
+  filtered = preamble + filtered.trim()
+
+  writeFileSync(filePath, filtered, 'utf8')
+  return filePath
+}
+
+/**
+ * Clean up temp files after CLI task execution.
+ */
+export function cleanupCliFiles(engine, taskId, projectPath) {
+  // Clean up system prompt temp file
+  const systemPromptPath = join('/tmp', `ps-system-${taskId}.txt`)
+  try { unlinkSync(systemPromptPath) } catch { /* already gone */ }
+
+  // Clean up Cursor task.mdc
+  if (engine === 'cursor' && projectPath) {
+    const taskMdc = join(projectPath, '.cursor', 'rules', 'task.mdc')
+    try { unlinkSync(taskMdc) } catch { /* already gone */ }
+  }
+}
+
+/**
+ * Ensure .cursor/rules/task.mdc is in .gitignore for Cursor projects.
+ */
+export function ensureCursorGitignore(projectPath) {
+  if (!projectPath) return
+  const gitignorePath = join(projectPath, '.gitignore')
+  const entry = '.cursor/rules/task.mdc'
+
+  try {
+    if (existsSync(gitignorePath)) {
+      const existing = readFileSyncFs(gitignorePath, 'utf8')
+      if (existing.includes(entry)) return  // Already there
+      appendFileSync(gitignorePath, `\n# PS CLI engine temp files\n${entry}\n`)
+    } else {
+      writeFileSync(gitignorePath, `# PS CLI engine temp files\n${entry}\n`)
+    }
+  } catch { /* best effort */ }
+}
+
+// ─── Project Test Runner ────────────────────────────────────────────────────
+
+/**
+ * Run a project's test command and return stdout/stderr.
+ * Simple child_process.exec wrapper — not a full CLI engine spawn.
+ *
+ * @param {string} projectPath - Project directory
+ * @param {string} testCommand - Test command to run (e.g., 'npm test')
+ * @param {number} timeoutMs - Timeout (default 60s)
+ * @returns {Promise<string>} Combined stdout + stderr output
+ */
+export async function runProjectTests(projectPath, testCommand, timeoutMs = TEST_TIMEOUT_MS) {
+  try {
+    const { stdout, stderr } = await execAsync(testCommand, {
+      cwd: projectPath,
+      timeout: timeoutMs,
+      env: { ...process.env, CI: '1', NO_COLOR: '1' },
+    })
+    return (stdout || '') + (stderr ? '\nSTDERR:\n' + stderr : '')
+  } catch (err) {
+    // exec throws on non-zero exit — still useful output
+    return (err.stdout || '') + (err.stderr ? '\nSTDERR:\n' + err.stderr : '') + `\nExit code: ${err.code || 'unknown'}`
+  }
+}
+
+// ─── Git Safety ─────────────────────────────────────────────────────────────
+
+/**
+ * Check if project has uncommitted changes.
+ */
+export async function hasUncommittedChanges(projectPath) {
+  try {
+    const { stdout } = await execAsync('git status --porcelain', { cwd: projectPath })
+    return stdout.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Discard all uncommitted changes — restore to last commit.
+ */
+export async function discardChanges(projectPath) {
+  try {
+    await execAsync('git checkout -- .', { cwd: projectPath })
+    // Also clean untracked files created by CLI
+    await execAsync('git clean -fd', { cwd: projectPath })
+  } catch (err) {
+    console.warn(`[CliEngine] Failed to discard changes: ${err.message}`)
+  }
+}
+
+/**
+ * Get git diff summary for partial work detection after timeout/stall.
+ */
+export async function getGitDiffSummary(projectPath) {
+  try {
+    const { stdout } = await execAsync('git diff --stat', { cwd: projectPath })
+    return stdout.trim()
+  } catch {
+    return ''
+  }
+}

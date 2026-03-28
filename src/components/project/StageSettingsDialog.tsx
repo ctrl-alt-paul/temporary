@@ -1,16 +1,17 @@
 /**
  * StageSettingsDialog — per-project, per-stage model override and approval mode.
  * CEO-grade polish: glass panels, glow accents, token-based spacing/colors.
+ * Includes build engine selection (CLI engines phase).
  */
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Modal, Button } from '@/components/ui'
-import { getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting } from '@/services/ProjectService'
-import type { StageSettingsMap } from '@/services/ProjectService'
+import { getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting, getBuildEngine, setBuildEngine } from '@/services/ProjectService'
+import type { StageSettingsMap, BuildEngine } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Sparkles, Shield, Bug, Palette } from 'lucide-react'
+import { Loader2, Check, Sparkles, Shield, Bug, Palette, Zap } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SETTABLE_STAGES = [
@@ -21,6 +22,13 @@ const SETTABLE_STAGES = [
   { key: 'launch', emoji: '🚀', label: 'Launch' },
   { key: 'maintain', emoji: '🔧', label: 'Maintain' },
   { key: 'grow', emoji: '📈', label: 'Grow' },
+]
+
+const ENGINE_OPTIONS: { value: BuildEngine; label: string; icon: string }[] = [
+  { value: 'openclaw', label: 'OpenClaw', icon: '🤖' },
+  { value: 'claude-code', label: 'Claude Code', icon: '⚡' },
+  { value: 'cursor', label: 'Cursor', icon: '⚡' },
+  { value: 'auto', label: 'Auto', icon: '🔄' },
 ]
 
 interface StageSettingsDialogProps {
@@ -35,6 +43,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   const [localSettings, setLocalSettings] = useState<StageSettingsMap>({})
   const [qaBugRouting, setQaBugRouting_] = useState<'pause' | 'auto'>('pause')
   const [wireframeMode, setWireframeMode_] = useState<'off' | 'manual' | 'auto'>('manual')
+  const [buildEngine, setBuildEngine_] = useState<BuildEngine>('openclaw')
   const [saved, setSaved] = useState(false)
 
   const settingsQuery = useQuery({
@@ -51,11 +60,27 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
     staleTime: 10_000,
   })
 
+  const engineQuery = useQuery({
+    queryKey: ['build-engine', projectId],
+    queryFn: () => getBuildEngine(projectId),
+    enabled: open && !!projectId,
+    staleTime: 10_000,
+  })
+
   const qaRoutingMutation = useMutation({
     mutationFn: (routing: 'pause' | 'auto') => setQaBugRouting(projectId, routing),
     onSuccess: (_d, routing) => {
       setQaBugRouting_(routing)
       queryClient.invalidateQueries({ queryKey: ['qa-routing', projectId] })
+    },
+  })
+
+  const engineMutation = useMutation({
+    mutationFn: (engine: BuildEngine) => setBuildEngine(projectId, engine),
+    onSuccess: (_d, engine) => {
+      setBuildEngine_(engine)
+      queryClient.invalidateQueries({ queryKey: ['build-engine', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     },
   })
 
@@ -75,6 +100,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
   useEffect(() => {
     if (qaRoutingQuery.data) setQaBugRouting_(qaRoutingQuery.data)
   }, [qaRoutingQuery.data])
+
+  useEffect(() => {
+    if (engineQuery.data) setBuildEngine_(engineQuery.data)
+  }, [engineQuery.data])
 
   useEffect(() => {
     if (settingsQuery.data?.design?.wireframe_mode) {
@@ -130,15 +159,21 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
     setSaved(false)
   }
 
+  const handleEngineChange = (engine: BuildEngine) => {
+    setBuildEngine_(engine)
+    engineMutation.mutate(engine)
+  }
+
   const isLoading = settingsQuery.isLoading || modelsQuery.isLoading
   const autoCount = SETTABLE_STAGES.filter(s => localSettings[s.key]?.approval_mode === 'auto').length
   const overrideCount = SETTABLE_STAGES.filter(s => localSettings[s.key]?.model_override).length
+  const engineOption = ENGINE_OPTIONS.find(e => e.value === buildEngine) || ENGINE_OPTIONS[0]
 
   return (
     <Modal open={open} onClose={onClose} title="Stage Settings" className="max-w-3xl">
       <div className="space-y-md">
         {/* Summary bar */}
-        <div className="flex items-center gap-md px-md py-sm rounded-lg bg-bg-primary/50 border border-border-subtle">
+        <div className="flex items-center gap-md px-md py-sm rounded-lg bg-bg-primary/50 border border-border-subtle flex-wrap">
           <div className="flex items-center gap-sm">
             <Sparkles className="w-3.5 h-3.5 text-accent-purple" />
             <span className="text-xs text-text-tertiary">
@@ -156,6 +191,13 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
               ) : 'All manual review'}
             </span>
           </div>
+          <span className="text-border">·</span>
+          <div className="flex items-center gap-sm">
+            <Zap className="w-3.5 h-3.5 text-accent-yellow" />
+            <span className="text-xs text-text-tertiary">
+              Engine: <span className="text-accent-yellow font-medium">{engineOption.icon} {engineOption.label}</span>
+            </span>
+          </div>
         </div>
 
         {isLoading ? (
@@ -164,6 +206,39 @@ export function StageSettingsDialog({ open, onClose, projectId }: StageSettingsD
           </div>
         ) : (
           <>
+            {/* Build Engine selector */}
+            <div className="rounded-lg border border-accent-yellow/20 bg-accent-yellow/5 p-3 space-y-2">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-accent-yellow" />
+                <span className="text-xs font-semibold text-text-primary">Build Engine</span>
+                <span className="text-[10px] text-text-tertiary">— applies to engineering build tasks</span>
+              </div>
+              <div className="flex gap-1.5 flex-wrap">
+                {ENGINE_OPTIONS.map(opt => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleEngineChange(opt.value)}
+                    disabled={engineMutation.isPending}
+                    className={cn(
+                      'px-3 py-1.5 rounded-md text-xs font-medium border transition-all',
+                      buildEngine === opt.value
+                        ? 'border-accent-yellow/50 bg-accent-yellow/15 text-accent-yellow shadow-[0_0_8px_rgba(234,179,8,0.15)]'
+                        : 'border-border bg-bg-tertiary text-text-secondary hover:text-text-primary hover:border-border/80'
+                    )}
+                  >
+                    {opt.icon} {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-text-tertiary leading-relaxed">
+                {buildEngine === 'openclaw' && 'Tasks run via the OpenClaw gateway agent (default).'}
+                {buildEngine === 'claude-code' && 'Tasks run via Claude Code CLI — shares Anthropic subscription with OpenClaw.'}
+                {buildEngine === 'cursor' && 'Tasks run via Cursor CLI — separate subscription, useful as fallback.'}
+                {buildEngine === 'auto' && 'Engine chosen automatically: static projects → OpenClaw, service projects → Claude Code.'}
+              </p>
+            </div>
+
             {/* Bulk actions */}
             <div className="flex items-center gap-sm flex-wrap">
               <span className="text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Bulk</span>
