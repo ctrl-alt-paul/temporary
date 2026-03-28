@@ -24,8 +24,7 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getBuildEngine, getEngineModels } from '@/services/ProjectService'
-import type { BuildEngine, EngineModel } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
