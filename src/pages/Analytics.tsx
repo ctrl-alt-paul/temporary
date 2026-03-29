@@ -136,15 +136,17 @@ export default function Analytics() {
             </Card>
             <Card className="p-4 bg-bg-tertiary/60">
               <p className="text-sm font-semibold text-text-primary mb-2">Quality Distribution</p>
-              <div className="flex items-end gap-1 h-12">
+              <div className="flex items-end gap-1.5" style={{ height: 48 }}>
                 {[5, 4, 3, 2, 1].map(score => {
                   const count = scoredProjects.filter(p => Math.round(p.quality_score) === score).length
-                  const pct = scoredProjects.length > 0 ? (count / scoredProjects.length) * 100 : 0
+                  const maxCount = Math.max(1, ...([5,4,3,2,1].map(s => scoredProjects.filter(p => Math.round(p.quality_score) === s).length)))
+                  const barH = count > 0 ? Math.max(6, Math.round((count / maxCount) * 40)) : 3
                   const color = score >= 4 ? 'bg-accent-green' : score >= 3 ? 'bg-accent-yellow' : 'bg-accent-red'
                   return (
-                    <div key={score} className="flex-1 flex flex-col items-center gap-0.5">
-                      <div className={cn('w-full rounded-t-sm transition-all', color)} style={{ height: `${Math.max(4, pct)}%`, opacity: count > 0 ? 1 : 0.15 }} />
-                      <span className="text-[9px] text-text-quaternary">{score}</span>
+                    <div key={score} className="flex-1 flex flex-col items-center justify-end gap-0.5 h-full">
+                      {count > 0 && <span className="text-[9px] font-mono text-text-tertiary">{count}</span>}
+                      <div className={cn('w-full rounded-t-sm', color)} style={{ height: barH, opacity: count > 0 ? 1 : 0.15 }} />
+                      <span className="text-[9px] text-text-quaternary font-medium">{score}</span>
                     </div>
                   )
                 })}
