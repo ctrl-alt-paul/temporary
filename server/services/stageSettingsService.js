@@ -1,29 +1,46 @@
 /**
- * Stage Settings service — per-project, per-stage overrides for model and approval mode.
- * Used by orchestrator to resolve task model and by deliverable review for auto-approval.
+ * Stage Settings service — per-project, per-stage overrides for model, approval, and engine.
+ * Used by orchestrator to resolve task model/engine and by deliverable review for auto-approval.
+ *
+ * Priority chain: Task override → Stage override → Project default
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 
 const VALID_APPROVAL_MODES = ['manual', 'auto']
+const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto']
 
 // Stages that support settings (post-project creation stages)
 const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
 
+// ─── Default stage settings ─────────────────────────────────────────────
+
+function defaultStageSetting() {
+  return {
+    model_override: null,
+    approval_mode: 'manual',
+    qa_bug_routing: 'pause',
+    wireframe_mode: 'manual',
+    engine_override: null,
+    model_engine_override: null,
+  }
+}
+
+// ─── Read ───────────────────────────────────────────────────────────────
+
 /**
  * Get all stage settings for a project.
- * Returns a map of stage → { model_override, approval_mode }.
- * Missing stages default to { model_override: null, approval_mode: 'manual' }.
+ * Returns a map of stage → { model_override, approval_mode, engine_override, model_engine_override, ... }.
  */
 export function getStageSettings(projectId) {
   const db = getDb()
   const rows = db.prepare(
-    'SELECT stage, model_override, approval_mode, qa_bug_routing, wireframe_mode FROM project_stage_settings WHERE project_id = ?'
+    'SELECT stage, model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ?'
   ).all(projectId)
 
   const result = {}
   for (const stage of SETTABLE_STAGES) {
-    result[stage] = { model_override: null, approval_mode: 'manual', qa_bug_routing: 'pause', wireframe_mode: 'manual' }
+    result[stage] = defaultStageSetting()
   }
   for (const row of rows) {
     if (SETTABLE_STAGES.includes(row.stage)) {
@@ -32,6 +49,8 @@ export function getStageSettings(projectId) {
         approval_mode: VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
         qa_bug_routing: row.qa_bug_routing === 'auto' ? 'auto' : 'pause',
         wireframe_mode: ['off', 'auto', 'manual'].includes(row.wireframe_mode) ? row.wireframe_mode : 'manual',
+        engine_override: VALID_ENGINES.includes(row.engine_override) ? row.engine_override : null,
+        model_engine_override: row.model_engine_override || null,
       }
     }
   }
@@ -39,39 +58,45 @@ export function getStageSettings(projectId) {
 }
 
 /**
- * Get setting for a single stage. Returns { model_override, approval_mode }.
+ * Get setting for a single stage.
  */
 export function getStageSetting(projectId, stage) {
   const db = getDb()
   const row = db.prepare(
-    'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+    'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ? AND stage = ?'
   ).get(projectId, stage)
   return {
     model_override: row?.model_override || null,
     approval_mode: row?.approval_mode && VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
     qa_bug_routing: row?.qa_bug_routing === 'auto' ? 'auto' : 'pause',
     wireframe_mode: ['off', 'auto', 'manual'].includes(row?.wireframe_mode) ? row.wireframe_mode : 'manual',
+    engine_override: VALID_ENGINES.includes(row?.engine_override) ? row.engine_override : null,
+    model_engine_override: row?.model_engine_override || null,
   }
 }
 
+// ─── Write ──────────────────────────────────────────────────────────────
+
 /**
- * Upsert stage settings for a project. Accepts a map of stage → { model_override?, approval_mode? }.
+ * Upsert stage settings for a project.
+ * Accepts a map of stage → { model_override?, approval_mode?, engine_override?, model_engine_override?, ... }.
  * Only updates provided fields; omitted fields keep current value.
  */
 export function updateStageSettings(projectId, settings) {
   const db = getDb()
   const upsert = db.prepare(`
-    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing, wireframe_mode)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(project_id, stage) DO UPDATE SET
       model_override = excluded.model_override,
       approval_mode = excluded.approval_mode,
       qa_bug_routing = excluded.qa_bug_routing,
       wireframe_mode = excluded.wireframe_mode,
+      engine_override = excluded.engine_override,
+      model_engine_override = excluded.model_engine_override,
       updated_at = datetime('now')
   `)
 
-  const results = []
   const txn = db.transaction(() => {
     for (const [stage, values] of Object.entries(settings)) {
       if (!SETTABLE_STAGES.includes(stage)) continue
@@ -79,7 +104,7 @@ export function updateStageSettings(projectId, settings) {
 
       // Read current values so partial updates don't clobber unset fields
       const current = db.prepare(
-        'SELECT model_override, approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+        'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ? AND stage = ?'
       ).get(projectId, stage)
 
       const modelOverride = values.model_override !== undefined ? (values.model_override || null) : (current?.model_override || null)
@@ -92,6 +117,12 @@ export function updateStageSettings(projectId, settings) {
       const wireframeMode = values.wireframe_mode !== undefined && ['off', 'auto', 'manual'].includes(values.wireframe_mode)
         ? values.wireframe_mode
         : (current?.wireframe_mode || 'manual')
+      const engineOverride = values.engine_override !== undefined
+        ? (VALID_ENGINES.includes(values.engine_override) ? values.engine_override : null)
+        : (current?.engine_override || null)
+      const modelEngineOverride = values.model_engine_override !== undefined
+        ? (values.model_engine_override || null)
+        : (current?.model_engine_override || null)
 
       upsert.run(
         randomUUID(),
@@ -100,9 +131,10 @@ export function updateStageSettings(projectId, settings) {
         modelOverride,
         approvalMode,
         qaBugRouting,
-        wireframeMode
+        wireframeMode,
+        engineOverride,
+        modelEngineOverride
       )
-      results.push({ stage, model_override: modelOverride, approval_mode: approvalMode, qa_bug_routing: qaBugRouting, wireframe_mode: wireframeMode })
     }
   })
   txn()
@@ -110,10 +142,66 @@ export function updateStageSettings(projectId, settings) {
   return getStageSettings(projectId)
 }
 
+// ─── Engine Resolution ──────────────────────────────────────────────────
+
 /**
- * Resolve model for a task: project stage override > department model > null.
+ * Resolve the effective engine for a task.
+ * Priority: task.engine_override → stage engine_override → project build_engine
+ * Auto resolution: spec/design/QA/ops → openclaw, build → claude-code
  */
-export function resolveTaskModel(projectId, stage, departmentModel) {
+export function resolveStageEngine(projectId, stage, taskEngineOverride = null) {
+  // Task-level override wins
+  if (taskEngineOverride && VALID_ENGINES.includes(taskEngineOverride)) {
+    const resolved = resolveAutoEngine(taskEngineOverride, stage)
+    return resolved
+  }
+
+  // Stage-level override
+  const setting = getStageSetting(projectId, stage)
+  if (setting.engine_override && VALID_ENGINES.includes(setting.engine_override)) {
+    const resolved = resolveAutoEngine(setting.engine_override, stage)
+    return resolved
+  }
+
+  // Project default
+  const db = getDb()
+  const row = db.prepare('SELECT build_engine FROM projects WHERE id = ?').get(projectId)
+  const projectEngine = row?.build_engine || 'openclaw'
+  return resolveAutoEngine(projectEngine, stage)
+}
+
+/**
+ * Resolve 'auto' engine to a concrete engine based on stage.
+ * Auto: spec/design/QA/ops → openclaw, build → claude-code
+ */
+function resolveAutoEngine(engine, stage) {
+  if (engine !== 'auto') return engine
+  return stage === 'build' ? 'claude-code' : 'openclaw'
+}
+
+/**
+ * Resolve the effective model for a task.
+ * Priority: task.model_override → stage model_engine_override → stage model_override → project default → null
+ */
+export function resolveStageModel(projectId, stage, taskModelOverride = null) {
+  if (taskModelOverride) return taskModelOverride
+
+  const setting = getStageSetting(projectId, stage)
+  // If stage has an engine override, use its paired model
+  if (setting.engine_override && setting.model_engine_override) {
+    return setting.model_engine_override
+  }
+  return setting.model_override || null
+}
+
+// ─── Legacy API (kept for backward compat) ──────────────────────────────
+
+/**
+ * Resolve model for a task.
+ * Priority: task.model_override → stage setting → department model → null.
+ */
+export function resolveTaskModel(projectId, stage, departmentModel, taskModelOverride = null) {
+  if (taskModelOverride) return taskModelOverride
   const setting = getStageSetting(projectId, stage)
   return setting.model_override || departmentModel || null
 }
@@ -126,6 +214,75 @@ export function isAutoApproval(projectId, stage) {
   return setting.approval_mode === 'auto'
 }
 
+/**
+ * Get the build engine for a project.
+ * Returns 'openclaw' | 'claude-code' | 'cursor' | 'auto'
+ */
+export function getBuildEngine(projectId) {
+  const db = getDb()
+  const row = db.prepare('SELECT build_engine FROM projects WHERE id = ?').get(projectId)
+  const engine = row?.build_engine || 'openclaw'
+  return VALID_ENGINES.includes(engine) ? engine : 'openclaw'
+}
+
+/**
+ * Set the build engine for a project.
+ */
+export function setBuildEngine(projectId, engine) {
+  if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
+  const db = getDb()
+  db.prepare("UPDATE projects SET build_engine = ?, updated_at = datetime('now') WHERE id = ?").run(engine, projectId)
+  return engine
+}
+
+// ─── Execution Settings ─────────────────────────────────────────────────
+
+/**
+ * Get execution settings for a project (timeout + auto-retry).
+ */
+export function getExecutionSettings(projectId) {
+  const db = getDb()
+  const row = db.prepare(
+    'SELECT timeout_enabled, timeout_minutes, auto_retry_enabled, auto_retry_max FROM projects WHERE id = ?'
+  ).get(projectId)
+  return {
+    timeout_enabled: !!row?.timeout_enabled,
+    timeout_minutes: row?.timeout_minutes ?? 15,
+    auto_retry_enabled: !!row?.auto_retry_enabled,
+    auto_retry_max: row?.auto_retry_max ?? 2,
+  }
+}
+
+/**
+ * Update execution settings for a project.
+ */
+export function updateExecutionSettings(projectId, settings) {
+  const db = getDb()
+  const current = getExecutionSettings(projectId)
+
+  const timeoutEnabled = settings.timeout_enabled !== undefined ? (settings.timeout_enabled ? 1 : 0) : (current.timeout_enabled ? 1 : 0)
+  // Enforce minimum 5 minutes
+  let timeoutMinutes = settings.timeout_minutes !== undefined ? settings.timeout_minutes : current.timeout_minutes
+  if (timeoutMinutes < 5) timeoutMinutes = 5
+  if (timeoutMinutes > 120) timeoutMinutes = 120
+
+  const autoRetryEnabled = settings.auto_retry_enabled !== undefined ? (settings.auto_retry_enabled ? 1 : 0) : (current.auto_retry_enabled ? 1 : 0)
+  let autoRetryMax = settings.auto_retry_max !== undefined ? settings.auto_retry_max : current.auto_retry_max
+  if (autoRetryMax < 1) autoRetryMax = 1
+  if (autoRetryMax > 5) autoRetryMax = 5
+
+  db.prepare(`
+    UPDATE projects SET
+      timeout_enabled = ?, timeout_minutes = ?,
+      auto_retry_enabled = ?, auto_retry_max = ?,
+      updated_at = datetime('now')
+    WHERE id = ?
+  `).run(timeoutEnabled, timeoutMinutes, autoRetryEnabled, autoRetryMax, projectId)
+
+  return getExecutionSettings(projectId)
+}
+
+// ─── Wireframe / QA Helpers ─────────────────────────────────────────────
 
 /**
  * Get wireframe mode for a project: 'off' | 'manual' | 'auto'. Defaults to 'manual'.
@@ -137,7 +294,6 @@ export function getWireframeMode(projectId) {
 
 /**
  * Check if a task is a wireframe task — by type or title fallback.
- * Belt-and-suspenders: catches cases where the product agent forgot to set type='wireframe'.
  */
 export function isWireframeTask(task) {
   if (task.task_type === 'wireframe') return true

@@ -62,6 +62,8 @@ export interface StageDefinition {
   label: string
 }
 
+export type BuildEngine = 'openclaw' | 'claude-code' | 'cursor' | 'auto'
+
 export interface PipelineProject {
   id: string
   name: string
@@ -71,6 +73,7 @@ export interface PipelineProject {
   updated_at: string
   token_budget: number | null
   token_spent: number
+  build_engine: BuildEngine
 }
 
 export interface ProjectDetail extends PipelineProject {
@@ -87,6 +90,15 @@ export interface ProjectDetail extends PipelineProject {
     status: string
     department_name: string | null
     stage: string
+    engine_override: string | null
+    model_override: string | null
+    department_id: string | null
+    task_type: string | null
+    priority: string
+    description: string | null
+    sort_order: number | null
+    validation_attempts: number
+    qa_round: number | null
   }>
   stageIndex: number
 }
@@ -166,6 +178,8 @@ export interface StageSetting {
   approval_mode: 'manual' | 'auto'
   qa_bug_routing?: 'pause' | 'auto'
   wireframe_mode?: 'off' | 'manual' | 'auto'
+  engine_override?: string | null
+  model_engine_override?: string | null
 }
 
 export type StageSettingsMap = Record<string, StageSetting>
@@ -228,4 +242,154 @@ export async function deleteProject(projectId: string): Promise<{ ok: boolean; p
 export async function updateTask(taskId: string, updates: Record<string, unknown>) {
   const res = await fetchJson(`/api/tasks/${taskId}`, { method: 'PATCH', body: JSON.stringify(updates) })
   return res.task
+}
+
+// ─── Build Engine ───────────────────────────────────────────────────────
+
+export async function getBuildEngine(projectId: string): Promise<BuildEngine> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`)
+  return data.engine as BuildEngine
+}
+
+export async function setBuildEngine(projectId: string, engine: BuildEngine): Promise<BuildEngine> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`, {
+    method: 'PUT',
+    body: JSON.stringify({ engine }),
+  })
+  return data.engine as BuildEngine
+}
+
+export interface EngineModel {
+  id: string
+  label: string
+  group?: string
+}
+
+export type EngineModelsMap = Record<string, EngineModel[]>
+
+export async function getEngineModels(): Promise<EngineModelsMap> {
+  const data = await fetchJson('/engines/models')
+  return data.engines
+}
+
+// ─── Execution Settings ─────────────────────────────────────────────────
+
+export interface ExecutionSettings {
+  timeout_enabled: boolean
+  timeout_minutes: number
+  auto_retry_enabled: boolean
+  auto_retry_max: number
+}
+
+export async function getExecutionSettings(projectId: string): Promise<ExecutionSettings> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/execution-settings`)
+  return data.settings
+}
+
+export async function updateExecutionSettings(projectId: string, settings: Partial<ExecutionSettings>): Promise<ExecutionSettings> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/execution-settings`, {
+    method: 'PUT',
+    body: JSON.stringify(settings),
+  })
+  return data.settings
+}
+
+// ─── Analytics ──────────────────────────────────────────────────────────
+
+export interface AnalyticsSummary {
+  total_tasks: number
+  done_tasks: number
+  blocked_tasks: number
+  queued_tasks: number
+  total_cost: number
+  total_tokens_input: number
+  total_tokens_output: number
+  total_attempts: number
+  total_duration_s: number
+  completion_rate: number
+  first_pass_rate: number
+  quality_score: number
+}
+
+export interface StageAnalytics {
+  stage: string
+  task_count: number
+  done_count: number
+  stage_cost: number
+  stage_tokens: number
+  avg_duration_s: number
+}
+
+export interface EngineAnalytics {
+  engine: string
+  task_count: number
+  total_cost: number
+  avg_cost: number
+  avg_duration_s: number
+}
+
+export interface TaskAnalytics {
+  id: string
+  title: string
+  stage: string
+  status: string
+  department_id: string
+  engine_override: string | null
+  model_override: string | null
+  attempt_count: number
+  task_cost: number | null
+  task_tokens: number | null
+  started_at: string | null
+  completed_at: string | null
+  last_session_key: string | null
+}
+
+export interface ProjectAnalytics {
+  summary: AnalyticsSummary
+  stages: StageAnalytics[]
+  engines: EngineAnalytics[]
+  tasks: TaskAnalytics[]
+}
+
+export async function getProjectAnalytics(projectId: string): Promise<ProjectAnalytics> {
+  return fetchJson(`/pipeline/projects/${projectId}/analytics`)
+}
+
+// ─── Dex Review ─────────────────────────────────────────────────────────
+
+export interface DexReviewScorecard {
+  task: string
+  engine: string
+  score: number
+  notes: string
+}
+
+export interface DexReviewSummary {
+  overall_score: number
+  total_cost: number
+  total_tokens: number
+  total_duration_s: number
+  first_pass_rate: number
+  rejection_rate: number
+  top_issues: string[]
+  recommendations: string[]
+}
+
+export interface DexReview {
+  id: string
+  project_id: string
+  scorecard: DexReviewScorecard[]
+  summary: DexReviewSummary
+  assessment: string
+  created_at: string
+}
+
+export async function getProjectReview(projectId: string): Promise<DexReview | null> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/review`)
+  return data.review
+}
+
+export async function triggerDexReview(projectId: string): Promise<DexReview> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/dex-review`, { method: 'POST' })
+  return data.review
 }

@@ -10,12 +10,12 @@ _Related: Phase 6a (cost tracking — Cursor + Claude Code cost data)._
 Add Claude Code CLI and Cursor CLI as execution engines for engineering/build tasks. OC gateway agent remains the default for simple projects. CEO chooses per-project, can override per-task, and switch mid-pipeline.
 
 **Core deliverables:**
-1. `cliEngineService.js` — unified interface for spawning Claude Code or Cursor CLI, parsing JSON/NDJSON output, timeout/stall handling
+1. `cliEngineService.js` — unified interface for spawning Claude Code or Cursor CLI, parsing JSON/NDJSON output, timeout/stall handling, test runner, model registry
 2. `runCliEngineeringTask()` — validation retry loop using CLI engines
-3. Prompt/rules generation from existing PS playbooks (per-engine format)
+3. Prompt/rules generation from existing PS playbooks (per-engine format), with CLI-specific filtering
 4. Project-level `build_engine` setting (`openclaw` | `claude-code` | `cursor` | `auto`)
 5. Per-task engine + model override
-6. QA test execution via Claude Code CLI
+6. QA test execution via direct `child_process.exec` of project test command
 7. UI: engine dropdown in Stage Settings + per-task override chips + engine indicator in project header
 
 **What does NOT change:** Pipeline orchestration, gates, QA routing, bug consolidation, task reset, send back, deliverable system, git management, all non-build OC agent tasks (spec, design, ops).
@@ -69,6 +69,8 @@ Add Claude Code CLI and Cursor CLI as execution engines for engineering/build ta
 
 Single service handles both CLIs. Caller specifies engine, service handles the differences.
 
+> **Implementation note:** `cliEngineService.js` uses Node.js `child_process.spawn()` directly — it runs server-side in the PS backend process. This is NOT the agent's `exec` tool and is not subject to OpenClaw capability restrictions.
+
 ```javascript
 // Returns: { result, usage, cost, sessionId, error, timedOut, filesChanged }
 async function spawnCliEngine(engine, {
@@ -93,44 +95,71 @@ Cursor:
 ```
 
 **Prompt delivery differs:**
-- **Claude Code:** System prompt via `--append-system-prompt-file`. Task prompt via `-p` flag or stdin pipe. Also reads `CLAUDE.md` from project root automatically.
+- **Claude Code:** System prompt via `--append-system-prompt-file`. Task prompt via `-p` flag or stdin pipe. Also reads `CLAUDE.md` from project root automatically (if one exists — PS does NOT generate or overwrite this file; see Section 9).
 - **Cursor:** All context via `.cursor/rules/task.mdc`. CLI prompt is a short trigger pointing to the rules file.
+
+**Post-execution cleanup:**
+- **Cursor:** Delete `.cursor/rules/task.mdc` after CLI process exits (before validation/git commit). This file is task-specific and must not be committed. `.cursor/rules/project.mdc` (persistent project context) is kept.
+- **Claude Code:** Delete `/tmp/ps-system-{taskId}.txt` after CLI process exits.
+
+```javascript
+// In spawnCliEngine(), after process exits:
+if (engine === 'cursor') {
+  const taskMdc = join(projectPath, '.cursor', 'rules', 'task.mdc')
+  try { unlinkSync(taskMdc) } catch { /* already gone */ }
+}
+// Always clean up temp prompt files
+try { unlinkSync(systemPromptFile) } catch { /* already gone */ }
+```
 
 ### Execution Flow
 
 ```
 Pipeline enters build stage
-  → executeTask() reads task.engine_override || project.build_engine
+  → executeTask() calls getEffectiveEngine(projectId, taskId)
   → routes to appropriate runner:
 
   'openclaw'    → runEngineeringTaskWithValidation() (existing, unchanged)
   'claude-code' → runCliEngineeringTask('claude-code', ...)
   'cursor'      → runCliEngineeringTask('cursor', ...)
 
+getEffectiveEngine(projectId, taskId):
+  1. Check task.engine_override → use if set
+  2. Check project.build_engine → use if not 'auto'
+  3. If 'auto': resolve from runtime_type (static → openclaw, service/node/python → claude-code)
+
 runCliEngineeringTask(engine, taskId, projectId, ...):
   for attempt 1..MAX_VALIDATION_ATTEMPTS (3):
-    1. Generate prompt + system prompt file (engine-specific format)
-    2. Ensure clean git state
-    3. Call spawnCliEngine(engine, { projectPath, prompt, model, ... })
-    4. Parse result JSON
-    5. If is_error + rate limit → pause pipeline: "Rate limit — switch engine or wait"
-    6. If is_error + other → retry
-    7. If success: check git diff for file changes
-    8. If changes: create deliverable from result text → run validation
-    9. If validation passes → git commit → done
-    10. If validation fails → write feedback prompt → retry
-    11. If 3 failures → task blocked
+    1. If attempt > 1: git checkout -- . (discard failed changes, restore to last commit)
+    2. Generate prompt + system prompt file (engine-specific format, CLI-filtered)
+    3. Ensure clean git state
+    4. Call spawnCliEngine(engine, { projectPath, prompt, model, ... })
+    5. Cleanup temp files (task.mdc / system prompt)
+    6. Parse result JSON
+    7. If is_error + rate limit → pause pipeline: "Rate limit — switch engine or wait"
+    8. If is_error + other → retry
+    9. If success: check git diff for file changes
+    10. If changes: create deliverable from result text → run validation
+    11. If validation passes → git commit → done
+    12. If validation fails → retry with feedback prompt
+    13. If 3 failures → git checkout -- . (clean up broken state) → task blocked
 ```
 
-### QA Test Execution
+### QA Test Injection
 
-QA tasks remain OC agents for report writing. But when `build_engine` is `claude-code` or `cursor`, QA gets an enhancement: before writing the report, the system runs the project's test command via Claude Code CLI to get actual test results.
+QA tasks remain OC agents for report writing. But when `build_engine` is `claude-code` or `cursor`, QA gets an enhancement: before the QA agent starts, PS runs the project's test command directly and injects real test results into the QA prompt.
 
 ```
-QA task starts (OC agent) → writes report based on code review
-  PLUS: PS runs `claude -p "run npm test and report results" --allowedTools "Bash(npm test)" --output-format json`
-  → test output injected into QA agent's context
-  → QA agent can reference real test results in report
+QA task starts:
+  1. PS checks: is build_engine CLI-based AND project has test_command?
+  2. If yes: runProjectTests(projectPath, test_command) via child_process.exec (60s timeout)
+  3. Test stdout/stderr captured as testResultsBlock
+  4. testResultsBlock prepended to QA agent prompt as "## Automated Test Results" section
+  5. QA agent (OC) runs with real test data in context → writes report
+
+runProjectTests() lives in cliEngineService.js — simple child_process.exec wrapper:
+  exec(testCommand, { cwd: projectPath, timeout: 60000 }, callback)
+  Returns stdout + stderr as plain text. Not a full CLI engine spawn.
 ```
 
 This means QA has actual pass/fail data, not just code review opinions.
@@ -144,10 +173,20 @@ This means QA has actual pass/fail data, not just code review opinions.
 ```sql
 ALTER TABLE projects ADD COLUMN build_engine TEXT NOT NULL DEFAULT 'openclaw';
 ALTER TABLE tasks ADD COLUMN engine_override TEXT;
+ALTER TABLE tasks ADD COLUMN model_override TEXT;
 ```
 
 - `projects.build_engine`: `'openclaw'` | `'claude-code'` | `'cursor'` | `'auto'`
 - `tasks.engine_override`: `NULL` (use project default) | `'openclaw'` | `'claude-code'` | `'cursor'`
+- `tasks.model_override`: `NULL` (use engine/stage default) | model ID string
+
+### Model Resolution Order
+
+```
+task.model_override → stage_settings.model_override → engine default
+```
+
+`resolveTaskModel()` in `stageSettingsService.js` already handles the last two tiers — updated to check `task.model_override` first.
 
 ### Behaviour
 
@@ -156,15 +195,16 @@ ALTER TABLE tasks ADD COLUMN engine_override TEXT;
 | `openclaw` | OC gateway agent (current) | Simple/static projects |
 | `claude-code` | Claude Code CLI | Complex projects, shares Anthropic sub with OC |
 | `cursor` | Cursor CLI | Complex projects, separate Cursor sub, fallback when Claude limits hit |
-| `auto` | Spec agent recommends in TASK_PLAN | Spec decides based on `runtime_type` + complexity |
+| `auto` | Resolved at task execution time | Runtime-based: `static` → OC, `service`/`node`/`python` → Claude Code |
 
 ### Auto Logic
 
 When `build_engine = 'auto'`:
-- Spec agent includes `"build_engine": "claude-code"` or `"openclaw"` in TASK_PLAN
-- PS reads it during task plan parsing and sets `project.build_engine`
-- If spec doesn't include it, defaults to `openclaw`
+- Resolution happens at **task execution time** via `getEffectiveEngine()`, not at spec parse time
 - `static` projects → `openclaw`, `service`/`node`/`python` → `claude-code`
+- Spec agent MAY include `"build_engine": "claude-code"` or `"openclaw"` in TASK_PLAN — if present, PS updates `project.build_engine` from `auto` to the specific value
+- If spec doesn't include it, `auto` stays and runtime resolution applies on every task
+- This means `auto` works correctly whether set at project creation, during spec, or mid-pipeline by the CEO
 
 ---
 
@@ -266,6 +306,8 @@ Cursor's known hang bug makes this especially important for Cursor engine. Claud
 
 ### Mapping to `task_run_attempts`
 
+> **Note:** `tokens_input` represents total tokens processed (input + cache reads), not billable input tokens. Accurate cost comes from `total_cost_usd` (Claude Code) or calculated from model pricing (Cursor). This field is for display/analytics.
+
 | Field | Claude Code Source | Cursor Source |
 |---|---|---|
 | `tokens_input` | `usage.input_tokens + usage.cache_read_input_tokens` | `usage.inputTokens + usage.cacheReadTokens` |
@@ -279,38 +321,60 @@ No schema changes needed for `task_run_attempts`.
 
 ## 9. Prompt & Rules Generation
 
+### CLI Prompt Filtering
+
+CLI engines do NOT use the `<!--TASK_COMPLETE-->` marker protocol — their "done" signal is process exit + JSON output. When assembling CLI prompts from playbooks:
+
+1. Strip any `TASK_COMPLETE` marker instructions from the assembled playbook text
+2. Prepend this CLI-specific preamble to the system prompt:
+
+```
+When you have completed all work, simply finish your response. Do not include any completion markers or special tags.
+```
+
+This keeps playbook source files universal (shared with OC engine) while ensuring CLI agents don't waste tokens producing unused markers.
+
+### Prompt Assembly — `buildCliTaskPrompt()`
+
+A new function in `orchestratorService.js` — separate from `buildTaskPrompt()` to avoid side effects:
+
+```javascript
+// orchestratorService.js
+export function buildCliTaskPrompt(taskId, engine) {
+  // Same query + playbook assembly as buildTaskPrompt
+  // But: NO validation_attempts increment, NO session key generation
+  // Filters out TASK_COMPLETE marker instructions from playbook text
+  // Returns: { prompt, systemPromptContent, model, projectPath, taskType, runtimeType }
+}
+```
+
+`buildTaskPrompt()` stays untouched for OC tasks (it increments `validation_attempts` and generates a session key — both OC-specific). Both functions share the internal `buildEngineeringPrompt()` / `assemblePlaybook()` helpers.
+
 ### Claude Code Projects
 
 PS writes a **system prompt file** before each task:
 
 ```bash
-# /tmp/ps-prompt-{taskId}.txt
-# Contains: playbook + task description + prior task context
+# /tmp/ps-system-{taskId}.txt
+# Contains: CLI preamble + filtered playbook + task description + prior task context
 ```
 
-Also generates `CLAUDE.md` in project root (read automatically by Claude Code):
-```markdown
-# Project: {name}
-## Architecture
-{from docs/architecture/CURRENT.md}
-## Conventions
-{from playbook common.md}
-## Test Command
-{test_command}
-```
+PS does **NOT** generate or modify `CLAUDE.md` in the project root. If the project already has a `CLAUDE.md` (e.g., from import or manual creation), Claude Code reads it automatically — PS context goes exclusively through `--append-system-prompt-file` to avoid collisions.
 
 Execution:
 ```bash
 cd {projectPath}
 claude -p "Execute the task described in the system prompt." \
   --allowedTools "Read,Write,Edit,Bash" \
-  --append-system-prompt-file /tmp/ps-prompt-{taskId}.txt \
+  --append-system-prompt-file /tmp/ps-system-{taskId}.txt \
   --output-format json
 ```
 
 ### Cursor Projects
 
-PS writes `.cursor/rules/task.mdc` before each task (see existing Section 7 format). Plus `.cursor/rules/project.mdc` for persistent context.
+PS writes `.cursor/rules/task.mdc` before each task (task-specific, deleted after completion — see Section 4). Plus `.cursor/rules/project.mdc` for persistent context.
+
+Safety net: `.cursor/rules/task.mdc` is added to the project's `.gitignore` to prevent accidental commits if cleanup fails.
 
 Execution:
 ```bash
@@ -368,8 +432,8 @@ When a task is `queued` and expanded, shows override chips:
 ```
 
 - Engine dropdown: `(project default)` | `🤖 OpenClaw` | `⚡ Claude Code` | `⚡ Cursor`
-- Model dropdown: shows models available for selected engine
-- Overrides saved to `tasks.engine_override` / `tasks.model_override` (existing field)
+- Model dropdown: shows models available for selected engine (from curated `ENGINE_MODELS` registry)
+- Overrides saved to `tasks.engine_override` / `tasks.model_override`
 
 ### Task Card — Running State
 
@@ -418,24 +482,24 @@ Cost shown directly from `total_cost_usd` (Claude Code) or calculated (Cursor/OC
 
 | File | Purpose | Est. Lines |
 |---|---|---|
-| `server/services/cliEngineService.js` | Spawn CLI, parse JSON/NDJSON, timeout, stall detect | ~250 |
-| `server/db/migrations/020_build_engine.sql` | Add `build_engine` + `engine_override` columns | 2 |
-| `tests/cli-engine.test.ts` | Structural + mock tests | ~100 |
+| `server/services/cliEngineService.js` | Spawn CLI, parse JSON/NDJSON, timeout, stall detect, cleanup, test runner, model registry | ~300 |
+| `server/db/migrations/020_build_engine.sql` | Add `build_engine`, `engine_override`, `model_override` columns | 3 |
+| `tests/cli-engine.test.ts` | Structural + mock tests | ~150 |
 
 ### Modified Files
 
 | File | Changes |
 |---|---|
-| `server/services/taskRunnerService.js` | Add `runCliEngineeringTask()`, update `executeTask()` routing, ~100 lines |
-| `server/services/orchestratorService.js` | Add `buildCliPrompt(engine, task)` for prompt/rules generation, ~60 lines |
-| `server/services/stageSettingsService.js` | Add `getBuildEngine(projectId)`, ~10 lines |
-| `server/index.js` | Expose `build_engine` in project API responses, ~5 lines |
+| `server/services/taskRunnerService.js` | Add `runCliEngineeringTask()`, `getEffectiveEngine()`, update `executeTask()` routing, git checkout on retry/failure, QA test injection in `runQaTaskWithValidation()`, ~150 lines |
+| `server/services/orchestratorService.js` | Add `buildCliTaskPrompt(engine, task)` for prompt/rules generation with CLI filtering, ~80 lines |
+| `server/services/stageSettingsService.js` | Update `resolveTaskModel()` to check `task.model_override` first, add `getBuildEngine(projectId)`, ~15 lines |
+| `server/index.js` | Expose `build_engine` in project API responses, add `/api/engines/models` endpoint, ~15 lines |
 | `src/components/project/StageSettingsDialog.tsx` | Engine dropdown column, ~40 lines |
-| `src/pages/ProjectDetail.tsx` | Engine chip in header + task cards, ~50 lines |
-| `src/services/ProjectService.ts` | Include `build_engine` in types, ~5 lines |
+| `src/pages/ProjectDetail.tsx` | Engine chip in header + task cards + model dropdown, ~60 lines |
+| `src/services/ProjectService.ts` | Include `build_engine`, `engine_override`, `model_override` in types, ~10 lines |
 | `docs/project-studio/playbooks/engineering/common.md` | Add test-running requirement, ~10 lines |
 
-**Total estimated: ~630 lines new + modified.**
+**Total estimated: ~900–1000 lines new + modified.**
 
 ---
 
@@ -449,6 +513,11 @@ Cost shown directly from `total_cost_usd` (Claude Code) or calculated (Cursor/OC
 - CLI playbook rule: "NEVER run git commands"
 - CLI file changes appear as uncommitted modifications → PS validates → PS commits
 
+**CLI retry git safety:**
+- Before each retry (attempt > 1): `git checkout -- .` to discard failed changes and restore to last commit
+- After final failure (task blocked): `git checkout -- .` to clean up broken state
+- No stash needed — project is always in a clean committed state before the first attempt
+
 ---
 
 ## 13. Edge Cases
@@ -461,14 +530,20 @@ Cost shown directly from `total_cost_usd` (Claude Code) or calculated (Cursor/OC
 | Rate limit (either CLI) | Detect from `is_error` + "rate limit" text. Pause with engine-switch option. |
 | Cursor hang bug | Stall detector kills after 180s. Git diff checks for partial work. |
 | Claude Code `--bare` skips auth | Don't use `--bare`. Normal mode includes auth. |
-| Engine switched mid-pipeline | Works — each task reads engine at execution time, not pipeline start. |
+| Engine switched mid-pipeline | Works — each task reads engine at execution time via `getEffectiveEngine()`, not pipeline start. |
 | Per-task override on running task | Override only applies to `queued` tasks. Running tasks can't be changed. |
 | Both CLIs hit rate limits | Pipeline pauses. CEO can switch to OC (no rate limit on own API). |
 | CLI changes files then crashes | Git diff detects changes. Validation runs on current state. May still pass. |
-| Session resume after timeout | Claude Code: `claude -c -p "continue"`. Cursor: `--resume {sessionId}`. Used in retry. |
-| Imported project (no stage history) | CLI reads existing codebase natively. No stage history needed. CLAUDE.md generated from project scan. |
-| `auto` but spec didn't recommend | Defaults to `openclaw` for `static`, `claude-code` for `service`/`node`/`python` |
+| CLI changes files, validation fails 3x | `git checkout -- .` on final failure — broken files cleaned up, project restored to last good commit. |
+| Retry after validation failure | Always a fresh CLI spawn — no session resume. Retry prompt includes validation feedback + "the project directory contains your previous work — fix the issues." Fresh context avoids polluted conversation state. |
+| Imported project (no stage history) | CLI reads existing codebase natively. No stage history needed. If project has existing `CLAUDE.md`, Claude Code reads it automatically. |
+| Project already has `CLAUDE.md` | PS does NOT touch it. All PS context goes via `--append-system-prompt-file`. Existing `CLAUDE.md` is additive context. |
+| Cursor `task.mdc` left behind | `.cursor/rules/task.mdc` added to `.gitignore` as safety net. Cleanup also runs post-process in `spawnCliEngine()`. |
+| `auto` set mid-pipeline (after spec) | Resolved at task execution time via runtime_type fallback. No spec re-run needed. |
+| `auto` but spec didn't recommend | Falls through to runtime_type resolution: `static` → OC, `service`/`node`/`python` → Claude Code. |
+| `TASK_COMPLETE` marker in CLI prompt | Stripped during `buildCliTaskPrompt()` — CLI agents don't use this protocol. |
 | Manual Cursor editor work | Git tracks it. PS sees changes on next pipeline run. CEO can add manual task for tracking. |
+| Session resume (manual) | `claude -c` / `--resume` are manual CEO tools for recovery, NOT used in automated pipeline retries. |
 
 ---
 
@@ -488,6 +563,30 @@ Default model determined by subscription tier. Currently: `claude-opus-4-6` with
 
 **Other:** `gemini-3.1-pro`, `gemini-3-flash`, `grok-4-20`, `grok-4-20-thinking`, `kimi-k2.5`
 
+### Model Registry (`ENGINE_MODELS`)
+
+`cliEngineService.js` exports a curated model registry for UI dropdowns:
+
+```javascript
+export const ENGINE_MODELS = {
+  'openclaw': [],  // Uses stage settings model — no separate picker needed
+  'claude-code': [
+    { id: 'subscription-default', label: 'Subscription Default (Opus 4.6)' }
+    // Claude Code uses subscription model — no selection needed
+  ],
+  'cursor': [
+    { id: 'claude-4.6-sonnet-medium', label: 'Sonnet 4.6' },
+    { id: 'claude-4.6-sonnet-medium-thinking', label: 'Sonnet 4.6 (thinking)' },
+    { id: 'claude-4.6-opus-high-thinking', label: 'Opus 4.6 (thinking)' },
+    { id: 'composer-2', label: 'Composer 2' },
+    { id: 'composer-2-fast', label: 'Composer 2 Fast' },
+    { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
+  ]
+}
+```
+
+Exposed via `/api/engines/models` endpoint. UI fetches on mount. Curated to 6–8 options per engine — CEO can override with any model ID via per-task `model_override` text input for exotic models not in the curated list.
+
 ### Recommended Defaults
 
 | Task Type | Claude Code | Cursor |
@@ -502,11 +601,12 @@ Default model determined by subscription tier. Currently: `claude-opus-4-6` with
 
 ## 15. Testing Plan
 
-1. **Structural tests:** Service exports, prompt generation, model mapping
-2. **Mock tests:** Spawn with mock subprocess, verify JSON parsing, timeout handling, stall detection
+1. **Structural tests:** Service exports, prompt generation, model mapping, CLI filtering
+2. **Mock tests:** Spawn with mock subprocess, verify JSON parsing, timeout handling, stall detection, temp file cleanup
 3. **Integration (manual):** Pipeline run on test project with each engine
 4. **Regression:** All existing OC pipeline tests must pass unchanged
-5. **Edge cases:** Rate limit response parsing, auth failure, timeout with partial work
+5. **Edge cases:** Rate limit response parsing, auth failure, timeout with partial work, git checkout on retry, `TASK_COMPLETE` stripping
+6. **QA injection:** Verify test results appear in QA prompt when CLI engine is active
 
 ---
 
@@ -514,17 +614,19 @@ Default model determined by subscription tier. Currently: `claude-opus-4-6` with
 
 1. ~~Install CLIs + authenticate~~ (done)
 2. ~~Manual tests to verify both CLIs~~ (done)
-3. Implement `cliEngineService.js` — spawn, parse, timeout
-4. Implement `runCliEngineeringTask()` — retry loop
-5. Add DB migration — `build_engine` + `engine_override`
-6. Add prompt generation (Claude Code system prompt + Cursor rules)
-7. Update `executeTask()` routing
-8. UI: Stage Settings engine dropdown
-9. UI: Task card engine/model override chips
-10. UI: Project header engine indicator
-11. Test on Gloworm with Claude Code engine
-12. Test on a service project (Bankaroo) with Claude Code engine
-13. Phase 6a: integrate cost data from both CLIs
+3. Implement `cliEngineService.js` — spawn, parse, timeout, cleanup, test runner, model registry
+4. Implement `buildCliTaskPrompt()` — prompt assembly with CLI filtering
+5. Implement `runCliEngineeringTask()` — retry loop with git checkout safety
+6. Add DB migration — `build_engine` + `engine_override` + `model_override`
+7. Add `getEffectiveEngine()` and update `executeTask()` routing
+8. Add QA test injection in `runQaTaskWithValidation()`
+9. UI: Stage Settings engine dropdown
+10. UI: Task card engine/model override chips
+11. UI: Project header engine indicator
+12. Add `/api/engines/models` endpoint
+13. Test on Gloworm with Claude Code engine
+14. Test on a service project (Bankaroo) with Claude Code engine
+15. Phase 6a: integrate cost data from both CLIs
 
 ---
 

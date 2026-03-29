@@ -164,7 +164,7 @@ export function updateTask(id, updates) {
   if (!task) return null
 
   // Only allow editing queued tasks (in_progress+ are locked)
-  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on', 'sort_order']
+  const editableFields = ['title', 'description', 'department_id', 'stage', 'priority', 'token_estimate', 'task_type', 'depends_on', 'sort_order', 'engine_override', 'model_override']
   // These can be updated at any status (set by system during execution)
   const systemFields = ['token_actual', 'model_used', 'validation_attempts']
   const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields
@@ -213,7 +213,9 @@ export function transitionTask(id, newStatus) {
   }
 
   if (newStatus === 'done') {
-    db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id)
+    db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
+  } else if (newStatus === 'queued') {
+    db.prepare("UPDATE tasks SET status = 'queued', status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
   } else {
     db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(newStatus, id)
   }

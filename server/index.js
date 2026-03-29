@@ -26,7 +26,10 @@ import * as orchestrator from './services/orchestratorService.js'
 import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
 import * as taskRunner from './services/taskRunnerService.js'
+import { ENGINE_MODELS, fetchCursorModels, readTranscript } from './services/cliEngineService.js'
+import { getBuildEngine, setBuildEngine } from './services/stageSettingsService.js'
 import { getQaBugRouting, setQaBugRouting } from './services/qaBugRoutingService.js'
+import { resetTask } from './services/taskResetService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -775,6 +778,130 @@ const server = http.createServer(async (req, res) => {
       }
 
 
+      // ── Build Engine: get engine for project ──────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'GET') {
+        const engine = getBuildEngine(pathParts[2])
+        return sendCors(res, 200, { engine })
+      }
+
+      // ── Build Engine: set engine for project ──────────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'PUT') {
+        const body = await readBody(req)
+        if (!body.engine) return sendCors(res, 400, { error: 'engine required' })
+        try {
+          const engine = setBuildEngine(pathParts[2], body.engine)
+          return sendCors(res, 200, { engine })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Execution Settings: get timeout + auto-retry for project ─────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'execution-settings' && pathParts.length === 4 && method === 'GET') {
+        const settings = stageSettings.getExecutionSettings(pathParts[2])
+        return sendCors(res, 200, { settings })
+      }
+
+      // ── Execution Settings: update timeout + auto-retry ──────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'execution-settings' && pathParts.length === 4 && method === 'PUT') {
+        const body = await readBody(req)
+        const settings = stageSettings.updateExecutionSettings(pathParts[2], body)
+        return sendCors(res, 200, { settings })
+      }
+
+            // ── Engine Models: curated model list per engine ─────────────────
+      if (apiPath === 'engines/models' && method === 'GET') {
+        // Refresh Cursor model list from CLI (cached 1hr)
+        await fetchCursorModels()
+        return sendCors(res, 200, { engines: {
+          'openclaw': ENGINE_MODELS['openclaw'],
+          'claude-code': ENGINE_MODELS['claude-code'],
+          'cursor': ENGINE_MODELS['cursor'],
+        }})
+      }
+
+      // ── Project Analytics: DB-driven metrics (no LLM cost) ──────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'analytics' && pathParts.length === 4 && method === 'GET') {
+        const analytics = projects.getProjectAnalytics(pathParts[2])
+        return sendCors(res, 200, analytics)
+      }
+
+      // ── Project Review: get existing Dex review ──────────────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'review' && pathParts.length === 4 && method === 'GET') {
+        const review = projects.getProjectReview(pathParts[2])
+        return sendCors(res, 200, { review })
+      }
+
+      // ── Project Review: trigger Dex review (costs tokens) ────────────
+      if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'dex-review' && pathParts.length === 4 && method === 'POST') {
+        const projectId = pathParts[2]
+        try {
+          const analytics = projects.getProjectAnalytics(projectId)
+          const project = projects.getProject(projectId)
+          if (!project) return sendCors(res, 404, { error: 'Project not found' })
+
+          // Build summary-only context for Dex review (token-efficient)
+          const taskSummaries = analytics.tasks.map(t => ({
+            title: t.title, stage: t.stage, status: t.status,
+            department: t.department_id, attempts: t.attempt_count,
+            cost: t.task_cost, tokens: t.task_tokens,
+            engine: t.last_session_key?.startsWith('cli:') ?
+              (t.last_session_key.includes('claude-code') ? 'Claude Code' : 'Cursor') : 'OpenClaw',
+          }))
+
+          // Get brief content for context
+          const brief = db.prepare("SELECT content_json FROM briefs WHERE project_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1").get(projectId)
+          const briefContent = brief ? JSON.parse(brief.content_json) : null
+
+          // Get transcript summaries (not full transcripts)
+          const transcriptSummaries = db.prepare(`
+            SELECT t.title, tra.attempt, tra.transcript_summary, tra.result_text
+            FROM task_run_attempts tra
+            JOIN tasks t ON t.id = tra.task_id
+            WHERE t.project_id = ? AND (tra.transcript_summary IS NOT NULL OR tra.result_text IS NOT NULL)
+            ORDER BY t.sort_order, tra.attempt
+          `).all(projectId)
+
+          const reviewPrompt = buildDexReviewPrompt(project, briefContent, analytics.summary, taskSummaries, transcriptSummaries)
+
+          // Send to OC gateway for review
+          const { sendAndStream } = await import('./services/gatewayHttpClient.js')
+          const sessionKey = 'dex-review:' + projectId + ':' + Date.now()
+          const result = await sendAndStream(sessionKey, reviewPrompt, { model: null })
+
+          if (result.error) {
+            return sendCors(res, 500, { error: result.error })
+          }
+
+          // Parse the review response
+          const parsed = parseDexReviewResponse(result.text)
+          const review = projects.saveProjectReview(projectId, parsed.scorecard, parsed.summary, parsed.assessment)
+          return sendCors(res, 200, { review })
+        } catch (err) {
+          console.error('[DexReview] Error:', err.message)
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+
+            // ── Task Attempts: list run attempts for a task ──────────────────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'attempts' && pathParts.length === 3 && method === 'GET') {
+        const taskId = pathParts[1]
+        const attempts = db.prepare(`
+          SELECT id, attempt, session_key, tokens_input, tokens_output, cost_usd, model_used, status, started_at, completed_at, transcript_summary, result_text
+          FROM task_run_attempts WHERE task_id = ? ORDER BY attempt
+        `).all(taskId)
+        return sendCors(res, 200, { attempts })
+      }
+
+      // ── CLI Transcript: read transcript events for a task attempt ──────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'transcript' && pathParts.length === 3 && method === 'GET') {
+        const taskId = pathParts[1]
+        const url = new URL(req.url, `http://${req.headers.host}`)
+        const attempt = parseInt(url.searchParams.get('attempt') || '1', 10)
+        const events = readTranscript(taskId, attempt)
+        return sendCors(res, 200, { events, count: events.length })
+      }
+
       // ── Pipeline: return project to ideas ───────────────────────────────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'return-to-ideas' && pathParts.length === 4 && method === 'POST') {
         const result = projects.returnToIdeas(pathParts[2])
@@ -1222,6 +1349,17 @@ const server = http.createServer(async (req, res) => {
           const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(task.project_id)
           if (activeTask) return sendCors(res, 409, { error: `Task "${activeTask.title}" is already in progress` })
           if (task.status !== 'queued') return sendCors(res, 409, { error: `Task is in '${task.status}' status, not queued` })
+          // Check preceding tasks in same stage are done (approved)
+          const precedingIncomplete = db.prepare(`
+            SELECT t.id, t.title, t.status FROM tasks t
+            WHERE t.project_id = ? AND t.stage = ? AND t.sort_order < (
+              SELECT sort_order FROM tasks WHERE id = ?
+            ) AND t.status NOT IN ('done', 'skipped')
+            ORDER BY t.sort_order LIMIT 1
+          `).get(task.project_id, task.stage, taskId)
+          if (precedingIncomplete) {
+            return sendCors(res, 409, { error: `Cannot run: preceding task "${precedingIncomplete.title}" is ${precedingIncomplete.status} (must be approved first)` })
+          }
           // Validation passed — respond 202 and execute in background
           sendCors(res, 202, { ok: true, message: 'Task execution started' })
           taskRunner.runTask(taskId).catch(err => {
@@ -1472,6 +1610,113 @@ wss.on('connection', (clientWs, req) => {
     if (ocWs && ocWs.readyState === WebSocket.OPEN) ocWs.close()
   })
 })
+
+
+// ─── Dex Review Helpers ─────────────────────────────────────────────────
+
+function buildDexReviewPrompt(project, briefContent, summary, taskSummaries, transcriptSummaries) {
+  const sections = []
+  sections.push('# Project Review Request')
+  sections.push('')
+  sections.push(`You are reviewing the project **${project.name}** for quality, cost-efficiency, and completeness.`)
+  sections.push('')
+
+  if (briefContent) {
+    sections.push('## Project Brief')
+    if (briefContent.description) sections.push(`**Description:** ${briefContent.description}`)
+    if (briefContent.problem) sections.push(`**Problem:** ${briefContent.problem}`)
+    if (briefContent.features?.must?.length) sections.push(`**Must-Have:** ${briefContent.features.must.join(', ')}`)
+    sections.push('')
+  }
+
+  sections.push('## Metrics Summary')
+  sections.push(`- **Tasks:** ${summary.done_tasks}/${summary.total_tasks} completed`)
+  sections.push(`- **Total Cost:** $${summary.total_cost.toFixed(2)}`)
+  sections.push(`- **Total Tokens:** ${(summary.total_tokens_input + summary.total_tokens_output).toLocaleString()}`)
+  sections.push(`- **Duration:** ${Math.round(summary.total_duration_s / 60)}m`)
+  sections.push(`- **First-Pass Rate:** ${(summary.first_pass_rate * 100).toFixed(0)}%`)
+  sections.push(`- **Quality Score:** ${summary.quality_score.toFixed(1)}/5`)
+  sections.push('')
+
+  sections.push('## Task Summaries')
+  for (const t of taskSummaries) {
+    sections.push(`- **${t.title}** [${t.stage}/${t.department}] — ${t.status}, ${t.attempts} attempt(s), $${(t.cost || 0).toFixed(3)}, via ${t.engine}`)
+  }
+  sections.push('')
+
+  if (transcriptSummaries.length > 0) {
+    sections.push('## Transcript Summaries (abbreviated)')
+    for (const ts of transcriptSummaries.slice(0, 20)) {
+      const summary = ts.transcript_summary || ts.result_text || ''
+      if (summary) {
+        sections.push(`### ${ts.title} (attempt ${ts.attempt})`)
+        sections.push(summary.slice(0, 500))
+        sections.push('')
+      }
+    }
+  }
+
+  sections.push('## Instructions')
+  sections.push('')
+  sections.push('Produce a review with exactly 3 sections, each clearly marked:')
+  sections.push('')
+  sections.push('### SCORECARD')
+  sections.push('A JSON array (one object per task):')
+  sections.push('```json')
+  sections.push('[{"task": "...", "engine": "...", "score": 1-5, "notes": "..."}]')
+  sections.push('```')
+  sections.push('Scoring: 5=first-pass clean, 4=resumed+fixed, 3=retried, 2=manual fix needed, 1=still blocked')
+  sections.push('')
+  sections.push('### SUMMARY')
+  sections.push('A JSON object:')
+  sections.push('```json')
+  sections.push('{"overall_score": N, "total_cost": N, "total_tokens": N, "total_duration_s": N, "first_pass_rate": N, "rejection_rate": N, "top_issues": [...], "recommendations": [...]}')
+  sections.push('```')
+  sections.push('')
+  sections.push('### ASSESSMENT')
+  sections.push('A markdown analysis (200-500 words) covering:')
+  sections.push('- What went well')
+  sections.push('- What went wrong')
+  sections.push('- Specific recommendations for improving the pipeline')
+  sections.push('- Engine comparison if multiple engines were used')
+  sections.push('- Whether the brief requirements were met')
+
+  return sections.join('\n')
+}
+
+function parseDexReviewResponse(text) {
+  const result = {
+    scorecard: [],
+    summary: { overall_score: 0, total_cost: 0, total_tokens: 0, total_duration_s: 0, first_pass_rate: 0, rejection_rate: 0, top_issues: [], recommendations: [] },
+    assessment: '',
+  }
+
+  try {
+    // Extract SCORECARD JSON
+    const scorecardMatch = text.match(/### SCORECARD[\s\S]*?```json\s*([\s\S]*?)```/)
+    if (scorecardMatch) {
+      result.scorecard = JSON.parse(scorecardMatch[1].trim())
+    }
+
+    // Extract SUMMARY JSON
+    const summaryMatch = text.match(/### SUMMARY[\s\S]*?```json\s*([\s\S]*?)```/)
+    if (summaryMatch) {
+      result.summary = JSON.parse(summaryMatch[1].trim())
+    }
+
+    // Extract ASSESSMENT (everything after ### ASSESSMENT)
+    const assessmentMatch = text.match(/### ASSESSMENT\s*([\s\S]*)/)
+    if (assessmentMatch) {
+      result.assessment = assessmentMatch[1].trim()
+    }
+  } catch (err) {
+    console.warn('[DexReview] Failed to parse review response:', err.message)
+    // Store raw text as assessment fallback
+    result.assessment = text
+  }
+
+  return result
+}
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Project Studio] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)

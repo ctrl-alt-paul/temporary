@@ -23,20 +23,23 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
-          <div className="fixed inset-0 flex items-center justify-center z-50 pointer-events-none">
+          <div className="fixed inset-0 flex items-end sm:items-center justify-center z-50 pointer-events-none p-0 sm:p-4">
             <motion.div
               className={cn(
-                'w-full max-w-lg bg-bg-secondary border border-border rounded-lg shadow-2xl',
-                'pointer-events-auto',
+                'w-full max-w-lg bg-bg-secondary border border-border shadow-2xl pointer-events-auto',
+                // Mobile: slide up from bottom, full width, rounded top only
+                'rounded-t-xl sm:rounded-lg',
+                // Constrain height so content can scroll
+                'max-h-[95dvh] sm:max-h-[90dvh] flex flex-col',
                 className
               )}
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.15 }}
             >
               {title && (
-                <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border shrink-0">
                   <h2 className="text-lg font-medium text-text-primary">{title}</h2>
                   <button
                     onClick={onClose}
@@ -46,7 +49,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
                   </button>
                 </div>
               )}
-              <div className="p-4">{children}</div>
+              <div className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
             </motion.div>
           </div>
         </>

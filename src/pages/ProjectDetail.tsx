@@ -3,7 +3,7 @@
  * Breadcrumb IS the navigation. Tap a stage to see its tasks, deliverables, and gate actions.
  */
 import { useState, useEffect } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
 import { Card, CardContent, Badge } from '@/components/ui'
@@ -24,9 +24,12 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels } from '@/services/ProjectService'
+import type { EngineModel } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
+import { CliSessionDialog } from '@/components/project/CliSessionDialog'
+import { ProjectReport } from '@/components/project/ProjectReport'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
 import { PipelineLogDialog } from '@/components/project/PipelineLogDialog'
 import type { StageDefinition } from '@/services/ProjectService'
@@ -147,7 +150,47 @@ const PROJECT_STAGES = [
   { key: 'launch', emoji: '🚀', label: 'Launch' },
   { key: 'maintain', emoji: '🔧', label: 'Maintain' },
   { key: 'grow', emoji: '📈', label: 'Grow' },
+  { key: 'report', emoji: '📊', label: 'Report' },
 ]
+
+
+/** Last activity label with relative time. Updates every second. */
+function LastActivityLabel({ activity }: { activity: { message: string; time: number } }) {
+  const [ago, setAgo] = useState('')
+  useEffect(() => {
+    const update = () => {
+      const s = Math.floor((Date.now() - activity.time) / 1000)
+      setAgo(s < 5 ? 'just now' : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)}m ago`)
+    }
+    update()
+    const id = setInterval(update, 1000)
+    return () => clearInterval(id)
+  }, [activity.time])
+  // Extract short label from message (e.g. "🔧 Write: js/main.js" → "Write: js/main.js")
+  const label = activity.message.replace(/^[🔧📋▶✅⚠️❌🚫⏹🔍🚀]+\s*/, '').slice(0, 35)
+  return (
+    <span className="text-[9px] text-text-quaternary truncate max-w-[200px]" title={activity.message}>
+      Last: {label} — {ago}
+    </span>
+  )
+}
+
+/** Elapsed timer for in_progress tasks. Updates every second. */
+function ElapsedTimer({ startedAt }: { startedAt?: string }) {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    if (!startedAt) return
+    const start = new Date(startedAt).getTime()
+    const update = () => setElapsed(Math.floor((Date.now() - start) / 1000))
+    update()
+    const id = setInterval(update, 1000)
+    return () => clearInterval(id)
+  }, [startedAt])
+  if (!startedAt) return null
+  const m = Math.floor(elapsed / 60)
+  const s = elapsed % 60
+  return <span className="text-[10px] font-mono text-accent-cyan/80 tabular-nums">⏱ {m}m {s.toString().padStart(2, '0')}s</span>
+}
 
 const STATUS_CONFIG: Record<string, { label: string; variant: 'success' | 'error' | 'warning' | 'default' }> = {
   active: { label: 'Active', variant: 'success' },
@@ -187,18 +230,23 @@ function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect, stages
   return (
     <div className="flex items-center gap-0 overflow-x-auto scrollbar-none py-1">
       {stages.map((stage, i) => {
+        const isReport = stage.key === 'report'
         const isCurrent = i === currentIdx
         const isCompleted = i < currentIdx && !stagesWithQueuedTasks?.has(stage.key)
-        const isFuture = i > currentIdx
+        const isFuture = i > currentIdx && !isReport
         const isSelected = stage.key === selectedStage
 
         return (
           <div key={stage.key} className="flex items-center shrink-0">
+            {/* Separator before report (wider gap) */}
+            {isReport && <div className="w-2 sm:w-3" />}
             <button
               onClick={() => onSelect(stage.key)}
               className={cn(
                 'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all',
-                isSelected && 'bg-accent-cyan/10 ring-1 ring-accent-cyan/40 shadow-[0_0_16px_rgba(0,255,255,0.15)]',
+                isSelected && isReport && 'bg-accent-purple/10 ring-1 ring-accent-purple/40 shadow-[0_0_16px_rgba(168,85,247,0.15)]',
+                isSelected && !isReport && 'bg-accent-cyan/10 ring-1 ring-accent-cyan/40 shadow-[0_0_16px_rgba(0,255,255,0.15)]',
+                !isSelected && isReport && 'bg-accent-purple/5 hover:bg-accent-purple/10 border border-accent-purple/20',
                 !isSelected && isCompleted && 'bg-accent-green/5 hover:bg-accent-green/10',
                 !isSelected && isCurrent && 'hover:bg-accent-cyan/5',
                 !isSelected && isFuture && 'opacity-60 hover:opacity-80',
@@ -207,17 +255,19 @@ function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect, stages
               <span className={cn('text-lg sm:text-xl', isFuture && !isSelected && '')}>{stage.emoji}</span>
               <span className={cn(
                 'text-[8px] sm:text-[9px] font-medium leading-tight',
-                isSelected && 'text-accent-cyan',
+                isSelected && isReport && 'text-accent-purple',
+                isSelected && !isReport && 'text-accent-cyan',
+                !isSelected && isReport && 'text-accent-purple/70',
                 !isSelected && isCompleted && 'text-accent-green',
                 !isSelected && isCurrent && 'text-text-secondary',
                 !isSelected && isFuture && 'text-text-tertiary',
               )}>
                 {stage.label}
               </span>
-              {isCompleted && !isSelected && <CheckCircle2 className="w-2.5 h-2.5 text-accent-green" />}
+              {isCompleted && !isSelected && !isReport && <CheckCircle2 className="w-2.5 h-2.5 text-accent-green" />}
               {isCurrent && !isSelected && <div className="w-1.5 h-1.5 rounded-full bg-accent-cyan animate-pulse" />}
             </button>
-            {i < stages.length - 1 && (
+            {i < stages.length - 1 && !isReport && (
               <div className={cn('w-2 sm:w-4 h-px mx-0', i < currentIdx ? 'bg-accent-green/40' : 'bg-border/30')} />
             )}
           </div>
@@ -484,11 +534,26 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
   onEngineeringRejectNotes?: (taskId: string) => void;
   reviewing: boolean;
 }) {
+  const [activeTab, setActiveTab] = useState<'summary' | number>('summary')
+
   const delQuery = useQuery({
     queryKey: ['task-deliverable', taskId],
     queryFn: () => getTaskDeliverable(taskId),
   })
   const deliverable = delQuery.data
+
+  // Fetch attempt history for tabbed view
+  const attemptsQuery = useQuery({
+    queryKey: ['task-attempts', taskId],
+    queryFn: async () => {
+      const res = await fetch(`/api/tasks/${taskId}/attempts`)
+      if (!res.ok) return { attempts: [] }
+      return res.json()
+    },
+    enabled: !!deliverable,
+  })
+  const attempts: Array<{ attempt: number; status: string; cost_usd: number; tokens_output: number; result_text: string | null; session_key: string }> = attemptsQuery.data?.attempts ?? []
+  const hasMultipleAttempts = attempts.length > 1
 
   if (delQuery.isLoading) return <div className="animate-pulse h-16 bg-bg-tertiary rounded mt-2" />
   if (!deliverable) return null
@@ -500,16 +565,55 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
     onReject?.(deliverable.id)
   }
 
+  // Determine which content to show based on active tab
+  const tabContent = activeTab === 'summary'
+    ? deliverable.content
+    : attempts.find(a => a.attempt === activeTab)?.result_text || '(No output recorded for this attempt)'
+
   return (
     <div className="mt-2 rounded-lg border border-border bg-bg-tertiary/50 overflow-hidden">
+      {/* Tabs — only show if multiple attempts */}
+      {hasMultipleAttempts && (
+        <div className="flex items-center gap-0 border-b border-border/50 bg-bg-secondary/30 px-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab('summary')}
+            className={cn(
+              'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0',
+              activeTab === 'summary'
+                ? 'border-accent-cyan text-accent-cyan'
+                : 'border-transparent text-text-tertiary hover:text-text-secondary'
+            )}
+          >Summary</button>
+          {attempts.map(a => (
+            <button
+              key={a.attempt}
+              type="button"
+              onClick={() => setActiveTab(a.attempt)}
+              className={cn(
+                'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0 flex items-center gap-1',
+                activeTab === a.attempt
+                  ? 'border-accent-purple text-accent-purple'
+                  : 'border-transparent text-text-tertiary hover:text-text-secondary'
+              )}
+            >
+              Attempt {a.attempt}
+              {a.status === 'completed' && <span className="text-accent-green text-[9px]">✓</span>}
+              {a.status === 'failed' && <span className="text-accent-red text-[9px]">✗</span>}
+              {a.cost_usd > 0 && <span className="text-text-quaternary text-[9px]">${a.cost_usd.toFixed(2)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="px-4 py-3 max-h-[70vh] overflow-y-auto space-y-3">
-        {/* Validation results */}
-        {validationData?.checks && <ValidationResults checks={validationData.checks} />}
+        {/* Validation results — show on summary tab */}
+        {activeTab === 'summary' && validationData?.checks && <ValidationResults checks={validationData.checks} />}
 
-        {/* File manifest */}
-        {filesData.length > 0 && <FileManifest files={filesData} />}
+        {/* File manifest — show on summary tab */}
+        {activeTab === 'summary' && filesData.length > 0 && <FileManifest files={filesData} />}
 
-        {/* Deliverable content */}
+        {/* Content */}
         <div
           className="text-sm text-text-secondary leading-relaxed whitespace-normal break-words
             [&_h1]:text-base [&_h1]:font-bold [&_h1]:text-text-primary [&_h1]:mt-4 [&_h1]:mb-2
@@ -529,11 +633,11 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
             [&_a]:text-accent-cyan [&_a]:underline [&_a]:underline-offset-2 [&_a]:decoration-accent-cyan/40 hover:[&_a]:decoration-accent-cyan/80 [&_a]:transition-colors
             [&_blockquote]:border-l-2 [&_blockquote]:border-accent-cyan/30 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-text-tertiary
             [&_hr]:border-border/50 [&_hr]:my-3"
-          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(deliverable.content) }}
+          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(tabContent) }}
         />
 
-        {/* Task plan preview (for spec deliverables) */}
-        <TaskPlanPreview content={deliverable.content} />
+        {/* Task plan preview (for spec deliverables — summary tab only) */}
+        {activeTab === 'summary' && <TaskPlanPreview content={deliverable.content} />}
       </div>
       <div className="px-3 py-1.5 border-t border-border/50 flex items-center justify-between flex-wrap gap-2">
         <div className="flex items-center gap-2 text-[10px] text-text-tertiary">
@@ -672,6 +776,16 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           {task.validation_attempts ? <span>Attempts: <span className="text-text-secondary">{task.validation_attempts}</span></span> : null}
           <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
         </div>
+        {/* Status reason banner (blocked/failed tasks) */}
+        {(task as any).status_reason && (task.status === 'blocked' || task.status === 'failed') && (
+          <div className="mt-1 px-2.5 py-1.5 rounded-md bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red leading-relaxed">
+            <span className="font-medium">Reason:</span> {(task as any).status_reason}
+          </div>
+        )}
+        {/* Engine/Model override (queued engineering build tasks only) */}
+        {canEdit && isCurrent && task.department_id === 'engineering' && task.stage === 'build' && (
+          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={(task as any).engine_override} currentModel={(task as any).model_override} />
+        )}
         {/* Edit button (queued tasks only) */}
         {canEdit && isCurrent && (
           <button
@@ -686,9 +800,114 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
   )
 }
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut }: {
-  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null;
+/** Render engine model options, grouping by `group` when present. */
+function renderEngineModelOptions(models: EngineModel[]) {
+  const hasGroups = models.some((m: any) => m.group)
+  if (!hasGroups) {
+    return models.map((m: any) => <option key={m.id} value={m.id}>{m.label}</option>)
+  }
+  const groups: { name: string; items: EngineModel[] }[] = []
+  const seen = new Map<string, number>()
+  for (const m of models) {
+    const g = (m as any).group || 'Other'
+    if (seen.has(g)) { groups[seen.get(g)!].items.push(m) }
+    else { seen.set(g, groups.length); groups.push({ name: g, items: [m] }) }
+  }
+  return groups.map(g => (
+    <optgroup key={g.name} label={g.name}>
+      {g.items.map((m: any) => <option key={m.id} value={m.id}>{m.label}</option>)}
+    </optgroup>
+  ))
+}
+
+/**
+ * Engine/Model override chips for queued engineering build tasks.
+ * Allows per-task engine and model selection.
+ * Model dropdown is engine-aware: shows correct models for the selected engine.
+ */
+function EngineOverrideChips({ taskId, projectId, currentEngine, currentModel }: {
+  taskId: string; projectId: string; currentEngine: string | null; currentModel: string | null;
+}) {
+  const queryClient = useQueryClient()
+
+  const engineModelsQuery = useQuery({
+    queryKey: ['engine-models'],
+    queryFn: getEngineModels,
+    staleTime: 60_000,
+  })
+
+  const updateMut = useMutation({
+    mutationFn: (updates: Record<string, unknown>) => updateTask(taskId, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    },
+  })
+
+  const engines = engineModelsQuery.data || {}
+  const selectedEngine = currentEngine || ''
+
+  // Show model picker for any CLI engine that has models
+  const engineModels = selectedEngine ? (engines[selectedEngine] || []) : []
+  const showModelPicker = selectedEngine && selectedEngine !== 'openclaw' && engineModels.length > 0
+
+  const modelDefaultLabel = selectedEngine === 'claude-code'
+    ? '(subscription default)'
+    : selectedEngine === 'cursor'
+    ? '(engine default)'
+    : '(project default)'
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 py-1">
+      <span className="text-[10px] text-text-tertiary font-medium">Engine:</span>
+      <select
+        value={selectedEngine}
+        onChange={(e) => {
+          const val = e.target.value || null
+          updateMut.mutate({ engine_override: val, model_override: null })
+        }}
+        className={cn(
+          'text-[10px] rounded-md px-1.5 py-0.5 border transition-all cursor-pointer',
+          'focus:outline-none focus:ring-1 focus:ring-accent-yellow/30',
+          selectedEngine
+            ? 'bg-accent-yellow/10 border-accent-yellow/30 text-accent-yellow font-medium'
+            : 'bg-bg-tertiary border-border text-text-tertiary'
+        )}
+      >
+        <option value="">(project default)</option>
+        <option value="openclaw">🤖 OpenClaw</option>
+        <option value="claude-code">⚡ Claude Code</option>
+        <option value="cursor">⚡ Cursor</option>
+      </select>
+
+      {showModelPicker && (
+        <>
+          <span className="text-[10px] text-text-tertiary font-medium">Model:</span>
+          <select
+            value={currentModel || ''}
+            onChange={(e) => updateMut.mutate({ model_override: e.target.value || null })}
+            className={cn(
+              'text-[10px] rounded-md px-1.5 py-0.5 border transition-all cursor-pointer',
+              'focus:outline-none focus:ring-1 focus:ring-accent-purple/30',
+              currentModel
+                ? 'bg-accent-purple/10 border-accent-purple/30 text-accent-purple font-medium'
+                : 'bg-bg-tertiary border-border text-text-tertiary'
+            )}
+          >
+            <option value="">{modelDefaultLabel}</option>
+            {renderEngineModelOptions(engineModels)}
+          </select>
+        </>
+      )}
+
+      {updateMut.isPending && <Loader2 className="w-3 h-3 text-text-tertiary animate-spin" />}
+    </div>
+  )
+}
+
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity }: {
+  projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null; lastActivity?: Record<string, { message: string; time: number }>;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
+  onManualRunStart?: () => void;
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -714,7 +933,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [sendBackReason, setSendBackReason] = useState('')
   const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
-  const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string } | null>(null)
+  const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number } | null>(null)
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -838,17 +1057,30 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
 
   const handleRunTask = async (taskId: string) => {
     setRunning(taskId)
+    onManualRunStart?.()
     try {
       const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Failed to start task')
-      // Task is now running server-side — SSE events will update the UI
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } catch (err) {
       setErrorNotice((err as Error).message)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } finally {
       setRunning(null)
+    }
+  }
+
+  const [stopping, setStopping] = useState<string | null>(null)
+  const handleStopTask = async (taskId: string) => {
+    setStopping(taskId)
+    try {
+      await fetch(`/api/tasks/${taskId}/abort`, { method: 'POST' })
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    } catch (err) {
+      setErrorNotice((err as Error).message)
+    } finally {
+      setStopping(null)
     }
   }
 
@@ -992,6 +1224,10 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const isNextInSequence = stageKey === 'build' ? task.sort_order === Math.min(...stageTasks.filter(t => t.status === 'queued').map(t => t.sort_order ?? 999)) : true
         const hasActiveTask = stageTasks.some(t => t.status === 'in_progress' || t.status === 'validating')
         const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence && !hasActiveTask
+        // Check if preceding tasks in same stage are approved (done/skipped)
+        const sortedStageTasks = [...stageTasks].sort((a: any, b: any) => (a.sort_order ?? 999) - (b.sort_order ?? 999))
+        const taskSortIdx = sortedStageTasks.findIndex((t: any) => t.id === task.id)
+        const precedingIncomplete = taskSortIdx > 0 && sortedStageTasks.slice(0, taskSortIdx).some((t: any) => t.status !== 'done' && t.status !== 'skipped')
 
         return (
           <div key={task.id} className={cn(
@@ -1025,23 +1261,57 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     'text-text-tertiary bg-bg-tertiary'
                   )}>{task.priority}</span>
                   {task.description && <span className="text-[10px] text-text-tertiary/60 truncate max-w-[180px]">{task.description}</span>}
+                  {task.engine_override && (
+                    <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow">
+                      ⚡ {task.engine_override === 'claude-code' ? 'CC' : task.engine_override === 'cursor' ? 'Cur' : task.engine_override}
+                    </span>
+                  )}
+                  {(task.status === 'in_progress' || task.status === 'validating') && (
+                    <ElapsedTimer startedAt={(task as any).started_at} />
+                  )}
+                  {(task.status === 'in_progress') && lastActivity?.[task.id] && (
+                    <LastActivityLabel activity={lastActivity[task.id]} />
+                  )}
                 </div>
               </div>
               <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
-                {canRun && (
+                {canRun && task.status !== 'in_progress' && !precedingIncomplete && (
                   <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id || !!pipelineRunning}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50">
                     {running === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Play className="w-3 h-3" />}
                     {running === task.id ? 'Running…' : 'Run'}
                   </button>
                 )}
-                {(running === task.id || task.status !== 'queued' || pipelineCurrentTaskId === task.id) && (
+                {canRun && task.status !== 'in_progress' && precedingIncomplete && (
+                  <span className="text-[10px] text-text-quaternary italic px-2" title="Previous task must be approved first">
+                    ⏳ Waiting for previous task
+                  </span>
+                )}
+                {(task.status === 'in_progress' || running === task.id) && (
+                  <button type="button" onClick={() => handleStopTask(task.id)} disabled={stopping === task.id}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-red/20 text-accent-red hover:bg-accent-red/30 ring-1 ring-accent-red/30 transition-all disabled:opacity-50">
+                    {stopping === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
+                    {stopping === task.id ? 'Stopping…' : 'Stop'}
+                  </button>
+                )}
+                {(running === task.id || task.status !== 'queued' || pipelineCurrentTaskId === task.id || task.status === 'blocked') && (
                   <button
                     type="button"
-                    onClick={() => setSessionViewer({
-                      sessionKey: taskSessionKeys?.[task.id] || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`,
-                      taskTitle: task.title,
-                    })}
+                    onClick={() => {
+                      const liveKey = taskSessionKeys?.[task.id]
+                      const dbKey = (task as any).last_session_key
+                      const sessionKey = liveKey || dbKey || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`
+                      const isCliTask = sessionKey.startsWith('cli:')
+                      const taskRunning = task.status === 'in_progress' || running === task.id || pipelineCurrentTaskId === task.id
+                      setSessionViewer({
+                        sessionKey,
+                        taskTitle: task.title,
+                        taskId: task.id,
+                        isCliTask,
+                        isRunning: taskRunning,
+                        attempt: (task as any).last_attempt || task.validation_attempts || 1,
+                      })
+                    }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
                   >
                     <MessageSquare className="w-3 h-3" />
@@ -1245,13 +1515,21 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         variant="error"
         onClose={() => setErrorNotice(null)}
       />
-      {sessionViewer && (
+      {sessionViewer && (sessionViewer.isCliTask ? (
+        <CliSessionDialog
+          taskId={sessionViewer.taskId!}
+          taskTitle={sessionViewer.taskTitle}
+          attempt={sessionViewer.attempt}
+          isRunning={sessionViewer.isRunning}
+          onClose={() => setSessionViewer(null)}
+        />
+      ) : (
         <SessionViewerDialog
           sessionKey={sessionViewer.sessionKey}
           taskTitle={sessionViewer.taskTitle}
           onClose={() => setSessionViewer(null)}
         />
-      )}
+      ))}
     </div>
   )
 }
@@ -1368,8 +1646,10 @@ function CostsFooter({ projectId, stages }: { projectId: string; stages: StageDe
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
+  const [searchParams] = useSearchParams()
+  const initialStage = searchParams.get('stage')
   const navigate = useNavigate()
-  const [selectedStage, setSelectedStage] = useState<string | null>(null)
+  const [selectedStage, setSelectedStage] = useState<string | null>(initialStage)
   const [showFileExplorer, setShowFileExplorer] = useState(false)
   const [showStageSettings, setShowStageSettings] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
@@ -1398,7 +1678,7 @@ export default function ProjectDetail() {
   })
 
   const project = data?.project
-  const stages = data?.stages ?? []
+  const stages = [...(data?.stages ?? []), { key: 'report', emoji: '📊', label: 'Report' }]
   const staleness = stalenessQuery.data
   const activeAssessment = assessmentQuery.data
 
@@ -1557,6 +1837,16 @@ export default function ProjectDetail() {
               </div>
             )}
             <Badge variant={statusConfig.variant} className="text-[10px]">{statusConfig.label}</Badge>
+            {project.build_engine && project.build_engine !== 'openclaw' && (
+              <span className={cn(
+                'text-[9px] font-medium px-1.5 py-0.5 rounded flex items-center gap-1',
+                project.build_engine === 'claude-code' ? 'bg-accent-yellow/10 text-accent-yellow' :
+                project.build_engine === 'cursor' ? 'bg-accent-purple/10 text-accent-purple' :
+                'bg-bg-tertiary text-text-tertiary'
+              )}>
+                ⚡ {project.build_engine === 'claude-code' ? 'Claude Code' : project.build_engine === 'cursor' ? 'Cursor' : 'Auto'}
+              </span>
+            )}
             {/* Project actions menu */}
             <div className="relative">
               <button type="button" onClick={() => setProjectMenuOpen(!projectMenuOpen)}
@@ -1658,11 +1948,14 @@ export default function ProjectDetail() {
 
 
       {/* Pipeline runner log */}
-      {(showPipelineLog || pipeline.isRunning) && pipeline.log.length > 0 && (
+      {(showPipelineLog || pipeline.isRunning || pipeline.log.length > 0) && pipeline.log.length > 0 && (
         <div className="mb-4 rounded-xl border border-border bg-bg-tertiary/50 overflow-hidden">
-          <button
+          <div
+            role="button"
+            tabIndex={0}
             onClick={() => setShowPipelineLog(prev => !prev)}
-            className="w-full flex items-center justify-between px-4 py-2 hover:bg-bg-hover/50 transition-colors"
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') setShowPipelineLog(prev => !prev) }}
+            className="w-full flex items-center justify-between px-4 py-2 hover:bg-bg-hover/50 transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2">
               {pipeline.isRunning ? (
@@ -1690,7 +1983,7 @@ export default function ProjectDetail() {
               )}
               <ChevronDown className={cn("w-3.5 h-3.5 text-text-tertiary transition-transform", showPipelineLog && "rotate-180")} />
             </div>
-          </button>
+          </div>
           {showPipelineLog && (
             <div className="px-4 pb-3 max-h-48 overflow-y-auto border-t border-border">
               {pipeline.log.map((entry, i) => (
@@ -1723,34 +2016,42 @@ export default function ProjectDetail() {
       {/* Stage content card */}
       <Card className={cn(
         'p-5 bg-bg-tertiary/60 backdrop-blur-sm',
-        selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
-        selectedIdx < currentIdx && 'border-accent-green/30',
-        selectedIdx > currentIdx && 'border-border/40',
+        effectiveStage === 'report' && 'border-accent-purple/40 shadow-[0_0_20px_rgba(168,85,247,0.08)]',
+        effectiveStage !== 'report' && selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
+        effectiveStage !== 'report' && selectedIdx < currentIdx && 'border-accent-green/30',
+        effectiveStage !== 'report' && selectedIdx > currentIdx && 'border-border/40',
       )}>
         <div className="flex items-center gap-2 mb-3">
           <span className="text-xl">{selectedStageInfo?.emoji}</span>
           <h2 className="text-base font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
-          {selectedIdx < currentIdx && !(project.tasks ?? []).some((t: any) => t.stage === effectiveStage && t.status === 'queued') && <Badge variant="green" className="text-[9px]">Completed</Badge>}
-          {selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
-          {selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
+          {effectiveStage === 'report' && <Badge variant="default" className="text-[9px] border-accent-purple/30 text-accent-purple">Analytics</Badge>}
+          {effectiveStage !== 'report' && selectedIdx < currentIdx && !(project.tasks ?? []).some((t: any) => t.stage === effectiveStage && t.status === 'queued') && <Badge variant="green" className="text-[9px]">Completed</Badge>}
+          {effectiveStage !== 'report' && selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
+          {effectiveStage !== 'report' && selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
         </div>
-        <StageContent
-          projectId={project.id}
-          stageKey={effectiveStage}
-          stageLabel={selectedStageInfo?.label ?? effectiveStage}
-          stageEmoji={selectedStageInfo?.emoji ?? ''}
-          currentStage={project.stage}
-          stages={stages}
-          tasks={project.tasks ?? []}
-          briefExists={!!project.brief}
-          brief={project.brief}
-          pipelineRunning={pipeline.isRunning}
-          taskSessionKeys={pipeline.taskSessionKeys}
-          pipelineCurrentTaskId={pipeline.currentTaskId}
-          resetTaskConfirm={resetTaskConfirm}
-          setResetTaskConfirm={setResetTaskConfirm}
-          resetTaskMut={resetTaskMut}
-        />
+        {effectiveStage === 'report' ? (
+          <ProjectReport projectId={project.id} />
+        ) : (
+          <StageContent
+            projectId={project.id}
+            stageKey={effectiveStage}
+            stageLabel={selectedStageInfo?.label ?? effectiveStage}
+            stageEmoji={selectedStageInfo?.emoji ?? ''}
+            currentStage={project.stage}
+            stages={stages}
+            tasks={project.tasks ?? []}
+            briefExists={!!project.brief}
+            brief={project.brief}
+            pipelineRunning={pipeline.isRunning}
+            taskSessionKeys={pipeline.taskSessionKeys}
+            pipelineCurrentTaskId={pipeline.currentTaskId}
+            resetTaskConfirm={resetTaskConfirm}
+            setResetTaskConfirm={setResetTaskConfirm}
+            resetTaskMut={resetTaskMut}
+            onManualRunStart={pipeline.connectForManualRun}
+            lastActivity={pipeline.lastActivity}
+          />
+        )}
       </Card>
 
       {/* Costs footer */}

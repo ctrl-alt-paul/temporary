@@ -2,13 +2,13 @@
 
 ## Step 1: Brief Analysis
 - Read `docs/brief.md` thoroughly
-- Identify gaps, ambiguities, or contradictions
-- Note assumptions that need validation
+- Identify gaps or contradictions
+- Note assumptions needing validation
 
 ## Step 2: Requirements Breakdown
 - Break each feature into user stories: "As a [user], I want [action], so that [value]"
 - Prioritise: Must (MVP) / Should (v1.1) / Could (future)
-- Define acceptance criteria for each story — concrete, testable conditions
+- Define acceptance criteria — concrete, testable conditions
 
 ## Step 3: Feature Matrix
 For each feature: name, description, priority (Must/Should/Could), complexity (S/M/L), dependencies, acceptance criteria.
@@ -80,6 +80,7 @@ TASK_PLAN-->
 
 Field reference:
 - `runtime_type`: `"static"` | `"service"` | `"node"` | `"python"` | `"none"`
+- `recommended_engine`: `"openclaw"` (simple static) | `"claude-code"` (multi-file/service) | `"cursor"` (if requested)
 - `test_approach`: string describing how the project should be tested
 - `services`: array of service definitions (optional — omit for static/simple projects)
 - `skipped_stages`: object with a key for every stage — value is reason string if skipped, `null` if has tasks
@@ -103,6 +104,7 @@ Every task in the `tasks` array MUST include ALL of:
 <!--TASK_PLAN
 {
   "runtime_type": "static",
+  "recommended_engine": "openclaw",
   "test_approach": "Manual QA of all features in browser. Automated tests in tests/ directory.",
   "services": [],
   "skipped_stages": {
@@ -117,7 +119,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "design",
       "stage": "design",
       "priority": "critical",
-      "description": "Define colour palette, typography, component styles. Write to docs/design/."
+      "description": "Define colour palette, typography, component styles."
     },
     {
       "title": "Project scaffolding",
@@ -125,7 +127,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "engineering",
       "stage": "build",
       "priority": "critical",
-      "description": "Create file structure, HTML/CSS/JS stubs, architecture doc."
+      "description": "Create file structure, stubs, architecture doc."
     },
     {
       "title": "Core feature implementation",
@@ -133,7 +135,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "engineering",
       "stage": "build",
       "priority": "critical",
-      "description": "Implement main feature. Acceptance criteria: X, Y, Z. Edge cases: A, B."
+      "description": "Implement main feature. AC: X, Y, Z."
     },
     {
       "title": "Full QA pass",
@@ -141,7 +143,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "qa",
       "stage": "test",
       "priority": "high",
-      "description": "Test all acceptance criteria. Write report to docs/qa/."
+      "description": "Test all acceptance criteria."
     },
     {
       "title": "Publish to here.now",
@@ -149,7 +151,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "ops",
       "stage": "launch",
       "priority": "high",
-      "description": "Deploy static site. Write deployment report to docs/ops/."
+      "description": "Deploy and write deployment report."
     }
   ]
 }
@@ -171,6 +173,7 @@ Before submitting, verify:
 - [ ] Build tasks: scaffolding first, integration last
 - [ ] All engineering tasks are vertical slices with acceptance criteria
 - [ ] Runtime type declared
+- [ ] Recommended engine declared
 - [ ] Task order respects dependencies
 - [ ] TASK_PLAN is written to `docs/spec.md` — NOT in your response
 - [ ] Every task has `department_id` (not `department`)

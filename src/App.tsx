@@ -13,6 +13,7 @@ import Memory from '@/pages/Memory'
 import Projects from '@/pages/Projects'
 import Prompts from '@/pages/Prompts'
 import Settings from '@/pages/Settings'
+import Analytics from '@/pages/Analytics'
 import IdeasLab from '@/pages/IdeasLab'
 import OrgChart from '@/pages/OrgChart'
 import DevOps from '@/pages/DevOps'
@@ -122,6 +123,7 @@ export default function App() {
             <Route path="/memory" element={<Memory />} />
             <Route path="/prompts" element={<Prompts />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/analytics" element={<Analytics />} />
           </Routes>
         </main>
       </div>
