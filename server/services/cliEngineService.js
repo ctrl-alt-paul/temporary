@@ -20,23 +20,165 @@ const STALL_WARN_MS = 90_000             // 90s no output → warn
 const STALL_KILL_MS = 180_000            // 180s no output → kill
 const TEST_TIMEOUT_MS = 60_000           // 60s for test command
 
-const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor']
+const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto']
 
-// ─── Model Registry (curated for UI dropdowns) ─────────────────────────────
+// CLI transcript log directory
+const CLI_LOGS_DIR = join(homedir(), '.openclaw/workspace/projects/mission-control/server/data/cli-logs')
+
+/** Ensure the CLI logs directory exists. */
+function ensureCliLogsDir() {
+  if (!existsSync(CLI_LOGS_DIR)) mkdirSync(CLI_LOGS_DIR, { recursive: true })
+}
+
+/** Get transcript file path for a task attempt. */
+export function getTranscriptPath(taskId, attempt = 1) {
+  return join(CLI_LOGS_DIR, `${taskId}-${attempt}.jsonl`)
+}
+
+/** Read transcript events from disk. Returns array of parsed events. */
+export function readTranscript(taskId, attempt = 1) {
+  const filePath = getTranscriptPath(taskId, attempt)
+  if (!existsSync(filePath)) return []
+  try {
+    const raw = readFileSyncFs(filePath, 'utf8')
+    return raw.trim().split('\n').filter(Boolean).map(line => {
+      try { return JSON.parse(line) } catch { return null }
+    }).filter(Boolean)
+  } catch { return [] }
+}
+
+/** Build a compact transcript summary (last N meaningful events). */
+function buildTranscriptSummary(events, maxEvents = 25) {
+  const dominated = events.filter(e =>
+    e.type === 'assistant' || e.type === 'tool_use' || e.type === 'tool_result' || e.type === 'result'
+  ).slice(-maxEvents)
+  return JSON.stringify(dominated)
+}
+
+// ─── Model Registry ─────────────────────────────────────────────────────────
+//
+// Claude Code: aliases from `claude --help` + verified via `claude -p --model <alias>`.
+//   No list command — these are the Anthropic model aliases Claude Code accepts.
+//
+// Cursor: populated dynamically via `agent --list-models`.
+//   CURSOR_MODELS below is the static fallback — refreshed via fetchCursorModels().
+
+const CLAUDE_CODE_MODELS = [
+  { id: 'opus', label: 'Opus 4.6' },
+  { id: 'sonnet', label: 'Sonnet 4.6' },
+  { id: 'haiku', label: 'Haiku 4.5' },
+]
+
+// Static fallback — the full live list is fetched on demand by fetchCursorModels()
+const CURSOR_MODELS_FALLBACK = [
+  // ── Cursor native ──
+  { id: 'auto', label: 'Auto', group: 'Cursor' },
+  { id: 'composer-2-fast', label: 'Composer 2 Fast', group: 'Cursor' },
+  { id: 'composer-2', label: 'Composer 2', group: 'Cursor' },
+  { id: 'composer-1.5', label: 'Composer 1.5', group: 'Cursor' },
+  // ── Claude ──
+  { id: 'claude-4.6-opus-high-thinking', label: 'Opus 4.6 1M Thinking', group: 'Claude' },
+  { id: 'claude-4.6-opus-high', label: 'Opus 4.6 1M', group: 'Claude' },
+  { id: 'claude-4.6-opus-max', label: 'Opus 4.6 1M Max', group: 'Claude' },
+  { id: 'claude-4.6-opus-max-thinking', label: 'Opus 4.6 1M Max Thinking', group: 'Claude' },
+  { id: 'claude-4.6-sonnet-medium', label: 'Sonnet 4.6 1M', group: 'Claude' },
+  { id: 'claude-4.6-sonnet-medium-thinking', label: 'Sonnet 4.6 1M Thinking', group: 'Claude' },
+  { id: 'claude-4.5-opus-high', label: 'Opus 4.5', group: 'Claude' },
+  { id: 'claude-4.5-opus-high-thinking', label: 'Opus 4.5 Thinking', group: 'Claude' },
+  { id: 'claude-4.5-sonnet', label: 'Sonnet 4.5 1M', group: 'Claude' },
+  { id: 'claude-4.5-sonnet-thinking', label: 'Sonnet 4.5 1M Thinking', group: 'Claude' },
+  { id: 'claude-4-sonnet', label: 'Sonnet 4', group: 'Claude' },
+  { id: 'claude-4-sonnet-1m', label: 'Sonnet 4 1M', group: 'Claude' },
+  { id: 'claude-4-sonnet-thinking', label: 'Sonnet 4 Thinking', group: 'Claude' },
+  { id: 'claude-4-sonnet-1m-thinking', label: 'Sonnet 4 1M Thinking', group: 'Claude' },
+  // ── GPT ──
+  { id: 'gpt-5.4-medium', label: 'GPT-5.4 1M', group: 'GPT' },
+  { id: 'gpt-5.4-medium-fast', label: 'GPT-5.4 Fast', group: 'GPT' },
+  { id: 'gpt-5.4-high', label: 'GPT-5.4 1M High', group: 'GPT' },
+  { id: 'gpt-5.4-high-fast', label: 'GPT-5.4 High Fast', group: 'GPT' },
+  { id: 'gpt-5.4-xhigh', label: 'GPT-5.4 1M Extra High', group: 'GPT' },
+  { id: 'gpt-5.4-xhigh-fast', label: 'GPT-5.4 Extra High Fast', group: 'GPT' },
+  { id: 'gpt-5.4-low', label: 'GPT-5.4 1M Low', group: 'GPT' },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', group: 'GPT' },
+  { id: 'gpt-5.3-codex-high', label: 'GPT-5.3 Codex High', group: 'GPT' },
+  { id: 'gpt-5.3-codex-fast', label: 'GPT-5.3 Codex Fast', group: 'GPT' },
+  { id: 'gpt-5.2', label: 'GPT-5.2', group: 'GPT' },
+  { id: 'gpt-5.2-high', label: 'GPT-5.2 High', group: 'GPT' },
+  { id: 'gpt-5.2-codex', label: 'GPT-5.2 Codex', group: 'GPT' },
+  { id: 'gpt-5.2-codex-high', label: 'GPT-5.2 Codex High', group: 'GPT' },
+  { id: 'gpt-5.1', label: 'GPT-5.1', group: 'GPT' },
+  { id: 'gpt-5.1-high', label: 'GPT-5.1 High', group: 'GPT' },
+  { id: 'gpt-5-mini', label: 'GPT-5 Mini', group: 'GPT' },
+  // ── GPT Mini/Nano ──
+  { id: 'gpt-5.4-mini-medium', label: 'GPT-5.4 Mini', group: 'GPT Mini' },
+  { id: 'gpt-5.4-mini-high', label: 'GPT-5.4 Mini High', group: 'GPT Mini' },
+  { id: 'gpt-5.4-nano-medium', label: 'GPT-5.4 Nano', group: 'GPT Mini' },
+  { id: 'gpt-5.4-nano-high', label: 'GPT-5.4 Nano High', group: 'GPT Mini' },
+  // ── Other ──
+  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', group: 'Other' },
+  { id: 'gemini-3-flash', label: 'Gemini 3 Flash', group: 'Other' },
+  { id: 'grok-4-20', label: 'Grok 4.20', group: 'Other' },
+  { id: 'grok-4-20-thinking', label: 'Grok 4.20 Thinking', group: 'Other' },
+  { id: 'kimi-k2.5', label: 'Kimi K2.5', group: 'Other' },
+]
+
+// Cached cursor models (populated by fetchCursorModels)
+let _cachedCursorModels = null
+let _cursorModelsFetchedAt = 0
+const CURSOR_CACHE_TTL_MS = 3600_000  // 1 hour
 
 export const ENGINE_MODELS = {
-  'openclaw': [],  // Uses stage settings model — no separate picker needed
-  'claude-code': [
-    { id: 'subscription-default', label: 'Subscription Default' },
-  ],
-  'cursor': [
-    { id: 'claude-4.6-sonnet-medium', label: 'Sonnet 4.6' },
-    { id: 'claude-4.6-sonnet-medium-thinking', label: 'Sonnet 4.6 (thinking)' },
-    { id: 'claude-4.6-opus-high-thinking', label: 'Opus 4.6 (thinking)' },
-    { id: 'composer-2', label: 'Composer 2' },
-    { id: 'composer-2-fast', label: 'Composer 2 Fast' },
-    { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
-  ],
+  'openclaw': [],  // Uses gateway models — fetched separately via models.list
+  get 'claude-code'() { return CLAUDE_CODE_MODELS },
+  get 'cursor'() { return _cachedCursorModels || CURSOR_MODELS_FALLBACK },
+}
+
+/**
+ * Fetch live Cursor model list via `agent --list-models`.
+ * Returns parsed models array. Caches for 1 hour.
+ */
+export async function fetchCursorModels() {
+  if (_cachedCursorModels && Date.now() - _cursorModelsFetchedAt < CURSOR_CACHE_TTL_MS) {
+    return _cachedCursorModels
+  }
+
+  try {
+    const { stdout } = await execAsync('agent --list-models 2>&1', { timeout: 15_000 })
+    const models = []
+    const lines = stdout.split('\n')
+
+    for (const line of lines) {
+      // Format: "model-id - Label  (optional info)"
+      const match = line.match(/^([a-z0-9][\w.-]+)\s+-\s+(.+)$/i)
+      if (!match) continue
+
+      const id = match[1].trim()
+      let label = match[2].trim()
+      // Strip trailing metadata like "(current, default)"
+      label = label.replace(/\s*\(.*?\)\s*$/, '').trim()
+
+      // Assign group based on id prefix
+      let group = 'Other'
+      if (id.startsWith('composer') || id === 'auto') group = 'Cursor'
+      else if (id.startsWith('claude')) group = 'Claude'
+      else if (id.startsWith('gpt-5.4-mini') || id.startsWith('gpt-5.4-nano')) group = 'GPT Mini'
+      else if (id.startsWith('gpt')) group = 'GPT'
+      else if (id.startsWith('gemini')) group = 'Other'
+      else if (id.startsWith('grok')) group = 'Other'
+
+      models.push({ id, label, group })
+    }
+
+    if (models.length > 0) {
+      _cachedCursorModels = models
+      _cursorModelsFetchedAt = Date.now()
+      return models
+    }
+  } catch (err) {
+    console.warn('[CliEngine] Failed to fetch Cursor models:', err.message)
+  }
+
+  return CURSOR_MODELS_FALLBACK
 }
 
 // ─── Engine Availability Check ──────────────────────────────────────────────
@@ -67,20 +209,24 @@ export async function checkEngineAuth(engine) {
   if (engine === 'claude-code') {
     try {
       const { stdout } = await execAsync('claude auth status 2>&1', { timeout: 10_000 })
-      if (stdout.toLowerCase().includes('logged in') || stdout.toLowerCase().includes('authenticated')) {
+      console.log(`[CliEngine] claude auth status output: ${stdout.trim().slice(0, 200)}`)
+      // Claude auth status returns JSON with "loggedIn": true
+      if (stdout.includes('"loggedIn": true') || stdout.includes('"loggedIn":true') || stdout.toLowerCase().includes('logged in') || stdout.toLowerCase().includes('authenticated')) {
         return { authenticated: true }
       }
       return { authenticated: false, reason: 'Claude Code not authenticated. Run: claude auth login' }
-    } catch {
+    } catch (err) {
+      console.log(`[CliEngine] claude auth check error: ${err.message}`)
       return { authenticated: false, reason: 'Claude Code auth check failed. Run: claude auth login' }
     }
   }
 
   if (engine === 'cursor') {
-    // Cursor auth is checked via config file presence
+    // Cursor auth via API key env var or config file
+    if (process.env.CURSOR_API_KEY) return { authenticated: true }
     const configPath = join(homedir(), '.cursor', 'cli-config.json')
     if (existsSync(configPath)) return { authenticated: true }
-    return { authenticated: false, reason: 'Cursor CLI not configured. Run: agent login' }
+    return { authenticated: false, reason: 'Cursor CLI not configured. Set CURSOR_API_KEY or run: agent login' }
   }
 
   return { authenticated: false, reason: `Unknown engine: ${engine}` }
@@ -90,22 +236,34 @@ export async function checkEngineAuth(engine) {
 
 /**
  * Resolve the effective engine for a task.
- * Priority: task.engine_override → project.build_engine → auto resolution
+ * Priority: task.engine_override → stage engine_override → project.build_engine → auto resolution
+ *
+ * @param {object} project - Project row from DB
+ * @param {object} task - Task row (needs engine_override, stage)
+ * @param {string} [stageEngineOverride] - Pre-resolved stage engine override (optional — avoids circular import)
  */
-export function getEffectiveEngine(project, task) {
+export function getEffectiveEngine(project, task, stageEngineOverride = null) {
   // Task-level override takes priority
   if (task.engine_override && VALID_ENGINES.includes(task.engine_override)) {
-    return task.engine_override
+    return resolveAutoEngine(task.engine_override, task.stage)
+  }
+
+  // Stage-level override (passed in from caller to avoid circular import with stageSettingsService)
+  if (stageEngineOverride && VALID_ENGINES.includes(stageEngineOverride)) {
+    return resolveAutoEngine(stageEngineOverride, task.stage)
   }
 
   const projectEngine = project.build_engine || 'openclaw'
+  return resolveAutoEngine(projectEngine, task.stage)
+}
 
-  // Direct engine selection
-  if (projectEngine !== 'auto') return projectEngine
-
-  // Auto resolution based on runtime type
-  const runtimeType = project.runtime_type || 'static'
-  return runtimeType === 'static' ? 'openclaw' : 'claude-code'
+/**
+ * Resolve "auto" engine to a concrete engine based on stage.
+ * Auto: build → claude-code, everything else → openclaw
+ */
+function resolveAutoEngine(engine, stage) {
+  if (engine !== 'auto') return engine
+  return stage === 'build' ? 'claude-code' : 'openclaw'
 }
 
 /**
@@ -132,7 +290,7 @@ export function getEffectiveModel(engine, task, stageModelOverride) {
  * @param {string} options.projectPath - Working directory for the CLI
  * @param {string} options.prompt - Task prompt text
  * @param {string|null} options.systemPromptFile - Path to system prompt file (Claude Code only)
- * @param {string|null} options.model - Model override (Cursor only; Claude Code uses subscription)
+ * @param {string|null} options.model - Model override
  * @param {number} options.timeout - Hard timeout in ms
  * @param {AbortController} options.abortController - For cancellation
  * @param {function} options.onProgress - Progress callback (type, message)
@@ -146,14 +304,30 @@ export async function spawnCliEngine(engine, {
   timeout = DEFAULT_HARD_TIMEOUT_MS,
   abortController = null,
   onProgress = null,
+  onEvent = null,
+  taskId = null,
+  attempt = 1,
+  resumeSessionId = null,
 }) {
-  const args = buildCliArgs(engine, { prompt, systemPromptFile, model })
+  const useStreamJson = engine === 'claude-code'
+  const args = buildCliArgs(engine, { prompt, systemPromptFile, model, stream: useStreamJson, resumeSessionId })
   const cmd = engine === 'claude-code' ? 'claude' : 'agent'
+
+  // Set up transcript file for Claude Code
+  let transcriptPath = null
+  if (useStreamJson && taskId) {
+    ensureCliLogsDir()
+    transcriptPath = getTranscriptPath(taskId, attempt)
+    // Truncate if exists (retry)
+    writeFileSync(transcriptPath, '', 'utf8')
+  }
 
   return new Promise((resolve) => {
     let stdout = ''
     let stderr = ''
+    let streamBuffer = ''
     let lastDataTime = Date.now()
+    let lastAssistantText = ''
     let stallWarnTimer = null
     let stallKillTimer = null
     let hardTimer = null
@@ -197,26 +371,86 @@ export async function spawnCliEngine(engine, {
       // Don't finish yet — let the 'close' handler parse whatever we got
     }, timeout)
 
-    // Stall detection — reset on any stdout data
+    // Stall detection — reset on any stdout/stderr data
+    // Claude Code in -p mode buffers ALL stdout until completion, so stall
+    // detection uses stderr (which may have progress) + a much longer window.
+    // Cursor streams normally so standard stall detection works.
+    const isCliEngine = true  // Both Claude Code and Cursor buffer stdout in -p mode
+    const effectiveStallWarnMs = isCliEngine ? timeout - 60_000 : STALL_WARN_MS  // warn 1 min before hard timeout
+    const effectiveStallKillMs = isCliEngine ? timeout + 1 : STALL_KILL_MS       // never kill before hard timeout for CC
+
     const resetStallTimers = () => {
       lastDataTime = Date.now()
       clearTimeout(stallWarnTimer)
       clearTimeout(stallKillTimer)
-      stallWarnTimer = setTimeout(() => {
-        if (onProgress) onProgress('warning', 'No output for 90s — engine may be stalled...')
-      }, STALL_WARN_MS)
-      stallKillTimer = setTimeout(() => {
-        if (onProgress) onProgress('warning', 'Engine stalled (180s no output) — killing process...')
-        child.kill('SIGTERM')
-        setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
-      }, STALL_KILL_MS)
+      if (!isCliEngine) {
+        // Only set stall-kill for non-Claude-Code engines
+        stallWarnTimer = setTimeout(() => {
+          if (onProgress) onProgress('warning', 'No output for 90s — engine may be stalled...')
+        }, effectiveStallWarnMs)
+        stallKillTimer = setTimeout(() => {
+          if (onProgress) onProgress('warning', 'Engine stalled (180s no output) — killing process...')
+          child.kill('SIGTERM')
+          setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+        }, effectiveStallKillMs)
+      }
     }
 
     resetStallTimers()
 
     child.stdout.on('data', (data) => {
-      stdout += data.toString()
+      const chunk = data.toString()
+      stdout += chunk
       resetStallTimers()
+
+      if (useStreamJson) {
+        // Parse stream-json: one JSON object per line
+        streamBuffer += chunk
+        const lines = streamBuffer.split('\n')
+        streamBuffer = lines.pop() // keep incomplete last line
+
+        for (const line of lines) {
+          if (!line.trim()) continue
+          try {
+            const event = JSON.parse(line)
+
+            // Write to transcript file
+            if (transcriptPath) {
+              appendFileSync(transcriptPath, line + '\n')
+            }
+
+            // Fire event callback (for live UI updates)
+            if (onEvent) onEvent(event)
+
+            // Track assistant text for result extraction
+            if (event.type === 'assistant' && event.message?.content) {
+              for (const block of event.message.content) {
+                if (block.type === 'text' && block.text) {
+                  lastAssistantText = block.text
+                }
+              }
+            }
+
+            // Extract tool use info for progress updates
+            if (event.type === 'assistant' && event.message?.content) {
+              for (const block of event.message.content) {
+                if (block.type === 'tool_use' && onProgress) {
+                  const toolName = block.name || 'tool'
+                  const input = typeof block.input === 'object' ? (block.input.command || block.input.file_path || block.input.path || '') : ''
+                  onProgress('tool', `${toolName}: ${String(input).slice(0, 80)}`)
+                }
+              }
+            }
+
+            // Rate limit events
+            if (event.type === 'rate_limit_event') {
+              if (transcriptPath) appendFileSync(transcriptPath, line + '\n')
+            }
+          } catch {
+            // Not valid JSON — skip (may be a partial line or non-JSON output)
+          }
+        }
+      }
     })
 
     child.stderr.on('data', (data) => {
@@ -240,8 +474,22 @@ export async function spawnCliEngine(engine, {
       const wasTimeout = Date.now() - lastDataTime >= STALL_KILL_MS - 1000 ||
                           (hardTimer === null) // hardTimer was already cleared by timeout
 
-      // Parse JSON output
-      const parsed = parseCliOutput(engine, stdout)
+      // Flush remaining stream buffer
+      if (useStreamJson && streamBuffer.trim()) {
+        try {
+          const event = JSON.parse(streamBuffer)
+          if (transcriptPath) appendFileSync(transcriptPath, streamBuffer.trim() + '\n')
+          if (onEvent) onEvent(event)
+        } catch { /* incomplete */ }
+      }
+
+      // Parse output — stream-json has a 'result' event at the end
+      let parsed
+      if (useStreamJson) {
+        parsed = parseStreamJsonResult(stdout, lastAssistantText)
+      } else {
+        parsed = parseCliOutput(engine, stdout)
+      }
       const timedOut = wasTimeout && !parsed.result
 
       // Check for rate limit
@@ -249,6 +497,14 @@ export async function spawnCliEngine(engine, {
 
       // Check for auth errors
       const authError = detectAuthError(engine, parsed, stderr)
+
+      // Build transcript summary for DB storage
+      const transcriptSummary = transcriptPath ? (() => {
+        try {
+          const events = readTranscript(taskId, attempt)
+          return buildTranscriptSummary(events)
+        } catch { return null }
+      })() : null
 
       finish({
         result: parsed.result || '',
@@ -258,6 +514,7 @@ export async function spawnCliEngine(engine, {
         error: authError || parsed.error || (code !== 0 && !parsed.result ? `CLI exited with code ${code}` : null),
         timedOut,
         isRateLimit,
+        transcriptSummary,
       })
     })
   })
@@ -265,10 +522,14 @@ export async function spawnCliEngine(engine, {
 
 // ─── CLI Argument Building ──────────────────────────────────────────────────
 
-function buildCliArgs(engine, { prompt, systemPromptFile, model }) {
+function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null }) {
   if (engine === 'claude-code') {
-    const args = ['-p', prompt, '--allowedTools', 'Read,Write,Edit,Bash', '--output-format', 'json']
-    if (systemPromptFile) args.push('--append-system-prompt-file', systemPromptFile)
+    const format = stream ? 'stream-json' : 'json'
+    const args = ['-p', prompt, '--allowedTools', 'Read,Write,Edit,Bash', '--output-format', format]
+    if (stream) args.push('--verbose')
+    if (resumeSessionId) args.push('--resume', resumeSessionId)
+    if (systemPromptFile && !resumeSessionId) args.push('--append-system-prompt-file', systemPromptFile)
+    if (model && model !== 'subscription-default') args.push('--model', model)
     return args
   }
 
@@ -283,6 +544,37 @@ function buildCliArgs(engine, { prompt, systemPromptFile, model }) {
 }
 
 // ─── Output Parsing ─────────────────────────────────────────────────────────
+
+/**
+ * Parse stream-json output from Claude Code.
+ * Looks for the final 'result' event in the stream.
+ */
+function parseStreamJsonResult(stdout, lastAssistantText) {
+  try {
+    // Find the last result event
+    const lines = stdout.split('\n').filter(l => l.trim())
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const event = JSON.parse(lines[i])
+        if (event.type === 'result') {
+          return {
+            result: event.result || lastAssistantText || '',
+            usage: normalizeClaudeCodeUsage(event.usage || {}),
+            cost: event.total_cost_usd ?? null,
+            sessionId: event.session_id || null,
+            error: event.is_error ? (event.result || 'Unknown error') : null,
+            durationMs: event.duration_ms || null,
+            modelUsage: event.modelUsage || null,
+          }
+        }
+      } catch { /* not JSON */ }
+    }
+    // No result event found — use last assistant text
+    return { result: lastAssistantText || '', usage: {}, cost: null, sessionId: null, error: null }
+  } catch {
+    return { result: lastAssistantText || stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
+  }
+}
 
 /**
  * Parse CLI JSON output into a normalized result object.
@@ -544,10 +836,21 @@ export async function hasUncommittedChanges(projectPath) {
 /**
  * Discard all uncommitted changes — restore to last commit.
  */
-export async function discardChanges(projectPath) {
+/**
+ * Discard all changes since a baseline commit hash.
+ * Falls back to heuristic commit detection if no baseline provided.
+ */
+export async function discardChanges(projectPath, baselineHash = null) {
   try {
+    if (baselineHash) {
+      // Hard reset to baseline — discards all CLI commits + working tree changes
+      console.log(`[CliEngine] Resetting to baseline ${baselineHash.slice(0, 7)}`)
+      await execAsync(`git reset --hard ${baselineHash}`, { cwd: projectPath })
+    }
+
+    // Discard any remaining unstaged/staged changes
     await execAsync('git checkout -- .', { cwd: projectPath })
-    // Also clean untracked files created by CLI
+    // Clean untracked files created by CLI
     await execAsync('git clean -fd', { cwd: projectPath })
   } catch (err) {
     console.warn(`[CliEngine] Failed to discard changes: ${err.message}`)
@@ -557,10 +860,68 @@ export async function discardChanges(projectPath) {
 /**
  * Get git diff summary for partial work detection after timeout/stall.
  */
-export async function getGitDiffSummary(projectPath) {
+/**
+ * Get current HEAD commit hash.
+ */
+export async function getHeadHash(projectPath) {
   try {
-    const { stdout } = await execAsync('git diff --stat', { cwd: projectPath })
+    const { stdout } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
     return stdout.trim()
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Find the most recent PS system/task commit hash as a baseline for reverting CLI work.
+ * Walks git log looking for [system] or [task-] prefixed commits.
+ */
+export async function findBaselineHash(projectPath) {
+  try {
+    const { stdout } = await execAsync('git log --oneline -20', { cwd: projectPath })
+    for (const line of stdout.trim().split('\n')) {
+      if (!line.trim()) continue
+      const lower = line.toLowerCase()
+      if (lower.includes('[system]') || lower.includes('[task-') || lower.includes('initial scaffolding')) {
+        return line.split(' ')[0]
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Check if the CLI made any changes since a baseline commit.
+ * @param {string} projectPath - Project directory
+ * @param {string} baselineHash - HEAD hash from before CLI ran (optional)
+ * @returns {string} Summary of changes, or empty string if none
+ */
+export async function getGitDiffSummary(projectPath, baselineHash = null) {
+  try {
+    // Check unstaged changes
+    const { stdout: unstaged } = await execAsync('git diff --stat', { cwd: projectPath })
+    if (unstaged.trim()) return unstaged.trim()
+
+    // Check staged changes (git add but not committed)
+    const { stdout: staged } = await execAsync('git diff --cached --stat', { cwd: projectPath })
+    if (staged.trim()) return staged.trim()
+
+    // Check for new untracked files
+    const { stdout: untracked } = await execAsync('git ls-files --others --exclude-standard', { cwd: projectPath })
+    if (untracked.trim()) return `Untracked files:\n${untracked.trim()}`
+
+    // Check if HEAD moved since baseline (CLI committed via git/Bash)
+    if (baselineHash) {
+      const { stdout: currentHead } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
+      if (currentHead.trim() !== baselineHash) {
+        const { stdout: diffStat } = await execAsync(`git diff --stat ${baselineHash}..HEAD`, { cwd: projectPath })
+        return diffStat.trim() || `HEAD moved: ${baselineHash.slice(0, 7)} → ${currentHead.trim().slice(0, 7)}`
+      }
+    }
+
+    return ''
   } catch {
     return ''
   }

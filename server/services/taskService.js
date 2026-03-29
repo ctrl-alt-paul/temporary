@@ -213,7 +213,9 @@ export function transitionTask(id, newStatus) {
   }
 
   if (newStatus === 'done') {
-    db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id)
+    db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
+  } else if (newStatus === 'queued') {
+    db.prepare("UPDATE tasks SET status = 'queued', status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
   } else {
     db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(newStatus, id)
   }

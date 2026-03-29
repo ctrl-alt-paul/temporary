@@ -987,6 +987,16 @@ export function createTasksFromPlan(projectId, taskPlan) {
       .run(taskPlan.runtime_type, projectId)
   }
 
+  // Set recommended build engine from spec (only if project is still on default 'openclaw')
+  const validEngines = ['openclaw', 'claude-code', 'cursor']
+  if (taskPlan.recommended_engine && validEngines.includes(taskPlan.recommended_engine)) {
+    const currentEngine = db.prepare("SELECT build_engine FROM projects WHERE id = ?").get(projectId)
+    if (!currentEngine?.build_engine || currentEngine.build_engine === 'openclaw') {
+      db.prepare("UPDATE projects SET build_engine = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(taskPlan.recommended_engine, projectId)
+    }
+  }
+
   // Auto-configure services for service projects (systemd units, port allocation)
   let serviceConfigResult = null
   if (taskPlan.runtime_type === 'service' || taskPlan.runtime_type === 'node' || taskPlan.runtime_type === 'python') {
@@ -1055,6 +1065,36 @@ export function createTasksFromPlan(projectId, taskPlan) {
       }
     }
   }
+  // ── Wireframe task validation ──────────────────────────────────────────
+  // If project has UI (design tasks exist) and wireframe_mode != 'off',
+  // ensure a wireframe task exists. Auto-create if spec agent missed it.
+  const hasDesignTasks = created.some(t => t.stage === 'design')
+  const hasWireframeTask = created.some(t => t.task_type === 'wireframe')
+  if (hasDesignTasks && !hasWireframeTask) {
+    const wireframeMode = getWireframeMode(projectId)
+    if (wireframeMode !== 'off') {
+      // Find the visual system task to set sort_order after it
+      const designTasks = created.filter(t => t.stage === 'design')
+      const lastDesignOrder = Math.max(...designTasks.map(t => t.sort_order ?? 0), 0)
+
+      const wireframeId = randomUUID()
+      db.prepare(`
+        INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, depends_on, created_at, updated_at)
+        VALUES (?, ?, 'design', 'Interactive wireframe', 'Create an interactive HTML wireframe based on the visual system. Cover all screens and key user flows. Use semantic HTML with the design tokens from the visual system.', 'design', 'queued', 'high', 'wireframe', ?, ?, datetime('now'), datetime('now'))
+      `).run(wireframeId, projectId, lastDesignOrder + 1, designTasks[designTasks.length - 1]?.id || null)
+
+      created.push({
+        id: wireframeId, title: 'Interactive wireframe', department_id: 'design',
+        stage: 'design', priority: 'high', task_type: 'wireframe', sort_order: lastDesignOrder + 1,
+      })
+      warnings.push('⚠️ Wireframe task was missing — auto-created (wireframe_mode is active)')
+      logAudit(db, 'WIREFRAME_AUTO_CREATED', 'task', wireframeId, projectId,
+        'Wireframe task auto-created: spec agent did not include one despite UI project with wireframe_mode active',
+        { wireframe_mode: wireframeMode }
+      )
+    }
+  }
+
   return { created, warnings, total: taskPlan.tasks.length }
 }
 
@@ -1282,18 +1322,33 @@ export function buildCliTaskPrompt(taskId) {
     ? db.prepare('SELECT * FROM departments WHERE id = ?').get(task.department_id)
     : null
 
-  // Reuse the internal engineering prompt builder but extract just the prompt
-  // We pass a dummy session key since it's not used for CLI execution
-  const result = buildEngineeringPrompt(task, dept, '__cli_unused__')
+  let result
+  if (task.department_id === 'engineering') {
+    // Engineering tasks use the specialised build prompt
+    result = buildEngineeringPrompt(task, dept, '__cli_unused__')
+  } else {
+    // All other departments use the standard prompt, stripped of OC-specific markers
+    result = buildStandardPrompt(task, dept, '__cli_unused__')
+  }
+
+  // Strip OC-specific TASK_COMPLETE marker instructions for CLI execution
+  let prompt = result.prompt
+  prompt = prompt.replace(/<!--TASK_COMPLETE-->/g, '')
+  prompt = prompt.replace(/\*\*CRITICAL: Your response MUST end with.*?\n/g, '')
+  prompt = prompt.replace(/Remember:.*?<!--TASK_COMPLETE-->.*?\n/g, '')
 
   return {
-    prompt: result.prompt,
+    prompt,
     model: result.model,
-    projectPath: result.projectPath,
+    projectPath: result.projectPath || (task.project_slug
+      ? join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
+      : null),
     taskType: result.taskType || task.task_type || 'feature',
     runtimeType: task.project_runtime_type || 'static',
     taskTitle: task.title,
     taskId: task.id,
     projectId: task.project_id,
+    department: task.department_id,
+    stage: task.stage,
   }
 }

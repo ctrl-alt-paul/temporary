@@ -146,36 +146,36 @@ describe('cliEngineService', () => {
       expect(result).toBe('claude-code')
     })
 
-    it('auto resolves to openclaw for static projects', () => {
+    it('auto resolves to openclaw for non-build stage', () => {
       const result = cliEngine.getEffectiveEngine(
         { build_engine: 'auto', runtime_type: 'static' },
-        { engine_override: null }
+        { engine_override: null, stage: 'spec' }
       )
       expect(result).toBe('openclaw')
     })
 
-    it('auto resolves to claude-code for service projects', () => {
+    it('auto resolves to claude-code for build stage', () => {
       const result = cliEngine.getEffectiveEngine(
         { build_engine: 'auto', runtime_type: 'service' },
-        { engine_override: null }
+        { engine_override: null, stage: 'build' }
       )
       expect(result).toBe('claude-code')
     })
 
-    it('auto resolves to claude-code for node projects', () => {
+    it('auto resolves to openclaw for test stage', () => {
       const result = cliEngine.getEffectiveEngine(
         { build_engine: 'auto', runtime_type: 'node' },
-        { engine_override: null }
+        { engine_override: null, stage: 'test' }
       )
-      expect(result).toBe('claude-code')
+      expect(result).toBe('openclaw')
     })
 
-    it('auto resolves to claude-code for python projects', () => {
+    it('auto resolves to openclaw for design stage', () => {
       const result = cliEngine.getEffectiveEngine(
         { build_engine: 'auto', runtime_type: 'python' },
-        { engine_override: null }
+        { engine_override: null, stage: 'design' }
       )
-      expect(result).toBe('claude-code')
+      expect(result).toBe('openclaw')
     })
 
     it('defaults to openclaw when build_engine is missing', () => {

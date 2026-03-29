@@ -1,8 +1,13 @@
 /**
- * usePipelineRunner — SSE consumer for backend-driven pipeline execution.
+ * usePipelineRunner — SSE consumer for backend-driven pipeline AND manual task execution.
  * All task/pipeline execution runs server-side (taskRunnerService).
  * This hook subscribes to SSE events for real-time UI updates and
  * provides API call wrappers for start/cancel.
+ *
+ * SSE connects when:
+ *   - A pipeline run has status 'running'
+ *   - A manual task run is triggered (via connectForManualRun)
+ *   - Any in_progress task is detected on hydration
  */
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -25,6 +30,7 @@ interface PipelineState {
   error: string | null
   log: { time: string; message: string }[]
   taskSessionKeys: Record<string, string>
+  lastActivity: Record<string, { message: string; time: number }>
   resumeFromStage: string | null
 }
 
@@ -42,8 +48,6 @@ function formatTimeFromIso(iso: string): string {
 
 /**
  * Format a raw DB log entry (event object) into a human-readable message.
- * Mirrors the formatLogEntry logic in PipelineLogDialog.
- * Raw entries have shape: { time, event, ...eventData }
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function formatRawLogEntry(entry: Record<string, any>): { time: string; message: string } | null {
@@ -102,11 +106,12 @@ function formatRawLogEntry(entry: Record<string, any>): { time: string; message:
 export function usePipelineRunner(projectId: string) {
   const queryClient = useQueryClient()
   const eventSourceRef = useRef<EventSource | null>(null)
+  const sseConnectedRef = useRef(false)
 
   const [state, setState] = useState<PipelineState>({
     isRunning: false, currentTaskId: null, currentTaskTitle: null,
     currentStage: null, tasksCompleted: 0, stagesCompleted: 0,
-    error: null, log: [], taskSessionKeys: {}, resumeFromStage: null,
+    error: null, log: [], taskSessionKeys: {}, lastActivity: {}, resumeFromStage: null,
   })
 
   const addLog = useCallback((message: string) => {
@@ -116,62 +121,15 @@ export function usePipelineRunner(projectId: string) {
     }))
   }, [])
 
-  // ─── Hydrate state from backend on mount ────────────────────────────
-
-  useEffect(() => {
-    const hydrate = async () => {
-      try {
-        const status = await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/status`)
-        if (!status || status.status === 'none') return
-
-        // Restore state from backend
-        setState(prev => ({
-          ...prev,
-          isRunning: status.status === 'running',
-          currentTaskId: status.status === 'running' ? (status.current_task_id || null) : null,
-          currentStage: (status.status === 'running' || status.status === 'paused') ? (status.current_stage || null) : null,
-          tasksCompleted: status.tasks_completed || 0,
-          stagesCompleted: status.stages_completed || 0,
-          error: status.error || null,
-          resumeFromStage: status.status === 'paused' ? (status.current_stage || null) : null,
-          log: Array.isArray(status.log)
-            ? status.log
-                .map((e: Record<string, any>) =>
-                  // If entry already has a message field it was stored pre-formatted;
-                  // otherwise format the raw event object.
-                  e.message ? { time: formatTimeFromIso(e.time), message: e.message }
-                             : formatRawLogEntry(e)
-                )
-                .filter((e: { time: string; message: string } | null): e is { time: string; message: string } => e !== null)
-            : prev.log,
-          taskSessionKeys: (status.status === 'running' || status.status === 'paused') ? (status.taskSessionKeys || {}) : {},
-        }))
-
-        // If running, connect to SSE
-        if (status.status === 'running') {
-          connectSse()
-        }
-      } catch {
-        // Status endpoint failed — not critical
-      }
-    }
-    hydrate()
-
-    return () => {
-      eventSourceRef.current?.close()
-      eventSourceRef.current = null
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId])
-
   // ─── SSE Connection ─────────────────────────────────────────────────
 
   const connectSse = useCallback(() => {
-    // Close existing connection
+    if (sseConnectedRef.current && eventSourceRef.current?.readyState !== EventSource.CLOSED) return
     eventSourceRef.current?.close()
 
     const es = new EventSource(`${API_BASE}/pipeline/events?projectId=${projectId}`)
     eventSourceRef.current = es
+    sseConnectedRef.current = true
 
     es.addEventListener('pipeline_started', (e) => {
       const data = JSON.parse(e.data)
@@ -189,8 +147,12 @@ export function usePipelineRunner(projectId: string) {
         taskSessionKeys: data.sessionKey
           ? { ...prev.taskSessionKeys, [data.taskId]: data.sessionKey }
           : prev.taskSessionKeys,
+        lastActivity: data.taskId && data.message
+          ? { ...prev.lastActivity, [data.taskId]: { message: data.message, time: Date.now() } }
+          : prev.lastActivity,
       }))
-      addLog(`▶ Running: ${data.title} (${data.stage})`)
+      const engineMsg = data.engine && data.engine !== 'openclaw' ? ` [${data.engine}]` : ''
+      addLog(`▶ Running: ${data.title} (${data.stage})${engineMsg}`)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
@@ -229,8 +191,10 @@ export function usePipelineRunner(projectId: string) {
         currentTaskTitle: null,
       }))
       const cost = data.costUsd ? ` ($${data.costUsd.toFixed(4)})` : ''
-      addLog(`✅ Task complete${cost}`)
+      const engineMsg = data.engine && data.engine !== 'openclaw' ? ` [${data.engine}]` : ''
+      addLog(`✅ Task complete${cost}${engineMsg}`)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.refetchQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
     })
 
@@ -244,6 +208,7 @@ export function usePipelineRunner(projectId: string) {
       const data = JSON.parse(e.data)
       addLog(`🚫 Task blocked: ${data.reason}`)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.refetchQueries({ queryKey: ['project-detail', projectId] })
     })
 
     es.addEventListener('task_cancelled', () => {
@@ -276,13 +241,11 @@ export function usePipelineRunner(projectId: string) {
     es.addEventListener('qa_bugs_found', (e) => {
       const data = JSON.parse(e.data)
       const rec = data.recommendation === 'block' ? '🔴 Block' : '🟡 Fix Required'
-      const autoMsg = data.autoResume ? ' — auto-resuming build' : ' — paused, resume from build'
+      const autoMsg = data.autoResume ? ' — auto-resuming build' : ' — paused for CEO review'
       addLog(`🐛 QA ${rec}: ${data.bugCount ?? 0} bug(s) found (round ${data.round ?? '?'})${autoMsg}`)
-      // Store resume hint so Run Pipeline button uses the correct fromStage
       if (data.resumeFromStage) {
         setState(prev => ({ ...prev, resumeFromStage: data.resumeFromStage }))
       }
-      // Always invalidate tasks — new fix + re-test tasks were just created
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['kanban'] })
       queryClient.invalidateQueries({ queryKey: ['pipeline-runs', projectId] })
@@ -293,6 +256,7 @@ export function usePipelineRunner(projectId: string) {
       setState(prev => ({ ...prev, isRunning: false, currentTaskId: null, currentTaskTitle: null }))
       addLog(`⏸ Pipeline paused at ${data.stage} — ${data.reason}`)
       es.close()
+      sseConnectedRef.current = false
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
@@ -304,6 +268,7 @@ export function usePipelineRunner(projectId: string) {
       const cost = data.totalCost ? ` · $${data.totalCost.toFixed(4)}` : ''
       addLog(`🏁 Pipeline complete — ${data.tasksCompleted} tasks · ${data.elapsed}s${cost}`)
       es.close()
+      sseConnectedRef.current = false
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
@@ -315,6 +280,7 @@ export function usePipelineRunner(projectId: string) {
       }))
       addLog(`❌ Pipeline error: ${data.error}`)
       es.close()
+      sseConnectedRef.current = false
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
@@ -324,6 +290,7 @@ export function usePipelineRunner(projectId: string) {
       }))
       addLog('⏹ Pipeline cancelled')
       es.close()
+      sseConnectedRef.current = false
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     })
 
@@ -331,6 +298,74 @@ export function usePipelineRunner(projectId: string) {
       // SSE reconnects automatically — no action needed unless we want to log
     }
   }, [projectId, queryClient, addLog])
+
+  // ─── Hydrate state from backend on mount ────────────────────────────
+
+  useEffect(() => {
+    const hydrate = async () => {
+      try {
+        const status = await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/status`)
+
+        // Check for any in_progress task (manual run or pipeline)
+        let hasActiveTask = false
+        try {
+          const detail = await fetchJson(`${API_BASE}/pipeline/projects/${projectId}`)
+          hasActiveTask = detail?.tasks?.some((t: { status: string }) => t.status === 'in_progress') ?? false
+        } catch { /* non-critical */ }
+
+        if (!status || status.status === 'none') {
+          // No pipeline — but might have a manual task running
+          if (hasActiveTask) {
+            connectSse()
+          }
+          return
+        }
+
+        // Restore state from backend
+        setState(prev => ({
+          ...prev,
+          isRunning: status.status === 'running',
+          currentTaskId: status.status === 'running' ? (status.current_task_id || null) : null,
+          currentStage: (status.status === 'running' || status.status === 'paused') ? (status.current_stage || null) : null,
+          tasksCompleted: status.tasks_completed || 0,
+          stagesCompleted: status.stages_completed || 0,
+          error: status.error || null,
+          resumeFromStage: status.status === 'paused' ? (status.current_stage || null) : null,
+          log: Array.isArray(status.log)
+            ? status.log
+                .map((e: Record<string, any>) =>
+                  e.message ? { time: formatTimeFromIso(e.time), message: e.message }
+                             : formatRawLogEntry(e)
+                )
+                .filter((e: { time: string; message: string } | null): e is { time: string; message: string } => e !== null)
+            : prev.log,
+          taskSessionKeys: (status.status === 'running' || status.status === 'paused') ? (status.taskSessionKeys || {}) : {},
+          lastActivity: {},
+        }))
+
+        // Connect SSE if pipeline running OR any task is active
+        if (status.status === 'running' || hasActiveTask) {
+          connectSse()
+        }
+      } catch {
+        // Status endpoint failed — not critical
+      }
+    }
+    hydrate()
+
+    return () => {
+      eventSourceRef.current?.close()
+      eventSourceRef.current = null
+      sseConnectedRef.current = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId])
+
+  // ─── Connect for manual task run ──────────────────────────────────────
+
+  const connectForManualRun = useCallback(() => {
+    connectSse()
+  }, [connectSse])
 
   // ─── Start pipeline ───────────────────────────────────────────────────
 
@@ -340,7 +375,8 @@ export function usePipelineRunner(projectId: string) {
       currentStage, tasksCompleted: 0, stagesCompleted: 0,
       error: null,
       log: [{ time: formatTime(), message: `🚀 Starting pipeline from ${currentStage} stage...` }],
-      taskSessionKeys: {},
+      taskSessionKeys: {}, lastActivity: {},
+      resumeFromStage: null,
     })
 
     connectSse()
@@ -360,6 +396,7 @@ export function usePipelineRunner(projectId: string) {
       }))
       addLog(`❌ Failed to start pipeline: ${(err as Error).message}`)
       eventSourceRef.current?.close()
+      sseConnectedRef.current = false
     }
   }, [projectId, connectSse, addLog])
 
@@ -382,9 +419,10 @@ export function usePipelineRunner(projectId: string) {
     setState({
       isRunning: false, currentTaskId: null, currentTaskTitle: null,
       currentStage: null, tasksCompleted: 0, stagesCompleted: 0,
-      error: null, log: [], taskSessionKeys: {},
+      error: null, log: [], taskSessionKeys: {}, lastActivity: {},
+      resumeFromStage: null,
     })
   }, [])
 
-  return { ...state, start, cancel, clearLog }
+  return { ...state, start, cancel, clearLog, connectForManualRun }
 }

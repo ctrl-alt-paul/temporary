@@ -6,9 +6,16 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
-import { logAudit } from './orchestratorService.js'
+import { randomUUID } from 'crypto'
 import { existsSync, renameSync, readdirSync } from 'fs'
 import { join } from 'path'
+
+function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
+  db.prepare(`
+    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
+  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
+}
 
 const BLOCKED_STATUSES = ['in_progress', 'validating']
 
@@ -99,7 +106,7 @@ export async function resetTask(taskId) {
   // ── Reset task ─────────────────────────────────────────────────────────
   db.prepare(`
     UPDATE tasks
-    SET status = 'queued', validation_attempts = 0, completed_at = NULL, updated_at = datetime('now')
+    SET status = 'queued', validation_attempts = 0, completed_at = NULL, status_reason = NULL, updated_at = datetime('now')
     WHERE id = ?
   `).run(taskId)
 
