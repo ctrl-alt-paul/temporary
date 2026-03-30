@@ -1007,7 +1007,33 @@ The App.tsx status bar shows browser WS connection status. After this phase, a s
 
 In v2 (scheduler), a "Scheduler: active" indicator on the Dashboard would make sense. Deferred.
 
-### 11.12 Future-Proofing: Work Queue Integration
+### 11.12 Pipeline Post-Execution Safety (2026-03-30 fix)
+
+The pipeline task loop (`executePipeline`) now performs exhaustive status checking after each `executeTask` returns. Every possible task status is handled — the pipeline never silently continues.
+
+**Post-execution status handling:**
+
+| Task Status | Pipeline Action |
+|---|---|
+| `queued` | Error pipeline — task reverted (gateway error/timeout/abort) |
+| `in_progress` / `validating` | Mark blocked → auto-retry or error |
+| `blocked` | Auto-retry (if enabled + within limit) or error |
+| `review` / `pending_review` | Pause for CEO review |
+| `done` | Increment counter, continue to next task |
+| Any other | Error pipeline — unexpected status guard |
+
+**Other pipeline safety fixes:**
+- `startTask` failure now errors the pipeline (previously silently skipped via `continue`)
+- Auto-retry properly evaluates retried task outcome (done/review/blocked) instead of `continue`-ing past the counter
+- OC gateway `task_started` event now includes `message` field for `lastActivity` display
+- Abort controller cleaned up in auto-retry `finally` block
+
+**UI update reliability:**
+- `project-detail` query polls every 5s when pipeline is active (safety net for SSE)
+- SSE `connectSse()` now returns a Promise resolved on `open` event (3s timeout fallback)
+- Pipeline `start()` awaits SSE open instead of a fixed 300ms delay
+
+### 11.13 Future-Proofing: Work Queue Integration
 
 In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRunnerService.runPipeline` function must be callable from both:
 1. The HTTP API endpoint (user-initiated, immediate)

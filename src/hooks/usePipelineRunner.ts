@@ -123,13 +123,22 @@ export function usePipelineRunner(projectId: string) {
 
   // ─── SSE Connection ─────────────────────────────────────────────────
 
-  const connectSse = useCallback(() => {
-    if (sseConnectedRef.current && eventSourceRef.current?.readyState !== EventSource.CLOSED) return
+  // Returns a promise that resolves when SSE is open (or rejects after timeout)
+  const connectSse = useCallback((): Promise<void> => {
+    if (sseConnectedRef.current && eventSourceRef.current?.readyState !== EventSource.CLOSED) {
+      return Promise.resolve()
+    }
     eventSourceRef.current?.close()
 
     const es = new EventSource(`${API_BASE}/pipeline/events?projectId=${projectId}`)
     eventSourceRef.current = es
     sseConnectedRef.current = true
+
+    // Resolve when connection opens so callers can wait for it
+    const openPromise = new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => resolve(), 3000)
+      es.addEventListener('open', () => { clearTimeout(timeout); resolve() }, { once: true })
+    })
 
     es.addEventListener('pipeline_started', (e) => {
       const data = JSON.parse(e.data)
@@ -297,6 +306,8 @@ export function usePipelineRunner(projectId: string) {
     es.onerror = () => {
       // SSE reconnects automatically — no action needed unless we want to log
     }
+
+    return openPromise
   }, [projectId, queryClient, addLog])
 
   // ─── Hydrate state from backend on mount ────────────────────────────
@@ -379,10 +390,9 @@ export function usePipelineRunner(projectId: string) {
       resumeFromStage: null,
     })
 
-    connectSse()
-
-    // Small delay to ensure SSE connection is established before pipeline fires task_started
-    await new Promise(r => setTimeout(r, 300))
+    // Wait for SSE to open before triggering pipeline so we don't miss early events
+    const sseReady = connectSse()
+    await sseReady
 
     try {
       await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/start`, {

@@ -440,6 +440,7 @@ async function executeTaskInner(taskId, projectId, abortController) {
 
   emitProgress(projectId, 'task_started', {
     taskId, title: task.title, stage: task.stage, sessionKey,
+    message: 'Running via OpenClaw',
   })
 
   // Set session label (fire and forget — must be after first message creates session)
@@ -1649,8 +1650,12 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       try {
         startTask(task.id)
       } catch (err) {
-        console.error(`[TaskRunner] Cannot start task ${task.id}: ${err.message}`)
-        continue
+        console.error(`[Pipeline] Cannot start task ${task.id}: ${err.message}`)
+        emitProgress(projectId, 'task_progress', { taskId: task.id, message: `⚠️ Skipped: ${task.title} — ${err.message}` })
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Cannot start task "${task.title}": ${err.message}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Cannot start task "${task.title}": ${err.message}`, taskId: task.id })
+        return
       }
 
       // Clean stale attempts from any previous failed runs
@@ -1682,44 +1687,60 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         activeAbortControllers.delete(task.id)
       }
 
-      // Check result — task should now be in review/pending_review/done/blocked
+      // ── Post-execution status check ──────────────────────────────────────
+      // Task should now be in done/review/pending_review/blocked.
+      // Any other status means it failed silently and we must not continue.
       const completedTask = getTask(task.id)
-      // Abnormal: task still in_progress after executeTask returned — something failed silently
-      if (completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
-        console.error(`[Pipeline] Task ${task.id} still ${completedTask.status} after execution — marking blocked`)
+      const finalStatus = completedTask?.status
+
+      // Task reverted to queued — gateway error, timeout, or abort inside execution
+      if (finalStatus === 'queued') {
+        console.error(`[Pipeline] Task ${task.id} reverted to queued after execution — stopping pipeline`)
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Task failed: ${task.title}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Task "${task.title}" failed (reverted to queued)`, taskId: task.id })
+        return
+      }
+
+      // Still in_progress/validating — something failed silently, mark blocked
+      if (finalStatus === 'in_progress' || finalStatus === 'validating') {
+        console.error(`[Pipeline] Task ${task.id} still ${finalStatus} after execution — marking blocked`)
         transitionTask(task.id, 'blocked')
       }
-      if (completedTask?.status === 'blocked' || completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
-        // Auto-retry in pipeline context
+
+      // Blocked (or just marked blocked above) — auto-retry or error pipeline
+      if (finalStatus === 'blocked' || finalStatus === 'in_progress' || finalStatus === 'validating') {
         const pipeExecSettings = getExecutionSettings(projectId)
         if (pipeExecSettings.auto_retry_enabled) {
           const attemptCount = db.prepare('SELECT COUNT(*) as c FROM task_run_attempts WHERE task_id = ?').get(task.id)?.c || 0
-          const retryCycles = Math.ceil(attemptCount / 3) // rough cycle count (fresh + resume = ~3 attempts per cycle)
+          const retryCycles = Math.ceil(attemptCount / 3)
           if (retryCycles <= pipeExecSettings.auto_retry_max) {
             console.log(`[Pipeline] Auto-retry: task ${task.id} blocked, retry ${retryCycles}/${pipeExecSettings.auto_retry_max}`)
             emitProgress(projectId, 'task_progress', { taskId: task.id, message: `Auto-retry ${retryCycles}/${pipeExecSettings.auto_retry_max}...` })
+            let retrySucceeded = false
             try {
               const { resetTask } = await import('./taskResetService.js')
               await resetTask(task.id)
-              // Re-start the task
               startTask(task.id)
               clearTaskStatusReason(task.id)
               activeAbortControllers.set(task.id, abortController)
               await executeTask(task.id, projectId, abortController)
-              // Re-check after retry
               const retried = getTask(task.id)
-              if (retried?.status !== 'blocked') {
-                // Retry succeeded — continue pipeline
-                continue // skip to next task in the for loop... 
-                // Actually need to re-evaluate this task's outcome below
-              }
+              retrySucceeded = retried?.status === 'done' || retried?.status === 'review' || retried?.status === 'pending_review'
             } catch (retryErr) {
               console.error(`[Pipeline] Auto-retry failed: ${retryErr.message}`)
+            } finally {
+              activeAbortControllers.delete(task.id)
             }
-            // If we get here, retry didn't fix it — fall through to pipeline error
-            const retriedTask = getTask(task.id)
-            if (retriedTask?.status !== 'blocked') {
-              // Task succeeded on retry — skip the error path
+            if (retrySucceeded) {
+              // Re-evaluate the retried task through the normal completion path
+              const retriedTask = getTask(task.id)
+              if (retriedTask?.status === 'review' || retriedTask?.status === 'pending_review') {
+                db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
+                emitProgress(projectId, 'pipeline_paused', { stage, reason: `Task "${task.title}" needs manual review (after retry)` })
+                return
+              }
+              // status is 'done' — fall through to tasksCompleted++
             } else {
               db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
                 .run(`Task blocked after auto-retry: ${task.title}`, pipelineId)
@@ -1740,13 +1761,21 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         }
       }
 
-      // If task needs manual review (not auto-approved), pause the pipeline.
-      // The CEO must approve the deliverable before the pipeline can continue.
-      if (completedTask?.status === 'review' || completedTask?.status === 'pending_review') {
+      // Task needs manual review — pause pipeline for CEO approval
+      if (finalStatus === 'review' || finalStatus === 'pending_review') {
         db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
         emitProgress(projectId, 'pipeline_paused', {
           stage, reason: `Task "${task.title}" needs manual review`,
         })
+        return
+      }
+
+      // Only 'done' should reach here — guard against any unexpected status
+      if (finalStatus !== 'done') {
+        console.error(`[Pipeline] Task ${task.id} in unexpected status '${finalStatus}' after execution — stopping pipeline`)
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Task "${task.title}" ended in unexpected status: ${finalStatus}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Task "${task.title}" ended in unexpected status: ${finalStatus}`, taskId: task.id })
         return
       }
 

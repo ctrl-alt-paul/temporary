@@ -1694,11 +1694,15 @@ export default function ProjectDetail() {
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
   const [resetTaskConfirm, setResetTaskConfirm] = useState<{ id: string; title: string; department_id: string | null } | null>(null)
+  const pipeline = usePipelineRunner(id || '')
 
+  // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
+  const pipelineActive = pipeline.isRunning || pipeline.currentTaskId !== null
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
     queryFn: () => getProjectDetail(id!),
     enabled: !!id,
+    refetchInterval: pipelineActive ? 5000 : false,
   })
 
   const stalenessQuery = useQuery({
@@ -1788,7 +1792,6 @@ export default function ProjectDetail() {
 
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
-  const pipeline = usePipelineRunner(id || '')
   const [showPipelineLog, setShowPipelineLog] = useState(false)
   const [showPipelineLogDialog, setShowPipelineLogDialog] = useState(false)
 
