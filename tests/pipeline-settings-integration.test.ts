@@ -27,9 +27,9 @@ beforeAll(async () => {
 // ── Migration Integrity ─────────────────────────────────────────────────
 
 describe('Migration files', () => {
-  it('has all 26 migration files', () => {
+  it('has all migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(27)
+    expect(files).toHaveLength(28)
   })
 
   it('024 adds execution settings columns', () => {

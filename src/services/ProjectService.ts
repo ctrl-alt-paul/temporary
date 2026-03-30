@@ -244,19 +244,28 @@ export async function updateTask(taskId: string, updates: Record<string, unknown
   return res.task
 }
 
-// ─── Build Engine ───────────────────────────────────────────────────────
+// ─── Build Engine & Default Model ────────────────────────────────────────
 
-export async function getBuildEngine(projectId: string): Promise<BuildEngine> {
-  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`)
-  return data.engine as BuildEngine
+export interface BuildEngineConfig {
+  engine: BuildEngine
+  default_model: string | null
 }
 
-export async function setBuildEngine(projectId: string, engine: BuildEngine): Promise<BuildEngine> {
+export async function getBuildEngine(projectId: string): Promise<BuildEngineConfig> {
+  const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`)
+  return { engine: data.engine as BuildEngine, default_model: data.default_model ?? null }
+}
+
+// Update engine and/or default model — only provided fields are changed
+export async function setBuildEngine(
+  projectId: string,
+  updates: { engine?: BuildEngine; default_model?: string | null },
+): Promise<BuildEngineConfig> {
   const data = await fetchJson(`/pipeline/projects/${projectId}/build-engine`, {
     method: 'PUT',
-    body: JSON.stringify({ engine }),
+    body: JSON.stringify(updates),
   })
-  return data.engine as BuildEngine
+  return { engine: data.engine as BuildEngine, default_model: data.default_model ?? null }
 }
 
 export interface EngineModel {
