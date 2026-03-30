@@ -108,5 +108,5 @@ export async function getChatHistory(sessionKey, limit = 200) {
 }
 
 export async function abortChat(sessionKey, runId) {
-  return gatewayRpc('chat.abort', { key: sessionKey, runId: runId || '' })
+  return gatewayRpc('chat.abort', { sessionKey, runId: runId || '' })
 }

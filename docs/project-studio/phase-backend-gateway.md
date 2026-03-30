@@ -745,7 +745,7 @@ Existing `calculateCost()` computes USD from `openclaw.json` pricing per attempt
 
 ### 11.1 Session Viewer — Session Key Access
 
-**Current:** `activeSessionKeys` is React state in StageContent. When user clicks "Session" button, it uses the stored key or reconstructs one: `agent:main:dept-${dept}:proj-${projectId}:task-${taskId}:run-${validation_attempts}`.
+**Current:** `activeSessionKeys` is React state in StageContent. When user clicks "Session" button, it uses the stored key from SSE events or from the last `task_run_attempts` row.
 
 **Problem:** After the move, the frontend never calls `buildTaskPrompt` (which generates the session key). The session key is created server-side.
 
@@ -758,7 +758,7 @@ data: {"taskId":"abc","title":"Scaffolding","stage":"build","sessionKey":"agent:
 
 The frontend stores `sessionKey` per task from SSE events. The "Session" button uses this. For tasks that ran before the page was open, `GET /api/projects/:id/pipeline/status` includes a `taskSessionKeys` map: `{ [taskId]: sessionKey }`.
 
-Fallback: the reconstruction formula `agent:main:dept-${dept}:proj-${id}:task-${taskId}:run-${validation_attempts}` still works as a fallback since the key format hasn't changed. But the SSE approach is cleaner.
+Session keys now use random UUIDs (`run-{uuid8}`) so they cannot be reconstructed from task state. The frontend relies on SSE events and `last_session_key` from `task_run_attempts`.
 
 ### 11.2 `pipelineRunning` Prop — Disabling Manual Run During Pipeline
 
@@ -775,7 +775,7 @@ Approach 1 is cleaner. The `usePipelineRunner` hook signature stays the same; on
 **What exists today:**
 The backend already has full validation machinery in `orchestratorService.js`:
 - `processEngineeringCompletion(projectId, taskId)` — runs validation checks, git commits on pass, returns feedback on fail, blocks after `MAX_VALIDATION_ATTEMPTS` (3)
-- `validation_attempts` counter on the tasks table (incremented by `buildTaskPrompt`)
+- `validation_attempts` counter on the tasks table (synced by the validation loop during execution)
 - `formatValidationFeedback()` — formats failure details for agent consumption
 - `validateTaskCompletion()` — runs the actual checks (build, lint, type-check, etc.)
 

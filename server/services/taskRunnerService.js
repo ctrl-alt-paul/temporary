@@ -292,6 +292,9 @@ export async function runTask(taskId, options = {}) {
   startTask(taskId)
   clearTaskStatusReason(taskId)
 
+  // Clean stale attempts from previous failed runs so history starts fresh
+  db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+
   const abortController = new AbortController()
   activeAbortControllers.set(taskId, abortController)
 
@@ -427,14 +430,13 @@ async function executeTaskInner(taskId, projectId, abortController) {
   }
 
   // ── Standard OC Gateway Path ──────────────────────────────────────────
-  // Build prompt (also increments validation_attempts for fresh session key)
   const promptData = buildTaskPrompt(taskId)
   const { prompt, sessionKey, model, isEngineering } = promptData
 
-  // Extract run number from session key for unique label (gateway enforces label uniqueness)
-  const runNum = sessionKey.match(/:run-(\d+)$/)?.[1] || '1'
+  // Extract short run ID from session key for unique label (gateway enforces label uniqueness)
+  const runId = sessionKey.match(/:run-([^:]+)$/)?.[1] || sessionKey.slice(-8)
   const emoji = STAGE_EMOJIS[task.stage] || '📋'
-  const label = `${emoji} ${task.title} #${runNum}`
+  const label = `${emoji} ${task.title} [${runId}]`
 
   emitProgress(projectId, 'task_started', {
     taskId, title: task.title, stage: task.stage, sessionKey,
@@ -1648,11 +1650,12 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         startTask(task.id)
       } catch (err) {
         console.error(`[TaskRunner] Cannot start task ${task.id}: ${err.message}`)
-        // Task may already be done or blocked — skip it
         continue
       }
 
-      // Store abort controller for this task too (for abort endpoint)
+      // Clean stale attempts from any previous failed runs
+      db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
+
       activeAbortControllers.set(task.id, abortController)
 
       try {
@@ -1886,7 +1889,8 @@ export async function abortTask(taskId) {
       }
     }
 
-    // Transition back to queued
+    // Clean up and transition back to queued
+    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
     try { transitionTask(taskId, 'queued') } catch {}
   }
 
@@ -2052,6 +2056,7 @@ export async function recoverRunningPipelines() {
     // Task didn't complete — mark pipeline as error, task as queued
     db.prepare("UPDATE pipeline_runs SET status = 'error', error = 'Backend restarted during task execution', updated_at = datetime('now') WHERE id = ?")
       .run(run.id)
+    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(run.current_task_id)
     try { transitionTask(run.current_task_id, 'queued') } catch {}
     console.log(`[TaskRunner] Pipeline ${run.id} marked as error — task ${run.current_task_id} returned to queued`)
   }

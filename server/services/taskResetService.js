@@ -6,6 +6,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
+import { deleteTaskTranscripts } from './cliEngineService.js'
 import { randomUUID } from 'crypto'
 import { existsSync, renameSync, readdirSync } from 'fs'
 import { join } from 'path'
@@ -22,7 +23,7 @@ const BLOCKED_STATUSES = ['in_progress', 'validating']
 /**
  * Reset a single task:
  * 1. Archive deliverable (soft-delete — preserves history in DB)
- * 2. Reset task: status=queued, completed_at=null (validation_attempts preserved for unique session keys)
+ * 2. Reset task: status=queued, completed_at=null, validation_attempts=0
  * 3. Engineering: git revert the task's specific commit (if hash known)
  * 4. Non-engineering: rename existing output files with timestamp suffix
  *
@@ -99,15 +100,14 @@ export async function resetTask(taskId) {
     "UPDATE task_deliverables SET archived_at = ? WHERE task_id = ? AND archived_at IS NULL"
   ).run(now, taskId)
 
-  // ── Delete old task_run_attempts so session key starts fresh ─────────────
-  // Without this, the session button and getPipelineStatus would show stale old sessions.
+  // ── Delete old task_run_attempts and CLI transcripts ─────────────────────
   db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+  try { deleteTaskTranscripts(taskId) } catch { /* best effort */ }
 
-  // ── Reset task ─────────────────────────────────────────────────────────
-  // Keep validation_attempts — used to generate unique gateway session keys across runs
+  // ── Reset task — full clean slate ────────────────────────────────────
   db.prepare(`
     UPDATE tasks
-    SET status = 'queued', completed_at = NULL, status_reason = NULL, updated_at = datetime('now')
+    SET status = 'queued', completed_at = NULL, status_reason = NULL, validation_attempts = 0, updated_at = datetime('now')
     WHERE id = ?
   `).run(taskId)
 

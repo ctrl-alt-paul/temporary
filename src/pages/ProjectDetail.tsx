@@ -1337,7 +1337,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     onClick={() => {
                       const liveKey = taskSessionKeys?.[task.id]
                       const dbKey = (task as any).last_session_key
-                      const sessionKey = liveKey || dbKey || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`
+                      const sessionKey = liveKey || dbKey
+                      if (!sessionKey) return
                       const isCliTask = sessionKey.startsWith('cli:')
                       const taskRunning = task.status === 'in_progress' || running === task.id || pipelineCurrentTaskId === task.id
                       setSessionViewer({
@@ -1346,7 +1347,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         taskId: task.id,
                         isCliTask,
                         isRunning: taskRunning,
-                        attempt: (task as any).last_attempt || task.validation_attempts || 1,
+                        attempt: (task as any).last_attempt || 1,
                       })
                     }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
