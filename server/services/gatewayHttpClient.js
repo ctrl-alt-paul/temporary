@@ -32,12 +32,7 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
     'Content-Type': 'application/json',
     'x-openclaw-session-key': sessionKey,
   }
-  // Gateway expects short model IDs (e.g. 'claude-sonnet-4-6'), but the DB stores
-  // provider-prefixed names (e.g. 'anthropic/claude-sonnet-4-6'). Strip the prefix.
-  if (model) {
-    const shortModel = model.includes('/') ? model.split('/').slice(1).join('/') : model
-    headers['x-openclaw-model'] = shortModel
-  }
+  if (model) headers['x-openclaw-model'] = model
 
   const body = JSON.stringify({
     model: 'openclaw/main',

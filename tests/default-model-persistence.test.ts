@@ -361,28 +361,16 @@ describe('model_engine_override correctly resolved', () => {
   })
 })
 
-// ─── Gateway HTTP client strips provider prefix ────────────────────────
+// ─── Gateway HTTP client sends full provider/id model format ────────────
 
 describe('gatewayHttpClient model format', () => {
-  it('strips provider prefix from model for x-openclaw-model header', () => {
+  it('sends model as-is to x-openclaw-model header (preserves provider/id format)', () => {
     const path = join(__dirname, '..', 'server', 'services', 'gatewayHttpClient.js')
     const content = readFileSync(path, 'utf8')
-    // Must strip provider prefix before sending to gateway
-    expect(content).toContain("model.includes('/')")
-    expect(content).toContain("model.split('/').slice(1).join('/')")
-  })
-
-  it('provider prefix strip logic works correctly', () => {
-    // Simulate the strip logic from sendAndStream
-    const strip = (model: string) => model.includes('/') ? model.split('/').slice(1).join('/') : model
-
-    expect(strip('anthropic/claude-sonnet-4-6')).toBe('claude-sonnet-4-6')
-    expect(strip('anthropic/claude-opus-4-6')).toBe('claude-opus-4-6')
-    expect(strip('claude-haiku-4-5')).toBe('claude-haiku-4-5')
-    expect(strip('MiniMax-M2.5')).toBe('MiniMax-M2.5')
-    expect(strip('openai/gpt-4o')).toBe('gpt-4o')
-    // Rare edge case: model with multiple slashes
-    expect(strip('provider/sub/model-id')).toBe('sub/model-id')
+    // Model must be sent with full provider/id format — no stripping
+    expect(content).toContain("if (model) headers['x-openclaw-model'] = model")
+    // Must NOT strip provider prefix (commit 5d706be preserved this format)
+    expect(content).not.toContain("model.split('/')")
   })
 })
 
