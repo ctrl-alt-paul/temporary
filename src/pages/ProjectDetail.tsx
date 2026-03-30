@@ -13,7 +13,7 @@ import {
   ArrowLeft, FileText, ListTodo, Activity, DollarSign, AlertCircle, RefreshCw, Undo2, Zap,
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
-  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText} from 'lucide-react'
+  ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Hand, CheckCircle, XCircle, GitBranch} from 'lucide-react'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask } from '@/services/TaskService'
 import {
   getTaskDeliverable,
@@ -24,7 +24,7 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
 import type { EngineModel } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
@@ -32,6 +32,8 @@ import { CliSessionDialog } from '@/components/project/CliSessionDialog'
 import { ProjectReport } from '@/components/project/ProjectReport'
 import { StageSettingsDialog } from '@/components/project/StageSettingsDialog'
 import { PipelineLogDialog } from '@/components/project/PipelineLogDialog'
+import { GitHubSection } from '@/components/project/GitHubSection'
+import { ProjectInfoTab } from '@/components/project/ProjectInfoTab'
 import type { StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -208,10 +210,12 @@ const TASK_STATUS_CONFIG: Record<string, { label: string; colour: string; dot: s
   review:       { label: 'In Review',   colour: 'text-accent-yellow',  dot: 'bg-accent-yellow' },
   done:         { label: 'Done',        colour: 'text-accent-green',   dot: 'bg-accent-green' },
   blocked:      { label: 'Blocked',     colour: 'text-accent-red',     dot: 'bg-accent-red' },
+  manual_in_progress: { label: 'Manual',  colour: 'text-accent-purple',  dot: 'bg-accent-purple' },
 }
 
 const TASK_TRANSITIONS: Record<string, { label: string; to: string; icon: any }[]> = {
   queued:       [],
+  manual_in_progress: [],  // handled by custom buttons
   in_progress:  [{ label: "Reset", to: "queued", icon: RotateCcw }],
   review:       [],
   blocked:      [{ label: 'Unblock', to: 'queued', icon: Activity }],
@@ -1222,7 +1226,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         const isExpanded = expandedTask === task.id
         const hasDeliverable = task.status === 'review' || task.status === 'done' || task.status === 'pending_review'
         const isNextInSequence = stageKey === 'build' ? task.sort_order === Math.min(...stageTasks.filter(t => t.status === 'queued').map(t => t.sort_order ?? 999)) : true
-        const hasActiveTask = stageTasks.some(t => t.status === 'in_progress' || t.status === 'validating')
+        const hasActiveTask = stageTasks.some(t => t.status === 'in_progress' || t.status === 'validating' || t.status === 'manual_in_progress')
         const canRun = isCurrent && task.status === 'queued' && task.department_id && isNextInSequence && !hasActiveTask
         // Check if preceding tasks in same stage are approved (done/skipped)
         const sortedStageTasks = [...stageTasks].sort((a: any, b: any) => (a.sort_order ?? 999) - (b.sort_order ?? 999))
@@ -1238,6 +1242,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                 ? 'border-accent-yellow shadow-[0_0_16px_rgba(234,179,8,0.2),0_0_32px_rgba(234,179,8,0.08)] bg-accent-yellow/[0.03]'
                 : task.status === 'done'
                 ? 'border-accent-green/50'
+                : task.status === 'manual_in_progress'
+                ? 'border-accent-purple/60 shadow-[0_0_16px_rgba(168,85,247,0.2),0_0_32px_rgba(168,85,247,0.08)] bg-accent-purple/[0.03]'
                 : task.status === 'blocked'
                 ? 'border-accent-red/60 shadow-[0_0_12px_rgba(239,68,68,0.15)]'
                 : 'border-border'
@@ -1251,6 +1257,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                 <div className="flex items-center gap-1.5">
                   <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
                   {task.status === 'review' && <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow shrink-0">Review</span>}
+                  {task.status === 'manual_in_progress' && <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-accent-purple/10 text-accent-purple shrink-0">👤 Manual</span>}
                 </div>
                 <div className="flex items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
@@ -1286,6 +1293,36 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                   <span className="text-[10px] text-text-quaternary italic px-2" title="Previous task must be approved first">
                     ⏳ Waiting for previous task
                   </span>
+                )}
+                {canRun && task.status !== 'in_progress' && !precedingIncomplete && (
+                  <button type="button" onClick={async () => {
+                    try { await claimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
+                    catch (e: any) { alert('Cannot claim task: ' + e.message) }
+                  }}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 ring-1 ring-accent-purple/20 transition-all">
+                    <Hand className="w-3 h-3" /> I'll Do This
+                  </button>
+                )}
+                {task.status === 'manual_in_progress' && (
+                  <>
+                    <button type="button" onClick={async () => {
+                      try {
+                        const result = await completeManualTask(task.id)
+                        if (!result.ok) { alert('Completion failed: ' + (result.error || 'Validation failed')) }
+                        queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+                      } catch (e: any) { alert(e.message) }
+                    }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-green/20 text-accent-green hover:bg-accent-green/30 ring-1 ring-accent-green/20 transition-all">
+                      <CheckCircle className="w-3 h-3" /> Mark Complete
+                    </button>
+                    <button type="button" onClick={async () => {
+                      try { await unclaimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
+                      catch (e: any) { alert(e.message) }
+                    }}
+                      className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-red hover:bg-accent-red/10 transition-all">
+                      <XCircle className="w-3 h-3" /> Cancel
+                    </button>
+                  </>
                 )}
                 {(task.status === 'in_progress' || running === task.id) && (
                   <button type="button" onClick={() => handleStopTask(task.id)} disabled={stopping === task.id}
@@ -1678,7 +1715,7 @@ export default function ProjectDetail() {
   })
 
   const project = data?.project
-  const stages = [...(data?.stages ?? []), { key: 'report', emoji: '📊', label: 'Report' }]
+  const stages = [...(data?.stages ?? []), { key: 'info', emoji: '📖', label: 'Info' }, { key: 'report', emoji: '📊', label: 'Report' }]
   const staleness = stalenessQuery.data
   const activeAssessment = assessmentQuery.data
 
@@ -2016,20 +2053,41 @@ export default function ProjectDetail() {
       {/* Stage content card */}
       <Card className={cn(
         'p-5 bg-bg-tertiary/60 backdrop-blur-sm',
-        effectiveStage === 'report' && 'border-accent-purple/40 shadow-[0_0_20px_rgba(168,85,247,0.08)]',
-        effectiveStage !== 'report' && selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
-        effectiveStage !== 'report' && selectedIdx < currentIdx && 'border-accent-green/30',
-        effectiveStage !== 'report' && selectedIdx > currentIdx && 'border-border/40',
+        (effectiveStage === 'report' || effectiveStage === 'info') && 'border-accent-purple/40 shadow-[0_0_20px_rgba(168,85,247,0.08)]',
+        effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
+        effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx < currentIdx && 'border-accent-green/30',
+        effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx > currentIdx && 'border-border/40',
       )}>
         <div className="flex items-center gap-2 mb-3">
           <span className="text-xl">{selectedStageInfo?.emoji}</span>
           <h2 className="text-base font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
           {effectiveStage === 'report' && <Badge variant="default" className="text-[9px] border-accent-purple/30 text-accent-purple">Analytics</Badge>}
-          {effectiveStage !== 'report' && selectedIdx < currentIdx && !(project.tasks ?? []).some((t: any) => t.stage === effectiveStage && t.status === 'queued') && <Badge variant="green" className="text-[9px]">Completed</Badge>}
-          {effectiveStage !== 'report' && selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
-          {effectiveStage !== 'report' && selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
+          {effectiveStage === 'info' && <Badge variant="default" className="text-[9px] border-accent-purple/30 text-accent-purple">Project Info</Badge>}
+          {effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx < currentIdx && !(project.tasks ?? []).some((t: any) => t.stage === effectiveStage && t.status === 'queued') && <Badge variant="green" className="text-[9px]">Completed</Badge>}
+          {effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx === currentIdx && <Badge variant="default" className="text-[9px] border-accent-cyan/30 text-accent-cyan">Current</Badge>}
+          {effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx > currentIdx && <Badge variant="default" className="text-[9px]">Upcoming</Badge>}
         </div>
-        {effectiveStage === 'report' ? (
+        {effectiveStage === 'info' ? (
+          <ProjectInfoTab
+            projectId={project.id}
+            project={project as any}
+            onCreateReadmeTask={async () => {
+              try {
+                const { createTask } = await import('@/services/TaskService')
+                await createTask({
+                  project_id: project.id,
+                  department_id: 'engineering',
+                  title: 'Update README',
+                  description: 'Regenerate README.md based on current project state, architecture docs, and brief.',
+                  stage: project.stage,
+                  priority: 'medium',
+                  task_type: 'readme',
+                })
+                queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] })
+              } catch (e: any) { alert(e.message) }
+            }}
+          />
+        ) : effectiveStage === 'report' ? (
           <ProjectReport projectId={project.id} />
         ) : (
           <StageContent
@@ -2053,6 +2111,15 @@ export default function ProjectDetail() {
           />
         )}
       </Card>
+
+      {/* GitHub section */}
+      <GitHubSection
+        projectId={project.id}
+        githubRepo={(project as any).github_repo}
+        githubPushEnabled={!!(project as any).github_push_enabled}
+        githubPushPending={!!(project as any).github_push_pending}
+        slug={(project as any).slug || ''}
+      />
 
       {/* Costs footer */}
       <CostsFooter projectId={project.id} stages={stages} />

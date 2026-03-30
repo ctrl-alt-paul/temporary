@@ -393,3 +393,95 @@ export async function triggerDexReview(projectId: string): Promise<DexReview> {
   const data = await fetchJson(`/pipeline/projects/${projectId}/dex-review`, { method: 'POST' })
   return data.review
 }
+
+// ─── GitHub API ─────────────────────────────────────────────────────────
+
+export async function createGithubRepo(projectId: string): Promise<{ ok: boolean; repo: string }> {
+  return fetchJson(`/github/create/${projectId}`, { method: 'POST' })
+}
+
+export async function linkGithubRepo(projectId: string, repoUrl: string): Promise<{ ok: boolean; repo: string }> {
+  return fetchJson(`/github/link/${projectId}`, { method: 'POST', body: JSON.stringify({ repoUrl }) })
+}
+
+export async function disconnectGithub(projectId: string): Promise<{ ok: boolean }> {
+  return fetchJson(`/github/disconnect/${projectId}`, { method: 'POST' })
+}
+
+export async function pushToGithub(projectId: string): Promise<{ ok: boolean; error?: string }> {
+  return fetchJson(`/github/push/${projectId}`, { method: 'POST' })
+}
+
+export async function setGithubAutoPush(projectId: string, enabled: boolean): Promise<{ ok: boolean }> {
+  return fetchJson(`/github/auto-push/${projectId}`, { method: 'POST', body: JSON.stringify({ enabled }) })
+}
+
+export async function getGithubBranchInfo(projectId: string): Promise<{ currentBranch: string | null; activeStageBranch: string | null }> {
+  return fetchJson(`/github/branch/${projectId}`)
+}
+
+// ─── Import API ─────────────────────────────────────────────────────────
+
+export interface ImportAssessment {
+  tech_stack: string[]
+  runtime_type: string
+  file_count: number
+  test_coverage: string
+  entry_points: string[]
+  dependencies: { production: number; dev: number }
+  issues: Array<{ severity: string; issue: string }>
+  suggested_actions: string[]
+}
+
+export async function checkImportDuplicate(params: { path?: string; githubRepo?: string }): Promise<{ duplicate: boolean; existingProject?: { id: string; name: string } }> {
+  return fetchJson('/import/check-duplicate', { method: 'POST', body: JSON.stringify(params) })
+}
+
+export async function scanGithubRepo(repoUrl: string, mode: 'claude' | 'basic' = 'claude'): Promise<{ assessment: ImportAssessment; clonedPath: string; slug: string }> {
+  return fetchJson('/import/scan-github', { method: 'POST', body: JSON.stringify({ repoUrl, mode }) })
+}
+
+export async function scanCodebase(path: string, mode: 'claude' | 'basic' = 'claude'): Promise<{ assessment: ImportAssessment }> {
+  return fetchJson('/import/scan', { method: 'POST', body: JSON.stringify({ path, mode }) })
+}
+
+export async function importFromGithub(params: { repoUrl: string; name?: string; assessment: ImportAssessment; startStage?: string }): Promise<{ project: PipelineProject }> {
+  return fetchJson('/import/github', { method: 'POST', body: JSON.stringify(params) })
+}
+
+export async function importFromLocal(params: { path: string; name?: string; assessment: ImportAssessment; startStage?: string }): Promise<{ project: PipelineProject }> {
+  return fetchJson('/import/local', { method: 'POST', body: JSON.stringify(params) })
+}
+
+// ─── Manual Work API ────────────────────────────────────────────────────
+
+export interface ManualCommit {
+  hash: string
+  subject: string
+  author: string
+  date: string
+}
+
+export async function detectManualWork(projectId: string): Promise<{ commits: ManualCommit[] }> {
+  return fetchJson(`/manual-work/detect/${projectId}`)
+}
+
+export async function syncManualWork(projectId: string): Promise<{ commits: number; tasks: Array<{ id: string; title: string }> }> {
+  return fetchJson(`/manual-work/sync/${projectId}`, { method: 'POST' })
+}
+
+export async function checkUncommittedChanges(projectId: string): Promise<{ hasChanges: boolean; fileCount?: number }> {
+  return fetchJson(`/manual-work/check/${projectId}`)
+}
+
+export async function claimTask(taskId: string): Promise<{ task: any }> {
+  return fetchJson(`/tasks/${taskId}/claim`, { method: 'POST' })
+}
+
+export async function unclaimTask(taskId: string): Promise<{ task: any }> {
+  return fetchJson(`/tasks/${taskId}/unclaim`, { method: 'POST' })
+}
+
+export async function completeManualTask(taskId: string): Promise<{ ok: boolean; error?: string }> {
+  return fetchJson(`/tasks/${taskId}/complete-manual`, { method: 'POST' })
+}

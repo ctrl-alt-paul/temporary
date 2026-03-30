@@ -55,15 +55,17 @@ export function assemblePlaybook(department, taskType, runtimeType) {
     // Department-specific module selection
     if (department === 'engineering') {
       // Task type module
-      const typeMap = { scaffolding: 'scaffolding.md', feature: 'feature.md', integration: 'integration.md', launch: 'launch.md' }
+      const typeMap = { scaffolding: 'scaffolding.md', feature: 'feature.md', integration: 'integration.md', launch: 'launch.md', assessment: 'assessment.md', readme: 'readme.md' }
       const typeFile = typeMap[taskType] || 'feature.md'
       const typeModule = readModule(join(dirPath, typeFile))
       if (typeModule) modules.push(typeModule)
 
-      // Runtime testing module
-      const rt = (runtimeType === 'service' || runtimeType === 'node' || runtimeType === 'python') ? 'testing-service.md' : 'testing-static.md'
-      const testModule = readModule(join(dirPath, rt))
-      if (testModule) modules.push(testModule)
+      // Runtime testing module (skip for assessment/readme — they don't produce code)
+      if (taskType !== 'assessment' && taskType !== 'readme') {
+        const rt = (runtimeType === 'service' || runtimeType === 'node' || runtimeType === 'python') ? 'testing-service.md' : 'testing-static.md'
+        const testModule = readModule(join(dirPath, rt))
+        if (testModule) modules.push(testModule)
+      }
     } else if (department === 'product') {
       const spec = readModule(join(dirPath, 'spec.md'))
       if (spec) modules.push(spec)
@@ -712,7 +714,7 @@ export function reviewDeliverable(id, decision, notes = '') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
 
       // If this is a spec-stage deliverable, parse and create tasks from the task plan
-      const task = db.prepare('SELECT stage, department_id FROM tasks WHERE id = ?').get(del.task_id)
+      const task = db.prepare('SELECT stage, department_id, task_type FROM tasks WHERE id = ?').get(del.task_id)
       if (task && task.stage === 'spec' && task.department_id === 'product') {
         let taskPlan = null
         // Primary: read docs/spec.md from disk (agents write deliverables to files)
@@ -736,6 +738,32 @@ export function reviewDeliverable(id, decision, notes = '') {
           logAudit(db, 'TASK_PLAN_PARSED', 'project', del.project_id, del.project_id,
             `Parsed task plan from spec: ${result.created.length} tasks created`,
             { created: result.created.length, warnings: result.warnings }
+          )
+        }
+      }
+
+      // If this is an assessment task, extract PROJECT_META and update project record
+      if (task && task.task_type === 'assessment') {
+        let meta = null
+        // Try reading from docs/architecture/CURRENT.md first
+        const assessProject = db.prepare('SELECT path FROM projects WHERE id = ?').get(del.project_id)
+        if (assessProject?.path) {
+          try {
+            const archPath = join(resolveProjectPath(assessProject.path), 'docs', 'architecture', 'CURRENT.md')
+            const archContent = readFileSync(archPath, 'utf8')
+            meta = parseProjectMeta(archContent)
+          } catch { /* file may not exist */ }
+        }
+        // Fallback: try deliverable content
+        if (!meta) {
+          const assessDel = db.prepare('SELECT content FROM task_deliverables WHERE id = ?').get(id)
+          if (assessDel?.content) meta = parseProjectMeta(assessDel.content)
+        }
+        if (meta) {
+          applyProjectMeta(del.project_id, meta)
+          logAudit(db, 'PROJECT_META_APPLIED', 'project', del.project_id, del.project_id,
+            `Assessment metadata applied: ${meta.tech_stack?.join(', ') || 'no tech stack'}`,
+            { meta }
           )
         }
       }
@@ -884,7 +912,7 @@ export function createTasksFromGeneration(projectId, llmResponse) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
 
   const created = []
   const warnings = []
@@ -933,6 +961,57 @@ export function createTasksFromGeneration(projectId, llmResponse) {
  * Looks for the <!--TASK_PLAN ... TASK_PLAN--> block.
  * Returns null if no task plan found.
  */
+/**
+ * Parse PROJECT_META block from assessment task deliverable.
+ * Updates the project record with extracted metadata.
+ */
+export function parseProjectMeta(deliverableContent) {
+  if (!deliverableContent) return null
+  const match = deliverableContent.match(/<!--PROJECT_META\s*([\s\S]*?)\s*PROJECT_META-->/)
+  if (!match) return null
+  try {
+    const parsed = JSON.parse(match[1].trim())
+    return {
+      tech_stack: Array.isArray(parsed.tech_stack) ? parsed.tech_stack : null,
+      runtime_type: parsed.runtime_type || null,
+      description: parsed.description || null,
+      entry_points: Array.isArray(parsed.entry_points) ? parsed.entry_points : null,
+      test_command: parsed.test_command || null,
+    }
+  } catch (e) {
+    console.error('[Orchestrator] Failed to parse PROJECT_META:', e.message)
+    return null
+  }
+}
+
+/**
+ * Apply parsed project metadata to the project record.
+ */
+export function applyProjectMeta(projectId, meta) {
+  if (!meta) return
+  const db = getDb()
+  const updates = []
+  const params = []
+  if (meta.tech_stack) { updates.push('tech_stack = ?'); params.push(JSON.stringify(meta.tech_stack)) }
+  if (meta.runtime_type) { updates.push('runtime_type = ?'); params.push(meta.runtime_type) }
+  if (meta.description) { updates.push('description = ?'); params.push(meta.description) }
+  if (meta.test_command) {
+    // Store test_command in runtime_config JSON
+    const project = db.prepare('SELECT runtime_config FROM projects WHERE id = ?').get(projectId)
+    let config = {}
+    try { config = JSON.parse(project?.runtime_config || '{}') } catch {}
+    config.test_command = meta.test_command
+    updates.push('runtime_config = ?')
+    params.push(JSON.stringify(config))
+  }
+  if (updates.length > 0) {
+    updates.push("updated_at = datetime('now')")
+    params.push(projectId)
+    db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params)
+    console.log(`[Orchestrator] Applied PROJECT_META to project ${projectId}: ${updates.length - 1} fields updated`)
+  }
+}
+
 export function parseTaskPlan(deliverableContent) {
   if (!deliverableContent) return null
 
@@ -979,7 +1058,7 @@ export function createTasksFromPlan(projectId, taskPlan) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe'])
+  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
 
   // Update project runtime type
   if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {

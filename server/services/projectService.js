@@ -151,7 +151,7 @@ export function updateProject(id, updates) {
   const allowedFields = [
     'name', 'stage', 'status', 'token_budget', 'token_spent',
     'slug', 'path', 'runtime_type', 'service_name', 'port',
-    'github_repo', 'tech_stack', 'ports', 'description', 'published_url', 'runtime_config',
+    'github_repo', 'github_push_enabled', 'github_push_pending', 'default_branch', 'tech_stack', 'ports', 'description', 'published_url', 'runtime_config',
   ]
 
   for (const [key, value] of Object.entries(updates)) {

@@ -23,6 +23,8 @@ import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveTaskModel as resolveTaskModelFromSettings, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
 import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
+import { createStageBranch, findActiveStageBranch } from './githubService.js'
+import { ingestManualWorkFile, checkUncommittedChanges } from './manualWorkService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, ensureCursorGitignore, runProjectTests, discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, checkEngineAvailability, checkEngineAuth, getTranscriptPath, readTranscript } from './cliEngineService.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -1563,7 +1565,7 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
 
     // Fetch queued tasks for this stage (fresh from DB each time)
     const stageTasks = db.prepare(
-      "SELECT id, title, department_id, stage, task_type FROM tasks WHERE project_id = ? AND stage = ? AND status = 'queued' ORDER BY sort_order ASC, created_at ASC"
+      "SELECT id, title, department_id, stage, task_type FROM tasks WHERE project_id = ? AND stage = ? AND status IN ('queued', 'manual_in_progress') ORDER BY sort_order ASC, created_at ASC"
     ).all(projectId, stage)
 
     if (stageTasks.length === 0) {
@@ -1575,12 +1577,56 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       message: `${stageTasks.length} task(s) in ${stage} stage`,
     })
 
+    // ── Pre-flight: ingest .ps-manual-work.md before branch creation ──────
+    try {
+      const ingestion = await ingestManualWorkFile(projectId)
+      if (ingestion.ingested) {
+        emitProgress(projectId, 'task_progress', {
+          message: `Ingested manual work log: ${ingestion.tasks.length} task(s) created`,
+        })
+        if (ingestion.warnings.length > 0) {
+          emitProgress(projectId, 'task_progress', {
+            message: `Manual work warnings: ${ingestion.warnings.join('; ')}`,
+          })
+        }
+      }
+    } catch (err) {
+      console.warn(`[Pipeline] Manual work ingestion failed: ${err.message}`)
+    }
+
+    // ── Branch strategy: create stage branch from main ────────────────────
+    // Only for new stage runs. If a branch already exists (resumed pipeline), reuse it.
+    let stageBranch = await findActiveStageBranch(projectId)
+    if (!stageBranch) {
+      stageBranch = await createStageBranch(projectId, stage)
+      if (stageBranch) {
+        emitProgress(projectId, 'task_progress', {
+          message: `🌿 Created branch ${stageBranch}`,
+        })
+      }
+    } else {
+      emitProgress(projectId, 'task_progress', {
+        message: `🌿 Using existing branch ${stageBranch}`,
+      })
+    }
+
+
     for (const task of stageTasks) {
       if (abortController.signal.aborted) break
 
       // Update pipeline state
       db.prepare("UPDATE pipeline_runs SET current_task_id = ?, updated_at = datetime('now') WHERE id = ?")
         .run(task.id, pipelineId)
+
+      // ── Manual task check — pause pipeline if task is claimed by CEO ─────
+      const freshTask = getTask(task.id)
+      if (freshTask?.status === 'manual_in_progress') {
+        db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
+        emitProgress(projectId, 'pipeline_paused', {
+          stage, reason: `⏸ Waiting for manual task: ${task.title}`,
+        })
+        return
+      }
 
       // ── Wireframe mode check ────────────────────────────────────────────
       if (isWireframeTask(task)) {

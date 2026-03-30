@@ -30,6 +30,9 @@ import { ENGINE_MODELS, fetchCursorModels, readTranscript } from './services/cli
 import { getBuildEngine, setBuildEngine } from './services/stageSettingsService.js'
 import { getQaBugRouting, setQaBugRouting } from './services/qaBugRoutingService.js'
 import { resetTask } from './services/taskResetService.js'
+import * as github from './services/githubService.js'
+import * as importService from './services/importService.js'
+import * as manualWork from './services/manualWorkService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -1463,6 +1466,180 @@ const server = http.createServer(async (req, res) => {
         taskRunner.addSseClient(projectId, res)
         return
       }
+
+      // ── GitHub: create repo ───────────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'create' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const result = await github.createGithubRepo(pathParts[2])
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── GitHub: link existing repo ────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'link' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        try {
+          const result = await github.linkGithubRepo(pathParts[2], body.repoUrl)
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── GitHub: disconnect ────────────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'disconnect' && pathParts.length === 3 && method === 'POST') {
+        return sendCors(res, 200, github.disconnectGithub(pathParts[2]))
+      }
+
+      // ── GitHub: push now ──────────────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'push' && pathParts.length === 3 && method === 'POST') {
+        const result = await github.pushToGithub(pathParts[2])
+        return sendCors(res, result.ok ? 200 : 400, result)
+      }
+
+      // ── GitHub: toggle auto-push ──────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'auto-push' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        return sendCors(res, 200, github.setGithubPushEnabled(pathParts[2], body.enabled))
+      }
+
+      // ── GitHub: get branch info ───────────────────────────────────────────
+      if (pathParts[0] === 'github' && pathParts[1] === 'branch' && pathParts.length === 3 && method === 'GET') {
+        const branch = await github.getCurrentBranch(pathParts[2])
+        const activeBranch = await github.findActiveStageBranch(pathParts[2])
+        return sendCors(res, 200, { currentBranch: branch, activeStageBranch: activeBranch })
+      }
+
+      // ── Import: check duplicate ───────────────────────────────────────────
+      if (apiPath === 'import/check-duplicate' && method === 'POST') {
+        const body = await readBody(req)
+        return sendCors(res, 200, importService.checkDuplicate(body))
+      }
+
+      // ── Import: scan GitHub repo (clone first, then scan) ─────────────────
+      if (apiPath === 'import/scan-github' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.repoUrl) return sendCors(res, 400, { error: 'repoUrl is required' })
+        try {
+          // Use lowercase slug (matches import slug generation)
+          const rawName = (body.repoUrl.replace(/.*github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, '').split('/').pop()) || 'project'
+          const slug = projects.ensureUniqueSlug(projects.generateSlug(rawName))
+          const { join } = await import('node:path')
+          const { homedir: hd } = await import('node:os')
+          const targetDir = join(hd(), '.openclaw', 'workspace', 'projects', slug)
+          const { existsSync: ex } = await import('node:fs')
+          
+          // Clone if not already there
+          if (!ex(targetDir)) {
+            await github.cloneRepo(body.repoUrl, slug)
+          }
+          
+          // Scan the cloned directory
+          const assessment = await importService.scanCodebase(targetDir, { mode: body.mode || 'claude' })
+          return sendCors(res, 200, { assessment, clonedPath: targetDir, slug })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Import: scan codebase ─────────────────────────────────────────────
+      if (apiPath === 'import/scan' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.path) return sendCors(res, 400, { error: 'path is required' })
+        try {
+          const assessment = await importService.scanCodebase(body.path, { mode: body.mode || 'claude' })
+          return sendCors(res, 200, { assessment })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Import: from GitHub ───────────────────────────────────────────────
+      if (apiPath === 'import/github' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.repoUrl) return sendCors(res, 400, { error: 'repoUrl is required' })
+        try {
+          const project = await importService.importFromGithub({
+            repoUrl: body.repoUrl,
+            name: body.name,
+            assessment: body.assessment,
+            startStage: body.startStage,
+          })
+          return sendCors(res, 200, { project })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Import: from local path ───────────────────────────────────────────
+      if (apiPath === 'import/local' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.path) return sendCors(res, 400, { error: 'path is required' })
+        try {
+          const project = importService.importProject({
+            name: body.name || body.path.split('/').pop(),
+            localPath: body.path,
+            assessment: body.assessment,
+            startStage: body.startStage,
+          })
+          return sendCors(res, 200, { project })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── Manual work: detect commits ───────────────────────────────────────
+      if (pathParts[0] === 'manual-work' && pathParts[1] === 'detect' && pathParts.length === 3 && method === 'GET') {
+        const commits = await manualWork.detectManualCommits(pathParts[2])
+        return sendCors(res, 200, { commits })
+      }
+
+      // ── Manual work: sync (detect + create tasks) ─────────────────────────
+      if (pathParts[0] === 'manual-work' && pathParts[1] === 'sync' && pathParts.length === 3 && method === 'POST') {
+        const commits = await manualWork.detectManualCommits(pathParts[2])
+        const tasks = manualWork.createRetroactiveTasks(pathParts[2], commits)
+        return sendCors(res, 200, { commits: commits.length, tasks })
+      }
+
+      // ── Manual work: check uncommitted changes ────────────────────────────
+      if (pathParts[0] === 'manual-work' && pathParts[1] === 'check' && pathParts.length === 3 && method === 'GET') {
+        const result = await manualWork.checkUncommittedChanges(pathParts[2])
+        return sendCors(res, 200, result)
+      }
+
+      // ── "I'll Do This": claim task ─────────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'claim' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const task = manualWork.claimTask(pathParts[1])
+          return sendCors(res, 200, { task })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── "I'll Do This": unclaim task ───────────────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'unclaim' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const task = manualWork.unclaimTask(pathParts[1])
+          return sendCors(res, 200, { task })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+      // ── "I'll Do This": complete manual task ───────────────────────────────
+      if (pathParts[0] === 'tasks' && pathParts[2] === 'complete-manual' && pathParts.length === 3 && method === 'POST') {
+        try {
+          const result = await manualWork.completeManualTask(pathParts[1])
+          return sendCors(res, result.ok ? 200 : 400, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
+
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {
       console.error('[Project Studio API]', err)

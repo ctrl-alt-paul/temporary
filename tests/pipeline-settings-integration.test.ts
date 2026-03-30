@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('Migration files', () => {
   it('has all 26 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(26)
+    expect(files).toHaveLength(27)
   })
 
   it('024 adds execution settings columns', () => {

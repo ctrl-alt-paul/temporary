@@ -8,7 +8,8 @@ import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent } from '@/components/ui'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { FolderKanban, Lightbulb, WifiOff } from 'lucide-react'
+import { FolderKanban, Lightbulb, WifiOff, Download } from 'lucide-react'
+import { ImportProjectModal } from '@/components/project/ImportProjectModal'
 import { listPipelineProjects } from '@/services/ProjectService'
 import type { PipelineProject, StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
@@ -134,6 +135,7 @@ function ProjectCard({ project, stages }: { project: PipelineProject; stages: St
 export default function Projects() {
   const navigate = useNavigate()
   const [stageFilter, setStageFilter] = useState<string>('all')
+  const [showImport, setShowImport] = useState(false)
   const [statusFilter, setStatusFilter] = useState<string>('all')
 
   const { data, isLoading, error } = useQuery({
@@ -157,9 +159,20 @@ export default function Projects() {
 
   return (
     <PageContainer>
-      <PageHeader
-        title="Projects"
-        description={isLoading ? 'Loading…' : `${projects.length} project${projects.length !== 1 ? 's' : ''} in pipeline`}
+      <div className="flex items-center justify-between mb-2">
+        <PageHeader
+          title="Projects"
+          description={isLoading ? 'Loading…' : `${projects.length} project${projects.length !== 1 ? 's' : ''} in pipeline`}
+        />
+        <Button variant="primary" size="sm" onClick={() => setShowImport(true)}>
+          <Download className="w-3.5 h-3.5 mr-1.5" /> Import Project
+        </Button>
+      </div>
+
+      <ImportProjectModal
+        open={showImport}
+        onClose={() => setShowImport(false)}
+        onImported={(id) => navigate(`/projects/${id}`)}
       />
 
       {/* Filter pills — only show when there are projects */}

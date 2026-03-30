@@ -4,10 +4,20 @@
  *
  * Flow: requestAdvance() → pending approval → approve/reject
  * Gates are advisory per our design doc — CEO can override with rationale.
+ *
+ * Branch strategy (GitHub Lifecycle phase):
+ * - Gate approve → squash-merge PS branch into main, delete branch, push to GitHub
+ * - Send-back → delete PS branch, main untouched
+ * - Backward-compatible: if no branch exists (pre-branch-strategy), falls back to legacy git ops
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
-import { PROJECT_STAGES, gitCommitGate, gitResetToGate } from './projectService.js'
+import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
+import { exec as execChild } from 'node:child_process'
+import { promisify } from 'node:util'
+
+const execAsync = promisify(execChild)
+import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
 
 // Gate definitions per stage transition (matching gates.md)
 const GATE_DEFINITIONS = {
@@ -140,7 +150,7 @@ export function requestAdvancement(projectId, options = {}) {
 
 // ─── Approve Advancement ─────────────────────────────────────────────────
 
-export function approveAdvancement(projectId, notes = '') {
+export async function approveAdvancement(projectId, notes = '') {
   const db = getDb()
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
@@ -158,6 +168,54 @@ export function approveAdvancement(projectId, notes = '') {
   const meta = JSON.parse(pendingLog.metadata_json)
   const { fromStage, toStage, gateId } = meta
 
+  // ── Branch strategy: merge PS branch into main ──────────────────────────
+  let mergeResult = null
+  let pushResult = null
+  const activeBranch = await findActiveStageBranch(projectId)
+
+  if (activeBranch) {
+    // New branch strategy — squash merge
+    const taskCount = db.prepare(
+      "SELECT COUNT(*) as c FROM tasks WHERE project_id = ? AND stage = ? AND status = 'done'"
+    ).get(projectId, fromStage)?.c || 0
+
+    mergeResult = await mergeStageBranch(projectId, activeBranch, fromStage, taskCount)
+    if (!mergeResult.ok) {
+      return { ok: false, reason: `Branch merge failed: ${mergeResult.error}` }
+    }
+
+    // Tag this point for send-back capability
+    try {
+      await gitCommitGate(projectId, fromStage)
+    } catch (e) {
+      console.error('[Gate] gitCommitGate after merge failed:', e.message)
+    }
+
+    // Push to GitHub if enabled (non-blocking)
+    pushResult = await pushToGithub(projectId)
+
+    // Tag v1.0 on launch stage completion
+    if (fromStage === 'launch') {
+      try {
+        const proj = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+        const cwd = resolveProjectPath(proj?.path)
+        if (cwd) {
+          await execAsync('git tag -f v1.0', { cwd, timeout: 5000 })
+          await pushTag(projectId, 'v1.0')
+        }
+      } catch (e) {
+        console.warn('[Gate] v1.0 tag failed:', e.message)
+      }
+    }
+  } else {
+    // Legacy path (pre-branch-strategy projects): git commit + tag
+    try {
+      await gitCommitGate(projectId, fromStage)
+    } catch (e) {
+      console.error('[Gate] gitCommitGate failed:', e.message)
+    }
+  }
+
   // Mark pending as resolved
   const resolvedMeta = { ...meta, pending: false, resolved: 'approved', resolvedAt: new Date().toISOString(), notes }
   db.prepare('UPDATE audit_log SET metadata_json = ? WHERE id = ?').run(JSON.stringify(resolvedMeta), pendingLog.id)
@@ -165,9 +223,31 @@ export function approveAdvancement(projectId, notes = '') {
   // Advance project stage
   db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(toStage, projectId)
 
+  // Auto-create README update task at build→test and launch→maintain gates
+  if (fromStage === 'build' || fromStage === 'launch') {
+    try {
+      const { randomUUID: uuid } = await import('crypto')
+      const readmeTaskId = uuid()
+      db.prepare(`
+        INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
+          priority, task_type, sort_order, created_at, updated_at)
+        VALUES (?, ?, 'engineering', 'Update README',
+          'Regenerate README.md to reflect current project state after ${fromStage} stage completion.',
+          ?, 'queued', 'low', 'readme', 999, datetime('now'), datetime('now'))
+      `).run(readmeTaskId, projectId, toStage)
+      console.log(`[Gate] Auto-created README task for ${toStage} stage`)
+    } catch (e) {
+      console.warn('[Gate] README task creation failed:', e.message)
+    }
+  }
+
   logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced: ${fromStage} → ${toStage}`,
-    { gateId, fromStage, toStage, notes: notes || undefined }
+    {
+      gateId, fromStage, toStage, notes: notes || undefined,
+      mergeResult: mergeResult ? { ok: mergeResult.ok, hash: mergeResult.hash } : undefined,
+      pushResult: pushResult ? { ok: pushResult.ok, pending: pushResult.pending } : undefined,
+    }
   )
 
   return { ok: true, fromStage, toStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
@@ -216,7 +296,7 @@ export async function sendBack(projectId, reason = '') {
 
   // Block if tasks are currently running
   const running = db.prepare(
-    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating')"
+    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating', 'manual_in_progress')"
   ).get(projectId)
   if (running.count > 0) {
     return { ok: false, reason: `Cannot send back: ${running.count} task(s) still running.` }
@@ -224,7 +304,7 @@ export async function sendBack(projectId, reason = '') {
 
   const currentIdx = getStageIndex(project.stage)
   const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
-  if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further \u2014 this is the earliest project stage' }
+  if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further — this is the earliest project stage' }
 
   const currentStage = project.stage
   const prevStage = PROJECT_STAGES[currentIdx - 1].key
@@ -238,17 +318,25 @@ export async function sendBack(projectId, reason = '') {
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
     db.prepare(
-      "UPDATE tasks SET status = 'queued', validation_attempts = 0, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
+      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, validation_attempts = 0, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
     ).run(task.id)
   }
 
-  // Git reset to the destination stage's gate tag \u2014 restores filesystem
+  // ── Branch strategy: delete PS branch if one exists ───────────────────
   let gitResult = null
-  try {
-    gitResult = await gitResetToGate(projectId, prevStage)
-  } catch (e) {
-    console.error('[Gate] gitResetToGate failed:', e.message)
-    // Non-fatal \u2014 DB state is already correct, files may be stale
+  const activeBranch = await findActiveStageBranch(projectId)
+
+  if (activeBranch) {
+    // New branch strategy — just delete the branch, main untouched
+    gitResult = await deleteStageBranch(projectId, activeBranch)
+  } else {
+    // Legacy path — git reset to gate tag
+    try {
+      gitResult = await gitResetToGate(projectId, prevStage)
+    } catch (e) {
+      console.error('[Gate] gitResetToGate failed:', e.message)
+      // Non-fatal — DB state is already correct
+    }
   }
 
   // Move project stage backward
@@ -256,7 +344,7 @@ export async function sendBack(projectId, reason = '') {
 
   logAudit(db, 'STAGE_SENT_BACK', 'project', projectId, projectId,
     `Stage sent back: ${currentStage} -> ${prevStage}. Reason: ${reason}. Tasks reset: ${currentStageTasks.length}`,
-    { fromStage: currentStage, toStage: prevStage, reason, tasksReset: currentStageTasks.length, gitResult }
+    { fromStage: currentStage, toStage: prevStage, reason, tasksReset: currentStageTasks.length, gitResult, branchDeleted: !!activeBranch }
   )
 
   return { ok: true, fromStage: currentStage, toStage: prevStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
@@ -320,13 +408,52 @@ export async function directAdvance(projectId, notes = '') {
   const fromStage = validation.currentStage
   const toStage = validation.nextStage
 
-  // Git commit + tag at gate — captures all stage files for revert capability
-  let gateCommit = null
-  try {
-    gateCommit = await gitCommitGate(projectId, fromStage)
-  } catch (e) {
-    console.error('[Gate] gitCommitGate failed:', e.message)
-    // Non-fatal — advance anyway
+  // ── Branch strategy: merge PS branch if one exists ──────────────────────
+  let mergeResult = null
+  let pushResult = null
+  const activeBranch = await findActiveStageBranch(projectId)
+
+  if (activeBranch) {
+    const taskCount = db.prepare(
+      "SELECT COUNT(*) as c FROM tasks WHERE project_id = ? AND stage = ? AND status = 'done'"
+    ).get(projectId, fromStage)?.c || 0
+
+    mergeResult = await mergeStageBranch(projectId, activeBranch, fromStage, taskCount)
+    if (!mergeResult.ok) {
+      console.error(`[Gate] Branch merge failed on directAdvance: ${mergeResult.error}`)
+      // Non-fatal for direct advance — continue anyway
+    }
+
+    // Tag for send-back
+    try {
+      await gitCommitGate(projectId, fromStage)
+    } catch (e) {
+      console.error('[Gate] gitCommitGate after merge failed:', e.message)
+    }
+
+    // Push to GitHub (non-blocking)
+    pushResult = await pushToGithub(projectId)
+
+    // Tag v1.0 on launch stage completion
+    if (fromStage === 'launch') {
+      try {
+        const proj = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+        const cwd = resolveProjectPath(proj?.path)
+        if (cwd) {
+          await execAsync('git tag -f v1.0', { cwd, timeout: 5000 })
+          await pushTag(projectId, 'v1.0')
+        }
+      } catch (e) {
+        console.warn('[Gate] v1.0 tag failed:', e.message)
+      }
+    }
+  } else {
+    // Legacy path: git commit + tag
+    try {
+      await gitCommitGate(projectId, fromStage)
+    } catch (e) {
+      console.error('[Gate] gitCommitGate failed:', e.message)
+    }
   }
 
   // Advance project stage
@@ -334,7 +461,11 @@ export async function directAdvance(projectId, notes = '') {
 
   logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced (direct): ${fromStage} -> ${toStage}`,
-    { fromStage, toStage, notes: notes || undefined, direct: true, gateCommit: gateCommit?.tag }
+    {
+      fromStage, toStage, notes: notes || undefined, direct: true,
+      mergeResult: mergeResult ? { ok: mergeResult.ok, hash: mergeResult.hash } : undefined,
+      pushResult: pushResult ? { ok: pushResult.ok } : undefined,
+    }
   )
 
   return { ok: true, fromStage, toStage }

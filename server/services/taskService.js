@@ -7,18 +7,19 @@ import { randomUUID } from 'crypto'
 
 // Valid status transitions
 const VALID_TRANSITIONS = {
-  queued:       ['in_progress'],
+  queued:       ['in_progress', 'manual_in_progress'],
   in_progress:  ['validating', 'review', 'blocked', 'queued'],
   validating:   ['in_progress', 'pending_review', 'blocked'],
   pending_review: ['done', 'in_progress', 'queued'],
   review:       ['done', 'in_progress'],
   blocked:      ['queued', 'in_progress'],
+  manual_in_progress: ['done', 'queued'],
   done:         [],
 }
 
-const VALID_STATUSES = ['queued', 'in_progress', 'validating', 'pending_review', 'review', 'blocked', 'done']
+const VALID_STATUSES = ['queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review', 'review', 'blocked', 'done']
 const VALID_PRIORITIES = ['low', 'medium', 'high', 'critical']
-const VALID_TASK_TYPES = ['scaffolding', 'feature', 'integration']
+const VALID_TASK_TYPES = ['scaffolding', 'feature', 'integration', 'assessment', 'readme']
 
 // ─── Create ─────────────────────────────────────────────────────────────
 
@@ -116,7 +117,7 @@ export function getActiveTask(projectId) {
     SELECT t.*, d.name as department_name
     FROM tasks t
     LEFT JOIN departments d ON d.id = t.department_id
-    WHERE t.project_id = ? AND t.status IN ('in_progress', 'validating')
+    WHERE t.project_id = ? AND t.status IN ('in_progress', 'validating', 'manual_in_progress')
     LIMIT 1
   `).get(projectId) || null
 }

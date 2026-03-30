@@ -15,10 +15,11 @@ import {
   getBuildEngine, setBuildEngine, getEngineModels,
   getExecutionSettings, updateExecutionSettings,
 } from '@/services/ProjectService'
+import { createTask } from '@/services/TaskService'
 import type { StageSettingsMap, BuildEngine, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw } from 'lucide-react'
+import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, FileText, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SETTABLE_STAGES = [
@@ -42,6 +43,7 @@ const TABS = [
   { key: 'engine', label: 'Engine & Model', icon: Zap },
   { key: 'approvals', label: 'Approvals', icon: Shield },
   { key: 'execution', label: 'Execution', icon: Timer },
+  { key: 'github', label: 'GitHub & Docs', icon: Github },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
@@ -82,6 +84,25 @@ function getModelsForEngine(
 function resolveAutoHint(engine: BuildEngine, stage: string): string {
   if (engine !== 'auto') return ''
   return stage === 'build' ? '→ Claude Code' : '→ OpenClaw'
+}
+
+/** GitHub settings panel — fetches project data for GitHubSection */
+function GitHubSettingsPanel({ projectId }: { projectId: string }) {
+  const { data } = useQuery({
+    queryKey: ['project-detail', projectId],
+    queryFn: () => getProjectDetail(projectId),
+    staleTime: 10_000,
+  })
+  const project = data?.project as any
+  return (
+    <GitHubSection
+      projectId={projectId}
+      githubRepo={project?.github_repo ?? null}
+      githubPushEnabled={!!project?.github_push_enabled}
+      githubPushPending={!!project?.github_push_pending}
+      slug={project?.slug ?? ''}
+    />
+  )
 }
 
 export function StageSettingsDialog({ open, onClose, projectId }: {
@@ -587,6 +608,38 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                 <div className="text-[10px] text-text-quaternary bg-bg-primary/50 border border-border-subtle rounded-md px-2.5 py-2">
                   Task cards always show elapsed time and last activity regardless of these settings.
                   Use the Stop button for immediate manual control.
+                </div>
+              </div>
+            )}
+
+            {/* ── Tab 4: GitHub & Docs ── */}
+            {activeTab === 'github' && (
+              <div className="space-y-4">
+                <GitHubSettingsPanel projectId={projectId} />
+                <div className="rounded-lg border border-border p-3 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-accent-cyan" />
+                    <span className="text-sm font-semibold text-text-primary">Documentation</span>
+                  </div>
+                  <p className="text-[11px] text-text-tertiary">
+                    Create a task to regenerate the project README based on current architecture, brief, and deliverables.
+                  </p>
+                  <Button variant="ghost" size="sm" onClick={async () => {
+                    try {
+                      await createTask({
+                        project_id: projectId,
+                        department_id: 'engineering',
+                        title: 'Update README',
+                        description: 'Regenerate README.md based on current project state, architecture docs, and brief.',
+                        stage: 'maintain',
+                        priority: 'medium',
+                        task_type: 'readme',
+                      })
+                      alert('README update task created')
+                    } catch (e: any) { alert(e.message) }
+                  }}>
+                    <RefreshCw className="w-3 h-3 mr-1" /> Create README Update Task
+                  </Button>
                 </div>
               </div>
             )}
