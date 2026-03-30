@@ -1410,8 +1410,8 @@ const server = http.createServer(async (req, res) => {
       // ── Pipeline: cancel ──────────────────────────────────────────────────
       if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "cancel" && pathParts.length === 4 && method === "POST") {
         try {
-          await taskRunner.cancelPipeline(pathParts[1])
-          return sendCors(res, 200, { ok: true })
+          const result = await taskRunner.cancelPipeline(pathParts[1])
+          return sendCors(res, 200, { ok: true, ...result })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
         }

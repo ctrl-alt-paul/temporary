@@ -1033,7 +1033,21 @@ The pipeline task loop (`executePipeline`) now performs exhaustive status checki
 - SSE `connectSse()` now returns a Promise resolved on `open` event (3s timeout fallback)
 - Pipeline `start()` awaits SSE open instead of a fixed 300ms delay
 
-### 11.13 Future-Proofing: Work Queue Integration
+### 11.13 sendBack / Cancel Pipeline Integrity (2026-03-30 fix)
+
+**Root cause:** `sendBack` never cancelled stale `pipeline_runs` records. A paused/errored pipeline from a prior run persisted in the DB with its `current_stage`. On next page load, `getPipelineStatus()` returned the stale record, hydrating `resumeFromStage` to the wrong stage. Clicking "Run Pipeline" then started from the stale stage instead of the project's actual stage.
+
+**Fixes:**
+
+| Area | Change |
+|---|---|
+| `gateService.sendBack` | Cancels all `running`/`paused` `pipeline_runs` before resetting tasks |
+| `ProjectDetail.tsx` | Validates `resumeFromStage` against `project.stage` — ignores stale values pointing to stages before the current one |
+| `cancelPipeline` | Returns `{ cancelled, actualStatus }` instead of throwing — frontend can sync state on already-finished pipelines |
+| `usePipelineRunner` cancel | Detects `cancelled === false` response and syncs `isRunning: false` + closes SSE |
+| `usePipelineRunner` self-correction | Polls `/pipeline/status` every 5s while `isRunning`, auto-corrects if backend reports terminal status |
+
+### 11.14 Future-Proofing: Work Queue Integration
 
 In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRunnerService.runPipeline` function must be callable from both:
 1. The HTTP API endpoint (user-initiated, immediate)
@@ -1083,4 +1097,4 @@ In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRu
 
 ---
 
-_Last updated: 2026-03-26_
+_Last updated: 2026-03-30_

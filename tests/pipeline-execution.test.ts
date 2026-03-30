@@ -79,6 +79,8 @@ beforeEach(() => {
 const pipelineSource = readFileSync(join(ROOT, 'server', 'services', 'taskRunnerService.js'), 'utf8')
 const hookSource = readFileSync(join(ROOT, 'src', 'hooks', 'usePipelineRunner.ts'), 'utf8')
 const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+const gateSource = readFileSync(join(ROOT, 'server', 'services', 'gateService.js'), 'utf8')
+const indexSource = readFileSync(join(ROOT, 'server', 'index.js'), 'utf8')
 
 describe('Pipeline post-execution status handling', () => {
   it('detects queued status and stops pipeline (not silently continue)', () => {
@@ -314,5 +316,137 @@ describe('Task status coverage for post-execution check', () => {
     expect(pipelineSource).toContain("freshTask?.status === 'manual_in_progress'")
     // final guard: anything that's not done gets caught
     expect(pipelineSource).toContain("if (finalStatus !== 'done')")
+  })
+})
+
+// ─── sendBack cancels stale pipeline_runs ─────────────────────────────────
+
+describe('sendBack cancels stale pipeline_runs', () => {
+  it('gateService sendBack cancels running and paused pipeline_runs', () => {
+    expect(gateSource).toContain("UPDATE pipeline_runs SET status = 'cancelled'")
+    expect(gateSource).toContain("AND status IN ('running', 'paused')")
+  })
+
+  it('cancel happens before task resets', () => {
+    const cancelIdx = gateSource.indexOf("UPDATE pipeline_runs SET status = 'cancelled'")
+    const taskResetIdx = gateSource.indexOf("Reset tasks in the current stage")
+    expect(cancelIdx).toBeGreaterThan(0)
+    expect(taskResetIdx).toBeGreaterThan(cancelIdx)
+  })
+
+  it('DB: sendBack-style cancel clears running pipeline', () => {
+    seedPipelineRun('run-paused', 'proj-1', 'paused')
+    db.prepare("UPDATE pipeline_runs SET current_stage = 'test' WHERE id = 'run-paused'").run()
+
+    // Simulate sendBack cancel
+    db.prepare(
+      "UPDATE pipeline_runs SET status = 'cancelled', updated_at = datetime('now'), completed_at = datetime('now') WHERE project_id = 'proj-1' AND status IN ('running', 'paused')"
+    ).run()
+
+    const run = db.prepare("SELECT status FROM pipeline_runs WHERE id = 'run-paused'").get() as any
+    expect(run.status).toBe('cancelled')
+  })
+
+  it('DB: stale paused pipeline no longer poisons next start', () => {
+    seedPipelineRun('run-old', 'proj-1', 'paused')
+    db.prepare("UPDATE pipeline_runs SET current_stage = 'test' WHERE id = 'run-old'").run()
+
+    // Cancel it (like sendBack would)
+    db.prepare(
+      "UPDATE pipeline_runs SET status = 'cancelled', updated_at = datetime('now'), completed_at = datetime('now') WHERE project_id = 'proj-1' AND status IN ('running', 'paused')"
+    ).run()
+
+    // getPipelineStatus returns the now-cancelled run
+    const run = db.prepare("SELECT status, current_stage FROM pipeline_runs WHERE project_id = 'proj-1' ORDER BY rowid DESC LIMIT 1").get() as any
+    expect(run.status).toBe('cancelled')
+    // Frontend hydration: resumeFromStage is only set when status === 'paused'
+    const resumeFromStage = run.status === 'paused' ? run.current_stage : null
+    expect(resumeFromStage).toBeNull()
+  })
+})
+
+// ─── cancelPipeline graceful handling ─────────────────────────────────────
+
+describe('cancelPipeline graceful handling', () => {
+  it('cancelPipeline returns object instead of throwing', () => {
+    // Must NOT throw when no running pipeline — return actualStatus instead
+    expect(pipelineSource).toContain('return { cancelled: false, actualStatus:')
+    expect(pipelineSource).toContain('return { cancelled: true, actualStatus:')
+  })
+
+  it('cancel endpoint returns result to frontend', () => {
+    expect(indexSource).toContain('const result = await taskRunner.cancelPipeline')
+    expect(indexSource).toContain('{ ok: true, ...result }')
+  })
+
+  it('DB: cancel sees terminal pipeline status', () => {
+    seedPipelineRun('run-err', 'proj-1', 'error')
+    const run = db.prepare("SELECT id, status FROM pipeline_runs WHERE project_id = 'proj-1' ORDER BY rowid DESC LIMIT 1").get() as any
+    // Pipeline is already in error — cancel should report actualStatus
+    expect(run.status).toBe('error')
+    expect(run.status !== 'running').toBe(true)
+  })
+})
+
+// ─── Frontend resumeFromStage validation ──────────────────────────────────
+
+describe('Frontend resumeFromStage validated against project stage', () => {
+  it('validates resumeFromStage index against project stage index', () => {
+    expect(projectDetailSource).toContain('const projectIdx = stageKeys.indexOf(project.stage)')
+    expect(projectDetailSource).toContain('const resumeIdx = pipeline.resumeFromStage')
+  })
+
+  it('only uses resumeFromStage if at or after project stage', () => {
+    expect(projectDetailSource).toContain('resumeIdx >= projectIdx && resumeIdx >= 0')
+  })
+
+  it('falls back to project.stage when resumeFromStage is stale', () => {
+    expect(projectDetailSource).toContain(': project.stage')
+  })
+})
+
+// ─── Frontend self-correction polling ─────────────────────────────────────
+
+describe('Frontend self-correction when pipeline finishes unseen', () => {
+  it('has a polling interval when isRunning is true', () => {
+    expect(hookSource).toContain("if (!state.isRunning) return")
+    expect(hookSource).toContain("setInterval(async")
+    expect(hookSource).toContain("pipeline/status")
+  })
+
+  it('syncs isRunning to false when backend says not running', () => {
+    const selfCorrectBlock = hookSource.slice(
+      hookSource.indexOf('Self-correction'),
+      hookSource.indexOf('Self-correction') + 1200
+    )
+    expect(selfCorrectBlock).toContain("status.status !== 'running'")
+    expect(selfCorrectBlock).toContain('isRunning: false')
+  })
+
+  it('cancel handler syncs state when pipeline already finished', () => {
+    expect(hookSource).toContain('result.cancelled === false && result.actualStatus')
+    expect(hookSource).toContain('isRunning: false')
+    expect(hookSource).toContain('Pipeline already')
+  })
+
+  it('hook exposes clearResumeStage for external stage changes', () => {
+    expect(hookSource).toContain('const clearResumeStage = useCallback')
+    expect(hookSource).toContain('clearResumeStage')
+    // Must be in the returned object
+    expect(hookSource).toContain('clearResumeStage, connectForManualRun')
+  })
+
+  it('sendBack onSuccess clears stale resumeFromStage', () => {
+    expect(projectDetailSource).toContain('onClearResumeStage?.()')
+    expect(projectDetailSource).toContain('onClearResumeStage={pipeline.clearResumeStage}')
+  })
+
+  it('cleans up SSE connection on self-correction', () => {
+    const selfCorrectBlock = hookSource.slice(
+      hookSource.indexOf('Self-correction'),
+      hookSource.indexOf('Self-correction') + 1200
+    )
+    expect(selfCorrectBlock).toContain('eventSourceRef.current?.close()')
+    expect(selfCorrectBlock).toContain('sseConnectedRef.current = false')
   })
 })

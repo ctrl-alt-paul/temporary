@@ -908,10 +908,10 @@ function EngineOverrideChips({ taskId, projectId, currentEngine, currentModel }:
   )
 }
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity }: {
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity, onClearResumeStage }: {
   projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null; lastActivity?: Record<string, { message: string; time: number }>;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
-  onManualRunStart?: () => void;
+  onManualRunStart?: () => void; onClearResumeStage?: () => void;
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -964,6 +964,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      // Clear stale resumeFromStage so next pipeline starts from the correct stage
+      onClearResumeStage?.()
     },
   })
 
@@ -1934,7 +1936,15 @@ export default function ProjectDetail() {
           </Button>
         ) : (
           <Button variant="primary" size="sm"
-            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], pipeline.resumeFromStage || project.stage) }}
+            onClick={() => {
+              setShowPipelineLog(true)
+              // Validate resumeFromStage: only use it if it's at or after the current project stage
+              const stageKeys = PROJECT_STAGES.map(s => s.key)
+              const projectIdx = stageKeys.indexOf(project.stage)
+              const resumeIdx = pipeline.resumeFromStage ? stageKeys.indexOf(pipeline.resumeFromStage) : -1
+              const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
+              pipeline.start(project.tasks || [], fromStage)
+            }}
             disabled={!project.tasks?.some((t: any) => t.status === 'queued') && !pipeline.resumeFromStage} className="shrink-0">
             <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Run Pipeline
@@ -2112,6 +2122,7 @@ export default function ProjectDetail() {
             resetTaskMut={resetTaskMut}
             onManualRunStart={pipeline.connectForManualRun}
             lastActivity={pipeline.lastActivity}
+            onClearResumeStage={pipeline.clearResumeStage}
           />
         )}
       </Card>

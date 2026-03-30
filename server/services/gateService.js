@@ -303,6 +303,11 @@ export async function sendBack(projectId, reason = '') {
     return { ok: false, reason: `Cannot send back: ${running.count} task(s) still running.` }
   }
 
+  // Cancel any non-terminal pipeline runs so they don't poison future pipeline starts
+  db.prepare(
+    "UPDATE pipeline_runs SET status = 'cancelled', updated_at = datetime('now'), completed_at = datetime('now') WHERE project_id = ? AND status IN ('running', 'paused')"
+  ).run(projectId)
+
   const currentIdx = getStageIndex(project.stage)
   const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
   if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further — this is the earliest project stage' }

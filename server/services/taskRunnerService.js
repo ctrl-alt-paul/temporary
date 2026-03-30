@@ -1927,13 +1927,21 @@ export async function abortTask(taskId) {
 }
 
 /**
- * Cancel a running pipeline.
+ * Cancel a running pipeline. Returns { cancelled, actualStatus } so the
+ * frontend can sync its state even when the pipeline already finished.
  */
 export async function cancelPipeline(projectId) {
   const db = getDb()
 
-  const run = db.prepare("SELECT id, current_task_id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
-  if (!run) throw new Error('No running pipeline for this project')
+  const run = db.prepare("SELECT id, status, current_task_id FROM pipeline_runs WHERE project_id = ? ORDER BY started_at DESC LIMIT 1").get(projectId)
+
+  // No pipeline at all — nothing to cancel
+  if (!run) return { cancelled: false, actualStatus: 'none' }
+
+  // Pipeline already in a terminal state — tell the caller so it can sync UI
+  if (run.status !== 'running') {
+    return { cancelled: false, actualStatus: run.status }
+  }
 
   // Abort the pipeline's controller
   const controller = activeAbortControllers.get(`pipeline:${projectId}`)
@@ -1948,6 +1956,7 @@ export async function cancelPipeline(projectId) {
     .run(run.id)
 
   emitProgress(projectId, 'pipeline_cancelled', { reason: 'user' })
+  return { cancelled: true, actualStatus: 'cancelled' }
 }
 
 // ─── Pipeline Status ────────────────────────────────────────────────────────
