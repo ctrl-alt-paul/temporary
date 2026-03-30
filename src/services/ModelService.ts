@@ -17,6 +17,7 @@ export async function listModels(): Promise<{
 }> {
   try {
     const result = await gateway.request<{ models?: GatewayModelRaw[] }>('models.list', {})
+    console.log('[ModelService] DEBUG raw models.list response:', JSON.stringify(result, null, 2))
     const rawList = result?.models ?? []
     const models: Model[] = rawList.map((raw) => {
       // Combine provider + short id into a full model id (e.g. "anthropic/claude-haiku-4-5")
