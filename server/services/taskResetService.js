@@ -22,7 +22,7 @@ const BLOCKED_STATUSES = ['in_progress', 'validating']
 /**
  * Reset a single task:
  * 1. Archive deliverable (soft-delete — preserves history in DB)
- * 2. Reset task: status=queued, validation_attempts=0, completed_at=null
+ * 2. Reset task: status=queued, completed_at=null (validation_attempts preserved for unique session keys)
  * 3. Engineering: git revert the task's specific commit (if hash known)
  * 4. Non-engineering: rename existing output files with timestamp suffix
  *
@@ -104,9 +104,10 @@ export async function resetTask(taskId) {
   db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
 
   // ── Reset task ─────────────────────────────────────────────────────────
+  // Keep validation_attempts — used to generate unique gateway session keys across runs
   db.prepare(`
     UPDATE tasks
-    SET status = 'queued', validation_attempts = 0, completed_at = NULL, status_reason = NULL, updated_at = datetime('now')
+    SET status = 'queued', completed_at = NULL, status_reason = NULL, updated_at = datetime('now')
     WHERE id = ?
   `).run(taskId)
 

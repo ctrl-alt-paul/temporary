@@ -317,8 +317,9 @@ export async function sendBack(projectId, reason = '') {
   for (const task of currentStageTasks) {
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
+    // Keep validation_attempts — used to generate unique gateway session keys across runs
     db.prepare(
-      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, validation_attempts = 0, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
+      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
     ).run(task.id)
   }
 

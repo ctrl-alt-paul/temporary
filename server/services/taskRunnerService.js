@@ -431,8 +431,10 @@ async function executeTaskInner(taskId, projectId, abortController) {
   const promptData = buildTaskPrompt(taskId)
   const { prompt, sessionKey, model, isEngineering } = promptData
 
+  // Extract run number from session key for unique label (gateway enforces label uniqueness)
+  const runNum = sessionKey.match(/:run-(\d+)$/)?.[1] || '1'
   const emoji = STAGE_EMOJIS[task.stage] || '📋'
-  const label = `${emoji} ${task.title}`
+  const label = `${emoji} ${task.title} #${runNum}`
 
   emitProgress(projectId, 'task_started', {
     taskId, title: task.title, stage: task.stage, sessionKey,
