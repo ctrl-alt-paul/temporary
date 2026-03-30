@@ -20,7 +20,7 @@ import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveTaskModel as resolveTaskModelFromSettings, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
+import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
 import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { createStageBranch, findActiveStageBranch } from './githubService.js'
@@ -433,6 +433,8 @@ async function executeTaskInner(taskId, projectId, abortController) {
   const promptData = buildTaskPrompt(taskId)
   const { prompt, sessionKey, model, isEngineering } = promptData
 
+  console.log(`[TaskRunner] Routing task ${taskId} (${task.stage}/${task.department_id}) to OC gateway — model: ${model || '(gateway default)'}, session: ${sessionKey}`)
+
   // Extract short run ID from session key for unique label (gateway enforces label uniqueness)
   const runId = sessionKey.match(/:run-([^:]+)$/)?.[1] || sessionKey.slice(-8)
   const emoji = STAGE_EMOJIS[task.stage] || '📋'
@@ -763,9 +765,9 @@ async function runCliEngineeringTask(engine, taskId, projectId, abortController)
   const promptData = buildCliTaskPrompt(taskId)
   const { prompt, projectPath, taskType } = promptData
 
+  const task = getTask(taskId)
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   const stageModel = resolveStageModel(projectId, task.stage, task.model_override)
-  const task = getTask(taskId)
   const model = getEffectiveModel(engine, task, stageModel)
 
   const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'

@@ -14,7 +14,7 @@ import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
-import { resolveTaskModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
+import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 
@@ -288,7 +288,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
+    model: resolveStageModel(task.project_id, task.stage, task.model_override),
     isEngineering: true,
     taskType,
     projectPath: resolvedPath || task.project_path,
@@ -411,7 +411,7 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
+    model: resolveStageModel(task.project_id, task.stage, task.model_override),
     isEngineering: false,
   }
 }

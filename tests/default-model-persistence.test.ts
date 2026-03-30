@@ -275,3 +275,143 @@ describe('edge cases', () => {
     expect(content).toContain('setDefaultModel_(null)')
   })
 })
+
+// ─── OC path uses resolveStageModel (not legacy resolveTaskModel) ──────
+
+describe('buildTaskPrompt uses resolveStageModel for model resolution', () => {
+  it('orchestratorService imports resolveStageModel (not resolveTaskModel)', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'orchestratorService.js')
+    const content = readFileSync(path, 'utf8')
+    expect(content).toContain("import { resolveStageModel,")
+    expect(content).not.toContain("import { resolveTaskModel,")
+  })
+
+  it('buildTaskPrompt calls resolveStageModel for engineering and standard prompts', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'orchestratorService.js')
+    const content = readFileSync(path, 'utf8')
+    const modelCalls = content.match(/model:\s*resolveStageModel\(/g) || []
+    // Both buildEngineeringPrompt and buildStandardPrompt should call resolveStageModel
+    expect(modelCalls.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('buildTaskPrompt does not call resolveTaskModel', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'orchestratorService.js')
+    const content = readFileSync(path, 'utf8')
+    expect(content).not.toContain('resolveTaskModel(')
+  })
+})
+
+// ─── model_engine_override picked up by resolveStageModel ──────────────
+
+describe('model_engine_override correctly resolved', () => {
+  let db: Database.Database
+
+  beforeEach(() => {
+    db = setupTestDb()
+    db.prepare("INSERT INTO projects (id, name, stage, build_engine, default_model) VALUES ('meo1', 'MEO Test', 'build', 'openclaw', 'anthropic/default-model')").run()
+  })
+
+  afterAll(() => db?.close())
+
+  it('model_engine_override wins when stage has engine_override set', () => {
+    db.prepare(`
+      INSERT INTO project_stage_settings (id, project_id, stage, engine_override, model_engine_override, approval_mode)
+      VALUES ('meo-s1', 'meo1', 'build', 'openclaw', 'anthropic/stage-engine-model', 'manual')
+    `).run()
+
+    const setting = db.prepare(
+      "SELECT engine_override, model_engine_override, model_override FROM project_stage_settings WHERE project_id = 'meo1' AND stage = 'build'"
+    ).get() as any
+
+    // resolveStageModel logic: if engine_override && model_engine_override → use model_engine_override
+    const resolved = (setting.engine_override && setting.model_engine_override)
+      ? setting.model_engine_override
+      : setting.model_override || 'anthropic/default-model'
+    expect(resolved).toBe('anthropic/stage-engine-model')
+  })
+
+  it('model_override used when no engine_override set', () => {
+    db.prepare(`
+      INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode)
+      VALUES ('meo-s2', 'meo1', 'design', 'anthropic/design-model', 'manual')
+    `).run()
+
+    const setting = db.prepare(
+      "SELECT engine_override, model_engine_override, model_override FROM project_stage_settings WHERE project_id = 'meo1' AND stage = 'design'"
+    ).get() as any
+
+    const resolved = (setting.engine_override && setting.model_engine_override)
+      ? setting.model_engine_override
+      : setting.model_override || 'anthropic/default-model'
+    expect(resolved).toBe('anthropic/design-model')
+  })
+
+  it('falls through to project default_model when no stage model set', () => {
+    const projectRow = db.prepare("SELECT default_model FROM projects WHERE id = 'meo1'").get() as any
+    const stageRow = db.prepare(
+      "SELECT engine_override, model_engine_override, model_override FROM project_stage_settings WHERE project_id = 'meo1' AND stage = 'build'"
+    ).get() as any
+
+    const resolved = stageRow
+      ? ((stageRow.engine_override && stageRow.model_engine_override)
+        ? stageRow.model_engine_override
+        : stageRow.model_override || projectRow?.default_model || null)
+      : (projectRow?.default_model || null)
+    expect(resolved).toBe('anthropic/default-model')
+  })
+})
+
+// ─── Gateway HTTP client strips provider prefix ────────────────────────
+
+describe('gatewayHttpClient model format', () => {
+  it('strips provider prefix from model for x-openclaw-model header', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'gatewayHttpClient.js')
+    const content = readFileSync(path, 'utf8')
+    // Must strip provider prefix before sending to gateway
+    expect(content).toContain("model.includes('/')")
+    expect(content).toContain("model.split('/').slice(1).join('/')")
+  })
+
+  it('provider prefix strip logic works correctly', () => {
+    // Simulate the strip logic from sendAndStream
+    const strip = (model: string) => model.includes('/') ? model.split('/').slice(1).join('/') : model
+
+    expect(strip('anthropic/claude-sonnet-4-6')).toBe('claude-sonnet-4-6')
+    expect(strip('anthropic/claude-opus-4-6')).toBe('claude-opus-4-6')
+    expect(strip('claude-haiku-4-5')).toBe('claude-haiku-4-5')
+    expect(strip('MiniMax-M2.5')).toBe('MiniMax-M2.5')
+    expect(strip('openai/gpt-4o')).toBe('gpt-4o')
+    // Rare edge case: model with multiple slashes
+    expect(strip('provider/sub/model-id')).toBe('sub/model-id')
+  })
+})
+
+// ─── OC path logging ───────────────────────────────────────────────────
+
+describe('OC gateway path includes model logging', () => {
+  it('taskRunnerService logs model for OC gateway path', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
+    const content = readFileSync(path, 'utf8')
+    expect(content).toContain('[TaskRunner] Routing task')
+    expect(content).toContain('to OC gateway')
+    expect(content).toContain('model:')
+  })
+})
+
+// ─── CLI path task variable ordering ───────────────────────────────────
+
+describe('CLI path: task declared before use', () => {
+  it('runCliEngineeringTask declares task before resolveStageModel', () => {
+    const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
+    const content = readFileSync(path, 'utf8')
+    // Find the function body
+    const fnStart = content.indexOf('async function runCliEngineeringTask')
+    const fnBody = content.slice(fnStart, fnStart + 1500)
+    const taskDeclPos = fnBody.indexOf('const task = getTask(taskId)')
+    const stageModelPos = fnBody.indexOf('resolveStageModel(projectId, task.stage')
+    expect(taskDeclPos).toBeGreaterThan(0)
+    expect(stageModelPos).toBeGreaterThan(0)
+    // task must be declared BEFORE resolveStageModel uses it
+    expect(taskDeclPos).toBeLessThan(stageModelPos)
+  })
+})

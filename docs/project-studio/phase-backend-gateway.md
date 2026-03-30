@@ -1047,7 +1047,19 @@ The pipeline task loop (`executePipeline`) now performs exhaustive status checki
 | `usePipelineRunner` cancel | Detects `cancelled === false` response and syncs `isRunning: false` + closes SSE |
 | `usePipelineRunner` self-correction | Polls `/pipeline/status` every 5s while `isRunning`, auto-corrects if backend reports terminal status |
 
-### 11.14 Future-Proofing: Work Queue Integration
+### 11.14 OC Gateway Model Resolution Fix (2026-03-30)
+
+**Root cause:** `buildTaskPrompt` used the legacy `resolveTaskModel` which only checked `model_override`. When users set a per-stage engine override (e.g. build → OpenClaw) with a paired model, the model was stored as `model_engine_override` — which the legacy function skipped entirely.
+
+**Secondary issue:** The DB stores models as `provider/id` (e.g. `anthropic/claude-sonnet-4-6`) but the gateway's `x-openclaw-model` header expects short IDs (e.g. `claude-sonnet-4-6`). The provider prefix was never stripped.
+
+| File | Change |
+|---|---|
+| `orchestratorService.js` | Replaced `resolveTaskModel` with `resolveStageModel` in both `buildEngineeringPrompt` and `buildStandardPrompt` return values — checks `model_engine_override` correctly |
+| `gatewayHttpClient.js` | Strip provider prefix before setting `x-openclaw-model` header — gateway receives short model ID |
+| `taskRunnerService.js` | Added OC gateway path logging (engine, model, session). Fixed `runCliEngineeringTask` `task` variable declared after use (TDZ bug). Removed dead `resolveTaskModel` import |
+
+### 11.15 Future-Proofing: Work Queue Integration
 
 In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRunnerService.runPipeline` function must be callable from both:
 1. The HTTP API endpoint (user-initiated, immediate)
