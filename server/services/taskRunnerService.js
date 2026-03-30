@@ -444,7 +444,7 @@ async function executeTaskInner(taskId, projectId, abortController) {
   const labelPromise = (async () => {
     await new Promise(r => setTimeout(r, 2000))
     try {
-      await setSessionLabel(sessionKey, label, model)
+      await setSessionLabel(sessionKey, label)
     } catch (err) {
       console.warn(`[TaskRunner] Failed to set session label: ${err.message}`)
     }

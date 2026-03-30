@@ -17,18 +17,19 @@ export async function listModels(): Promise<{
 }> {
   try {
     const result = await gateway.request<{ models?: GatewayModelRaw[] }>('models.list', {})
-    console.log('[ModelService] DEBUG raw models.list response:', JSON.stringify(result, null, 2))
     const rawList = result?.models ?? []
     const models: Model[] = rawList.map((raw) => {
-      // Combine provider + short id into a full model id (e.g. "anthropic/claude-haiku-4-5")
+      // Build full model ref: provider/id (e.g. "anthropic/claude-haiku-4-5")
       const shortId = typeof raw.id === 'string' ? raw.id.trim() : ''
       const provider = typeof raw.provider === 'string' ? raw.provider.trim() : ''
-      const fullId = provider && shortId ? `${provider}/${shortId}` : shortId
+      const fullId = provider && shortId && !shortId.includes('/')
+        ? `${provider}/${shortId}`
+        : shortId
       return {
+        ...raw,
         id: fullId,
         name: typeof raw.name === 'string' ? raw.name : undefined,
         tags: Array.isArray(raw.tags) ? raw.tags : undefined,
-        ...raw,
       }
     })
     return { models }
