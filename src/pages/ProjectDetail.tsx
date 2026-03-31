@@ -24,7 +24,7 @@ import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } fro
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
 
-import { getProjectDetail, updatePipelineProject, returnToIdeas, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
 import type { EngineModel } from '@/services/ProjectService'
 import { FileExplorerDialog } from '@/components/project/FileExplorerDialog'
 import { SessionViewerDialog } from '@/components/project/SessionViewerDialog'
@@ -1004,7 +1004,6 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)  // deliverable id
   const [sendBackDialog, setSendBackDialog] = useState(false)
   const [sendBackReason, setSendBackReason] = useState('')
-  const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number } | null>(null)
 
@@ -1035,19 +1034,6 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
       // Clear stale resumeFromStage so next pipeline starts from the correct stage
       onClearResumeStage?.()
-    },
-  })
-
-  const returnToIdeasMut = useMutation({
-    mutationFn: () => returnToIdeas(projectId),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
-      queryClient.invalidateQueries({ queryKey: ['ideas'] })
-      if (data.ideaId) {
-        navigate(`/ideas?idea=${data.ideaId}`)
-      } else {
-        navigate('/') 
-      }
     },
   })
 
@@ -1494,11 +1480,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
               {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
-            {stageKey === 'spec' ? (
-              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending || !!pipelineRunning}>
-                <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Return to Ideas
-              </Button>
-            ) : currentIdx > 0 ? (
+            {currentIdx > 0 ? (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Send Back
               </Button>
@@ -1573,30 +1555,6 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
           </div>
         </Modal>
       )}
-      {/* Return to Ideas confirmation */}
-      <Modal open={returnToIdeasConfirm} onClose={() => setReturnToIdeasConfirm(false)} title="Return to Ideas Lab">
-        <div className="space-y-4">
-          <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
-            <p className="text-sm text-text-primary font-medium">⚠️ This will dissolve the project</p>
-            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
-              <li>All tasks and deliverables will be deleted</li>
-              <li>The approved brief will be removed</li>
-              <li>The project will be deleted from the pipeline</li>
-              <li>The idea will return to <strong className="text-accent-cyan">Exploring</strong> status</li>
-              <li className="text-accent-green font-medium">Canvas items will be preserved ✓</li>
-            </ul>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setReturnToIdeasConfirm(false)}>Cancel</Button>
-            <Button variant="danger" size="sm" onClick={() => { returnToIdeasMut.mutate(); setReturnToIdeasConfirm(false) }}
-              disabled={returnToIdeasMut.isPending}>
-              {returnToIdeasMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
-              Yes, Return to Ideas
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
       <InputDialog
         open={!!engRejectRevertDialog}
         title="Reject & Revert"

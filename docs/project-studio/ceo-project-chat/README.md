@@ -8,7 +8,7 @@ Replaces the "Discuss" button (which navigated back to Ideas Lab) with an in-pro
 
 - [Phase A: Chat Panel + Canvas](./phase-a-chat-and-canvas.md) — Foundation: chat, canvas, extraction, apply flow (**complete**)
 - [Phase B: Briefs, Analysis & Intelligence](./phase-b-briefs-and-intelligence.md) — Brief versioning, code analysis, AGENTS.md mode, model selection (**complete**)
-- [Phase C: Sessions, Mobile & Polish](./phase-c-sessions-and-polish.md) — Session management, history, mobile layout, edge case hardening
+- [Phase C: Sessions, Mobile & Polish](./phase-c-sessions-and-polish.md) — Session management, history, mobile layout, edge case hardening (**complete**)
 
 ## Key Decisions
 

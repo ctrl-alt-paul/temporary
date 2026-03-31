@@ -11,10 +11,101 @@ import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
 import { spawnCliEngine, getHeadHash } from './cliEngineService.js'
 
+// ─── Sessions ────────────────────────────────────────────────────────────────
+
+/** List sessions for a project, newest first */
+export function listSessions(projectId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT * FROM project_chat_sessions
+    WHERE project_id = ?
+    ORDER BY created_at DESC
+  `).all(projectId)
+}
+
+/** Get a single session by ID */
+export function getSession(sessionId) {
+  const db = getDb()
+  return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(sessionId)
+}
+
+/** Create a new session — returns the created row */
+export function createSession(projectId, { title = null, modelUsed = null } = {}) {
+  const db = getDb()
+  const id = randomUUID()
+  db.prepare(`
+    INSERT INTO project_chat_sessions (id, project_id, title, status, model_used, created_at, updated_at)
+    VALUES (?, ?, ?, 'active', ?, datetime('now'), datetime('now'))
+  `).run(id, projectId, title, modelUsed)
+  return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(id)
+}
+
+/** Update session fields (title, summary, status, model_used) */
+export function updateSession(sessionId, updates) {
+  const db = getDb()
+  const allowed = ['title', 'summary', 'status', 'model_used']
+  const sets = []
+  const values = []
+  for (const key of allowed) {
+    if (updates[key] !== undefined) {
+      sets.push(`${key} = ?`)
+      values.push(updates[key])
+    }
+  }
+  if (sets.length === 0) return getSession(sessionId)
+  sets.push("updated_at = datetime('now')")
+  values.push(sessionId)
+  db.prepare(`UPDATE project_chat_sessions SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+  return getSession(sessionId)
+}
+
+/** Archive a session — sets status to 'archived' */
+export function archiveSession(sessionId) {
+  return updateSession(sessionId, { status: 'archived' })
+}
+
+/** Delete a session and all its messages permanently */
+export function deleteSession(sessionId) {
+  const db = getDb()
+  const session = getSession(sessionId)
+  if (!session) throw new Error('Session not found')
+  // Cannot delete the currently active session
+  if (session.status === 'active') {
+    throw new Error('Cannot delete the active session. Start a new session first.')
+  }
+  db.prepare('DELETE FROM project_chat_messages WHERE session_id = ?').run(sessionId)
+  db.prepare('DELETE FROM project_chat_sessions WHERE id = ?').run(sessionId)
+}
+
+/** Get the currently active session for a project (if any) */
+export function getActiveSession(projectId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT * FROM project_chat_sessions
+    WHERE project_id = ? AND status = 'active'
+    ORDER BY created_at DESC LIMIT 1
+  `).get(projectId)
+}
+
+/** Ensure a project has an active session — creates one if none exists */
+export function ensureActiveSession(projectId) {
+  const existing = getActiveSession(projectId)
+  if (existing) return existing
+  return createSession(projectId)
+}
+
 // ─── Messages ───────────────────────────────────────────────────────────────
 
-export function getMessages(projectId) {
+/** Get messages, optionally filtered by session */
+export function getMessages(projectId, sessionId = null) {
   const db = getDb()
+  if (sessionId) {
+    return db.prepare(`
+      SELECT * FROM project_chat_messages
+      WHERE project_id = ? AND session_id = ?
+      ORDER BY created_at ASC
+    `).all(projectId, sessionId)
+  }
   return db.prepare(`
     SELECT * FROM project_chat_messages
     WHERE project_id = ?
@@ -22,16 +113,36 @@ export function getMessages(projectId) {
   `).all(projectId)
 }
 
-export function addMessage(projectId, role, content, metaJson = null) {
+/** Get messages for a specific session (read-only history view) */
+export function getSessionHistory(projectId, sessionId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT * FROM project_chat_messages
+    WHERE project_id = ? AND session_id = ?
+    ORDER BY created_at ASC
+  `).all(projectId, sessionId)
+}
+
+export function addMessage(projectId, role, content, metaJson = null, sessionId = null) {
   const project = getProject(projectId)
   if (!project) throw new Error('Project not found')
 
   const db = getDb()
   const id = randomUUID()
   db.prepare(`
-    INSERT INTO project_chat_messages (id, project_id, role, content, created_at, meta_json)
-    VALUES (?, ?, ?, ?, datetime('now'), ?)
-  `).run(id, projectId, role, content, metaJson ? JSON.stringify(metaJson) : null)
+    INSERT INTO project_chat_messages (id, project_id, session_id, role, content, created_at, meta_json)
+    VALUES (?, ?, ?, ?, ?, datetime('now'), ?)
+  `).run(id, projectId, sessionId, role, content, metaJson ? JSON.stringify(metaJson) : null)
+
+  // Auto-set session title from first user message
+  if (role === 'user' && sessionId) {
+    const session = getSession(sessionId)
+    if (session && !session.title) {
+      const title = content.slice(0, 80).replace(/\n/g, ' ').trim()
+      updateSession(sessionId, { title })
+    }
+  }
+
   return db.prepare('SELECT * FROM project_chat_messages WHERE id = ?').get(id)
 }
 
@@ -390,18 +501,32 @@ export function applyCanvasItems(projectId, selectedItemIds) {
 
   if (items.length === 0) throw new Error('No valid items selected')
 
+  const stageKeys = PROJECT_STAGES.map(s => s.key)
+  const currentStageIdx = stageKeys.indexOf(project.stage)
+  let lowestStageIdx = currentStageIdx
+
   const result = {
     tasksCreated: [],
     tasksModified: [],
     tasksRemoved: [],
     briefChanges: [],
+    warnings: [],
     stageRegressed: false,
     newStage: null,
   }
 
-  const stageKeys = PROJECT_STAGES.map(s => s.key)
-  const currentStageIdx = stageKeys.indexOf(project.stage)
-  let lowestStageIdx = currentStageIdx
+  // Check for completed stages that proposed tasks target — warn if reopening
+  const proposedItems = items.filter(i => i.section === 'proposed_tasks')
+  for (const item of proposedItems) {
+    try {
+      const data = JSON.parse(item.content)
+      const targetStageIdx = stageKeys.indexOf(data.stage)
+      if (targetStageIdx >= 0 && targetStageIdx < currentStageIdx) {
+        result.warnings.push(`Applying will regress the project from "${project.stage}" to "${data.stage}" because new tasks target that stage.`)
+        break
+      }
+    } catch { /* skip */ }
+  }
 
   // Execute in transaction
   const applyTxn = db.transaction(() => {
@@ -499,13 +624,30 @@ export function applyCanvasItems(projectId, selectedItemIds) {
   return result
 }
 
+// ─── Import Assessment ──────────────────────────────────────────────────────
+
+/** Clear the needs_assessment flag after auto-assessment completes */
+export function clearNeedsAssessment(projectId) {
+  const db = getDb()
+  db.prepare("UPDATE projects SET needs_assessment = 0, updated_at = datetime('now') WHERE id = ?").run(projectId)
+}
+
+/** Set the needs_assessment flag on a project */
+export function setNeedsAssessment(projectId) {
+  const db = getDb()
+  db.prepare("UPDATE projects SET needs_assessment = 1, updated_at = datetime('now') WHERE id = ?").run(projectId)
+}
+
 // ─── Data for Frontend ──────────────────────────────────────────────────────
 
-/** Get all data needed for the project chat page */
-export function getProjectChatData(projectId) {
-  const messages = getMessages(projectId)
+/** Get all data needed for the project chat page, scoped to the active session */
+export function getProjectChatData(projectId, sessionId = null) {
+  // If sessionId given, return messages for that session; otherwise all messages
+  const messages = getMessages(projectId, sessionId)
   const canvas = getCanvasState(projectId)
-  return { messages, canvas }
+  const sessions = listSessions(projectId)
+  const activeSession = getActiveSession(projectId)
+  return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }
 
 export { VALID_SECTIONS, SECTION_LABELS }

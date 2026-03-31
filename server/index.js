@@ -705,7 +705,8 @@ const server = http.createServer(async (req, res) => {
       // ── Project Chat: get messages + canvas state ─────────────────────────
       if (pathParts[0] === 'project-chat' && pathParts.length === 2 && method === 'GET') {
         try {
-          const data = projectChat.getProjectChatData(pathParts[1])
+          const sessionId = new URL(req.url, 'http://localhost').searchParams.get('sessionId')
+          const data = projectChat.getProjectChatData(pathParts[1], sessionId)
           return sendCors(res, 200, data)
         } catch (err) {
           return sendCors(res, 404, { error: err.message })
@@ -717,8 +718,57 @@ const server = http.createServer(async (req, res) => {
         if (!body.content?.trim()) return sendCors(res, 400, { error: 'content is required' })
         const role = body.role || 'user'
         if (!['user', 'assistant'].includes(role)) return sendCors(res, 400, { error: 'role must be user or assistant' })
-        const msg = projectChat.addMessage(pathParts[1], role, body.content.trim(), body.meta || null)
+        const msg = projectChat.addMessage(pathParts[1], role, body.content.trim(), body.meta || null, body.sessionId || null)
         return sendCors(res, 200, { message: msg })
+      }
+      // ── Project Chat Sessions: list sessions ──────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 3 && method === 'GET') {
+        const sessions = projectChat.listSessions(pathParts[1])
+        return sendCors(res, 200, { sessions })
+      }
+      // ── Project Chat Sessions: create session ─────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const session = projectChat.createSession(pathParts[1], {
+          title: body.title || null,
+          modelUsed: body.modelUsed || null,
+        })
+        return sendCors(res, 200, { session })
+      }
+      // ── Project Chat Sessions: update session (archive, set summary, rename) ─
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 4 && method === 'PATCH') {
+        const body = await readBody(req)
+        try {
+          const session = projectChat.updateSession(pathParts[3], body)
+          return sendCors(res, 200, { session })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat Sessions: delete session + its messages permanently ──
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 4 && method === 'DELETE') {
+        try {
+          projectChat.deleteSession(pathParts[3])
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat Sessions: get session history (read-only transcript) ──
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts[3] && pathParts[4] === 'messages' && pathParts.length === 5 && method === 'GET') {
+        const messages = projectChat.getSessionHistory(pathParts[1], pathParts[3])
+        const session = projectChat.getSession(pathParts[3])
+        return sendCors(res, 200, { messages, session })
+      }
+      // ── Project Chat Sessions: ensure active session ──────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'ensure-session' && pathParts.length === 3 && method === 'POST') {
+        const session = projectChat.ensureActiveSession(pathParts[1])
+        return sendCors(res, 200, { session })
+      }
+      // ── Project Chat: clear needs_assessment flag ─────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'clear-assessment' && pathParts.length === 3 && method === 'POST') {
+        projectChat.clearNeedsAssessment(pathParts[1])
+        return sendCors(res, 200, { ok: true })
       }
       // ── Project Chat: get prompt state ─────────────────────────────────────
       if (pathParts[0] === 'project-chat' && pathParts[2] === 'prompt-state' && pathParts.length === 3 && method === 'GET') {
@@ -1696,6 +1746,8 @@ const server = http.createServer(async (req, res) => {
             assessment: body.assessment,
             startStage: body.startStage,
           })
+          // Flag for auto-assessment in Project Chat
+          if (project?.id) projectChat.setNeedsAssessment(project.id)
           return sendCors(res, 200, { project })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
@@ -1713,6 +1765,8 @@ const server = http.createServer(async (req, res) => {
             assessment: body.assessment,
             startStage: body.startStage,
           })
+          // Flag for auto-assessment in Project Chat
+          if (project?.id) projectChat.setNeedsAssessment(project.id)
           return sendCors(res, 200, { project })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })

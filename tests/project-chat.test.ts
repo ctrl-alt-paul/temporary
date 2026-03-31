@@ -428,3 +428,334 @@ describe('Project Chat: routing and navigation', () => {
     expect(detail).toContain('/chat')
   })
 })
+
+// ─── Phase C: Session management ────────────────────────────────────────────
+
+describe('Project Chat Phase C: session management', () => {
+  it('migration 031 creates sessions table', () => {
+    const migration = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '031_chat_sessions.sql'), 'utf8')
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS project_chat_sessions')
+    expect(migration).toContain('project_id TEXT NOT NULL')
+    expect(migration).toContain('title TEXT')
+    expect(migration).toContain('summary TEXT')
+    expect(migration).toContain("status TEXT NOT NULL DEFAULT 'active'")
+    expect(migration).toContain('model_used TEXT')
+    expect(migration).toContain('idx_pchat_sessions_project')
+  })
+
+  it('migration 031 adds needs_assessment flag to projects', () => {
+    const migration = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '031_chat_sessions.sql'), 'utf8')
+    expect(migration).toContain('needs_assessment INTEGER NOT NULL DEFAULT 0')
+  })
+
+  it('backend service has session CRUD operations', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function listSessions(')
+    expect(service).toContain('export function createSession(')
+    expect(service).toContain('export function updateSession(')
+    expect(service).toContain('export function archiveSession(')
+    expect(service).toContain('export function getActiveSession(')
+    expect(service).toContain('export function ensureActiveSession(')
+    expect(service).toContain('export function getSession(')
+  })
+
+  it('backend addMessage accepts sessionId parameter', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function addMessage(projectId, role, content, metaJson = null, sessionId = null)')
+    expect(service).toContain('INSERT INTO project_chat_messages (id, project_id, session_id, role, content')
+  })
+
+  it('backend addMessage auto-sets session title from first user message', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain("if (role === 'user' && sessionId)")
+    expect(service).toContain('if (session && !session.title)')
+  })
+
+  it('backend getMessages supports session filtering', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function getMessages(projectId, sessionId = null)')
+    expect(service).toContain('WHERE project_id = ? AND session_id = ?')
+  })
+
+  it('backend getProjectChatData includes sessions data', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('const sessions = listSessions(projectId)')
+    expect(service).toContain('const activeSession = getActiveSession(projectId)')
+  })
+
+  it('frontend service has session API functions', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export async function listSessions(')
+    expect(service).toContain('export async function createSession(')
+    expect(service).toContain('export async function updateSession(')
+    expect(service).toContain('export async function getSessionHistory(')
+    expect(service).toContain('export async function ensureSession(')
+  })
+
+  it('frontend service has ProjectChatSession type', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export interface ProjectChatSession')
+    expect(service).toContain("status: 'active' | 'archived'")
+    expect(service).toContain('summary: string | null')
+  })
+
+  it('server/index.js has session endpoints', () => {
+    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(index).toContain("pathParts[2] === 'sessions'")
+    expect(index).toContain("pathParts[2] === 'ensure-session'")
+    expect(index).toContain("pathParts[2] === 'clear-assessment'")
+    expect(index).toContain("pathParts[4] === 'messages'")
+  })
+})
+
+// ─── Phase C: Mobile layout polish ──────────────────────────────────────────
+
+describe('Project Chat Phase C: mobile layout', () => {
+  it('ProjectChat.tsx uses destructured useGatewayStatus', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('const { isConnected } = useGatewayStatus()')
+  })
+
+  it('mobile tab shows actionable count on canvas badge', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('canvas.actionableCount > 0')
+  })
+
+  it('has overflow menu for mobile', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('OverflowMenu')
+    expect(chat).toContain('MoreVertical')
+    expect(chat).toContain('showOverflowMenu')
+  })
+
+  it('has session history dropdown', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('SessionHistoryDropdown')
+    expect(chat).toContain('showHistoryDropdown')
+  })
+
+  it('has session transcript viewer', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('SessionTranscriptViewer')
+    expect(chat).toContain('viewingSessionId')
+    expect(chat).toContain('Read-only')
+  })
+})
+
+// ─── Phase C: Import assessment ─────────────────────────────────────────────
+
+describe('Project Chat Phase C: import assessment', () => {
+  it('backend has setNeedsAssessment and clearNeedsAssessment', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function clearNeedsAssessment(')
+    expect(service).toContain('export function setNeedsAssessment(')
+    expect(service).toContain('needs_assessment = 0')
+    expect(service).toContain('needs_assessment = 1')
+  })
+
+  it('import endpoints set needs_assessment flag', () => {
+    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(index).toContain('projectChat.setNeedsAssessment(project.id)')
+  })
+
+  it('ProjectChat.tsx auto-triggers analysis for imported projects', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('project.needs_assessment')
+    expect(chat).toContain('assessmentTriggeredRef')
+    expect(chat).toContain('isImportAssessment')
+  })
+
+  it('frontend service has clearNeedsAssessment function', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export async function clearNeedsAssessment(')
+    expect(service).toContain('clear-assessment')
+  })
+})
+
+// ─── Phase C: Canvas improvements ───────────────────────────────────────────
+
+describe('Project Chat Phase C: canvas improvements', () => {
+  it('canvas has drag-to-reorder for proposed tasks', () => {
+    const canvas = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectChatCanvas.tsx'), 'utf8')
+    expect(canvas).toContain('isDraggable')
+    expect(canvas).toContain('GripVertical')
+    expect(canvas).toContain('onDragStart')
+    expect(canvas).toContain('onDragOver')
+    expect(canvas).toContain('onDragEnd')
+    expect(canvas).toContain('handleDragEnd')
+  })
+
+  it('canvas has richer task editing form', () => {
+    const canvas = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectChatCanvas.tsx'), 'utf8')
+    expect(canvas).toContain('TaskEditForm')
+    expect(canvas).toContain('STAGE_OPTIONS')
+    expect(canvas).toContain('PRIORITY_OPTIONS')
+    expect(canvas).toContain('Implementation-ready description')
+  })
+
+  it('canvas uses structured editing for proposed_tasks and textarea for other sections', () => {
+    const canvas = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectChatCanvas.tsx'), 'utf8')
+    expect(canvas).toContain('isTask ? (')
+    expect(canvas).toContain('<TaskEditForm')
+  })
+
+  it('frontend service has reorderCanvasItems function', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export async function reorderCanvasItems(')
+    expect(service).toContain('sort_order')
+  })
+})
+
+// ─── Phase C: Remove returnToIdeas ──────────────────────────────────────────
+
+describe('Project Chat Phase C: remove returnToIdeas', () => {
+  it('ProjectDetail.tsx does not import returnToIdeas', () => {
+    const detail = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+    expect(detail).not.toContain('returnToIdeas')
+  })
+
+  it('ProjectDetail.tsx does not have Return to Ideas modal', () => {
+    const detail = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+    expect(detail).not.toContain('Return to Ideas Lab')
+    expect(detail).not.toContain('returnToIdeasConfirm')
+    expect(detail).not.toContain('returnToIdeasMut')
+  })
+})
+
+// ─── Phase C: Edge case hardening ───────────────────────────────────────────
+
+describe('Project Chat Phase C: edge case hardening', () => {
+  it('apply flow includes warnings array in result', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('warnings: []')
+    expect(service).toContain('result.warnings.push(')
+  })
+
+  it('ApplyResult type includes warnings field', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('warnings: string[]')
+  })
+
+  it('session key includes sessionId for multi-session support', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('`project-chat:${projectId}:${activeSessionId')
+  })
+
+  it('gateway status is correctly destructured', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('const { isConnected } = useGatewayStatus()')
+    expect(chat).not.toMatch(/const isConnected = useGatewayStatus\(\)/)
+  })
+
+  it('stageKeys and currentStageIdx are defined before use in apply flow', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const stageKeysDefIdx = service.indexOf('const stageKeys = PROJECT_STAGES.map')
+    const currentStageDefIdx = service.indexOf('const currentStageIdx = stageKeys.indexOf')
+    const firstUsageIdx = service.indexOf('stageKeys.indexOf(data.stage)')
+    // stageKeys and currentStageIdx must be defined before first usage
+    expect(stageKeysDefIdx).toBeLessThan(firstUsageIdx)
+    expect(currentStageDefIdx).toBeLessThan(firstUsageIdx)
+  })
+})
+
+// ─── Phase C: Session delete ────────────────────────────────────────────────
+
+describe('Project Chat Phase C: session delete', () => {
+  it('backend has deleteSession function that removes session and messages', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function deleteSession(sessionId)')
+    expect(service).toContain("DELETE FROM project_chat_messages WHERE session_id")
+    expect(service).toContain("DELETE FROM project_chat_sessions WHERE id")
+  })
+
+  it('backend deleteSession blocks active session deletion', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain("Cannot delete the active session")
+  })
+
+  it('server index.js has DELETE route for sessions', () => {
+    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(index).toContain("method === 'DELETE'")
+    expect(index).toContain('deleteSession(pathParts[3])')
+  })
+
+  it('frontend service has deleteSession function', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export async function deleteSession(')
+    expect(service).toContain("method: 'DELETE'")
+  })
+
+  it('ProjectChat.tsx imports and uses deleteSession', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('deleteSession')
+    expect(chat).toContain('handleDeleteSession')
+  })
+
+  it('SessionHistoryDropdown has delete confirmation UI', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('onDeleteSession')
+    expect(chat).toContain('confirmDeleteId')
+    expect(chat).toContain('Delete?')
+  })
+
+  it('SessionTranscriptViewer has delete button', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('onDelete')
+    expect(chat).toContain('Trash2')
+    expect(chat).toContain('Delete session')
+  })
+})
+
+// ─── Phase C: Session title editing ─────────────────────────────────────────
+
+describe('Project Chat Phase C: session title editing', () => {
+  it('SessionTranscriptViewer supports title renaming', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('onRenameSession')
+    expect(chat).toContain('editingTitle')
+    expect(chat).toContain('handleSaveTitle')
+    expect(chat).toContain('click to rename')
+  })
+
+  it('header session title is clickable for editing', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('editingHeaderTitle')
+    expect(chat).toContain('headerTitleInput')
+    expect(chat).toContain('Click to rename session')
+  })
+
+  it('handleRenameSession updates session and invalidates queries', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('handleRenameSession')
+    expect(chat).toContain("updateSession(projectId, sessionId, { title })")
+  })
+})
+
+// ─── Phase C: Pending canvas prompt ─────────────────────────────────────────
+
+describe('Project Chat Phase C: pending canvas prompt', () => {
+  it('handleNewSession warns when canvas has items', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('canvas.totalItems > 0')
+    expect(chat).toContain('pending change')
+    expect(chat).toContain('Canvas items persist across sessions')
+  })
+})
+
+// ─── Phase C: Summary generation ────────────────────────────────────────────
+
+describe('Project Chat Phase C: summary generation on new session', () => {
+  it('requests summary from Dex before archiving session', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('pendingArchiveRef')
+    expect(chat).toContain('This session is ending')
+    expect(chat).toContain('Write a 2-3 sentence summary')
+  })
+
+  it('gateway handler stores summary and archives after response', () => {
+    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(chat).toContain('pendingArchiveRef.current')
+    expect(chat).toContain('summary: displayText.slice(0, 500)')
+    expect(chat).toContain('archiveAndCreateNewSessionRef.current()')
+  })
+})

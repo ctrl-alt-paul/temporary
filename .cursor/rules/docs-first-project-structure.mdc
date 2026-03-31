@@ -30,6 +30,8 @@ Ensure the project can accommodate and maintain the following docs subfolders wh
 - `scripts` (at root — run scripts)
 - `tests` (at root — test code)
 
+IMPORTANT: DO NOT UPDATE PHASE DOCS AS THEY ARE FOR BUILDING ONLY
+
 README rules:
 
 - `docs/README.md` must be the main index for documentation.

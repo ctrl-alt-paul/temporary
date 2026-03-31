@@ -42,6 +42,17 @@ export const ACTIONABLE_SECTIONS: ProjectChatSection[] = [
   'proposed_tasks', 'task_changes', 'removals', 'brief_changes',
 ]
 
+export interface ProjectChatSession {
+  id: string
+  project_id: string
+  title: string | null
+  summary: string | null
+  status: 'active' | 'archived'
+  model_used: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface ProjectChatMessage {
   id: string
   project_id: string
@@ -82,6 +93,7 @@ export interface ApplyResult {
   tasksRemoved: Array<{ id?: string; title?: string; content?: string; deleted?: boolean; reason?: string }>
   briefChanges: Array<{ content: string }>
   briefVersion?: { id: string; version: number }
+  warnings: string[]
   stageRegressed: boolean
   newStage: string | null
 }
@@ -107,24 +119,28 @@ export interface AnalysisResult {
 
 // ─── API ────────────────────────────────────────────────────────────────────
 
-/** Get all messages + canvas state for a project */
-export async function getProjectChatData(projectId: string): Promise<{
+/** Get messages + canvas + sessions for a project, optionally scoped to a session */
+export async function getProjectChatData(projectId: string, sessionId?: string | null): Promise<{
   messages: ProjectChatMessage[]
   canvas: ProjectCanvasState
+  sessions: ProjectChatSession[]
+  activeSessionId: string | null
 }> {
-  return fetchJson(`/project-chat/${projectId}`)
+  const qs = sessionId ? `?sessionId=${sessionId}` : ''
+  return fetchJson(`/project-chat/${projectId}${qs}`)
 }
 
-/** Store a chat message (user or assistant) */
+/** Store a chat message (user or assistant), optionally tied to a session */
 export async function addMessage(
   projectId: string,
   role: 'user' | 'assistant',
   content: string,
   meta?: unknown,
+  sessionId?: string | null,
 ): Promise<ProjectChatMessage> {
   const data = await fetchJson(`/project-chat/${projectId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ role, content, meta }),
+    body: JSON.stringify({ role, content, meta, sessionId }),
   })
   return data.message
 }
@@ -249,4 +265,73 @@ export async function setChatModel(projectId: string, chatModel: string | null):
     method: 'PUT',
     body: JSON.stringify({ chat_model: chatModel }),
   })
+}
+
+// ─── Sessions ─────────────────────────────────────────────────────────────────
+
+/** List all sessions for a project (newest first) */
+export async function listSessions(projectId: string): Promise<ProjectChatSession[]> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions`)
+  return data.sessions
+}
+
+/** Create a new session */
+export async function createSession(projectId: string, title?: string): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions`, {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  })
+  return data.session
+}
+
+/** Update a session (title, summary, status) */
+export async function updateSession(
+  projectId: string,
+  sessionId: string,
+  updates: Partial<Pick<ProjectChatSession, 'title' | 'summary' | 'status'>>,
+): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions/${sessionId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+  return data.session
+}
+
+/** Delete a session and all its messages permanently */
+export async function deleteSession(projectId: string, sessionId: string): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/sessions/${sessionId}`, { method: 'DELETE' })
+}
+
+/** Get read-only transcript for an archived session */
+export async function getSessionHistory(
+  projectId: string,
+  sessionId: string,
+): Promise<{ messages: ProjectChatMessage[]; session: ProjectChatSession }> {
+  return fetchJson(`/project-chat/${projectId}/sessions/${sessionId}/messages`)
+}
+
+/** Ensure the project has an active session — creates one if needed */
+export async function ensureSession(projectId: string): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/ensure-session`, { method: 'POST' })
+  return data.session
+}
+
+/** Clear the needs_assessment flag */
+export async function clearNeedsAssessment(projectId: string): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/clear-assessment`, { method: 'POST' })
+}
+
+// ─── Canvas Reorder ──────────────────────────────────────────────────────────
+
+/** Batch update sort_order for drag-to-reorder */
+export async function reorderCanvasItems(
+  projectId: string,
+  items: Array<{ id: string; sort_order: number }>,
+): Promise<void> {
+  for (const item of items) {
+    await fetchJson(`/project-chat/${projectId}/canvas/${item.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sort_order: item.sort_order }),
+    })
+  }
 }
