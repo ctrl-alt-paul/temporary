@@ -926,10 +926,14 @@ const server = http.createServer(async (req, res) => {
         // Response mode: 'streaming' (default) or 'structured'
         const responseMode = body.responseMode === 'structured' ? 'structured' : 'streaming'
 
-        // Write system prompt file (only for first turn — when no CLI session to resume)
-        let systemPromptFile = null
+        // Build system prompt for first turn (when no CLI session to resume)
+        let systemPromptContent = null
         if (!cliSessionId) {
-          systemPromptFile = projectChat.writeSystemPromptFile(projectId)
+          const { systemPrompt } = projectChat.getPromptState(projectId)
+          systemPromptContent = systemPrompt
+          console.log(`[ProjectChat] System prompt built: ${systemPromptContent.length} chars`)
+        } else {
+          console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — skipping system prompt`)
         }
 
         // Load JSON schema as inline string for structured mode
@@ -970,7 +974,7 @@ const server = http.createServer(async (req, res) => {
           const result = await spawnCliChatStream({
             projectPath: resolvedProjectPath,
             prompt: fullPrompt,
-            systemPromptFile,
+            systemPrompt: systemPromptContent,
             jsonSchema: jsonSchemaStr,
             model: chatModel,
             resumeSessionId: cliSessionId,
@@ -994,8 +998,7 @@ const server = http.createServer(async (req, res) => {
             abortController,
           })
 
-          // Cleanup system prompt file
-          if (systemPromptFile) projectChat.cleanupPromptFile(systemPromptFile)
+          // No temp file cleanup needed — system prompt passed inline
 
           // Check for CLI errors before processing result
           if (result.error) {
@@ -1091,7 +1094,6 @@ const server = http.createServer(async (req, res) => {
           })}\n\n`)
 
         } catch (err) {
-          if (systemPromptFile) projectChat.cleanupPromptFile(systemPromptFile)
           res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
         }
 

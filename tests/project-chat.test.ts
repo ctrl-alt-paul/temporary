@@ -788,6 +788,20 @@ describe('Phase D: CLI session ID in database', () => {
 })
 
 describe('Phase D: cliEngineService dual-mode support', () => {
+  it('buildCliArgs supports inline systemPrompt via --append-system-prompt', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain("'--append-system-prompt'")
+    expect(src).toContain('systemPrompt = null')
+    // Inline prompt preferred over file
+    expect(src).toContain('if (systemPrompt)')
+  })
+
+  it('buildCliArgs falls back to --append-system-prompt-file when no inline prompt', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain("'--append-system-prompt-file'")
+    expect(src).toContain('else if (systemPromptFile)')
+  })
+
   it('buildCliArgs accepts jsonSchema as inline string (not file path)', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
     expect(src).toContain('jsonSchema = null')
@@ -796,10 +810,11 @@ describe('Phase D: cliEngineService dual-mode support', () => {
     expect(src).toContain('if (jsonSchema && !stream)')
   })
 
-  it('spawnCliChatStream supports responseMode parameter', () => {
+  it('spawnCliChatStream supports responseMode and inline systemPrompt', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
     expect(src).toContain('export function spawnCliChatStream(')
     expect(src).toContain("responseMode = 'streaming'")
+    expect(src).toContain("systemPrompt = null")
     expect(src).toContain("const isStructured = responseMode === 'structured'")
   })
 
@@ -927,6 +942,14 @@ describe('Phase D: SSE stream endpoint', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(src).toContain("project.path.replace(/^~/, homedir())")
     expect(src).toContain('projectPath: resolvedProjectPath')
+  })
+
+  it('SSE route passes system prompt inline (not file) to spawnCliChatStream', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain('getPromptState(projectId)')
+    expect(src).toContain('systemPrompt: systemPromptContent')
+    // Should NOT use file-based approach for chat
+    expect(src).not.toContain('writeSystemPromptFile')
   })
 
   it('SSE route supports dual response modes', () => {

@@ -561,6 +561,7 @@ export function spawnCliChatStream({
   projectPath,
   prompt,
   systemPromptFile = null,
+  systemPrompt = null,
   jsonSchema = null,
   model = null,
   resumeSessionId = null,
@@ -574,6 +575,7 @@ export function spawnCliChatStream({
   const args = buildCliArgs('claude-code', {
     prompt,
     systemPromptFile,
+    systemPrompt,
     model,
     stream: !isStructured,
     resumeSessionId,
@@ -581,6 +583,8 @@ export function spawnCliChatStream({
     allowedTools: allowedTools || 'Read,Bash(find *),Bash(cat *),Bash(grep *),Bash(ls *)',
     jsonSchema: isStructured ? jsonSchema : null,
   })
+
+  console.log(`[spawnCliChatStream] cwd=${projectPath}, mode=${responseMode}, args=`, args.map((a, i) => a.length > 100 ? `[${i}] (${a.length} chars)` : `[${i}] ${a}`))
 
   return new Promise((resolve) => {
     let stdout = ''
@@ -726,7 +730,7 @@ function parseCliJsonResult(stdout) {
 
 // ─── CLI Argument Building ──────────────────────────────────────────────────
 
-function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchema = null }) {
+function buildCliArgs(engine, { prompt, systemPromptFile, systemPrompt = null, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchema = null }) {
   if (engine === 'claude-code') {
     const format = stream ? 'stream-json' : 'json'
     const tools = allowedTools || 'Read,Write,Edit,Bash'
@@ -734,7 +738,14 @@ function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false,
     if (mode) args.push('--mode', mode)
     if (stream) args.push('--verbose')
     if (resumeSessionId) args.push('--resume', resumeSessionId)
-    if (systemPromptFile && !resumeSessionId) args.push('--append-system-prompt-file', systemPromptFile)
+    // Inject system prompt: prefer inline string, fall back to file
+    if (!resumeSessionId) {
+      if (systemPrompt) {
+        args.push('--append-system-prompt', systemPrompt)
+      } else if (systemPromptFile) {
+        args.push('--append-system-prompt-file', systemPromptFile)
+      }
+    }
     // --json-schema requires inline JSON string AND --output-format json (not stream-json)
     if (jsonSchema && !stream) args.push('--json-schema', jsonSchema)
     if (model && model !== 'subscription-default') args.push('--model', model)
