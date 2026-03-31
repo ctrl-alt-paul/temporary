@@ -321,9 +321,11 @@ export async function spawnCliEngine(engine, {
   taskId = null,
   attempt = 1,
   resumeSessionId = null,
+  mode = null,
+  allowedTools = null,
 }) {
   const useStreamJson = engine === 'claude-code'
-  const args = buildCliArgs(engine, { prompt, systemPromptFile, model, stream: useStreamJson, resumeSessionId })
+  const args = buildCliArgs(engine, { prompt, systemPromptFile, model, stream: useStreamJson, resumeSessionId, mode, allowedTools })
   const cmd = engine === 'claude-code' ? 'claude' : 'agent'
 
   // Set up transcript file for Claude Code
@@ -535,10 +537,12 @@ export async function spawnCliEngine(engine, {
 
 // ─── CLI Argument Building ──────────────────────────────────────────────────
 
-function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null }) {
+function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null }) {
   if (engine === 'claude-code') {
     const format = stream ? 'stream-json' : 'json'
-    const args = ['-p', prompt, '--allowedTools', 'Read,Write,Edit,Bash', '--output-format', format]
+    const tools = allowedTools || 'Read,Write,Edit,Bash'
+    const args = ['-p', prompt, '--allowedTools', tools, '--output-format', format]
+    if (mode) args.push('--mode', mode)
     if (stream) args.push('--verbose')
     if (resumeSessionId) args.push('--resume', resumeSessionId)
     if (systemPromptFile && !resumeSessionId) args.push('--append-system-prompt-file', systemPromptFile)

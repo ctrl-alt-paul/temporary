@@ -251,6 +251,12 @@ describe('Project Chat: frontend service exports', () => {
     expect(service).toContain('export const ACTIONABLE_SECTIONS')
   })
 
+  it('ProjectChatService.ts exports Phase B types', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export interface BriefVersion')
+    expect(service).toContain('export interface AnalysisResult')
+  })
+
   it('ProjectChatService.ts exports all API functions', () => {
     const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
     expect(service).toContain('export async function getProjectChatData')
@@ -261,6 +267,15 @@ describe('Project Chat: frontend service exports', () => {
     expect(service).toContain('export async function updateCanvasItem')
     expect(service).toContain('export async function deleteCanvasItem')
     expect(service).toContain('export async function applyCanvasItems')
+  })
+
+  it('ProjectChatService.ts exports Phase B API functions', () => {
+    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(service).toContain('export async function getBriefVersions')
+    expect(service).toContain('export async function createBriefVersion')
+    expect(service).toContain('export async function triggerAnalysis')
+    expect(service).toContain('export async function getChatModel')
+    expect(service).toContain('export async function setChatModel')
   })
 
   it('has all 6 project chat canvas sections', () => {
@@ -314,6 +329,13 @@ describe('Project Chat: server-side files exist', () => {
     expect(service).toContain('export function getProjectChatData')
   })
 
+  it('chat service exports Phase B functions', () => {
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(service).toContain('export function getBriefVersions')
+    expect(service).toContain('export function createBriefVersion')
+    expect(service).toContain('export async function analyseProject')
+  })
+
   it('server index.js includes project-chat endpoints', () => {
     const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(index).toContain("import * as projectChat from './services/projectChatService.js'")
@@ -322,6 +344,70 @@ describe('Project Chat: server-side files exist', () => {
     expect(index).toContain('prompt-state')
     expect(index).toContain('parse-extractions')
     expect(index).toContain("pathParts[2] === 'apply'")
+  })
+
+  it('server index.js includes Phase B endpoints', () => {
+    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(index).toContain("'briefs'")
+    expect(index).toContain("'analyse'")
+    expect(index).toContain("'chat-model'")
+  })
+})
+
+// ─── Phase B: migration file tests ──────────────────────────────────────────
+
+describe('Project Chat Phase B: migration 030', () => {
+  it('migration 030 exists with briefs table recreation', () => {
+    const migration = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '030_phase_b_briefs_intelligence.sql'), 'utf8')
+    expect(migration).toContain('briefs_new')
+    expect(migration).toContain('idea_id TEXT,')
+    expect(migration).toContain('DROP TABLE briefs')
+    expect(migration).toContain('ALTER TABLE briefs_new RENAME TO briefs')
+  })
+
+  it('migration 030 adds chat_model to projects', () => {
+    const migration = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '030_phase_b_briefs_intelligence.sql'), 'utf8')
+    expect(migration).toContain('chat_model TEXT')
+    expect(migration).toContain('ALTER TABLE projects ADD COLUMN chat_model')
+  })
+
+  it('migration 030 creates analysis cache table', () => {
+    const migration = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '030_phase_b_briefs_intelligence.sql'), 'utf8')
+    expect(migration).toContain('CREATE TABLE IF NOT EXISTS project_analysis_cache')
+    expect(migration).toContain('scope TEXT')
+    expect(migration).toContain('result TEXT NOT NULL')
+    expect(migration).toContain('commit_hash TEXT')
+    expect(migration).toContain('cost_usd REAL')
+    expect(migration).toContain('idx_analysis_cache_project')
+  })
+})
+
+// ─── Phase B: system prompt enhancements ────────────────────────────────────
+
+describe('Project Chat Phase B: enhanced system prompt', () => {
+  it('system prompt includes Phase B behaviour rules', () => {
+    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
+    expect(extractor).toContain('Discuss before extracting')
+    expect(extractor).toContain('Signal brief impact')
+    expect(extractor).toContain('Leverage project context')
+    expect(extractor).toContain("Don't over-extract")
+  })
+
+  it('system prompt handles no-brief projects', () => {
+    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
+    expect(extractor).toContain('This project has no brief yet')
+    expect(extractor).toContain('analyse the codebase and draft a v1.0 brief')
+  })
+
+  it('system prompt includes analysis availability hint', () => {
+    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
+    expect(extractor).toContain('Code analysis available')
+    expect(extractor).toContain('Code analysis unavailable')
+  })
+
+  it('system prompt notes brief versioning on apply', () => {
+    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
+    expect(extractor).toContain('creates new brief version on Apply')
   })
 })
 

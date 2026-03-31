@@ -5,7 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin } from 'lucide-react'
+import { ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin, Search, X as XIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
@@ -15,12 +15,13 @@ import { ChatInputBar } from '@/components/chat/ChatInputBar'
 import {
   getProjectChatData, addMessage, getPromptState, parseExtractions,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
-  applyCanvasItems,
+  applyCanvasItems, triggerAnalysis, getChatModel,
   CANVAS_SECTIONS, SECTION_LABELS,
 } from '@/services/ProjectChatService'
 import type { ProjectCanvasState, ProjectChatSection, ProjectChatExtraction, ProjectChatMessage, ApplyResult } from '@/services/ProjectChatService'
 import { getProjectDetail } from '@/services/ProjectService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { patchSession } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -150,6 +151,33 @@ function PinToCanvasMenu({
   )
 }
 
+// ─── Analysis Progress Card ──────────────────────────────────────────────────
+
+/** Inline progress card shown while code analysis is running */
+function AnalysisProgressCard({
+  elapsed, onStop,
+}: {
+  elapsed: number; onStop: () => void
+}) {
+  return (
+    <div className="flex justify-start">
+      <div className="bg-bg-tertiary border border-accent-cyan/20 rounded-xl px-4 py-3 max-w-[85%]">
+        <div className="flex items-center gap-2 mb-1.5">
+          <Search className="w-3.5 h-3.5 text-accent-cyan animate-pulse" />
+          <span className="text-xs font-medium text-text-primary">Analysing codebase...</span>
+          <span className="text-[10px] text-text-tertiary">({Math.round(elapsed / 1000)}s)</span>
+        </div>
+        <button
+          onClick={onStop}
+          className="text-[10px] text-text-tertiary hover:text-accent-red transition-colors flex items-center gap-1"
+        >
+          <XIcon className="w-3 h-3" /> Stop
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ─── Main page component ────────────────────────────────────────────────────
 
 export default function ProjectChat() {
@@ -167,6 +195,9 @@ export default function ProjectChat() {
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [showApplyDialog, setShowApplyDialog] = useState(false)
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
+  const [analysing, setAnalysing] = useState(false)
+  const [analysisElapsed, setAnalysisElapsed] = useState(0)
+  const analysisAbortRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   // ─── Data ───────────────────────────────────────────────────────────────
@@ -220,6 +251,27 @@ export default function ProjectChat() {
     }, 500)
     return () => clearTimeout(timer)
   }, [input, projectId])
+
+  // ─── Analysis elapsed timer ─────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!analysing) return
+    setAnalysisElapsed(0)
+    const interval = setInterval(() => setAnalysisElapsed(e => e + 1000), 1000)
+    return () => clearInterval(interval)
+  }, [analysing])
+
+  // ─── Model selection — patch session when chat model is configured ─────
+
+  useEffect(() => {
+    if (!projectId) return
+    getChatModel(projectId).then(model => {
+      if (model) {
+        const sessionKey = `project-chat:${projectId}`
+        patchSession(sessionKey, { model }).catch(() => {})
+      }
+    }).catch(() => {})
+  }, [projectId])
 
   // ─── Scroll ─────────────────────────────────────────────────────────────
 
@@ -407,11 +459,60 @@ export default function ProjectChat() {
   const handleApply = async (selectedItemIds: string[]): Promise<ApplyResult> => {
     if (!projectId) throw new Error('No project')
     const result = await applyCanvasItems(projectId, selectedItemIds)
-    // Invalidate everything relevant
+    // Invalidate everything relevant — including brief versions for the stage viewer
     queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
     queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    queryClient.invalidateQueries({ queryKey: ['brief-versions', projectId] })
     queryClient.invalidateQueries({ queryKey: ['kanban'] })
     return result
+  }
+
+  // ─── Code analysis ─────────────────────────────────────────────────────
+
+  const handleAnalysis = async (query: string, scope?: string) => {
+    if (!projectId || analysing) return
+    setAnalysing(true)
+    analysisAbortRef.current = new AbortController()
+
+    try {
+      // Store a user message indicating the analysis request
+      await addMessage(projectId, 'user', `Analyse: ${query}${scope ? ` (scope: ${scope})` : ''}`)
+      queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
+
+      const result = await triggerAnalysis(projectId, query, scope)
+
+      // Build summary line for the completed analysis (collapses from progress card)
+      const costInfo = result.cost_usd != null ? ` · $${result.cost_usd.toFixed(4)}` : ''
+      const cachedNote = result.cached ? ' · from cache' : ''
+      const timedOutNote = result.timedOut ? ' · partial (timed out)' : ''
+      const summaryLine = `Code analysis complete${cachedNote}${timedOutNote}${costInfo}`
+      await addMessage(projectId, 'assistant', summaryLine, { analysisComplete: true })
+      queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
+
+      // Inject analysis results as context for Dex's interpretation
+      setAnalysing(false)
+      const { systemPrompt } = await getPromptState(projectId)
+      const sessionKey = `project-chat:${projectId}`
+      const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\nI ran a code analysis. Here are the results — interpret them and suggest any actions:\n\n${result.result}`
+      const { runId, error } = await sendMessage(sessionKey, fullMessage)
+      if (error) throw new Error(error.message)
+      setSending(true)
+      currentRunIdRef.current = runId
+    } catch (err) {
+      console.error('[ProjectChat] Analysis failed:', err)
+      if (projectId) {
+        await addMessage(projectId, 'assistant', `Analysis error: ${(err as Error).message}`)
+        queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
+      }
+      setAnalysing(false)
+    } finally {
+      analysisAbortRef.current = null
+    }
+  }
+
+  const handleStopAnalysis = () => {
+    analysisAbortRef.current?.abort()
+    setAnalysing(false)
   }
 
   // ─── Message rendering ──────────────────────────────────────────────────
@@ -565,7 +666,10 @@ export default function ProjectChat() {
                 </div>
               )}
               {messages.map(renderMessage)}
-              {sending && (
+              {analysing && (
+                <AnalysisProgressCard elapsed={analysisElapsed} onStop={handleStopAnalysis} />
+              )}
+              {sending && !analysing && (
                 <div className="flex justify-start">
                   <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
                     <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
@@ -612,7 +716,10 @@ export default function ProjectChat() {
                   </div>
                 )}
                 {messages.map(renderMessage)}
-                {sending && (
+                {analysing && (
+                  <AnalysisProgressCard elapsed={analysisElapsed} onStop={handleStopAnalysis} />
+                )}
+                {sending && !analysing && (
                   <div className="flex justify-start">
                     <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
                       <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />

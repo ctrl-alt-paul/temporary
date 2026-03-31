@@ -1,5 +1,6 @@
 /**
- * Project Chat service — canvas CRUD, message storage, prompt builder, apply execution.
+ * Project Chat service — canvas CRUD, message storage, prompt builder, apply execution,
+ * brief versioning, and code analysis orchestration.
  * Mirrors ideasService.js pattern for project-level chat with change canvas.
  */
 
@@ -8,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { VALID_SECTIONS, SECTION_LABELS, buildProjectChatSystemPrompt } from './projectChatExtractor.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
+import { spawnCliEngine, getHeadHash } from './cliEngineService.js'
 
 // ─── Messages ───────────────────────────────────────────────────────────────
 
@@ -109,6 +111,156 @@ function clearCanvasItems(ids) {
   }
 }
 
+// ─── Brief Versioning ───────────────────────────────────────────────────────
+
+/** Get all brief versions for a project, latest first */
+export function getBriefVersions(projectId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT id, idea_id, project_id, version, status, content_json, created_at, approved_at, approved_by
+    FROM briefs WHERE project_id = ?
+    ORDER BY version DESC
+  `).all(projectId)
+}
+
+/**
+ * Create a new brief version for a project.
+ * Builds a complete brief document with changes_from_previous summary.
+ */
+export function createBriefVersion(projectId, { contentJson, changesFromPrevious = null }) {
+  const project = getProject(projectId)
+  if (!project) throw new Error('Project not found')
+
+  const db = getDb()
+  const id = randomUUID()
+
+  // Get max version for this project's briefs
+  const maxRow = db.prepare(
+    'SELECT COALESCE(MAX(version), 0) as max_version FROM briefs WHERE project_id = ?'
+  ).get(projectId)
+  const newVersion = (maxRow?.max_version ?? 0) + 1
+
+  // Merge changes_from_previous into content JSON
+  let content = typeof contentJson === 'string' ? JSON.parse(contentJson) : contentJson
+  if (changesFromPrevious) {
+    content.changes_from_previous = changesFromPrevious
+  }
+
+  db.prepare(`
+    INSERT INTO briefs (id, idea_id, project_id, version, status, content_json, created_at, approved_at, approved_by)
+    VALUES (?, NULL, ?, ?, 'approved', ?, datetime('now'), datetime('now'), 'CEO')
+  `).run(id, projectId, newVersion, JSON.stringify(content))
+
+  return db.prepare('SELECT * FROM briefs WHERE id = ?').get(id)
+}
+
+/**
+ * Build a new brief from applied brief_changes canvas items.
+ * Merges changes into the previous brief (if any) to produce a complete document.
+ * For v1.0 (no prior brief), changes_from_previous is omitted — it's the initial brief.
+ */
+function buildBriefFromChanges(projectId, changeContents) {
+  const db = getDb()
+  // Get latest brief as base
+  const latestBrief = db.prepare(
+    'SELECT content_json, version FROM briefs WHERE project_id = ? ORDER BY version DESC LIMIT 1'
+  ).get(projectId)
+
+  let base = {}
+  if (latestBrief) {
+    try { base = JSON.parse(latestBrief.content_json) } catch { /* start fresh */ }
+  }
+
+  const newVersion = (latestBrief?.version ?? 0) + 1
+  const updated = { ...base }
+
+  // Only add changes_from_previous for v1.1+ (v1.0 is the initial brief, no "previous")
+  if (latestBrief) {
+    updated.changes_from_previous = `v${newVersion}: ${changeContents.join('. ')}`
+  }
+
+  return updated
+}
+
+// ─── Code Analysis ──────────────────────────────────────────────────────────
+
+const ANALYSIS_CACHE_TTL_MS = 60 * 60 * 1000 // 1 hour
+const ANALYSIS_TIMEOUT_MS = 120_000            // 120s hard timeout
+
+/**
+ * Run code analysis via Claude Code --mode plan (read-only).
+ * Checks cache first; stores result on completion. Reports partial on timeout.
+ */
+export async function analyseProject(projectId, { query, scope = null }) {
+  const project = getProject(projectId)
+  if (!project) throw new Error('Project not found')
+  if (!project.path) throw new Error('No codebase path set — nothing to analyse.')
+
+  const db = getDb()
+
+  // Normalise scope for cache key (null → '__full__')
+  const cacheScope = scope || '__full__'
+
+  // Check cache — same scope within TTL and same commit hash
+  let currentHash = null
+  try { currentHash = getHeadHash(project.path) } catch { /* no git or no path */ }
+
+  const cached = db.prepare(`
+    SELECT * FROM project_analysis_cache
+    WHERE project_id = ? AND scope = ?
+    ORDER BY created_at DESC LIMIT 1
+  `).get(projectId, cacheScope)
+
+  if (cached) {
+    const cacheAge = Date.now() - new Date(cached.created_at).getTime()
+    const hashMatch = !currentHash || cached.commit_hash === currentHash
+    if (cacheAge < ANALYSIS_CACHE_TTL_MS && hashMatch) {
+      return { result: cached.result, cached: true, cost_usd: cached.cost_usd, timedOut: false }
+    }
+  }
+
+  // Build analysis prompt
+  const analysisPrompt = scope
+    ? `Analyse this codebase. Focus on: ${scope}\n\nQuery: ${query}\n\nProvide a structured analysis covering: architecture, patterns, potential issues, and recommendations.`
+    : `Analyse this codebase. Query: ${query}\n\nProvide a structured analysis covering: architecture, patterns, potential issues, and recommendations.`
+
+  // Run Claude Code in plan mode (read-only) with restricted tools
+  const abortController = new AbortController()
+  const result = await spawnCliEngine('claude-code', {
+    projectPath: project.path,
+    prompt: analysisPrompt,
+    model: null,
+    timeout: ANALYSIS_TIMEOUT_MS,
+    abortController,
+    mode: 'plan',
+    allowedTools: 'Read,Bash(find *),Bash(cat *),Bash(grep *)',
+  })
+
+  // Handle timeout — report partial findings rather than failing
+  const timedOut = !!result.timedOut
+  if (result.error && result.error !== 'Aborted' && !timedOut) {
+    throw new Error(`Analysis failed: ${result.error}`)
+  }
+
+  let analysisResult = result.result || '(no analysis output)'
+  if (timedOut && analysisResult !== '(no analysis output)') {
+    analysisResult = `(partial — analysis timed out after ${ANALYSIS_TIMEOUT_MS / 1000}s)\n\n${analysisResult}`
+  } else if (timedOut) {
+    analysisResult = `Analysis timed out after ${ANALYSIS_TIMEOUT_MS / 1000}s with no output. Try a narrower scope.`
+  }
+
+  const costUsd = result.cost || null
+
+  // Store in cache (even partial results are useful within the TTL window)
+  const cacheId = randomUUID()
+  db.prepare(`
+    INSERT INTO project_analysis_cache (id, project_id, scope, result, commit_hash, cost_usd, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
+  `).run(cacheId, projectId, cacheScope, analysisResult, currentHash, costUsd)
+
+  return { result: analysisResult, cached: false, cost_usd: costUsd, timedOut }
+}
+
 // ─── Prompt State ───────────────────────────────────────────────────────────
 
 /** Build compact text of all tasks for system prompt injection (title + status + stage + priority only) */
@@ -190,6 +342,7 @@ export function getPromptState(projectId) {
       if (parsed.targetUsers) parts.push(`Users: ${parsed.targetUsers}`)
       if (parsed.techStack) parts.push(`Tech: ${parsed.techStack}`)
       if (parsed.features?.must?.length) parts.push(`Must-have features: ${parsed.features.must.join(', ')}`)
+      if (parsed.changes_from_previous) parts.push(`Latest changes: ${parsed.changes_from_previous}`)
       briefContent = parts.join('\n') || JSON.stringify(parsed).slice(0, 500)
     } catch { /* ignore parse errors */ }
   }
@@ -201,6 +354,7 @@ export function getPromptState(projectId) {
     projectName: project.name,
     projectStage: project.stage,
     projectStatus: project.status,
+    projectPath: project.path || null,
     briefContent,
     briefVersion,
     tasksText,
@@ -309,13 +463,24 @@ export function applyCanvasItems(projectId, selectedItemIds) {
         }
 
         case 'brief_changes': {
-          // Phase A: recorded as decisions, not applied to briefs table
+          // Phase B: collect brief changes for versioned brief creation
           result.briefChanges.push({ content: item.content })
           break
         }
 
         // decisions and questions are informational — not applied
       }
+    }
+
+    // Brief versioning — create new brief version from accumulated brief_changes
+    if (result.briefChanges.length > 0) {
+      const changeContents = result.briefChanges.map(c => c.content)
+      const updatedBrief = buildBriefFromChanges(projectId, changeContents)
+      const brief = createBriefVersion(projectId, {
+        contentJson: updatedBrief,
+        changesFromPrevious: updatedBrief.changes_from_previous,
+      })
+      result.briefVersion = { id: brief.id, version: brief.version }
     }
 
     // Stage regression — if new tasks target a stage before current project stage

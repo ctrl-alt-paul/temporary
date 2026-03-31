@@ -19,7 +19,7 @@ import { createTask } from '@/services/TaskService'
 import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, FileText, RefreshCw } from 'lucide-react'
+import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, FileText, RefreshCw, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const SETTABLE_STAGES = [
@@ -116,6 +116,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   const [wireframeMode, setWireframeMode_] = useState<'off' | 'manual' | 'auto'>('manual')
   const [buildEngine, setBuildEngine_] = useState<BuildEngine>('openclaw')
   const [defaultModel, setDefaultModel_] = useState<string | null>(null)
+  const [chatModel, setChatModel_] = useState<string | null>(null)
   const [execSettings, setExecSettings] = useState<ExecutionSettings>({
     timeout_enabled: false, timeout_minutes: 15,
     auto_retry_enabled: false, auto_retry_max: 2,
@@ -151,6 +152,17 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     queryKey: ['engine-models'], queryFn: getEngineModels,
     enabled: open, staleTime: 60_000,
   })
+  // Chat model preference for Project Chat sessions
+  const chatModelQuery = useQuery({
+    queryKey: ['chat-model', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/project-chat/${projectId}/chat-model`)
+      if (!res.ok) return null
+      const data = await res.json()
+      return data.chat_model || null
+    },
+    enabled: open && !!projectId, staleTime: 10_000,
+  })
 
   const gatewayModels = useMemo(() =>
     (gatewayModelsQuery.data?.models ?? []).map(m => ({ id: m.id, label: m.name ?? m.id })),
@@ -172,6 +184,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     if (settingsQuery.data?.design?.wireframe_mode)
       setWireframeMode_(settingsQuery.data.design.wireframe_mode as 'off' | 'manual' | 'auto')
   }, [settingsQuery.data])
+  useEffect(() => { if (chatModelQuery.data !== undefined) setChatModel_(chatModelQuery.data) }, [chatModelQuery.data])
   useEffect(() => { if (open) setSaved(false) }, [open])
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -194,6 +207,21 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     onSuccess: (data) => {
       setDefaultModel_(data.default_model)
       queryClient.invalidateQueries({ queryKey: ['build-engine', projectId] })
+    },
+  })
+  // Persist chat model preference immediately on change
+  const chatModelMutation = useMutation({
+    mutationFn: async (model: string | null) => {
+      await fetch(`/api/project-chat/${projectId}/chat-model`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_model: model }),
+      })
+      return model
+    },
+    onSuccess: (model) => {
+      setChatModel_(model)
+      queryClient.invalidateQueries({ queryKey: ['chat-model', projectId] })
     },
   })
   const saveMutation = useMutation({
@@ -348,6 +376,33 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                          'Gateway default'}
                       </option>
                       {renderModelOptions(getModelsForEngine(null, buildEngine, gatewayModels, engineModelsMap))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Chat Model — controls which model powers Project Chat sessions */}
+                <div className="rounded-lg border border-accent-cyan/20 bg-accent-cyan/5 p-2.5 sm:p-3 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-accent-cyan" />
+                    <span className="text-xs font-semibold text-text-primary">Chat Model</span>
+                  </div>
+                  <p className="text-[10px] text-text-tertiary leading-relaxed">
+                    Model used for Project Chat sessions with Dex. Uses the gateway.
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
+                    <select
+                      value={chatModel || ''}
+                      onChange={e => {
+                        const model = e.target.value || null
+                        setChatModel_(model)
+                        chatModelMutation.mutate(model)
+                      }}
+                      disabled={chatModelMutation.isPending}
+                      className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
+                    >
+                      <option value="">Gateway default</option>
+                      {renderModelOptions(gatewayModels)}
                     </select>
                   </div>
                 </div>
