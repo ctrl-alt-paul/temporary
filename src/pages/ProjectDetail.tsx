@@ -1922,13 +1922,11 @@ export default function ProjectDetail() {
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
           </p>
         </div>
-        {project.ideaId && (
-          <Button variant="secondary" size="sm" onClick={() => navigate(`/ideas?open=${project.ideaId}`)}
-            className={cn('shrink-0', activeAssessment?.pendingQuestions ? 'ring-2 ring-accent-yellow/50 animate-pulse' : '')}>
-            <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
-            {activeAssessment?.pendingQuestions ? `Discuss (${activeAssessment.pendingQuestions} Q)` : 'Discuss'}
-          </Button>
-        )}
+        <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${project.id}/chat`)}
+          className="shrink-0">
+          <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
+          Project Chat
+        </Button>
         {pipeline.isRunning ? (
           <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
             <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />

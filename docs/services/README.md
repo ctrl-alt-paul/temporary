@@ -21,6 +21,8 @@ Business logic and gateway communication. All in `src/services/`. Return shapes 
 | **PairingService** | `PairingService.ts` | `listPairingRequests()`, `approvePairing(requestId)`, `rejectPairing(requestId)` |
 | **dateTimeFormat** | `dateTimeFormat.ts` | `formatDate()`, `formatTime()`, `formatDateTime()` — en-AU, DD/MM/YYYY, HH:MM:SS am/pm |
 
+| **ProjectChatService** | `ProjectChatService.ts` | `getProjectChatData(projectId)`, `addMessage(projectId, role, content, meta?)`, `getPromptState(projectId)`, `parseExtractions(content, sourceMessageId?)`, `addCanvasItem(projectId, item)`, `updateCanvasItem(projectId, itemId, updates)`, `deleteCanvasItem(projectId, itemId)`, `applyCanvasItems(projectId, itemIds)` — server `/api/project-chat` |
+
 ## Other
 
 - **deviceIdentity** — `signChallenge()` for gateway auth (used by GatewayService).

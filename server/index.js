@@ -17,6 +17,8 @@ import { homedir } from 'node:os'
 import { initDb, getDb, closeDb } from './db/sqlite.js'
 import * as ideas from './services/ideasService.js'
 import { parseCanvasExtractions, buildIdeasLabSystemPrompt, VALID_SECTIONS as CANVAS_SECTIONS } from './services/canvasExtractor.js'
+import * as projectChat from './services/projectChatService.js'
+import { parseProjectChatExtractions } from './services/projectChatExtractor.js'
 import * as projects from './services/projectService.js'
 import * as departments from './services/departmentService.js'
 import * as tasks from './services/taskService.js'
@@ -700,6 +702,81 @@ const server = http.createServer(async (req, res) => {
         }
         return sendCors(res, 200, { brief: result.brief, projectId: result.projectId })
       }
+      // ── Project Chat: get messages + canvas state ─────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts.length === 2 && method === 'GET') {
+        try {
+          const data = projectChat.getProjectChatData(pathParts[1])
+          return sendCors(res, 200, data)
+        } catch (err) {
+          return sendCors(res, 404, { error: err.message })
+        }
+      }
+      // ── Project Chat: store a message ──────────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'messages' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.content?.trim()) return sendCors(res, 400, { error: 'content is required' })
+        const role = body.role || 'user'
+        if (!['user', 'assistant'].includes(role)) return sendCors(res, 400, { error: 'role must be user or assistant' })
+        const msg = projectChat.addMessage(pathParts[1], role, body.content.trim(), body.meta || null)
+        return sendCors(res, 200, { message: msg })
+      }
+      // ── Project Chat: get prompt state ─────────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'prompt-state' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const state = projectChat.getPromptState(pathParts[1])
+          return sendCors(res, 200, state)
+        } catch (err) {
+          return sendCors(res, 404, { error: err.message })
+        }
+      }
+      // ── Project Chat: parse extractions from assistant response ─────────────
+      if (apiPath === 'project-chat/parse-extractions' && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.content) return sendCors(res, 400, { error: 'content is required' })
+        const result = parseProjectChatExtractions(body.content, body.sourceMessageId || null)
+        return sendCors(res, 200, result)
+      }
+      // ── Project Chat: add canvas item ──────────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'canvas' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.section || !body.content?.trim()) return sendCors(res, 400, { error: 'section and content are required' })
+        try {
+          const item = projectChat.addCanvasItem(pathParts[1], {
+            section: body.section,
+            content: body.content.trim(),
+            sourceMessageId: body.sourceMessageId,
+          })
+          return sendCors(res, 201, { item })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat: update canvas item ───────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'canvas' && pathParts.length === 4 && method === 'PATCH') {
+        const body = await readBody(req)
+        const item = projectChat.updateCanvasItem(pathParts[3], body)
+        if (!item) return sendCors(res, 404, { error: 'Canvas item not found' })
+        return sendCors(res, 200, { item })
+      }
+      // ── Project Chat: delete canvas item ───────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'canvas' && pathParts.length === 4 && method === 'DELETE') {
+        projectChat.deleteCanvasItem(pathParts[3])
+        return sendCors(res, 200, { ok: true })
+      }
+      // ── Project Chat: apply selected canvas items ──────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'apply' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        if (!Array.isArray(body.itemIds) || body.itemIds.length === 0) {
+          return sendCors(res, 400, { error: 'itemIds array is required' })
+        }
+        try {
+          const result = projectChat.applyCanvasItems(pathParts[1], body.itemIds)
+          return sendCors(res, 200, { result })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+
       // ── Project Pipeline: dashboard stats ────────────────────────────────
       if (apiPath === 'dashboard/stats' && method === 'GET') {
         const stats = projects.getDashboardStats()
