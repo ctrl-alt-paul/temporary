@@ -600,6 +600,7 @@ export function spawnCliChatStream({
     const child = spawn('claude', args, {
       cwd: projectPath,
       stdio: ['pipe', 'pipe', 'pipe'],
+      shell: true,
       env: { ...process.env, NO_COLOR: '1' },
     })
 
