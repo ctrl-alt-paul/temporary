@@ -84,6 +84,19 @@ The Node server (port 9091) exposes HTTP endpoints. The frontend uses relative `
 | `/api/app-state` | GET | Settings (gatewayUrl, token) and chatLast (agent, session) |
 | `/api/app-state` | PUT | Merge and save app-state (partial) |
 
+### Project Chat
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/project-chat/:projectId` | GET | Get messages + canvas state |
+| `/api/project-chat/:projectId/messages` | POST | Store a message (user or assistant) |
+| `/api/project-chat/:projectId/prompt-state` | GET | Get system prompt with project context |
+| `/api/project-chat/parse-extractions` | POST | Parse assistant response for ps:extract tags |
+| `/api/project-chat/:projectId/canvas` | POST | Add canvas item |
+| `/api/project-chat/:projectId/canvas/:itemId` | PATCH | Update canvas item |
+| `/api/project-chat/:projectId/canvas/:itemId` | DELETE | Delete canvas item |
+| `/api/project-chat/:projectId/apply` | POST | Apply selected canvas items (create/update/remove tasks) |
+
 Data is stored under `server/data/` (prompts.json, app-state.json). No user data in browser localStorage; all persistence in app folder.
 
 ## See Also

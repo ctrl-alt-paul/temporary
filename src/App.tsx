@@ -18,6 +18,7 @@ import IdeasLab from '@/pages/IdeasLab'
 import OrgChart from '@/pages/OrgChart'
 import DevOps from '@/pages/DevOps'
 import ProjectDetail from '@/pages/ProjectDetail'
+import ProjectChat from '@/pages/ProjectChat'
 import Tasks from '@/pages/Tasks'
 
 export default function App() {
@@ -116,6 +117,7 @@ export default function App() {
             <Route path="/org" element={<OrgChart />} />
             <Route path="/devops" element={<DevOps />} />
             <Route path="/projects/:id" element={<ProjectDetail />} />
+            <Route path="/projects/:id/chat" element={<ProjectChat />} />
             <Route path="/tasks" element={<Tasks />} />
             <Route path="/chat" element={<Chat />} />
             <Route path="/activity" element={<Activity />} />
