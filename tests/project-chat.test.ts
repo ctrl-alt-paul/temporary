@@ -274,7 +274,8 @@ describe('Project Chat: frontend service exports', () => {
     expect(service).toContain('export async function getBriefVersions')
     expect(service).toContain('export async function createBriefVersion')
     expect(service).toContain('export async function triggerAnalysis')
-    expect(service).toContain('export async function getChatModel')
+    expect(service).toContain('export async function getChatModelInfo')
+    expect(service).toContain('export function resolveEffectiveChatModel')
     expect(service).toContain('export async function setChatModel')
   })
 

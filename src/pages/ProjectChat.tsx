@@ -15,9 +15,10 @@ import { ChatInputBar } from '@/components/chat/ChatInputBar'
 import {
   getProjectChatData, addMessage, getPromptState, parseExtractions,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
-  applyCanvasItems, triggerAnalysis, getChatModel,
+  applyCanvasItems, triggerAnalysis, getChatModelInfo, resolveEffectiveChatModel,
   CANVAS_SECTIONS, SECTION_LABELS,
 } from '@/services/ProjectChatService'
+import type { ChatModelInfo } from '@/services/ProjectChatService'
 import type { ProjectCanvasState, ProjectChatSection, ProjectChatExtraction, ProjectChatMessage, ApplyResult } from '@/services/ProjectChatService'
 import { getProjectDetail } from '@/services/ProjectService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
@@ -261,22 +262,23 @@ export default function ProjectChat() {
     return () => clearInterval(interval)
   }, [analysing])
 
-  // ─── Model selection — patch session when chat model changes ────────────
+  // ─── Model selection — resolve effective model for gateway sends ─────────
 
-  const chatModelQuery = useQuery({
+  const chatModelQuery = useQuery<ChatModelInfo>({
     queryKey: ['chat-model', projectId],
-    queryFn: () => getChatModel(projectId!),
+    queryFn: () => getChatModelInfo(projectId!),
     enabled: !!projectId,
   })
 
-  useEffect(() => {
-    const model = chatModelQuery.data
-    if (!projectId || model === undefined) return
-    if (model) {
-      const sessionKey = `project-chat:${projectId}`
-      patchSession(sessionKey, { model }).catch(() => {})
-    }
-  }, [projectId, chatModelQuery.data])
+  // Resolve: chat_model -> default_model -> null (gateway default)
+  const effectiveChatModel = resolveEffectiveChatModel(chatModelQuery.data)
+
+  // Patch session model before sending — ensures gateway uses the right model
+  const ensureSessionModel = useCallback(async () => {
+    if (!projectId || !effectiveChatModel) return
+    const sessionKey = `project-chat:${projectId}`
+    await patchSession(sessionKey, { model: effectiveChatModel })
+  }, [projectId, effectiveChatModel])
 
   // ─── Scroll ─────────────────────────────────────────────────────────────
 
@@ -395,6 +397,9 @@ export default function ProjectChat() {
       await addMessage(projectId, 'user', userText)
       queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
 
+      // Ensure gateway session uses the correct model before sending
+      await ensureSessionModel()
+
       // Get system prompt with project context
       const { systemPrompt } = await getPromptState(projectId)
       const sessionKey = `project-chat:${projectId}`
@@ -496,6 +501,7 @@ export default function ProjectChat() {
 
       // Inject analysis results as context for Dex's interpretation
       setAnalysing(false)
+      await ensureSessionModel()
       const { systemPrompt } = await getPromptState(projectId)
       const sessionKey = `project-chat:${projectId}`
       const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\nI ran a code analysis. Here are the results — interpret them and suggest any actions:\n\n${result.result}`

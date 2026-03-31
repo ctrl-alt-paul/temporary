@@ -153,13 +153,12 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     enabled: open, staleTime: 60_000,
   })
   // Chat model preference for Project Chat sessions
-  const chatModelQuery = useQuery({
+  const chatModelQuery = useQuery<{ chat_model: string | null; default_model: string | null }>({
     queryKey: ['chat-model', projectId],
     queryFn: async () => {
       const res = await fetch(`/api/project-chat/${projectId}/chat-model`)
-      if (!res.ok) return null
-      const data = await res.json()
-      return data.chat_model || null
+      if (!res.ok) return { chat_model: null, default_model: null }
+      return res.json()
     },
     enabled: open && !!projectId, staleTime: 10_000,
   })
@@ -184,7 +183,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     if (settingsQuery.data?.design?.wireframe_mode)
       setWireframeMode_(settingsQuery.data.design.wireframe_mode as 'off' | 'manual' | 'auto')
   }, [settingsQuery.data])
-  useEffect(() => { if (chatModelQuery.data !== undefined) setChatModel_(chatModelQuery.data) }, [chatModelQuery.data])
+  useEffect(() => { if (chatModelQuery.data !== undefined) setChatModel_(chatModelQuery.data?.chat_model ?? null) }, [chatModelQuery.data])
   useEffect(() => { if (open) setSaved(false) }, [open])
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -387,7 +386,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                     <span className="text-xs font-semibold text-text-primary">Chat Model</span>
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">
-                    Model used for Project Chat sessions with Dex. Uses the gateway.
+                    Model used for Project Chat sessions with Dex. Falls back to the project default model above.
                   </p>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
@@ -401,7 +400,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                       disabled={chatModelMutation.isPending}
                       className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
-                      <option value="">Gateway default</option>
+                      <option value="">{defaultModel ? `Project default (${defaultModel.split('/').pop()})` : 'Gateway default'}</option>
                       {renderModelOptions(gatewayModels)}
                     </select>
                   </div>

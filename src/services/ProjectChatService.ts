@@ -227,10 +227,20 @@ export async function triggerAnalysis(
 
 // ─── Chat Model ──────────────────────────────────────────────────────────────
 
-/** Get the chat model preference for a project */
-export async function getChatModel(projectId: string): Promise<string | null> {
-  const data = await fetchJson(`/project-chat/${projectId}/chat-model`)
-  return data.chat_model
+export interface ChatModelInfo {
+  chat_model: string | null
+  default_model: string | null
+}
+
+/** Get the chat model and project default model for a project */
+export async function getChatModelInfo(projectId: string): Promise<ChatModelInfo> {
+  return fetchJson(`/project-chat/${projectId}/chat-model`)
+}
+
+/** Resolve effective model: chat_model -> default_model -> null (gateway default) */
+export function resolveEffectiveChatModel(info: ChatModelInfo | undefined): string | null {
+  if (!info) return null
+  return info.chat_model || info.default_model || null
 }
 
 /** Set the chat model preference for a project */

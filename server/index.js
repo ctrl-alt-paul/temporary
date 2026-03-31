@@ -816,8 +816,11 @@ const server = http.createServer(async (req, res) => {
       }
       // ── Project Chat: get/set chat model ──────────────────────────────────
       if (pathParts[0] === 'project-chat' && pathParts[2] === 'chat-model' && pathParts.length === 3 && method === 'GET') {
-        const row = db.prepare('SELECT chat_model FROM projects WHERE id = ?').get(pathParts[1])
-        return sendCors(res, 200, { chat_model: row?.chat_model || null })
+        const row = db.prepare('SELECT chat_model, default_model FROM projects WHERE id = ?').get(pathParts[1])
+        return sendCors(res, 200, {
+          chat_model: row?.chat_model || null,
+          default_model: row?.default_model || null,
+        })
       }
       if (pathParts[0] === 'project-chat' && pathParts[2] === 'chat-model' && pathParts.length === 3 && method === 'PUT') {
         const body = await readBody(req)
