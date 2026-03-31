@@ -181,7 +181,7 @@ function resolveAutoEngine(engine, stage) {
 
 /**
  * Resolve the effective model for a task.
- * Priority: task.model_override → stage model_engine_override → stage model_override → project default → null
+ * Priority: task.model_override → stage model_engine_override → stage model_override → project default_model → null
  */
 export function resolveStageModel(projectId, stage, taskModelOverride = null) {
   if (taskModelOverride) return taskModelOverride
@@ -191,19 +191,29 @@ export function resolveStageModel(projectId, stage, taskModelOverride = null) {
   if (setting.engine_override && setting.model_engine_override) {
     return setting.model_engine_override
   }
-  return setting.model_override || null
+  if (setting.model_override) return setting.model_override
+
+  // Fall back to project-level default model
+  const db = getDb()
+  const row = db.prepare('SELECT default_model FROM projects WHERE id = ?').get(projectId)
+  return row?.default_model || null
 }
 
 // ─── Legacy API (kept for backward compat) ──────────────────────────────
 
 /**
- * Resolve model for a task.
- * Priority: task.model_override → stage setting → department model → null.
+ * Resolve model for a task (legacy).
+ * Priority: task.model_override → stage setting → project default_model → department model → null.
  */
 export function resolveTaskModel(projectId, stage, departmentModel, taskModelOverride = null) {
   if (taskModelOverride) return taskModelOverride
   const setting = getStageSetting(projectId, stage)
-  return setting.model_override || departmentModel || null
+  if (setting.model_override) return setting.model_override
+
+  // Fall back to project-level default model before department default
+  const db = getDb()
+  const row = db.prepare('SELECT default_model FROM projects WHERE id = ?').get(projectId)
+  return row?.default_model || departmentModel || null
 }
 
 /**
@@ -215,24 +225,46 @@ export function isAutoApproval(projectId, stage) {
 }
 
 /**
- * Get the build engine for a project.
- * Returns 'openclaw' | 'claude-code' | 'cursor' | 'auto'
+ * Get the build engine and default model for a project.
+ * Returns { build_engine, default_model }.
  */
 export function getBuildEngine(projectId) {
   const db = getDb()
-  const row = db.prepare('SELECT build_engine FROM projects WHERE id = ?').get(projectId)
+  const row = db.prepare('SELECT build_engine, default_model FROM projects WHERE id = ?').get(projectId)
   const engine = row?.build_engine || 'openclaw'
-  return VALID_ENGINES.includes(engine) ? engine : 'openclaw'
+  return {
+    build_engine: VALID_ENGINES.includes(engine) ? engine : 'openclaw',
+    default_model: row?.default_model || null,
+  }
 }
 
 /**
- * Set the build engine for a project.
+ * Set the build engine and/or default model for a project.
+ * Accepts { engine?, default_model? } — updates only provided fields.
  */
-export function setBuildEngine(projectId, engine) {
-  if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
+export function setBuildEngine(projectId, { engine, default_model } = {}) {
   const db = getDb()
-  db.prepare("UPDATE projects SET build_engine = ?, updated_at = datetime('now') WHERE id = ?").run(engine, projectId)
-  return engine
+  const updates = []
+  const params = []
+
+  if (engine !== undefined) {
+    if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
+    updates.push('build_engine = ?')
+    params.push(engine)
+  }
+
+  if (default_model !== undefined) {
+    updates.push('default_model = ?')
+    params.push(default_model || null)
+  }
+
+  if (updates.length === 0) throw new Error('No fields to update')
+
+  updates.push("updated_at = datetime('now')")
+  params.push(projectId)
+
+  db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params)
+  return getBuildEngine(projectId)
 }
 
 // ─── Execution Settings ─────────────────────────────────────────────────

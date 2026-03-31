@@ -20,7 +20,7 @@ import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveTaskModel as resolveTaskModelFromSettings, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
+import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
 import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { createStageBranch, findActiveStageBranch } from './githubService.js'
@@ -292,6 +292,9 @@ export async function runTask(taskId, options = {}) {
   startTask(taskId)
   clearTaskStatusReason(taskId)
 
+  // Clean stale attempts from previous failed runs so history starts fresh
+  db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+
   const abortController = new AbortController()
   activeAbortControllers.set(taskId, abortController)
 
@@ -427,22 +430,26 @@ async function executeTaskInner(taskId, projectId, abortController) {
   }
 
   // ── Standard OC Gateway Path ──────────────────────────────────────────
-  // Build prompt (also increments validation_attempts for fresh session key)
   const promptData = buildTaskPrompt(taskId)
   const { prompt, sessionKey, model, isEngineering } = promptData
 
+  console.log(`[TaskRunner] Routing task ${taskId} (${task.stage}/${task.department_id}) to OC gateway — model: ${model || '(gateway default)'}, session: ${sessionKey}`)
+
+  // Extract short run ID from session key for unique label (gateway enforces label uniqueness)
+  const runId = sessionKey.match(/:run-([^:]+)$/)?.[1] || sessionKey.slice(-8)
   const emoji = STAGE_EMOJIS[task.stage] || '📋'
-  const label = `${emoji} ${task.title}`
+  const label = `${emoji} ${task.title} [${runId}]`
 
   emitProgress(projectId, 'task_started', {
     taskId, title: task.title, stage: task.stage, sessionKey,
+    message: 'Running via OpenClaw',
   })
 
   // Set session label (fire and forget — must be after first message creates session)
   const labelPromise = (async () => {
     await new Promise(r => setTimeout(r, 2000))
     try {
-      await setSessionLabel(sessionKey, label, model)
+      await setSessionLabel(sessionKey, label)
     } catch (err) {
       console.warn(`[TaskRunner] Failed to set session label: ${err.message}`)
     }
@@ -758,9 +765,9 @@ async function runCliEngineeringTask(engine, taskId, projectId, abortController)
   const promptData = buildCliTaskPrompt(taskId)
   const { prompt, projectPath, taskType } = promptData
 
+  const task = getTask(taskId)
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   const stageModel = resolveStageModel(projectId, task.stage, task.model_override)
-  const task = getTask(taskId)
   const model = getEffectiveModel(engine, task, stageModel)
 
   const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'
@@ -1645,12 +1652,17 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
       try {
         startTask(task.id)
       } catch (err) {
-        console.error(`[TaskRunner] Cannot start task ${task.id}: ${err.message}`)
-        // Task may already be done or blocked — skip it
-        continue
+        console.error(`[Pipeline] Cannot start task ${task.id}: ${err.message}`)
+        emitProgress(projectId, 'task_progress', { taskId: task.id, message: `⚠️ Skipped: ${task.title} — ${err.message}` })
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Cannot start task "${task.title}": ${err.message}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Cannot start task "${task.title}": ${err.message}`, taskId: task.id })
+        return
       }
 
-      // Store abort controller for this task too (for abort endpoint)
+      // Clean stale attempts from any previous failed runs
+      db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
+
       activeAbortControllers.set(task.id, abortController)
 
       try {
@@ -1677,44 +1689,60 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         activeAbortControllers.delete(task.id)
       }
 
-      // Check result — task should now be in review/pending_review/done/blocked
+      // ── Post-execution status check ──────────────────────────────────────
+      // Task should now be in done/review/pending_review/blocked.
+      // Any other status means it failed silently and we must not continue.
       const completedTask = getTask(task.id)
-      // Abnormal: task still in_progress after executeTask returned — something failed silently
-      if (completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
-        console.error(`[Pipeline] Task ${task.id} still ${completedTask.status} after execution — marking blocked`)
+      const finalStatus = completedTask?.status
+
+      // Task reverted to queued — gateway error, timeout, or abort inside execution
+      if (finalStatus === 'queued') {
+        console.error(`[Pipeline] Task ${task.id} reverted to queued after execution — stopping pipeline`)
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Task failed: ${task.title}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Task "${task.title}" failed (reverted to queued)`, taskId: task.id })
+        return
+      }
+
+      // Still in_progress/validating — something failed silently, mark blocked
+      if (finalStatus === 'in_progress' || finalStatus === 'validating') {
+        console.error(`[Pipeline] Task ${task.id} still ${finalStatus} after execution — marking blocked`)
         transitionTask(task.id, 'blocked')
       }
-      if (completedTask?.status === 'blocked' || completedTask?.status === 'in_progress' || completedTask?.status === 'validating') {
-        // Auto-retry in pipeline context
+
+      // Blocked (or just marked blocked above) — auto-retry or error pipeline
+      if (finalStatus === 'blocked' || finalStatus === 'in_progress' || finalStatus === 'validating') {
         const pipeExecSettings = getExecutionSettings(projectId)
         if (pipeExecSettings.auto_retry_enabled) {
           const attemptCount = db.prepare('SELECT COUNT(*) as c FROM task_run_attempts WHERE task_id = ?').get(task.id)?.c || 0
-          const retryCycles = Math.ceil(attemptCount / 3) // rough cycle count (fresh + resume = ~3 attempts per cycle)
+          const retryCycles = Math.ceil(attemptCount / 3)
           if (retryCycles <= pipeExecSettings.auto_retry_max) {
             console.log(`[Pipeline] Auto-retry: task ${task.id} blocked, retry ${retryCycles}/${pipeExecSettings.auto_retry_max}`)
             emitProgress(projectId, 'task_progress', { taskId: task.id, message: `Auto-retry ${retryCycles}/${pipeExecSettings.auto_retry_max}...` })
+            let retrySucceeded = false
             try {
               const { resetTask } = await import('./taskResetService.js')
               await resetTask(task.id)
-              // Re-start the task
               startTask(task.id)
               clearTaskStatusReason(task.id)
               activeAbortControllers.set(task.id, abortController)
               await executeTask(task.id, projectId, abortController)
-              // Re-check after retry
               const retried = getTask(task.id)
-              if (retried?.status !== 'blocked') {
-                // Retry succeeded — continue pipeline
-                continue // skip to next task in the for loop... 
-                // Actually need to re-evaluate this task's outcome below
-              }
+              retrySucceeded = retried?.status === 'done' || retried?.status === 'review' || retried?.status === 'pending_review'
             } catch (retryErr) {
               console.error(`[Pipeline] Auto-retry failed: ${retryErr.message}`)
+            } finally {
+              activeAbortControllers.delete(task.id)
             }
-            // If we get here, retry didn't fix it — fall through to pipeline error
-            const retriedTask = getTask(task.id)
-            if (retriedTask?.status !== 'blocked') {
-              // Task succeeded on retry — skip the error path
+            if (retrySucceeded) {
+              // Re-evaluate the retried task through the normal completion path
+              const retriedTask = getTask(task.id)
+              if (retriedTask?.status === 'review' || retriedTask?.status === 'pending_review') {
+                db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
+                emitProgress(projectId, 'pipeline_paused', { stage, reason: `Task "${task.title}" needs manual review (after retry)` })
+                return
+              }
+              // status is 'done' — fall through to tasksCompleted++
             } else {
               db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
                 .run(`Task blocked after auto-retry: ${task.title}`, pipelineId)
@@ -1735,13 +1763,21 @@ async function executePipeline(pipelineId, projectId, startIdx, abortController)
         }
       }
 
-      // If task needs manual review (not auto-approved), pause the pipeline.
-      // The CEO must approve the deliverable before the pipeline can continue.
-      if (completedTask?.status === 'review' || completedTask?.status === 'pending_review') {
+      // Task needs manual review — pause pipeline for CEO approval
+      if (finalStatus === 'review' || finalStatus === 'pending_review') {
         db.prepare("UPDATE pipeline_runs SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(pipelineId)
         emitProgress(projectId, 'pipeline_paused', {
           stage, reason: `Task "${task.title}" needs manual review`,
         })
+        return
+      }
+
+      // Only 'done' should reach here — guard against any unexpected status
+      if (finalStatus !== 'done') {
+        console.error(`[Pipeline] Task ${task.id} in unexpected status '${finalStatus}' after execution — stopping pipeline`)
+        db.prepare("UPDATE pipeline_runs SET status = 'error', error = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(`Task "${task.title}" ended in unexpected status: ${finalStatus}`, pipelineId)
+        emitProgress(projectId, 'pipeline_error', { error: `Task "${task.title}" ended in unexpected status: ${finalStatus}`, taskId: task.id })
         return
       }
 
@@ -1884,7 +1920,8 @@ export async function abortTask(taskId) {
       }
     }
 
-    // Transition back to queued
+    // Clean up and transition back to queued
+    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
     try { transitionTask(taskId, 'queued') } catch {}
   }
 
@@ -1892,13 +1929,21 @@ export async function abortTask(taskId) {
 }
 
 /**
- * Cancel a running pipeline.
+ * Cancel a running pipeline. Returns { cancelled, actualStatus } so the
+ * frontend can sync its state even when the pipeline already finished.
  */
 export async function cancelPipeline(projectId) {
   const db = getDb()
 
-  const run = db.prepare("SELECT id, current_task_id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
-  if (!run) throw new Error('No running pipeline for this project')
+  const run = db.prepare("SELECT id, status, current_task_id FROM pipeline_runs WHERE project_id = ? ORDER BY started_at DESC LIMIT 1").get(projectId)
+
+  // No pipeline at all — nothing to cancel
+  if (!run) return { cancelled: false, actualStatus: 'none' }
+
+  // Pipeline already in a terminal state — tell the caller so it can sync UI
+  if (run.status !== 'running') {
+    return { cancelled: false, actualStatus: run.status }
+  }
 
   // Abort the pipeline's controller
   const controller = activeAbortControllers.get(`pipeline:${projectId}`)
@@ -1913,6 +1958,7 @@ export async function cancelPipeline(projectId) {
     .run(run.id)
 
   emitProgress(projectId, 'pipeline_cancelled', { reason: 'user' })
+  return { cancelled: true, actualStatus: 'cancelled' }
 }
 
 // ─── Pipeline Status ────────────────────────────────────────────────────────
@@ -2050,6 +2096,7 @@ export async function recoverRunningPipelines() {
     // Task didn't complete — mark pipeline as error, task as queued
     db.prepare("UPDATE pipeline_runs SET status = 'error', error = 'Backend restarted during task execution', updated_at = datetime('now') WHERE id = ?")
       .run(run.id)
+    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(run.current_task_id)
     try { transitionTask(run.current_task_id, 'queued') } catch {}
     console.log(`[TaskRunner] Pipeline ${run.id} marked as error — task ${run.current_task_id} returned to queued`)
   }

@@ -14,7 +14,7 @@ import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
-import { resolveTaskModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
+import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 
@@ -141,12 +141,9 @@ export function buildTaskPrompt(taskId) {
     ? db.prepare('SELECT * FROM departments WHERE id = ?').get(task.department_id)
     : null
 
-  // Session key — one per task (isolation)
-  // Increment run attempt counter for fresh session on each run
-  db.prepare('UPDATE tasks SET validation_attempts = validation_attempts + 1 WHERE id = ?').run(taskId)
-  const updatedTask = db.prepare('SELECT validation_attempts FROM tasks WHERE id = ?').get(taskId)
-  const runNum = updatedTask?.validation_attempts || 1
-  const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}:run-${runNum}`
+  // Session key — unique per run using short random suffix (avoids gateway collisions)
+  const runId = randomUUID().slice(0, 8)
+  const sessionKey = `agent:main:dept-${task.department_id || 'unassigned'}:proj-${task.project_id}:task-${taskId}:run-${runId}`
 
   // Engineering tasks get the specialised build system prompt (build + launch stages)
   if (task.department_id === 'engineering') {
@@ -291,7 +288,7 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
+    model: resolveStageModel(task.project_id, task.stage, task.model_override),
     isEngineering: true,
     taskType,
     projectPath: resolvedPath || task.project_path,
@@ -414,7 +411,7 @@ function buildStandardPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveTaskModel(task.project_id, task.stage, dept?.model_primary, task.model_override),
+    model: resolveStageModel(task.project_id, task.stage, task.model_override),
     isEngineering: false,
   }
 }
@@ -1208,8 +1205,7 @@ export async function processEngineeringCompletion(projectId, taskId) {
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   if (!project) throw new Error('Project not found')
 
-  // Update status to validating (validation_attempts already incremented by buildTaskPrompt)
-  // Only set validating if task isn't already done (auto-approve may have advanced it)
+  // Update status to validating (validation_attempts synced by the validation loop)
   const attempts = task.validation_attempts || 1
   if (task.status !== 'done') {
     db.prepare("UPDATE tasks SET status = 'validating', updated_at = datetime('now') WHERE id = ?")

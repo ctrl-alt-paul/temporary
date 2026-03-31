@@ -781,19 +781,19 @@ const server = http.createServer(async (req, res) => {
       }
 
 
-      // ── Build Engine: get engine for project ──────────────────────────
+      // ── Build Engine: get engine + default model for project ─────────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'GET') {
-        const engine = getBuildEngine(pathParts[2])
-        return sendCors(res, 200, { engine })
+        const result = getBuildEngine(pathParts[2])
+        return sendCors(res, 200, { engine: result.build_engine, default_model: result.default_model })
       }
 
-      // ── Build Engine: set engine for project ──────────────────────────
+      // ── Build Engine: set engine and/or default model for project ─────
       if (pathParts[0] === 'pipeline' && pathParts[1] === 'projects' && pathParts[2] && pathParts[3] === 'build-engine' && pathParts.length === 4 && method === 'PUT') {
         const body = await readBody(req)
-        if (!body.engine) return sendCors(res, 400, { error: 'engine required' })
+        if (!body.engine && body.default_model === undefined) return sendCors(res, 400, { error: 'engine or default_model required' })
         try {
-          const engine = setBuildEngine(pathParts[2], body.engine)
-          return sendCors(res, 200, { engine })
+          const result = setBuildEngine(pathParts[2], { engine: body.engine, default_model: body.default_model })
+          return sendCors(res, 200, { engine: result.build_engine, default_model: result.default_model })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
         }
@@ -1410,8 +1410,8 @@ const server = http.createServer(async (req, res) => {
       // ── Pipeline: cancel ──────────────────────────────────────────────────
       if (pathParts[0] === "projects" && pathParts[2] === "pipeline" && pathParts[3] === "cancel" && pathParts.length === 4 && method === "POST") {
         try {
-          await taskRunner.cancelPipeline(pathParts[1])
-          return sendCors(res, 200, { ok: true })
+          const result = await taskRunner.cancelPipeline(pathParts[1])
+          return sendCors(res, 200, { ok: true, ...result })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
         }

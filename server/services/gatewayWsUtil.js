@@ -96,10 +96,10 @@ export async function gatewayRpc(method, params) {
 
 // ─── Convenience wrappers ─────────────────────────────────────────────────
 
-export async function setSessionLabel(sessionKey, label, model) {
+// Set session label only — model override is handled per-request via x-openclaw-model header
+export async function setSessionLabel(sessionKey, label) {
   const params = { key: sessionKey }
   if (label) params.label = label
-  if (model) params.model = model
   return gatewayRpc('sessions.patch', params)
 }
 
@@ -108,5 +108,5 @@ export async function getChatHistory(sessionKey, limit = 200) {
 }
 
 export async function abortChat(sessionKey, runId) {
-  return gatewayRpc('chat.abort', { key: sessionKey, runId: runId || '' })
+  return gatewayRpc('chat.abort', { sessionKey, runId: runId || '' })
 }

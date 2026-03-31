@@ -16,7 +16,7 @@ import {
   getExecutionSettings, updateExecutionSettings,
 } from '@/services/ProjectService'
 import { createTask } from '@/services/TaskService'
-import type { StageSettingsMap, BuildEngine, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
+import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, FileText, RefreshCw } from 'lucide-react'
@@ -115,6 +115,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   const [qaBugRouting, setQaBugRouting_] = useState<'pause' | 'auto'>('pause')
   const [wireframeMode, setWireframeMode_] = useState<'off' | 'manual' | 'auto'>('manual')
   const [buildEngine, setBuildEngine_] = useState<BuildEngine>('openclaw')
+  const [defaultModel, setDefaultModel_] = useState<string | null>(null)
   const [execSettings, setExecSettings] = useState<ExecutionSettings>({
     timeout_enabled: false, timeout_minutes: 15,
     auto_retry_enabled: false, auto_retry_max: 2,
@@ -160,7 +161,12 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   // ── Sync state ─────────────────────────────────────────────────────────
   useEffect(() => { if (settingsQuery.data) setLocalSettings(settingsQuery.data) }, [settingsQuery.data])
   useEffect(() => { if (qaRoutingQuery.data) setQaBugRouting_(qaRoutingQuery.data) }, [qaRoutingQuery.data])
-  useEffect(() => { if (engineQuery.data) setBuildEngine_(engineQuery.data) }, [engineQuery.data])
+  useEffect(() => {
+    if (engineQuery.data) {
+      setBuildEngine_(engineQuery.data.engine)
+      setDefaultModel_(engineQuery.data.default_model)
+    }
+  }, [engineQuery.data])
   useEffect(() => { if (execQuery.data) setExecSettings(execQuery.data) }, [execQuery.data])
   useEffect(() => {
     if (settingsQuery.data?.design?.wireframe_mode)
@@ -174,11 +180,20 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     onSuccess: (_d, routing) => { setQaBugRouting_(routing); queryClient.invalidateQueries({ queryKey: ['qa-routing', projectId] }) },
   })
   const engineMutation = useMutation({
-    mutationFn: (engine: BuildEngine) => setBuildEngine(projectId, engine),
-    onSuccess: (_d, engine) => {
-      setBuildEngine_(engine)
+    mutationFn: (engine: BuildEngine) => setBuildEngine(projectId, { engine, default_model: null }),
+    onSuccess: (data) => {
+      setBuildEngine_(data.engine)
+      setDefaultModel_(data.default_model)
       queryClient.invalidateQueries({ queryKey: ['build-engine', projectId] })
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+    },
+  })
+  // Persist project default model immediately on change
+  const modelMutation = useMutation({
+    mutationFn: (model: string | null) => setBuildEngine(projectId, { default_model: model }),
+    onSuccess: (data) => {
+      setDefaultModel_(data.default_model)
+      queryClient.invalidateQueries({ queryKey: ['build-engine', projectId] })
     },
   })
   const saveMutation = useMutation({
@@ -200,6 +215,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   // ── Handlers ───────────────────────────────────────────────────────────
   const handleEngineChange = (engine: BuildEngine) => {
     setBuildEngine_(engine)
+    setDefaultModel_(null)
     engineMutation.mutate(engine)
     // Clear model overrides when engine changes (models may be incompatible)
     setLocalSettings(prev => {
@@ -313,15 +329,17 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                     ))}
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">{engineOption.desc}</p>
-                  {/* Project default model dropdown */}
+                  {/* Project default model dropdown — persisted immediately */}
                   <div className="flex items-center gap-2 mt-1">
                     <span className="text-[10px] text-text-tertiary shrink-0">Default model:</span>
                     <select
-                      value={localSettings._projectModel || ''}
+                      value={defaultModel || ''}
                       onChange={e => {
-                        setLocalSettings(prev => ({ ...prev, _projectModel: e.target.value || null } as any))
-                        setSaved(false)
+                        const model = e.target.value || null
+                        setDefaultModel_(model)
+                        modelMutation.mutate(model)
                       }}
+                      disabled={modelMutation.isPending}
                       className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
                       <option value="">

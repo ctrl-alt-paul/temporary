@@ -745,7 +745,7 @@ Existing `calculateCost()` computes USD from `openclaw.json` pricing per attempt
 
 ### 11.1 Session Viewer — Session Key Access
 
-**Current:** `activeSessionKeys` is React state in StageContent. When user clicks "Session" button, it uses the stored key or reconstructs one: `agent:main:dept-${dept}:proj-${projectId}:task-${taskId}:run-${validation_attempts}`.
+**Current:** `activeSessionKeys` is React state in StageContent. When user clicks "Session" button, it uses the stored key from SSE events or from the last `task_run_attempts` row.
 
 **Problem:** After the move, the frontend never calls `buildTaskPrompt` (which generates the session key). The session key is created server-side.
 
@@ -758,7 +758,7 @@ data: {"taskId":"abc","title":"Scaffolding","stage":"build","sessionKey":"agent:
 
 The frontend stores `sessionKey` per task from SSE events. The "Session" button uses this. For tasks that ran before the page was open, `GET /api/projects/:id/pipeline/status` includes a `taskSessionKeys` map: `{ [taskId]: sessionKey }`.
 
-Fallback: the reconstruction formula `agent:main:dept-${dept}:proj-${id}:task-${taskId}:run-${validation_attempts}` still works as a fallback since the key format hasn't changed. But the SSE approach is cleaner.
+Session keys now use random UUIDs (`run-{uuid8}`) so they cannot be reconstructed from task state. The frontend relies on SSE events and `last_session_key` from `task_run_attempts`.
 
 ### 11.2 `pipelineRunning` Prop — Disabling Manual Run During Pipeline
 
@@ -775,7 +775,7 @@ Approach 1 is cleaner. The `usePipelineRunner` hook signature stays the same; on
 **What exists today:**
 The backend already has full validation machinery in `orchestratorService.js`:
 - `processEngineeringCompletion(projectId, taskId)` — runs validation checks, git commits on pass, returns feedback on fail, blocks after `MAX_VALIDATION_ATTEMPTS` (3)
-- `validation_attempts` counter on the tasks table (incremented by `buildTaskPrompt`)
+- `validation_attempts` counter on the tasks table (synced by the validation loop during execution)
 - `formatValidationFeedback()` — formats failure details for agent consumption
 - `validateTaskCompletion()` — runs the actual checks (build, lint, type-check, etc.)
 
@@ -1007,7 +1007,56 @@ The App.tsx status bar shows browser WS connection status. After this phase, a s
 
 In v2 (scheduler), a "Scheduler: active" indicator on the Dashboard would make sense. Deferred.
 
-### 11.12 Future-Proofing: Work Queue Integration
+### 11.12 Pipeline Post-Execution Safety (2026-03-30 fix)
+
+The pipeline task loop (`executePipeline`) now performs exhaustive status checking after each `executeTask` returns. Every possible task status is handled — the pipeline never silently continues.
+
+**Post-execution status handling:**
+
+| Task Status | Pipeline Action |
+|---|---|
+| `queued` | Error pipeline — task reverted (gateway error/timeout/abort) |
+| `in_progress` / `validating` | Mark blocked → auto-retry or error |
+| `blocked` | Auto-retry (if enabled + within limit) or error |
+| `review` / `pending_review` | Pause for CEO review |
+| `done` | Increment counter, continue to next task |
+| Any other | Error pipeline — unexpected status guard |
+
+**Other pipeline safety fixes:**
+- `startTask` failure now errors the pipeline (previously silently skipped via `continue`)
+- Auto-retry properly evaluates retried task outcome (done/review/blocked) instead of `continue`-ing past the counter
+- OC gateway `task_started` event now includes `message` field for `lastActivity` display
+- Abort controller cleaned up in auto-retry `finally` block
+
+**UI update reliability:**
+- `project-detail` query polls every 5s when pipeline is active (safety net for SSE)
+- SSE `connectSse()` now returns a Promise resolved on `open` event (3s timeout fallback)
+- Pipeline `start()` awaits SSE open instead of a fixed 300ms delay
+
+### 11.13 sendBack / Cancel Pipeline Integrity (2026-03-30 fix)
+
+**Root cause:** `sendBack` never cancelled stale `pipeline_runs` records. A paused/errored pipeline from a prior run persisted in the DB with its `current_stage`. On next page load, `getPipelineStatus()` returned the stale record, hydrating `resumeFromStage` to the wrong stage. Clicking "Run Pipeline" then started from the stale stage instead of the project's actual stage.
+
+**Fixes:**
+
+| Area | Change |
+|---|---|
+| `gateService.sendBack` | Cancels all `running`/`paused` `pipeline_runs` before resetting tasks |
+| `ProjectDetail.tsx` | Validates `resumeFromStage` against `project.stage` — ignores stale values pointing to stages before the current one |
+| `cancelPipeline` | Returns `{ cancelled, actualStatus }` instead of throwing — frontend can sync state on already-finished pipelines |
+| `usePipelineRunner` cancel | Detects `cancelled === false` response and syncs `isRunning: false` + closes SSE |
+| `usePipelineRunner` self-correction | Polls `/pipeline/status` every 5s while `isRunning`, auto-corrects if backend reports terminal status |
+
+### 11.14 OC Gateway Model Resolution Fix (2026-03-30)
+
+**Root cause:** `buildTaskPrompt` used the legacy `resolveTaskModel` which only checked `model_override`. When users set a per-stage engine override (e.g. build → OpenClaw) with a paired model, the model was stored as `model_engine_override` — which the legacy function skipped entirely.
+
+| File | Change |
+|---|---|
+| `orchestratorService.js` | Replaced `resolveTaskModel` with `resolveStageModel` in both `buildEngineeringPrompt` and `buildStandardPrompt` — checks `model_engine_override` correctly |
+| `taskRunnerService.js` | Added OC gateway path logging (engine, model, session). Fixed `runCliEngineeringTask` `task` variable declared after use (TDZ bug). Removed dead `resolveTaskModel` import |
+
+### 11.15 Future-Proofing: Work Queue Integration
 
 In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRunnerService.runPipeline` function must be callable from both:
 1. The HTTP API endpoint (user-initiated, immediate)
@@ -1057,4 +1106,4 @@ In Phase 6, the scheduler triggers pipeline runs via the work queue. The `taskRu
 
 ---
 
-_Last updated: 2026-03-26_
+_Last updated: 2026-03-30_

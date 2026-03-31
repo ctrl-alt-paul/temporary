@@ -908,10 +908,10 @@ function EngineOverrideChips({ taskId, projectId, currentEngine, currentModel }:
   )
 }
 
-function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity }: {
+function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity, onClearResumeStage }: {
   projectId: string; stageKey: string; stageLabel: string; stageEmoji: string; pipelineRunning?: boolean; taskSessionKeys?: Record<string, string>; pipelineCurrentTaskId?: string | null; lastActivity?: Record<string, { message: string; time: number }>;
   currentStage: string; stages: StageDefinition[]; tasks: any[]; briefExists: boolean; brief?: any;
-  onManualRunStart?: () => void;
+  onManualRunStart?: () => void; onClearResumeStage?: () => void;
 }) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -964,6 +964,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
       queryClient.invalidateQueries({ queryKey: ['gate-validation', projectId] })
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      // Clear stale resumeFromStage so next pipeline starts from the correct stage
+      onClearResumeStage?.()
     },
   })
 
@@ -1337,7 +1339,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     onClick={() => {
                       const liveKey = taskSessionKeys?.[task.id]
                       const dbKey = (task as any).last_session_key
-                      const sessionKey = liveKey || dbKey || `agent:main:dept-${task.department_id || 'unassigned'}:proj-${projectId}:task-${task.id}:run-${task.validation_attempts || 1}`
+                      const sessionKey = liveKey || dbKey
+                      if (!sessionKey) return
                       const isCliTask = sessionKey.startsWith('cli:')
                       const taskRunning = task.status === 'in_progress' || running === task.id || pipelineCurrentTaskId === task.id
                       setSessionViewer({
@@ -1346,7 +1349,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         taskId: task.id,
                         isCliTask,
                         isRunning: taskRunning,
-                        attempt: (task as any).last_attempt || task.validation_attempts || 1,
+                        attempt: (task as any).last_attempt || 1,
                       })
                     }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
@@ -1693,11 +1696,15 @@ export default function ProjectDetail() {
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
   const [resetTaskConfirm, setResetTaskConfirm] = useState<{ id: string; title: string; department_id: string | null } | null>(null)
+  const pipeline = usePipelineRunner(id || '')
 
+  // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
+  const pipelineActive = pipeline.isRunning || pipeline.currentTaskId !== null
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
     queryFn: () => getProjectDetail(id!),
     enabled: !!id,
+    refetchInterval: pipelineActive ? 5000 : false,
   })
 
   const stalenessQuery = useQuery({
@@ -1787,7 +1794,6 @@ export default function ProjectDetail() {
 
   // Default to current stage
   const effectiveStage = selectedStage || project?.stage || 'spec'
-  const pipeline = usePipelineRunner(id || '')
   const [showPipelineLog, setShowPipelineLog] = useState(false)
   const [showPipelineLogDialog, setShowPipelineLogDialog] = useState(false)
 
@@ -1930,7 +1936,15 @@ export default function ProjectDetail() {
           </Button>
         ) : (
           <Button variant="primary" size="sm"
-            onClick={() => { setShowPipelineLog(true); pipeline.start(project.tasks || [], pipeline.resumeFromStage || project.stage) }}
+            onClick={() => {
+              setShowPipelineLog(true)
+              // Validate resumeFromStage: only use it if it's at or after the current project stage
+              const stageKeys = PROJECT_STAGES.map(s => s.key)
+              const projectIdx = stageKeys.indexOf(project.stage)
+              const resumeIdx = pipeline.resumeFromStage ? stageKeys.indexOf(pipeline.resumeFromStage) : -1
+              const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
+              pipeline.start(project.tasks || [], fromStage)
+            }}
             disabled={!project.tasks?.some((t: any) => t.status === 'queued') && !pipeline.resumeFromStage} className="shrink-0">
             <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Run Pipeline
@@ -2108,6 +2122,7 @@ export default function ProjectDetail() {
             resetTaskMut={resetTaskMut}
             onManualRunStart={pipeline.connectForManualRun}
             lastActivity={pipeline.lastActivity}
+            onClearResumeStage={pipeline.clearResumeStage}
           />
         )}
       </Card>

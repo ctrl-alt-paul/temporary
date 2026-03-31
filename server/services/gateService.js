@@ -18,6 +18,7 @@ import { promisify } from 'node:util'
 
 const execAsync = promisify(execChild)
 import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
+import { deleteTaskTranscripts } from './cliEngineService.js'
 
 // Gate definitions per stage transition (matching gates.md)
 const GATE_DEFINITIONS = {
@@ -302,6 +303,11 @@ export async function sendBack(projectId, reason = '') {
     return { ok: false, reason: `Cannot send back: ${running.count} task(s) still running.` }
   }
 
+  // Cancel any non-terminal pipeline runs so they don't poison future pipeline starts
+  db.prepare(
+    "UPDATE pipeline_runs SET status = 'cancelled', updated_at = datetime('now'), completed_at = datetime('now') WHERE project_id = ? AND status IN ('running', 'paused')"
+  ).run(projectId)
+
   const currentIdx = getStageIndex(project.stage)
   const specIdx = PROJECT_STAGES.findIndex(s => s.key === 'spec')
   if (currentIdx <= specIdx) return { ok: false, reason: 'Cannot send back further — this is the earliest project stage' }
@@ -317,8 +323,10 @@ export async function sendBack(projectId, reason = '') {
   for (const task of currentStageTasks) {
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
+    try { deleteTaskTranscripts(task.id) } catch { /* best effort */ }
+    // Full reset — session keys now use random UUIDs, so validation_attempts can safely reset
     db.prepare(
-      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, validation_attempts = 0, completed_at = NULL, updated_at = datetime('now') WHERE id = ?"
+      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, completed_at = NULL, validation_attempts = 0, updated_at = datetime('now') WHERE id = ?"
     ).run(task.id)
   }
 

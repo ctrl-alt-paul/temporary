@@ -123,13 +123,22 @@ export function usePipelineRunner(projectId: string) {
 
   // ─── SSE Connection ─────────────────────────────────────────────────
 
-  const connectSse = useCallback(() => {
-    if (sseConnectedRef.current && eventSourceRef.current?.readyState !== EventSource.CLOSED) return
+  // Returns a promise that resolves when SSE is open (or rejects after timeout)
+  const connectSse = useCallback((): Promise<void> => {
+    if (sseConnectedRef.current && eventSourceRef.current?.readyState !== EventSource.CLOSED) {
+      return Promise.resolve()
+    }
     eventSourceRef.current?.close()
 
     const es = new EventSource(`${API_BASE}/pipeline/events?projectId=${projectId}`)
     eventSourceRef.current = es
     sseConnectedRef.current = true
+
+    // Resolve when connection opens so callers can wait for it
+    const openPromise = new Promise<void>((resolve) => {
+      const timeout = setTimeout(() => resolve(), 3000)
+      es.addEventListener('open', () => { clearTimeout(timeout); resolve() }, { once: true })
+    })
 
     es.addEventListener('pipeline_started', (e) => {
       const data = JSON.parse(e.data)
@@ -297,6 +306,8 @@ export function usePipelineRunner(projectId: string) {
     es.onerror = () => {
       // SSE reconnects automatically — no action needed unless we want to log
     }
+
+    return openPromise
   }, [projectId, queryClient, addLog])
 
   // ─── Hydrate state from backend on mount ────────────────────────────
@@ -361,6 +372,36 @@ export function usePipelineRunner(projectId: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId])
 
+  // ─── Self-correction: detect when pipeline already finished ──────────
+  // If frontend thinks pipeline is running but backend disagrees, sync state
+  useEffect(() => {
+    if (!state.isRunning) return
+    const interval = setInterval(async () => {
+      try {
+        const status = await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/status`)
+        if (!status || status.status === 'none') return
+        // Backend says pipeline is no longer running — sync frontend state
+        if (status.status !== 'running') {
+          setState(prev => {
+            if (!prev.isRunning) return prev
+            return {
+              ...prev,
+              isRunning: false,
+              currentTaskId: null,
+              currentTaskTitle: null,
+              error: status.error || prev.error,
+              resumeFromStage: status.status === 'paused' ? (status.current_stage || null) : null,
+            }
+          })
+          eventSourceRef.current?.close()
+          sseConnectedRef.current = false
+          queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+        }
+      } catch { /* non-critical */ }
+    }, 5000)
+    return () => clearInterval(interval)
+  }, [state.isRunning, projectId, queryClient])
+
   // ─── Connect for manual task run ──────────────────────────────────────
 
   const connectForManualRun = useCallback(() => {
@@ -379,10 +420,9 @@ export function usePipelineRunner(projectId: string) {
       resumeFromStage: null,
     })
 
-    connectSse()
-
-    // Small delay to ensure SSE connection is established before pipeline fires task_started
-    await new Promise(r => setTimeout(r, 300))
+    // Wait for SSE to open before triggering pipeline so we don't miss early events
+    const sseReady = connectSse()
+    await sseReady
 
     try {
       await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/start`, {
@@ -405,13 +445,28 @@ export function usePipelineRunner(projectId: string) {
   const cancel = useCallback(async () => {
     addLog('⏹ Cancelling...')
     try {
-      await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/cancel`, {
+      const result = await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/cancel`, {
         method: 'POST',
       })
+      // Pipeline already finished (errored/completed/cancelled) before cancel reached it
+      if (result.cancelled === false && result.actualStatus) {
+        const terminalStatus = result.actualStatus
+        setState(prev => ({
+          ...prev,
+          isRunning: false,
+          currentTaskId: null,
+          currentTaskTitle: null,
+          error: terminalStatus === 'error' ? (prev.error || 'Pipeline ended before cancel') : prev.error,
+        }))
+        addLog(`ℹ Pipeline already ${terminalStatus}`)
+        eventSourceRef.current?.close()
+        sseConnectedRef.current = false
+        queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      }
     } catch (err) {
       addLog(`⚠️ Cancel failed: ${(err as Error).message}`)
     }
-  }, [projectId, addLog])
+  }, [projectId, addLog, queryClient])
 
   // ─── Clear log ────────────────────────────────────────────────────────
 
@@ -424,5 +479,10 @@ export function usePipelineRunner(projectId: string) {
     })
   }, [])
 
-  return { ...state, start, cancel, clearLog, connectForManualRun }
+  // Clear stale resume state (call after sendBack / external stage changes)
+  const clearResumeStage = useCallback(() => {
+    setState(prev => ({ ...prev, resumeFromStage: null }))
+  }, [])
+
+  return { ...state, start, cancel, clearLog, clearResumeStage, connectForManualRun }
 }

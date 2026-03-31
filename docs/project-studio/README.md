@@ -16,6 +16,7 @@ This folder contains the architectural blueprint for Project Studio — an AI-fi
 | [cost-management.md](./cost-management.md) | Token budgets, estimates, guardrails |
 | [ui-pages.md](./ui-pages.md) | Page structure, navigation, UX principles |
 | [design-system.md](./design-system.md) | Visual identity — dark theme, neon accents, design tokens |
+| [ceo-project-chat/](./ceo-project-chat/) | CEO Project Chat — 3-phase plan for in-project chat + canvas |
 
 ## Status
 

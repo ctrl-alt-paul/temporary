@@ -7,7 +7,7 @@
  */
 import { spawn, exec as execCb } from 'node:child_process'
 import { promisify } from 'node:util'
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, readFileSync as readFileSyncFs, appendFileSync } from 'node:fs'
+import { writeFileSync, unlinkSync, existsSync, mkdirSync, readFileSync as readFileSyncFs, appendFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 
@@ -33,6 +33,19 @@ function ensureCliLogsDir() {
 /** Get transcript file path for a task attempt. */
 export function getTranscriptPath(taskId, attempt = 1) {
   return join(CLI_LOGS_DIR, `${taskId}-${attempt}.jsonl`)
+}
+
+/** Delete all CLI transcript files for a task (all attempts). */
+export function deleteTaskTranscripts(taskId) {
+  if (!existsSync(CLI_LOGS_DIR)) return 0
+  let deleted = 0
+  try {
+    const files = readdirSync(CLI_LOGS_DIR).filter(f => f.startsWith(`${taskId}-`) && f.endsWith('.jsonl'))
+    for (const file of files) {
+      try { unlinkSync(join(CLI_LOGS_DIR, file)); deleted++ } catch { /* best effort */ }
+    }
+  } catch { /* dir may not exist */ }
+  return deleted
 }
 
 /** Read transcript events from disk. Returns array of parsed events. */
