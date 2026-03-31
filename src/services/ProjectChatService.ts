@@ -49,9 +49,44 @@ export interface ProjectChatSession {
   summary: string | null
   status: 'active' | 'archived'
   model_used: string | null
+  cli_session_id: string | null
   created_at: string
   updated_at: string
 }
+
+// ─── CLI Operation Types ─────────────────────────────────────────────────────
+
+export type CliOperationType = 'add_task' | 'remove_task' | 'edit_task' | 'reorder' | 'add_decision' | 'add_question' | 'brief_change'
+
+export interface CliOperation {
+  op: CliOperationType
+  task_id?: string
+  title?: string
+  description?: string
+  stage?: string
+  priority?: string
+  sort_order?: number
+  updates?: Record<string, string>
+  reason?: string
+  content?: string
+}
+
+/** SSE event types from the stream endpoint */
+export interface StreamTextEvent { type: 'text'; text: string }
+export interface StreamToolEvent { type: 'tool'; tool: string; input: string }
+export interface StreamDoneEvent {
+  type: 'done'
+  reply: string
+  operations: CliOperation[]
+  rejected: Array<{ op: CliOperation; reason: string }>
+  needsRetry: boolean
+  usage: Record<string, number>
+  cost: number | null
+  sessionId: string | null
+}
+export interface StreamErrorEvent { type: 'error'; message: string }
+
+export type StreamEvent = StreamTextEvent | StreamToolEvent | StreamDoneEvent | StreamErrorEvent
 
 export interface ProjectChatMessage {
   id: string
@@ -334,4 +369,87 @@ export async function reorderCanvasItems(
       body: JSON.stringify({ sort_order: item.sort_order }),
     })
   }
+}
+
+// ─── CLI Chat Streaming ──────────────────────────────────────────────────────
+
+/** Send a message via Claude CLI and stream the response as SSE events */
+export function streamChatMessage(
+  projectId: string,
+  message: string,
+  options: {
+    sessionId?: string | null
+    model?: string | null
+    contextPrefix?: string | null
+  },
+  onEvent: (event: StreamEvent) => void,
+): AbortController {
+  const controller = new AbortController()
+
+  const body = JSON.stringify({
+    message,
+    sessionId: options.sessionId || null,
+    model: options.model || null,
+    contextPrefix: options.contextPrefix || null,
+  })
+
+  fetch(`${API_BASE}/project-chat/${projectId}/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal: controller.signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+      onEvent({ type: 'error', message: err.error || `HTTP ${res.status}` })
+      return
+    }
+
+    const reader = res.body?.getReader()
+    if (!reader) {
+      onEvent({ type: 'error', message: 'No response body' })
+      return
+    }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const event = JSON.parse(line.slice(6)) as StreamEvent
+            onEvent(event)
+          } catch { /* malformed SSE data */ }
+        }
+      }
+    }
+  }).catch((err) => {
+    if (err.name !== 'AbortError') {
+      onEvent({ type: 'error', message: err.message || 'Stream failed' })
+    }
+  })
+
+  return controller
+}
+
+// ─── Context Refresh ─────────────────────────────────────────────────────────
+
+/** Get full project context for manual "Sync project context" button */
+export async function getSyncContext(projectId: string): Promise<string> {
+  const data = await fetchJson(`/project-chat/${projectId}/sync-context`)
+  return data.context
+}
+
+/** Get post-apply context to prepend to next message after canvas apply */
+export async function getPostApplyContext(projectId: string): Promise<string> {
+  const data = await fetchJson(`/project-chat/${projectId}/post-apply-context`)
+  return data.context
 }

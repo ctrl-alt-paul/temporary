@@ -535,9 +535,149 @@ export async function spawnCliEngine(engine, {
   })
 }
 
+// ─── Project Chat Streaming — SSE-oriented spawn ────────────────────────────
+
+/**
+ * Spawn Claude CLI for Project Chat and stream NDJL events to a callback.
+ * Unlike spawnCliEngine, this does not wait for completion — it streams
+ * each event as it arrives so the server can forward via SSE.
+ *
+ * @param {Object} options
+ * @param {string} options.projectPath - Working directory (project.path)
+ * @param {string} options.prompt - User message (or context-prefixed message)
+ * @param {string|null} options.systemPromptFile - Path to system prompt temp file (turn 1 only)
+ * @param {string|null} options.jsonSchemaFile - Path to JSON schema file for structured output
+ * @param {string|null} options.model - Model override
+ * @param {string|null} options.resumeSessionId - Claude CLI session ID for --resume
+ * @param {string|null} options.allowedTools - Comma-separated tool list
+ * @param {function} options.onEvent - Called for each parsed NDJL event
+ * @param {number} options.timeout - Hard timeout in ms
+ * @param {AbortController} options.abortController - For cancellation
+ * @returns {Promise<{ result: string, usage: object, cost: number|null, sessionId: string|null, error: string|null, timedOut: boolean }>}
+ */
+export function spawnCliChatStream({
+  projectPath,
+  prompt,
+  systemPromptFile = null,
+  jsonSchemaFile = null,
+  model = null,
+  resumeSessionId = null,
+  allowedTools = null,
+  onEvent = null,
+  timeout = DEFAULT_HARD_TIMEOUT_MS,
+  abortController = null,
+}) {
+  const args = buildCliArgs('claude-code', {
+    prompt,
+    systemPromptFile,
+    model,
+    stream: true,
+    resumeSessionId,
+    mode: null,
+    allowedTools: allowedTools || 'Read,Bash(find *),Bash(cat *),Bash(grep *),Bash(ls *)',
+    jsonSchemaFile,
+  })
+
+  return new Promise((resolve) => {
+    let stdout = ''
+    let streamBuffer = ''
+    let lastAssistantText = ''
+    let hardTimer = null
+    let resolved = false
+
+    const finish = (result) => {
+      if (resolved) return
+      resolved = true
+      clearTimeout(hardTimer)
+      resolve(result)
+    }
+
+    const child = spawn('claude', args, {
+      cwd: projectPath,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, NO_COLOR: '1' },
+    })
+
+    // Abort handling
+    if (abortController) {
+      const onAbort = () => {
+        child.kill('SIGTERM')
+        setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+        finish({ result: '', usage: {}, cost: null, sessionId: null, error: 'Aborted', timedOut: false })
+      }
+      if (abortController.signal.aborted) {
+        child.kill('SIGTERM')
+        finish({ result: '', usage: {}, cost: null, sessionId: null, error: 'Aborted', timedOut: false })
+        return
+      }
+      abortController.signal.addEventListener('abort', onAbort, { once: true })
+    }
+
+    // Hard timeout
+    hardTimer = setTimeout(() => {
+      child.kill('SIGTERM')
+      setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
+    }, timeout)
+
+    // Stream NDJL events from stdout
+    child.stdout.on('data', (data) => {
+      const chunk = data.toString()
+      stdout += chunk
+      streamBuffer += chunk
+      const lines = streamBuffer.split('\n')
+      streamBuffer = lines.pop()
+
+      for (const line of lines) {
+        if (!line.trim()) continue
+        try {
+          const event = JSON.parse(line)
+          if (onEvent) onEvent(event)
+
+          // Track assistant text for final result
+          if (event.type === 'assistant' && event.message?.content) {
+            for (const block of event.message.content) {
+              if (block.type === 'text' && block.text) {
+                lastAssistantText = block.text
+              }
+            }
+          }
+        } catch { /* partial or non-JSON line */ }
+      }
+    })
+
+    child.stderr.on('data', () => { /* discard stderr for chat */ })
+
+    child.on('error', (err) => {
+      finish({ result: '', usage: {}, cost: null, sessionId: null, error: `Failed to spawn claude: ${err.message}`, timedOut: false })
+    })
+
+    child.on('close', (code) => {
+      // Flush remaining buffer
+      if (streamBuffer.trim()) {
+        try {
+          const event = JSON.parse(streamBuffer)
+          if (onEvent) onEvent(event)
+        } catch { /* incomplete */ }
+      }
+
+      const parsed = parseStreamJsonResult(stdout, lastAssistantText)
+      const timedOut = hardTimer === null && !parsed.result
+
+      finish({
+        result: parsed.result || '',
+        usage: parsed.usage || {},
+        cost: parsed.cost ?? null,
+        sessionId: parsed.sessionId || null,
+        error: parsed.error || (code !== 0 && !parsed.result ? `CLI exited with code ${code}` : null),
+        timedOut,
+      })
+    })
+  })
+}
+
 // ─── CLI Argument Building ──────────────────────────────────────────────────
 
-function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null }) {
+function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchemaFile = null }) {
   if (engine === 'claude-code') {
     const format = stream ? 'stream-json' : 'json'
     const tools = allowedTools || 'Read,Write,Edit,Bash'
@@ -546,6 +686,7 @@ function buildCliArgs(engine, { prompt, systemPromptFile, model, stream = false,
     if (stream) args.push('--verbose')
     if (resumeSessionId) args.push('--resume', resumeSessionId)
     if (systemPromptFile && !resumeSessionId) args.push('--append-system-prompt-file', systemPromptFile)
+    if (jsonSchemaFile) args.push('--json-schema', jsonSchemaFile)
     if (model && model !== 'subscription-default') args.push('--model', model)
     return args
   }

@@ -1,0 +1,68 @@
+{
+  "type": "object",
+  "required": ["reply", "operations"],
+  "properties": {
+    "reply": {
+      "type": "string",
+      "description": "Conversational response to the CEO. Shown in chat."
+    },
+    "operations": {
+      "type": "array",
+      "description": "Canvas operations. Empty array when no confirmed action. Only populate when the CEO explicitly confirms a change.",
+      "items": {
+        "type": "object",
+        "required": ["op"],
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": ["add_task", "remove_task", "edit_task", "reorder", "add_decision", "add_question", "brief_change"]
+          },
+          "task_id": {
+            "type": "string",
+            "description": "Existing task ID. Required for remove_task, edit_task, reorder."
+          },
+          "title": {
+            "type": "string",
+            "description": "Task title. Required for add_task."
+          },
+          "description": {
+            "type": "string",
+            "description": "Full implementation-ready description. Required for add_task."
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["spec", "design", "build", "test", "launch", "maintain", "grow"],
+            "description": "Target stage. Required for add_task."
+          },
+          "priority": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "description": "Task priority. Required for add_task."
+          },
+          "sort_order": {
+            "type": "integer",
+            "description": "Execution position. Required for add_task and reorder."
+          },
+          "updates": {
+            "type": "object",
+            "description": "Fields to update for edit_task. Keys: title, description, stage, priority.",
+            "properties": {
+              "title": { "type": "string" },
+              "description": { "type": "string" },
+              "stage": { "type": "string" },
+              "priority": { "type": "string" }
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why this operation is needed. Used for remove_task, add_decision, brief_change."
+          },
+          "content": {
+            "type": "string",
+            "description": "Text content for add_decision, add_question, brief_change."
+          }
+        }
+      }
+    }
+  }
+}

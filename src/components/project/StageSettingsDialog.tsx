@@ -379,14 +379,14 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   </div>
                 </div>
 
-                {/* Chat Model — controls which model powers Project Chat sessions */}
+                {/* Chat Model — Claude CLI model for Project Chat sessions */}
                 <div className="rounded-lg border border-accent-cyan/20 bg-accent-cyan/5 p-2.5 sm:p-3 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <MessageSquare className="w-3.5 h-3.5 text-accent-cyan" />
                     <span className="text-xs font-semibold text-text-primary">Chat Model</span>
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">
-                    Model used for Project Chat sessions with Dex. Falls back to the project default model above.
+                    Claude model used for Project Chat sessions via CLI. Defaults to Sonnet.
                   </p>
                   <div className="flex items-center gap-2">
                     <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
@@ -400,8 +400,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                       disabled={chatModelMutation.isPending}
                       className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
-                      <option value="">{defaultModel ? `Project default (${defaultModel.split('/').pop()})` : 'Gateway default'}</option>
-                      {renderModelOptions(gatewayModels)}
+                      <option value="">Sonnet (default)</option>
+                      <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+                      <option value="claude-opus-4-6">Claude Opus 4.6</option>
+                      <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
                     </select>
                   </div>
                 </div>

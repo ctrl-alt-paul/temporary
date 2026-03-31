@@ -1,7 +1,7 @@
 /**
  * Project Chat page — split-panel (chat left, canvas right) for directing project changes.
- * Follows the same architecture as IdeasLab.tsx: browser-direct gateway, no server proxy.
- * Phase C: multi-session management, import assessment, mobile polish.
+ * Uses Claude CLI via SSE streaming for multi-turn conversation with repo access.
+ * Phase D: Claude CLI integration, structured operations, SSE streaming.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin, Search,
   X as XIcon, Plus, MoreVertical, History, ChevronDown, Clock,
-  Trash2, Check,
+  Trash2, Check, RefreshCw,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
@@ -18,109 +18,37 @@ import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
 import { ApplyReviewDialog } from '@/components/project/ApplyReviewDialog'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
 import {
-  getProjectChatData, addMessage, getPromptState, parseExtractions,
+  getProjectChatData, addMessage, getPromptState,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
   applyCanvasItems, triggerAnalysis, getChatModelInfo, resolveEffectiveChatModel,
   ensureSession, createSession, updateSession, getSessionHistory,
   deleteSession, clearNeedsAssessment,
+  streamChatMessage, getSyncContext, getPostApplyContext,
   CANVAS_SECTIONS, SECTION_LABELS,
 } from '@/services/ProjectChatService'
-import type { ChatModelInfo } from '@/services/ProjectChatService'
+import type { ChatModelInfo, StreamEvent } from '@/services/ProjectChatService'
 import type {
-  ProjectCanvasState, ProjectChatSection, ProjectChatExtraction,
+  ProjectCanvasState, ProjectChatSection,
   ProjectChatMessage, ApplyResult, ProjectChatSession,
 } from '@/services/ProjectChatService'
 import { getProjectDetail } from '@/services/ProjectService'
-import { sendMessage, getChatHistory } from '@/services/ChatService'
-import { patchSession } from '@/services/SessionService'
-import { gateway } from '@/services'
-import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-/** Extract assistant text from a gateway chat event's payload.message */
-function extractTextFromEventMessage(message: unknown): string | null {
-  if (!message || typeof message !== 'object') return null
-  const msg = message as any
-  if (Array.isArray(msg.content)) {
-    const parts = msg.content
-      .filter((b: any) => b.type === 'text' && b.text)
-      .map((b: any) => b.text)
-    if (parts.length > 0) return parts.join('\n')
-  }
-  if (typeof msg.text === 'string' && msg.text.trim()) return msg.text
-  if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
-  return null
+/** Format token cost for display */
+function formatCost(cost: number | null | undefined): string {
+  if (cost == null || cost === 0) return ''
+  return `$${cost.toFixed(4)}`
 }
 
-/** Find a canvas item matching the extraction content for update/remove actions */
-function findCanvasMatch(
-  sectionItems: { id: string; content: string }[],
-  section: ProjectChatSection,
-  content: string,
-) {
-  if (section === 'proposed_tasks') {
-    try {
-      const extTitle = JSON.parse(content).title?.toLowerCase()
-      if (extTitle) {
-        return sectionItems.find((i) => {
-          try { return JSON.parse(i.content).title?.toLowerCase() === extTitle }
-          catch { return false }
-        })
-      }
-    } catch { /* fall through to prefix match */ }
-  }
-  const prefix = content.slice(0, 40).toLowerCase()
-  return sectionItems.find((i) => i.content.slice(0, 40).toLowerCase() === prefix)
-}
-
-/** Apply parsed extractions to canvas via REST */
-async function applyExtractionsToCanvas(
-  projectId: string,
-  extractions: ProjectChatExtraction[],
-  canvas: ProjectCanvasState,
-  msgId: string,
-) {
-  const affected: string[] = []
-
-  for (const ext of extractions) {
-    try {
-      if (ext.action === 'add') {
-        await addCanvasItem(projectId, {
-          section: ext.section,
-          content: ext.content,
-          sourceMessageId: msgId,
-        })
-        affected.push(ext.section)
-      } else if (ext.action === 'update') {
-        const sectionItems = canvas.sections[ext.section] || []
-        const match = findCanvasMatch(sectionItems, ext.section, ext.content)
-        if (match) {
-          await updateCanvasItemApi(projectId, match.id, { content: ext.content })
-          affected.push(ext.section)
-        } else {
-          await addCanvasItem(projectId, {
-            section: ext.section,
-            content: ext.content,
-            sourceMessageId: msgId,
-          })
-          affected.push(ext.section)
-        }
-      } else if (ext.action === 'remove') {
-        const sectionItems = canvas.sections[ext.section] || []
-        const match = findCanvasMatch(sectionItems, ext.section, ext.content)
-        if (match) {
-          await deleteCanvasItem(projectId, match.id)
-          affected.push(ext.section)
-        }
-      }
-    } catch (err) {
-      console.warn('[ProjectChat] Failed to apply extraction:', err)
-    }
-  }
-
-  return [...new Set(affected)]
+/** Format token count for display */
+function formatTokens(usage: Record<string, number> | null | undefined): string {
+  if (!usage) return ''
+  const inp = usage.input_tokens || usage.inputTokens || 0
+  const out = usage.output_tokens || usage.outputTokens || 0
+  if (!inp && !out) return ''
+  return `${inp.toLocaleString()}↑ ${out.toLocaleString()}↓`
 }
 
 // ─── Pin to Canvas context menu ─────────────────────────────────────────────
@@ -457,12 +385,12 @@ export default function ProjectChat() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
-  const { isConnected } = useGatewayStatus()
 
   // ─── State ──────────────────────────────────────────────────────────────
 
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [streamingText, setStreamingText] = useState('')
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [showApplyDialog, setShowApplyDialog] = useState(false)
@@ -481,8 +409,20 @@ export default function ProjectChat() {
   const [headerTitleInput, setHeaderTitleInput] = useState('')
   const sessionInitRef = useRef(false)
   const assessmentTriggeredRef = useRef(false)
-  // Tracks whether we're waiting for a summary response before archiving
-  const pendingArchiveRef = useRef(false)
+
+  // SSE stream state
+  const streamAbortRef = useRef<AbortController | null>(null)
+  // Context prefix to prepend to next message (auto-sync after apply, manual sync)
+  const pendingContextRef = useRef<string | null>(null)
+  const [hasPendingContext, setHasPendingContext] = useState(false)
+  // Cumulative session cost tracking
+  const [sessionCost, setSessionCost] = useState(0)
+  const [sessionTokens, setSessionTokens] = useState({ input: 0, output: 0 })
+  // Syncing state for the sync button
+  const [syncing, setSyncing] = useState(false)
+  // Message queue — messages typed while Claude is processing
+  const [messageQueue, setMessageQueue] = useState<Array<{ id: string; text: string }>>([])
+  const queueIdCounter = useRef(0)
 
   // ─── Data ───────────────────────────────────────────────────────────────
 
@@ -535,12 +475,12 @@ export default function ProjectChat() {
 
   useEffect(() => {
     if (!project || !projectId || assessmentTriggeredRef.current) return
-    if (!project.needs_assessment || !project.path || !isConnected) return
+    if (!project.needs_assessment || !project.path) return
     if (!activeSessionId) return
 
     assessmentTriggeredRef.current = true
     handleAnalysis('Full codebase overview — this is a newly imported project. Provide a structured assessment.', undefined, true)
-  }, [project, projectId, isConnected, activeSessionId])
+  }, [project, projectId, activeSessionId])
 
   // ─── Draft persistence ──────────────────────────────────────────────────
 
@@ -573,7 +513,7 @@ export default function ProjectChat() {
     return () => clearInterval(interval)
   }, [analysing])
 
-  // ─── Model selection — resolve effective model for gateway sends ─────────
+  // ─── Model selection — resolve effective model for Claude CLI ────────────
 
   const chatModelQuery = useQuery<ChatModelInfo>({
     queryKey: ['chat-model', projectId],
@@ -582,13 +522,6 @@ export default function ProjectChat() {
   })
 
   const effectiveChatModel = resolveEffectiveChatModel(chatModelQuery.data)
-
-  // Patch session model before sending
-  const ensureSessionModel = useCallback(async () => {
-    if (!projectId || !effectiveChatModel) return
-    const sessionKey = `project-chat:${projectId}:${activeSessionId || 'default'}`
-    await patchSession(sessionKey, { model: effectiveChatModel })
-  }, [projectId, effectiveChatModel, activeSessionId])
 
   // ─── Scroll ─────────────────────────────────────────────────────────────
 
@@ -617,134 +550,135 @@ export default function ProjectChat() {
     }
   }, [isDesktop])
 
-  // ─── Gateway event subscription ─────────────────────────────────────────
+  // ─── Send message via Claude CLI SSE stream ─────────────────────────────
 
-  const currentRunIdRef = useRef<string>('')
-  const projectIdRef = useRef<string | undefined>(undefined)
-  projectIdRef.current = projectId
-  const activeSessionIdRef = useRef<string | null>(null)
-  activeSessionIdRef.current = activeSessionId
-
-  const flashSectionRef = useRef(flashSection)
-  flashSectionRef.current = flashSection
-
-  // Ref for archiveAndCreateNewSession so the event handler can call it without stale closure
-  const archiveAndCreateNewSessionRef = useRef<() => Promise<void>>(() => Promise.resolve())
-
-  useEffect(() => {
-    const unsubscribe = gateway.onEvent(async (ev: any) => {
-      if (ev.event !== 'chat' || !ev.payload) return
-      const payload = ev.payload as { runId?: string; sessionKey?: string; state?: string; errorMessage?: string }
-      const done = payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error'
-      if (!done) return
-      if (payload.runId !== currentRunIdRef.current) return
-
-      const pid = projectIdRef.current
-      const sid = activeSessionIdRef.current
-      currentRunIdRef.current = ''
-      setSending(false)
-
-      if (payload.state === 'error') {
-        const errMsg = payload.errorMessage || 'Agent encountered an error'
-        console.error('[ProjectChat] Run error:', errMsg)
-        if (pid) {
-          await addMessage(pid, 'assistant', `⚠️ Error: ${errMsg}`, undefined, sid)
-          queryClient.invalidateQueries({ queryKey: ['project-chat', pid] })
-        }
-        return
-      }
-
-      if (payload.state === 'aborted') return
-
-      // state === 'final'
-      if (!pid) return
-      try {
-        let assistantText = extractTextFromEventMessage((payload as any).message) || ''
-
-        // Fallback: fetch from chat history
-        if (!assistantText && payload.sessionKey) {
-          const { messages: history } = await getChatHistory(payload.sessionKey, 50)
-          for (let i = history.length - 1; i >= 0; i--) {
-            if (history[i].role === 'assistant') {
-              const text = extractTextFromEventMessage(history[i])
-              if (text) { assistantText = text; break }
-            }
-          }
-        }
-
-        if (!assistantText) return
-
-        // Parse extractions server-side
-        const { displayText, extractions } = await parseExtractions(assistantText)
-        const savedMsg = await addMessage(pid, 'assistant', displayText, {
-          extractions: extractions.length > 0 ? extractions : undefined,
-        }, sid)
-
-        // If we're waiting for a summary before archiving, use the response as summary
-        if (pendingArchiveRef.current) {
-          pendingArchiveRef.current = false
-          // Store the summary on the session, then archive and create new session
-          if (sid) {
-            try {
-              await updateSession(pid, sid, { summary: displayText.slice(0, 500) })
-            } catch { /* summary save failed, continue anyway */ }
-          }
-          await archiveAndCreateNewSessionRef.current()
-          return
-        }
-
-        // Apply extractions to canvas
-        if (extractions.length > 0) {
-          const emptyFallback: ProjectCanvasState = {
-            sections: Object.fromEntries(CANVAS_SECTIONS.map(s => [s, []])) as any,
-            actionableCount: 0, totalItems: 0,
-          }
-          const currentCanvas = queryClient.getQueryData<any>(['project-chat', pid, sid])?.canvas ?? emptyFallback
-          const affected = await applyExtractionsToCanvas(pid, extractions, currentCanvas, savedMsg.id)
-          flashSectionRef.current(affected)
-        }
-
-        queryClient.invalidateQueries({ queryKey: ['project-chat', pid] })
-      } catch (err) {
-        console.error('[ProjectChat] Failed to process response:', err)
-      }
-    })
-    return unsubscribe
-  }, [queryClient])
-
-  // ─── Send message ───────────────────────────────────────────────────────
-
-  const handleSend = async () => {
-    if (!input.trim() || !projectId || sending || !isConnected) return
-    const userText = input.trim()
-    setInput('')
+  const sendChatMessage = useCallback(async (userText: string) => {
+    if (!projectId || sending) return
     setSending(true)
+    setStreamingText('')
+
+    // Consume any pending context prefix (post-apply sync or manual sync)
+    const contextPrefix = pendingContextRef.current
+    pendingContextRef.current = null
+    setHasPendingContext(false)
 
     try {
-      await addMessage(projectId, 'user', userText, undefined, activeSessionId)
-      queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
+      const controller = streamChatMessage(
+        projectId,
+        userText,
+        {
+          sessionId: activeSessionId,
+          model: effectiveChatModel,
+          contextPrefix,
+        },
+        (event: StreamEvent) => {
+          if (event.type === 'text') {
+            setStreamingText(event.text)
+          } else if (event.type === 'done') {
+            // Update cumulative session cost
+            if (event.cost) setSessionCost(prev => prev + event.cost!)
+            if (event.usage) {
+              const inp = event.usage.input_tokens || event.usage.inputTokens || 0
+              const out = event.usage.output_tokens || event.usage.outputTokens || 0
+              setSessionTokens(prev => ({ input: prev.input + inp, output: prev.output + out }))
+            }
 
-      await ensureSessionModel()
+            // Flash canvas sections if operations were applied
+            if (event.operations?.length > 0) {
+              const affected = new Set<string>()
+              for (const op of event.operations) {
+                if (op.op === 'add_task') affected.add('proposed_tasks')
+                else if (op.op === 'remove_task') affected.add('removals')
+                else if (op.op === 'edit_task' || op.op === 'reorder') affected.add('task_changes')
+                else if (op.op === 'add_decision') affected.add('decisions')
+                else if (op.op === 'add_question') affected.add('questions')
+                else if (op.op === 'brief_change') affected.add('brief_changes')
+              }
+              flashSection([...affected])
+            }
 
-      const { systemPrompt } = await getPromptState(projectId)
-      const sessionKey = `project-chat:${projectId}:${activeSessionId || 'default'}`
-      const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${userText}`
+            // Refresh data
+            setStreamingText('')
+            setSending(false)
+            queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
 
-      const { runId, error } = await sendMessage(sessionKey, fullMessage)
-      if (error) throw new Error(error.message)
+            // Auto-correct: if operations were rejected due to unknown task IDs, re-send with task list
+            if (event.needsRetry && event.rejected?.length > 0) {
+              const rejectedSummary = event.rejected.map(
+                (r: { op: { op: string; task_id?: string }; reason: string }) =>
+                  `${r.op.op} (task_id: ${r.op.task_id || 'none'}) — ${r.reason}`
+              ).join(', ')
+              getSyncContext(projectId!).then(ctx => {
+                pendingContextRef.current = ctx
+                setHasPendingContext(true)
+                setTimeout(() => sendChatMessage(
+                  `Some operations were rejected: ${rejectedSummary}. Please review the task list above and retry with correct IDs.`
+                ), 200)
+              }).catch(() => { /* non-critical */ })
+              return
+            }
 
-      currentRunIdRef.current = runId
+            // Process queued messages
+            setMessageQueue(prev => {
+              if (prev.length > 0) {
+                const [next, ...rest] = prev
+                setTimeout(() => sendChatMessage(next.text), 100)
+                return rest
+              }
+              return prev
+            })
+          } else if (event.type === 'error') {
+            console.error('[ProjectChat] Stream error:', event.message)
+            setStreamingText('')
+            setSending(false)
+            addMessage(projectId, 'assistant', `⚠️ Error: ${event.message}`, undefined, activeSessionId)
+              .then(() => queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] }))
+          }
+        }
+      )
+
+      streamAbortRef.current = controller
     } catch (err) {
       console.error('[ProjectChat] Send failed:', err)
-      await addMessage(projectId, 'assistant', `⚠️ Error: ${(err as Error).message}`, undefined, activeSessionId)
-      queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
+      setStreamingText('')
       setSending(false)
+    }
+  }, [projectId, sending, activeSessionId, effectiveChatModel, flashSection, queryClient])
+
+  const handleSend = async () => {
+    if (!input.trim() || !projectId) return
+    const userText = input.trim()
+    setInput('')
+
+    if (sending) {
+      // Queue the message for later delivery
+      const id = String(++queueIdCounter.current)
+      setMessageQueue(prev => [...prev, { id, text: userText }])
+      return
+    }
+
+    sendChatMessage(userText)
+  }
+
+  // ─── Sync project context (manual button) ─────────────────────────────
+
+  const handleSyncContext = async () => {
+    if (!projectId || syncing) return
+    setSyncing(true)
+    try {
+      const context = await getSyncContext(projectId)
+      pendingContextRef.current = context
+      setHasPendingContext(true)
+    } catch (err) {
+      console.error('[ProjectChat] Sync context failed:', err)
+    } finally {
+      setSyncing(false)
     }
   }
 
   // ─── Session management ─────────────────────────────────────────────────
 
-  /** Start a new session — generates summary for current, archives it, creates new */
+  /** Start a new session — archives current, creates new, resets session cost */
   const handleNewSession = async () => {
     if (!projectId || !activeSessionId || sending) return
 
@@ -757,29 +691,6 @@ export default function ProjectChat() {
       if (!proceed) return
     }
 
-    // Request summary from Dex before archiving (only if there are messages)
-    if (messages.length > 0 && isConnected) {
-      try {
-        await ensureSessionModel()
-        const { systemPrompt } = await getPromptState(projectId)
-        const sessionKey = `project-chat:${projectId}:${activeSessionId}`
-        const summaryPrompt = `${systemPrompt}\n\n---\n\nCEO:\nThis session is ending. Write a 2-3 sentence summary of what we discussed and decided. Be concise. Do not use extraction tags.`
-        const { runId, error } = await sendMessage(sessionKey, summaryPrompt)
-        if (!error) {
-          // Wait briefly for the summary to come back, then archive
-          // The gateway event handler will store the message; we archive after a short delay
-          setSending(true)
-          currentRunIdRef.current = runId
-          // Schedule archive after response arrives (handled in a ref-based approach)
-          pendingArchiveRef.current = true
-          return
-        }
-      } catch (err) {
-        console.warn('[ProjectChat] Summary generation failed, archiving without summary:', err)
-      }
-    }
-
-    // If no messages or summary failed, archive directly
     await archiveAndCreateNewSession()
   }
 
@@ -789,11 +700,12 @@ export default function ProjectChat() {
     await updateSession(projectId, activeSessionId, { status: 'archived' })
     const newSession = await createSession(projectId)
     setActiveSessionId(newSession.id)
+    setSessionCost(0)
+    setSessionTokens({ input: 0, output: 0 })
+    pendingContextRef.current = null
+    setHasPendingContext(false)
     queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
   }
-
-  // Keep ref in sync so the gateway event handler can call it
-  archiveAndCreateNewSessionRef.current = archiveAndCreateNewSession
 
   /** Delete a session and all its messages */
   const handleDeleteSession = async (sessionId: string) => {
@@ -877,6 +789,14 @@ export default function ProjectChat() {
     queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     queryClient.invalidateQueries({ queryKey: ['brief-versions', projectId] })
     queryClient.invalidateQueries({ queryKey: ['kanban'] })
+
+    // Auto-sync: prepend updated task state to the next message so Claude knows what changed
+    try {
+      const ctx = await getPostApplyContext(projectId)
+      pendingContextRef.current = ctx
+      setHasPendingContext(true)
+    } catch { /* non-critical */ }
+
     return result
   }
 
@@ -906,19 +826,12 @@ export default function ProjectChat() {
         queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       }
 
-      // Inject analysis results for Dex's interpretation
+      // Send analysis results to Claude CLI for Dex's interpretation
       setAnalysing(false)
-      await ensureSessionModel()
-      const { systemPrompt } = await getPromptState(projectId)
-      const sessionKey = `project-chat:${projectId}:${activeSessionId || 'default'}`
       const contextNote = isImportAssessment
-        ? "This project was just imported. Provide a structured assessment of the codebase and suggest cleanup tasks. Add findings to the canvas."
+        ? "This project was just imported. Provide a structured assessment of the codebase and suggest cleanup tasks."
         : "I ran a code analysis. Here are the results — interpret them and suggest any actions:"
-      const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${contextNote}\n\n${result.result}`
-      const { runId, error } = await sendMessage(sessionKey, fullMessage)
-      if (error) throw new Error(error.message)
-      setSending(true)
-      currentRunIdRef.current = runId
+      sendChatMessage(`${contextNote}\n\n${result.result}`)
     } catch (err) {
       console.error('[ProjectChat] Analysis failed:', err)
       if (projectId) {
@@ -940,8 +853,10 @@ export default function ProjectChat() {
 
   const renderMessage = (msg: ProjectChatMessage) => {
     const isUser = msg.role === 'user'
-    const meta = msg.meta_json ? JSON.parse(msg.meta_json) : null
-    const hasExtractions = meta?.extractions?.length > 0
+    const meta = msg.meta_json ? (() => { try { return JSON.parse(msg.meta_json!) } catch { return null } })() : null
+    const hasOperations = meta?.operations?.length > 0
+    const costStr = formatCost(meta?.cost)
+    const tokenStr = formatTokens(meta?.usage)
 
     return (
       <div
@@ -977,14 +892,20 @@ export default function ProjectChat() {
               dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(msg.content) }}
             />
           )}
-          {hasExtractions && (
+          {hasOperations && (
             <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50 text-[10px] text-accent-cyan">
               <Pin className="w-3 h-3" />
-              <span>{meta.extractions.length} item{meta.extractions.length > 1 ? 's' : ''} captured to canvas</span>
+              <span>{meta.operations.length} operation{meta.operations.length > 1 ? 's' : ''} → canvas</span>
+            </div>
+          )}
+          {!isUser && (tokenStr || costStr) && (
+            <div className="flex items-center gap-2 mt-1 text-[10px] text-text-tertiary/50">
+              {tokenStr && <span>{tokenStr}</span>}
+              {costStr && <span>{costStr}</span>}
             </div>
           )}
           {!isUser && (
-            <div className="mt-1 text-[10px] text-text-tertiary/40">
+            <div className="mt-0.5 text-[10px] text-text-tertiary/30">
               Right-click to pin to canvas
             </div>
           )}
@@ -1098,9 +1019,34 @@ export default function ProjectChat() {
           </Badge>
         )}
 
+        {/* Session cost display */}
+        {sessionCost > 0 && (
+          <span className="text-[10px] text-text-tertiary hidden sm:inline" title="Cumulative session cost">
+            {formatCost(sessionCost)} · {sessionTokens.input.toLocaleString()}↑ {sessionTokens.output.toLocaleString()}↓
+          </span>
+        )}
+
+        {/* Context sync indicator */}
+        {hasPendingContext && (
+          <span className="text-[10px] text-accent-cyan" title="Context will be included in next message">
+            synced
+          </span>
+        )}
+
         {/* Desktop session controls */}
         {isDesktop && (
           <div className="flex items-center gap-1">
+            <button
+              onClick={handleSyncContext}
+              className={cn(
+                'text-text-tertiary hover:text-text-primary p-1.5 rounded hover:bg-bg-hover transition-colors',
+                syncing && 'animate-spin'
+              )}
+              title="Sync project context — remind Claude of current state"
+              disabled={syncing}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+            </button>
             <button
               onClick={handleNewSession}
               className="text-text-tertiary hover:text-text-primary p-1.5 rounded hover:bg-bg-hover transition-colors"
@@ -1217,10 +1163,47 @@ export default function ProjectChat() {
               )}
               {sending && !analysing && (
                 <div className="flex justify-start">
-                  <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
-                    <span className="text-xs text-text-tertiary">Dex is thinking...</span>
+                  <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 max-w-[85%]">
+                    {streamingText ? (
+                      <div
+                        className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
+                          [&_strong]:font-bold [&_em]:italic
+                          [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
+                          [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
+                          [&_li]:mt-1
+                          [&_code]:font-mono [&_code]:text-[0.78rem]
+                          [&_code]:inline-flex [&_code]:items-center
+                          [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
+                          [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border"
+                        dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(streamingText) }}
+                      />
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                        <span className="text-xs text-text-tertiary">Dex is thinking...</span>
+                      </div>
+                    )}
                   </div>
+                </div>
+              )}
+              {/* Message queue display */}
+              {messageQueue.length > 0 && (
+                <div className="space-y-1.5">
+                  {messageQueue.map(q => (
+                    <div key={q.id} className="flex justify-end items-center gap-1">
+                      <div className="max-w-[85%] rounded-xl px-4 py-2 text-sm bg-accent-cyan/5 border border-accent-cyan/10 text-text-tertiary opacity-60">
+                        <div className="whitespace-pre-wrap break-words">{q.text}</div>
+                      </div>
+                      <button
+                        onClick={() => setMessageQueue(prev => prev.filter(m => m.id !== q.id))}
+                        className="text-text-tertiary hover:text-accent-red p-0.5 shrink-0"
+                        title="Remove queued message"
+                      >
+                        <XIcon className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                  <div className="text-[10px] text-text-tertiary text-center">Queued — will send when Dex finishes</div>
                 </div>
               )}
               <div ref={messagesEndRef} />
@@ -1229,9 +1212,9 @@ export default function ProjectChat() {
               value={input}
               onChange={setInput}
               onSend={handleSend}
-              disabled={!isConnected || sending}
+              disabled={!project?.path}
               sending={sending}
-              placeholder={isConnected ? 'Message Dex about this project…' : 'Connect to gateway to chat…'}
+              placeholder={project?.path ? 'Message Dex about this project…' : 'Set project path to enable chat'}
             />
           </div>
 
@@ -1267,9 +1250,18 @@ export default function ProjectChat() {
                 )}
                 {sending && !analysing && (
                   <div className="flex justify-start">
-                    <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
-                      <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
-                      <span className="text-xs text-text-tertiary">Thinking...</span>
+                    <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 max-w-[85%]">
+                      {streamingText ? (
+                        <div
+                          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words"
+                          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(streamingText) }}
+                        />
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                          <span className="text-xs text-text-tertiary">Thinking...</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1279,9 +1271,9 @@ export default function ProjectChat() {
                 value={input}
                 onChange={setInput}
                 onSend={handleSend}
-                disabled={!isConnected || sending}
+                disabled={!project?.path}
                 sending={sending}
-                placeholder={isConnected ? 'Message Dex…' : 'Disconnected'}
+                placeholder={project?.path ? 'Message Dex…' : 'Set project path'}
               />
             </>
           ) : (

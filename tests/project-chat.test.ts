@@ -511,9 +511,10 @@ describe('Project Chat Phase C: session management', () => {
 // ─── Phase C: Mobile layout polish ──────────────────────────────────────────
 
 describe('Project Chat Phase C: mobile layout', () => {
-  it('ProjectChat.tsx uses destructured useGatewayStatus', () => {
+  it('ProjectChat.tsx uses streamChatMessage instead of gateway', () => {
     const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('const { isConnected } = useGatewayStatus()')
+    expect(chat).toContain('streamChatMessage')
+    expect(chat).not.toContain('useGatewayStatus')
   })
 
   it('mobile tab shows actionable count on canvas badge', () => {
@@ -636,15 +637,16 @@ describe('Project Chat Phase C: edge case hardening', () => {
     expect(service).toContain('warnings: string[]')
   })
 
-  it('session key includes sessionId for multi-session support', () => {
+  it('session management passes sessionId to streamChatMessage', () => {
     const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('`project-chat:${projectId}:${activeSessionId')
+    expect(chat).toContain('sessionId: activeSessionId')
   })
 
-  it('gateway status is correctly destructured', () => {
+  it('no gateway dependency for chat sends', () => {
     const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('const { isConnected } = useGatewayStatus()')
-    expect(chat).not.toMatch(/const isConnected = useGatewayStatus\(\)/)
+    expect(chat).not.toContain('useGatewayStatus')
+    expect(chat).not.toContain('gateway.onEvent')
+    expect(chat).not.toContain('patchSession')
   })
 
   it('stageKeys and currentStageIdx are defined before use in apply flow', () => {
@@ -742,20 +744,300 @@ describe('Project Chat Phase C: pending canvas prompt', () => {
   })
 })
 
-// ─── Phase C: Summary generation ────────────────────────────────────────────
+// ─── Phase D: Claude CLI integration ─────────────────────────────────────────
 
-describe('Project Chat Phase C: summary generation on new session', () => {
-  it('requests summary from Dex before archiving session', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('pendingArchiveRef')
-    expect(chat).toContain('This session is ending')
-    expect(chat).toContain('Write a 2-3 sentence summary')
+describe('Phase D: JSON schema for Claude CLI structured output', () => {
+  it('schema file exists with correct structure', () => {
+    const schema = JSON.parse(readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatSchema.json'), 'utf8'))
+    expect(schema.type).toBe('object')
+    expect(schema.required).toContain('reply')
+    expect(schema.required).toContain('operations')
+    expect(schema.properties.reply.type).toBe('string')
+    expect(schema.properties.operations.type).toBe('array')
   })
 
-  it('gateway handler stores summary and archives after response', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('pendingArchiveRef.current')
-    expect(chat).toContain('summary: displayText.slice(0, 500)')
-    expect(chat).toContain('archiveAndCreateNewSessionRef.current()')
+  it('schema supports all operation types', () => {
+    const schema = JSON.parse(readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatSchema.json'), 'utf8'))
+    const opEnum = schema.properties.operations.items.properties.op.enum
+    expect(opEnum).toContain('add_task')
+    expect(opEnum).toContain('remove_task')
+    expect(opEnum).toContain('edit_task')
+    expect(opEnum).toContain('reorder')
+    expect(opEnum).toContain('add_decision')
+    expect(opEnum).toContain('add_question')
+    expect(opEnum).toContain('brief_change')
+  })
+
+  it('schema has required fields for add_task', () => {
+    const schema = JSON.parse(readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatSchema.json'), 'utf8'))
+    const props = schema.properties.operations.items.properties
+    expect(props.title).toBeDefined()
+    expect(props.description).toBeDefined()
+    expect(props.stage).toBeDefined()
+    expect(props.priority).toBeDefined()
+    expect(props.sort_order).toBeDefined()
+  })
+})
+
+describe('Phase D: CLI session ID in database', () => {
+  it('migration 032 adds cli_session_id column', () => {
+    const sql = readFileSync(join(__dirname, '..', 'server', 'db', 'migrations', '032_cli_session_id.sql'), 'utf8')
+    expect(sql).toContain('ALTER TABLE project_chat_sessions')
+    expect(sql).toContain('cli_session_id TEXT')
+  })
+})
+
+describe('Phase D: cliEngineService --json-schema support', () => {
+  it('buildCliArgs accepts jsonSchemaFile parameter', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain('jsonSchemaFile = null')
+    expect(src).toContain("'--json-schema'")
+    expect(src).toContain('if (jsonSchemaFile) args.push')
+  })
+
+  it('spawnCliChatStream is exported', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain('export function spawnCliChatStream(')
+  })
+})
+
+describe('Phase D: projectChatService prompt builder', () => {
+  it('builds task text with IDs, sort_order, and descriptions', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('SELECT id, title, description, status, stage, priority, sort_order FROM tasks')
+    expect(src).toContain('| sort | id | title | stage | status | priority | description |')
+  })
+
+  it('system prompt includes behaviour rules about when to propose operations', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('Do NOT propose operations until the CEO explicitly confirms')
+    expect(src).toContain('Prefer edit_task over remove+add')
+    expect(src).toContain('If you\'re unsure whether something is confirmed, ask')
+  })
+
+  it('system prompt includes available stages', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('### Available Stages')
+    expect(src).toContain('availableStages')
+  })
+
+  it('system prompt includes operations schema instructions', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('Valid ops: add_task, remove_task, edit_task, reorder, add_decision, add_question, brief_change')
+    expect(src).toContain('Do not invent task IDs')
+  })
+})
+
+describe('Phase D: operation validation (processCliOperations)', () => {
+  it('processCliOperations is exported', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('export function processCliOperations(')
+  })
+
+  it('validates unknown task IDs are rejected', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('taskIds.has(op.task_id)')
+    expect(src).toContain('Task ID')
+    expect(src).toContain('not found')
+  })
+
+  it('validates add_task requires title and description', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain("op.op === 'add_task' && (!op.title || !op.description)")
+    expect(src).toContain('add_task requires title and description')
+  })
+})
+
+describe('Phase D: context refresh functions', () => {
+  it('getProjectContextRefresh includes non-actionable warning', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('System context refresh — no action required')
+    expect(src).toContain('not a user request. Do not generate operations')
+  })
+
+  it('getPostApplyContext includes task update message', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('Tasks were updated since your last response')
+  })
+
+  it('buildTaskCorrectionPrompt exists for auto-correction', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(src).toContain('export function buildTaskCorrectionPrompt(')
+    expect(src).toContain('Some operations referenced invalid task IDs')
+    expect(src).toContain('Please retry with correct IDs')
+  })
+})
+
+describe('Phase D: SSE stream endpoint', () => {
+  it('server/index.js has SSE stream route', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("pathParts[2] === 'stream'")
+    expect(src).toContain("'text/event-stream'")
+    expect(src).toContain('spawnCliChatStream')
+  })
+
+  it('SSE route stores CLI session ID on session', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain('cli_session_id: result.sessionId')
+  })
+
+  it('SSE route validates operations via processCliOperations', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain('processCliOperations(projectId, operations)')
+  })
+
+  it('sync-context endpoint exists', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("pathParts[2] === 'sync-context'")
+    expect(src).toContain('getProjectContextRefresh')
+  })
+
+  it('post-apply-context endpoint exists', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("pathParts[2] === 'post-apply-context'")
+    expect(src).toContain('getPostApplyContext')
+  })
+})
+
+describe('Phase D: frontend SSE streaming', () => {
+  it('ProjectChat.tsx uses streamChatMessage instead of gateway', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('streamChatMessage')
+    expect(src).not.toContain('gateway.onEvent')
+    expect(src).not.toContain('patchSession')
+    expect(src).not.toContain('useGatewayStatus')
+  })
+
+  it('ProjectChat.tsx has sync project context button', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('handleSyncContext')
+    expect(src).toContain('getSyncContext')
+    expect(src).toContain('Sync project context')
+  })
+
+  it('ProjectChat.tsx auto-syncs context after apply', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('getPostApplyContext')
+    expect(src).toContain('pendingContextRef.current = ctx')
+  })
+
+  it('ProjectChat.tsx shows streaming text while Claude is responding', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('streamingText')
+    expect(src).toContain('setStreamingText')
+  })
+
+  it('ProjectChat.tsx has message queue for concurrent sends', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('messageQueue')
+    expect(src).toContain('Queued — will send when Dex finishes')
+  })
+
+  it('ProjectChat.tsx shows per-message cost and tokens', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('formatCost')
+    expect(src).toContain('formatTokens')
+  })
+
+  it('ProjectChat.tsx shows cumulative session cost in header', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('sessionCost')
+    expect(src).toContain('Cumulative session cost')
+  })
+})
+
+describe('Phase D: StageSettingsDialog Claude-only model selector', () => {
+  it('chat model dropdown shows only Claude models', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf8')
+    expect(src).toContain('claude-sonnet-4-6')
+    expect(src).toContain('claude-opus-4-6')
+    expect(src).toContain('claude-haiku-4-5')
+    expect(src).toContain('Sonnet (default)')
+  })
+
+  it('no longer uses gatewayModels for chat model', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf8')
+    const chatModelSection = src.slice(src.indexOf('Chat Model'))
+    const endOfSection = chatModelSection.indexOf('Priority chain note') || chatModelSection.indexOf('Per-stage')
+    const chatSection = chatModelSection.slice(0, endOfSection > 0 ? endOfSection : 500)
+    expect(chatSection).not.toContain('renderModelOptions(gatewayModels)')
+  })
+})
+
+describe('Phase D: ProjectChatService types and API', () => {
+  it('has CliOperation type', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain('CliOperationType')
+    expect(src).toContain('CliOperation')
+  })
+
+  it('has StreamEvent types', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain('StreamTextEvent')
+    expect(src).toContain('StreamDoneEvent')
+    expect(src).toContain('StreamErrorEvent')
+  })
+
+  it('has streamChatMessage function', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain('export function streamChatMessage(')
+    expect(src).toContain('AbortController')
+  })
+
+  it('has getSyncContext and getPostApplyContext', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain('export async function getSyncContext(')
+    expect(src).toContain('export async function getPostApplyContext(')
+  })
+
+  it('session type has cli_session_id', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain('cli_session_id: string | null')
+  })
+})
+
+describe('Phase D: reorder operation handling', () => {
+  it('SSE endpoint handles reorder operation and adds to task_changes canvas', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("op.op === 'reorder'")
+    expect(src).toContain("section: 'task_changes'")
+  })
+
+  it('frontend flash logic handles reorder operation', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain("op.op === 'reorder'")
+    expect(src).toContain("affected.add('task_changes')")
+  })
+})
+
+describe('Phase D: auto-correction for rejected operations', () => {
+  it('frontend auto-sends correction when needsRetry is true', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('event.needsRetry')
+    expect(src).toContain('event.rejected')
+    expect(src).toContain('Some operations were rejected')
+    expect(src).toContain('Please review the task list above and retry with correct IDs')
+  })
+
+  it('auto-correction fetches sync context before retry', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('getSyncContext(projectId!).then(ctx')
+  })
+})
+
+describe('Phase D: pending context indicator uses state (not just ref)', () => {
+  it('hasPendingContext state drives the synced indicator', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('hasPendingContext')
+    expect(src).toContain('setHasPendingContext')
+    expect(src).not.toContain('{pendingContextRef.current && (')
+  })
+})
+
+describe('Phase D: SSE result parser handles object and string results', () => {
+  it('server/index.js handles both JSON string and object result from CLI', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("typeof result.result === 'object'")
+    expect(src).toContain('JSON.parse(result.result)')
   })
 })

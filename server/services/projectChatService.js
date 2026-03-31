@@ -6,10 +6,13 @@
 
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
-import { VALID_SECTIONS, SECTION_LABELS, buildProjectChatSystemPrompt } from './projectChatExtractor.js'
+import { writeFileSync, unlinkSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { VALID_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
-import { spawnCliEngine, getHeadHash } from './cliEngineService.js'
+import { spawnCliEngine, spawnCliChatStream, getHeadHash } from './cliEngineService.js'
 
 // ─── Sessions ────────────────────────────────────────────────────────────────
 
@@ -30,20 +33,20 @@ export function getSession(sessionId) {
 }
 
 /** Create a new session — returns the created row */
-export function createSession(projectId, { title = null, modelUsed = null } = {}) {
+export function createSession(projectId, { title = null, modelUsed = null, cliSessionId = null } = {}) {
   const db = getDb()
   const id = randomUUID()
   db.prepare(`
-    INSERT INTO project_chat_sessions (id, project_id, title, status, model_used, created_at, updated_at)
-    VALUES (?, ?, ?, 'active', ?, datetime('now'), datetime('now'))
-  `).run(id, projectId, title, modelUsed)
+    INSERT INTO project_chat_sessions (id, project_id, title, status, model_used, cli_session_id, created_at, updated_at)
+    VALUES (?, ?, ?, 'active', ?, ?, datetime('now'), datetime('now'))
+  `).run(id, projectId, title, modelUsed, cliSessionId)
   return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(id)
 }
 
-/** Update session fields (title, summary, status, model_used) */
+/** Update session fields (title, summary, status, model_used, cli_session_id) */
 export function updateSession(sessionId, updates) {
   const db = getDb()
-  const allowed = ['title', 'summary', 'status', 'model_used']
+  const allowed = ['title', 'summary', 'status', 'model_used', 'cli_session_id']
   const sets = []
   const values = []
   for (const key of allowed) {
@@ -374,32 +377,40 @@ export async function analyseProject(projectId, { query, scope = null }) {
 
 // ─── Prompt State ───────────────────────────────────────────────────────────
 
-/** Build compact text of all tasks for system prompt injection (title + status + stage + priority only) */
+/** Build full task table for system prompt — includes ID, sort_order, description, and execution order context */
 function buildTasksTextForPrompt(projectId) {
   const db = getDb()
   const tasks = db.prepare(`
-    SELECT title, status, stage, priority FROM tasks
+    SELECT id, title, description, status, stage, priority, sort_order FROM tasks
     WHERE project_id = ?
-    ORDER BY stage, COALESCE(sort_order, 999) ASC
+    ORDER BY COALESCE(sort_order, 999) ASC
   `).all(projectId)
 
   if (tasks.length === 0) return '(no tasks yet)'
 
-  // Group by stage
-  const byStage = {}
+  const lines = ['Tasks are executed in sort_order (ascending). When proposing new tasks or reordering, consider dependencies and logical sequence.\n']
+  lines.push('| sort | id | title | stage | status | priority | description |')
+  lines.push('|------|------|------|------|------|------|------|')
   for (const t of tasks) {
-    if (!byStage[t.stage]) byStage[t.stage] = []
-    byStage[t.stage].push(t)
-  }
-
-  const lines = []
-  for (const stage of Object.keys(byStage)) {
-    lines.push(`[${stage}]`)
-    for (const t of byStage[stage]) {
-      lines.push(`  - ${t.title} (${t.status}, ${t.priority})`)
-    }
+    const desc = (t.description || '').replace(/\n/g, ' ').slice(0, 120)
+    lines.push(`| ${t.sort_order ?? '—'} | ${t.id} | ${t.title} | ${t.stage} | ${t.status} | ${t.priority} | ${desc} |`)
   }
   return lines.join('\n')
+}
+
+/** Build compact task list for mid-session context refresh (after apply or sync button) */
+function buildCompactTaskList(projectId) {
+  const db = getDb()
+  const tasks = db.prepare(`
+    SELECT id, title, status, stage, priority, sort_order FROM tasks
+    WHERE project_id = ?
+    ORDER BY COALESCE(sort_order, 999) ASC
+  `).all(projectId)
+
+  if (tasks.length === 0) return '(no tasks)'
+  return tasks.map(t =>
+    `${t.sort_order ?? '—'} | ${t.id} | ${t.title} | ${t.stage} | ${t.status} | ${t.priority}`
+  ).join('\n')
 }
 
 /** Build compact canvas text for prompt injection */
@@ -429,50 +440,225 @@ function buildCanvasTextForPrompt(projectId) {
   return lines.join('\n')
 }
 
-/** Get full prompt state for the frontend to prepend to user messages */
-export function getPromptState(projectId) {
-  const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
-
+/** Build brief summary from the latest brief JSON */
+function buildBriefSummary(projectId) {
   const db = getDb()
-  // Get brief if exists
   const brief = db.prepare(`
     SELECT content_json, version FROM briefs WHERE project_id = ? ORDER BY version DESC LIMIT 1
   `).get(projectId)
 
-  let briefContent = null
-  let briefVersion = null
-  if (brief) {
-    try {
-      const parsed = JSON.parse(brief.content_json)
-      briefVersion = brief.version
-      // Build a compact summary from brief fields
-      const parts = []
-      if (parsed.description) parts.push(parsed.description)
-      if (parsed.problem) parts.push(`Problem: ${parsed.problem}`)
-      if (parsed.targetUsers) parts.push(`Users: ${parsed.targetUsers}`)
-      if (parsed.techStack) parts.push(`Tech: ${parsed.techStack}`)
-      if (parsed.features?.must?.length) parts.push(`Must-have features: ${parsed.features.must.join(', ')}`)
-      if (parsed.changes_from_previous) parts.push(`Latest changes: ${parsed.changes_from_previous}`)
-      briefContent = parts.join('\n') || JSON.stringify(parsed).slice(0, 500)
-    } catch { /* ignore parse errors */ }
+  if (!brief) return { briefContent: null, briefVersion: null }
+
+  try {
+    const parsed = JSON.parse(brief.content_json)
+    const parts = []
+    if (parsed.description) parts.push(parsed.description)
+    if (parsed.problem) parts.push(`Problem: ${parsed.problem}`)
+    if (parsed.targetUsers) parts.push(`Users: ${parsed.targetUsers}`)
+    if (parsed.techStack) parts.push(`Tech: ${parsed.techStack}`)
+    if (parsed.features?.must?.length) parts.push(`Must-have features: ${parsed.features.must.join(', ')}`)
+    if (parsed.changes_from_previous) parts.push(`Latest changes: ${parsed.changes_from_previous}`)
+    return {
+      briefContent: parts.join('\n') || JSON.stringify(parsed).slice(0, 500),
+      briefVersion: brief.version,
+    }
+  } catch {
+    return { briefContent: null, briefVersion: null }
+  }
+}
+
+/** Build the CLI system prompt for Claude Code — includes behaviour rules, project context, and structured output instructions */
+function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText) {
+  const availableStages = PROJECT_STAGES.map(s => s.key).join(' → ')
+
+  let briefSection = ''
+  if (briefContent) {
+    briefSection = `\n### Brief (v${briefVersion || '1.0'})\n${briefContent}`
+  } else {
+    briefSection = `\n### Brief\nThis project has no brief yet.`
   }
 
+  return `## Project Chat Mode — Active
+
+You are Dex, the project lead. You are having a conversation with Paul (CEO) about an active project.
+
+### How this conversation works
+- The CEO may discuss ideas, ask questions, explore options, or request changes.
+- Your job is to discuss, advise, challenge scope, and help flesh out ideas.
+- Do NOT propose operations until the CEO explicitly confirms an action.
+- Phrases like "let's do that", "yes add it", "go ahead", "confirmed" mean confirmation.
+- Phrases like "what do you think", "could we", "maybe", "I'm wondering" are exploration — respond conversationally, do NOT create operations.
+- When confirmed, return the minimum set of operations needed.
+- Prefer edit_task over remove+add when a task just needs updating.
+- If you're unsure whether something is confirmed, ask.
+
+### Current Project: ${project.name || 'Untitled'}
+- Stage: ${project.stage || 'unknown'}
+- Status: ${project.status || 'active'}
+${briefSection}
+
+### Available Stages
+${availableStages}
+
+### Current Tasks
+${tasksText || '(no tasks yet)'}
+
+### Current Canvas State
+${canvasText || '(empty — no pending changes)'}
+
+### Your Behaviour
+1. **Discuss before proposing.** Understand the request, challenge if needed, then propose. Don't rush to create operations.
+2. **Task descriptions must be implementation-ready.** Every task description includes: what to build, acceptance criteria, files affected, technical approach, edge cases, dependencies. Never write vague one-liners.
+3. **Never reference the conversation in descriptions.** Task descriptions are prompts for CLI engines with zero context beyond what's written.
+4. **Order tasks by dependency.** Foundation before features, infrastructure before UI. Use sort_order to position tasks correctly relative to existing ones.
+5. **Flag stage impact.** If new tasks would regress the project stage, say so before proposing.
+6. **Challenge scope.** "Is this one task or three?", "This description is too vague for a CLI engine — what specifically should it build?"
+7. **Keep canvas clean.** If conversation pivots direction, propose removing obsolete items and adding new ones.
+8. **Signal brief impact.** If changes affect the project's direction or scope, note that a brief update will be needed.
+9. **Leverage project context.** You have the brief, task statuses, stage, and the full codebase. Use them.
+10. **Don't over-propose.** Only return operations when a concrete decision or task has been agreed. Discussion is not action.
+
+### Task Description Standard
+Every task description you write MUST include:
+1. **What to build** — specific functionality, not vague goals
+2. **Acceptance criteria** — what "done" looks like, testable outcomes
+3. **Files likely affected** — where in the codebase this work happens
+4. **Technical approach** — how to implement it (patterns, libraries, APIs)
+5. **Edge cases** — what could go wrong, what to handle
+6. **Dependencies** — what must exist before this task can run
+
+NEVER write one-line descriptions. The description must be fully self-contained — the CLI engine executing this task has ZERO context beyond what you write.
+
+### Operations — structured output
+When the CEO confirms an action, populate the operations array in your response.
+Valid ops: add_task, remove_task, edit_task, reorder, add_decision, add_question, brief_change.
+Always reference existing tasks by their ID from the task list above.
+Do not invent task IDs — use IDs from the list.
+For add_task: provide title, description, stage (from available stages above), priority, and sort_order.
+For edit_task: provide task_id and only the fields that change in the updates object.
+For remove_task: provide task_id and reason.
+For reorder: provide task_id and new sort_order.
+For add_decision/add_question/brief_change: provide content (and optional reason).
+If no action is confirmed, return an empty operations array.`
+}
+
+/** Get full prompt state — builds system prompt for Claude CLI (written to temp file) */
+export function getPromptState(projectId) {
+  const project = getProject(projectId)
+  if (!project) throw new Error('Project not found')
+
+  const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)
   const canvasText = buildCanvasTextForPrompt(projectId)
 
-  const systemPrompt = buildProjectChatSystemPrompt({
-    projectName: project.name,
-    projectStage: project.stage,
-    projectStatus: project.status,
-    projectPath: project.path || null,
-    briefContent,
-    briefVersion,
-    tasksText,
-    canvasText,
-  })
-
+  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText)
   return { systemPrompt, canvasText }
+}
+
+/** Write the system prompt to a temp file for --append-system-prompt-file (cleaned up after use) */
+export function writeSystemPromptFile(projectId) {
+  const { systemPrompt } = getPromptState(projectId)
+  const filePath = join(tmpdir(), `ps-chat-prompt-${projectId}-${Date.now()}.md`)
+  writeFileSync(filePath, systemPrompt, 'utf8')
+  return filePath
+}
+
+/** Clean up a temp system prompt file */
+export function cleanupPromptFile(filePath) {
+  try { unlinkSync(filePath) } catch { /* already deleted or never existed */ }
+}
+
+/** Build the full project context for manual "Sync project context" button */
+export function getProjectContextRefresh(projectId) {
+  const project = getProject(projectId)
+  if (!project) throw new Error('Project not found')
+
+  const { briefContent, briefVersion } = buildBriefSummary(projectId)
+  const tasksText = buildTasksTextForPrompt(projectId)
+  const canvasText = buildCanvasTextForPrompt(projectId)
+  const availableStages = PROJECT_STAGES.map(s => s.key).join(' → ')
+
+  let briefSection = briefContent
+    ? `Brief (v${briefVersion || '1.0'}):\n${briefContent}`
+    : 'Brief: No brief set.'
+
+  return `[System context refresh — no action required. This is a reminder of the current project state, not a user request. Do not generate operations from this message.]
+
+Project: ${project.name}
+Stage: ${project.stage} | Status: ${project.status}
+Available Stages: ${availableStages}
+
+${briefSection}
+
+Current Tasks:
+${tasksText}
+
+Canvas State:
+${canvasText}`
+}
+
+/** Build the auto-sync message prepended after canvas apply */
+export function getPostApplyContext(projectId) {
+  const tasksText = buildCompactTaskList(projectId)
+  return `[System context refresh — no action required. Tasks were updated since your last response. Current state:]
+${tasksText}`
+}
+
+/** Validate and process operations from Claude CLI structured output */
+export function processCliOperations(projectId, operations) {
+  if (!Array.isArray(operations) || operations.length === 0) return { valid: [], rejected: [], needsRetry: false }
+
+  const db = getDb()
+  const allTasks = db.prepare('SELECT id, title, status FROM tasks WHERE project_id = ?').all(projectId)
+  const taskIds = new Set(allTasks.map(t => t.id))
+
+  const valid = []
+  const rejected = []
+
+  for (const op of operations) {
+    if (!op.op) {
+      rejected.push({ op, reason: 'Missing op field' })
+      continue
+    }
+
+    // Operations requiring task_id — validate the ID exists
+    if (['remove_task', 'edit_task', 'reorder'].includes(op.op)) {
+      if (!op.task_id || !taskIds.has(op.task_id)) {
+        rejected.push({ op, reason: `Task ID "${op.task_id}" not found` })
+        continue
+      }
+    }
+
+    // add_task requires title and description
+    if (op.op === 'add_task' && (!op.title || !op.description)) {
+      rejected.push({ op, reason: 'add_task requires title and description' })
+      continue
+    }
+
+    valid.push(op)
+  }
+
+  return {
+    valid,
+    rejected,
+    needsRetry: rejected.length > 0,
+  }
+}
+
+/** Build the auto-correction prompt when operations reference unknown task IDs */
+export function buildTaskCorrectionPrompt(projectId, rejectedOps) {
+  const tasksText = buildCompactTaskList(projectId)
+  const rejectedSummary = rejectedOps.map(r =>
+    `- op: ${r.op.op}, task_id: "${r.op.task_id || 'none'}", reason: ${r.reason}`
+  ).join('\n')
+
+  return `[System: Some operations referenced invalid task IDs and were rejected. Please retry with correct IDs.
+
+Rejected operations:
+${rejectedSummary}
+
+Current tasks (sort | id | title | stage | status | priority):
+${tasksText}]`
 }
 
 // ─── Apply Flow ─────────────────────────────────────────────────────────────
