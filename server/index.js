@@ -777,6 +777,58 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+      // ── Project Chat: get all brief versions for a project ──────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'briefs' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const briefs = projectChat.getBriefVersions(pathParts[1])
+          return sendCors(res, 200, { briefs })
+        } catch (err) {
+          return sendCors(res, 500, { error: err.message })
+        }
+      }
+      // ── Project Chat: create a brief version manually ─────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'briefs' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.contentJson) return sendCors(res, 400, { error: 'contentJson is required' })
+        try {
+          const brief = projectChat.createBriefVersion(pathParts[1], {
+            contentJson: body.contentJson,
+            changesFromPrevious: body.changesFromPrevious || null,
+          })
+          return sendCors(res, 200, { brief })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat: run code analysis ───────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'analyse' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        if (!body.query?.trim()) return sendCors(res, 400, { error: 'query is required' })
+        try {
+          const result = await projectChat.analyseProject(pathParts[1], {
+            query: body.query,
+            scope: body.scope || null,
+          })
+          return sendCors(res, 200, result)
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat: get/set chat model ──────────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'chat-model' && pathParts.length === 3 && method === 'GET') {
+        const row = db.prepare('SELECT chat_model, default_model FROM projects WHERE id = ?').get(pathParts[1])
+        return sendCors(res, 200, {
+          chat_model: row?.chat_model || null,
+          default_model: row?.default_model || null,
+        })
+      }
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'chat-model' && pathParts.length === 3 && method === 'PUT') {
+        const body = await readBody(req)
+        db.prepare("UPDATE projects SET chat_model = ?, updated_at = datetime('now') WHERE id = ?")
+          .run(body.chat_model || null, pathParts[1])
+        return sendCors(res, 200, { chat_model: body.chat_model || null })
+      }
+
       // ── Project Pipeline: dashboard stats ────────────────────────────────
       if (apiPath === 'dashboard/stats' && method === 'GET') {
         const stats = projects.getDashboardStats()

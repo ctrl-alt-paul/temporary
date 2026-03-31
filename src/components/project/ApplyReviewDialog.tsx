@@ -158,8 +158,9 @@ export function ApplyReviewDialog({
             </div>
           )}
           {result.briefChanges.length > 0 && (
-            <p className="text-xs text-text-tertiary">
-              {result.briefChanges.length} brief change(s) recorded as decisions
+            <p className="text-xs text-accent-purple">
+              {result.briefChanges.length} brief change(s) applied — new brief version created
+              {(result as any).briefVersion && ` (v${(result as any).briefVersion.version})`}
             </p>
           )}
           <button

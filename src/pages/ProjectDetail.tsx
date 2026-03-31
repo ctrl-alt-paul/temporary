@@ -283,17 +283,9 @@ function StageBreadcrumb({ currentStage, selectedStage, stages, onSelect, stages
 
 // ─── Brief Stage Content ────────────────────────────────────────────
 
-function BriefContent({ brief }: { brief: any }) {
-  if (!brief) {
-    return (
-      <div className="py-8 text-center">
-        <FileText className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
-        <p className="text-xs text-text-tertiary">No brief attached</p>
-      </div>
-    )
-  }
-
-  const c = brief.content
+/** Render a single brief version's content as readable cards */
+function BriefVersionCard({ brief }: { brief: any }) {
+  const c = typeof brief.content === 'string' ? JSON.parse(brief.content) : brief.content
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
@@ -301,6 +293,14 @@ function BriefContent({ brief }: { brief: any }) {
         <Badge variant={brief.status === 'approved' ? 'green' : 'warning'} className="text-[10px]">{brief.status}</Badge>
         {c.generatedAt && <span className="text-[10px] text-text-tertiary">Generated {new Date(c.generatedAt).toLocaleDateString()}</span>}
       </div>
+
+      {/* Changes from previous version */}
+      {c.changes_from_previous && (
+        <div className="rounded-md bg-accent-cyan/5 border border-accent-cyan/15 px-3 py-2">
+          <p className="text-[10px] text-accent-cyan uppercase tracking-wider font-semibold mb-0.5">Changes</p>
+          <p className="text-xs text-text-secondary">{c.changes_from_previous}</p>
+        </div>
+      )}
 
       {c.description && <p className="text-sm text-text-primary leading-relaxed">{c.description}</p>}
 
@@ -402,6 +402,75 @@ function BriefContent({ brief }: { brief: any }) {
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Tabbed brief version viewer — shows all versions with latest first */
+function BriefStageViewer({ projectId, brief }: { projectId: string; brief: any }) {
+  const [activeVersion, setActiveVersion] = useState<number | null>(null)
+
+  // Fetch all brief versions for this project
+  const briefsQuery = useQuery({
+    queryKey: ['brief-versions', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/project-chat/${projectId}/briefs`)
+      if (!res.ok) return []
+      const data = await res.json()
+      return (data.briefs || []).map((b: any) => ({
+        ...b,
+        content: typeof b.content_json === 'string' ? JSON.parse(b.content_json) : b.content_json,
+      }))
+    },
+    enabled: !!projectId,
+  })
+
+  const versions = briefsQuery.data || []
+
+  // Also include the Ideas Lab brief if it's not in the project versions
+  const allBriefs = versions.length > 0 ? versions : (brief ? [brief] : [])
+
+  // Default to latest version
+  const selected = activeVersion !== null
+    ? allBriefs.find((b: any) => b.version === activeVersion)
+    : allBriefs[0]
+
+  if (allBriefs.length === 0) {
+    return (
+      <div className="py-8 text-center">
+        <FileText className="w-8 h-8 text-text-tertiary mx-auto mb-2" />
+        <p className="text-xs text-text-tertiary">No brief attached</p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-3">
+      {/* Version tabs — only show if more than 1 version */}
+      {allBriefs.length > 1 && (
+        <div className="flex items-center gap-1 overflow-x-auto pb-1">
+          {allBriefs.map((b: any) => (
+            <button
+              key={b.id || b.version}
+              onClick={() => setActiveVersion(b.version)}
+              className={cn(
+                'px-2.5 py-1 rounded-md text-[10px] font-medium border transition-all shrink-0',
+                (selected?.version === b.version)
+                  ? 'border-accent-purple/50 bg-accent-purple/15 text-accent-purple'
+                  : 'border-border bg-bg-tertiary text-text-tertiary hover:text-text-secondary hover:border-border/80'
+              )}
+            >
+              v{b.version}
+              {b.version === allBriefs[0]?.version && (
+                <span className="ml-1 text-[9px] opacity-60">latest</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Selected brief content */}
+      {selected && <BriefVersionCard brief={selected} />}
     </div>
   )
 }
@@ -1102,9 +1171,9 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     )
   }
 
-  // ── Brief stage ──
+  // ── Brief stage — tabbed version viewer ──
   if (stageKey === 'brief') {
-    return <BriefContent brief={brief} />
+    return <BriefStageViewer projectId={projectId} brief={brief} />
   }
 
   // ── Task stages (spec, design, build, test, launch, etc.) ──

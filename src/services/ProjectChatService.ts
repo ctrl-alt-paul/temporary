@@ -81,8 +81,28 @@ export interface ApplyResult {
   tasksModified: Array<{ content: string }>
   tasksRemoved: Array<{ id?: string; title?: string; content?: string; deleted?: boolean; reason?: string }>
   briefChanges: Array<{ content: string }>
+  briefVersion?: { id: string; version: number }
   stageRegressed: boolean
   newStage: string | null
+}
+
+export interface BriefVersion {
+  id: string
+  idea_id: string | null
+  project_id: string | null
+  version: number
+  status: string
+  content_json: string
+  created_at: string
+  approved_at: string | null
+  approved_by: string | null
+}
+
+export interface AnalysisResult {
+  result: string
+  cached: boolean
+  cost_usd: number | null
+  timedOut: boolean
 }
 
 // ─── API ────────────────────────────────────────────────────────────────────
@@ -168,4 +188,65 @@ export async function applyCanvasItems(
     body: JSON.stringify({ itemIds }),
   })
   return data.result
+}
+
+// ─── Brief Versioning ────────────────────────────────────────────────────────
+
+/** Get all brief versions for a project (latest first) */
+export async function getBriefVersions(projectId: string): Promise<BriefVersion[]> {
+  const data = await fetchJson(`/project-chat/${projectId}/briefs`)
+  return data.briefs
+}
+
+/** Create a brief version manually (e.g. v1.0 from code analysis) */
+export async function createBriefVersion(
+  projectId: string,
+  contentJson: Record<string, unknown>,
+  changesFromPrevious?: string,
+): Promise<BriefVersion> {
+  const data = await fetchJson(`/project-chat/${projectId}/briefs`, {
+    method: 'POST',
+    body: JSON.stringify({ contentJson, changesFromPrevious }),
+  })
+  return data.brief
+}
+
+// ─── Code Analysis ───────────────────────────────────────────────────────────
+
+/** Trigger code analysis via Claude Code --mode plan (read-only) */
+export async function triggerAnalysis(
+  projectId: string,
+  query: string,
+  scope?: string | null,
+): Promise<AnalysisResult> {
+  return fetchJson(`/project-chat/${projectId}/analyse`, {
+    method: 'POST',
+    body: JSON.stringify({ query, scope }),
+  })
+}
+
+// ─── Chat Model ──────────────────────────────────────────────────────────────
+
+export interface ChatModelInfo {
+  chat_model: string | null
+  default_model: string | null
+}
+
+/** Get the chat model and project default model for a project */
+export async function getChatModelInfo(projectId: string): Promise<ChatModelInfo> {
+  return fetchJson(`/project-chat/${projectId}/chat-model`)
+}
+
+/** Resolve effective model: chat_model -> default_model -> null (gateway default) */
+export function resolveEffectiveChatModel(info: ChatModelInfo | undefined): string | null {
+  if (!info) return null
+  return info.chat_model || info.default_model || null
+}
+
+/** Set the chat model preference for a project */
+export async function setChatModel(projectId: string, chatModel: string | null): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/chat-model`, {
+    method: 'PUT',
+    body: JSON.stringify({ chat_model: chatModel }),
+  })
 }
