@@ -920,14 +920,24 @@ const server = http.createServer(async (req, res) => {
         // Resolve effective model
         const chatModel = body.model || project.chat_model || project.default_model || null
 
+        // Response mode: 'streaming' (default) or 'structured'
+        const responseMode = body.responseMode === 'structured' ? 'structured' : 'streaming'
+
         // Write system prompt file (only for first turn — when no CLI session to resume)
         let systemPromptFile = null
         if (!cliSessionId) {
           systemPromptFile = projectChat.writeSystemPromptFile(projectId)
         }
 
-        // Schema file path
-        const schemaFile = join(__dirname, 'services', 'projectChatSchema.json')
+        // Load JSON schema as inline string for structured mode
+        let jsonSchemaStr = null
+        if (responseMode === 'structured') {
+          try {
+            jsonSchemaStr = readFileSync_(join(__dirname, 'services', 'projectChatSchema.json'), 'utf8')
+          } catch (err) {
+            console.error('[ProjectChat] Failed to read schema file:', err.message)
+          }
+        }
 
         // Build the prompt — may include context refresh prefix
         let fullPrompt = body.message.trim()
@@ -958,10 +968,12 @@ const server = http.createServer(async (req, res) => {
             projectPath: project.path,
             prompt: fullPrompt,
             systemPromptFile,
-            jsonSchemaFile: schemaFile,
+            jsonSchema: jsonSchemaStr,
             model: chatModel,
             resumeSessionId: cliSessionId,
+            responseMode,
             onEvent: (event) => {
+              // Only forward events in streaming mode
               if (event.type === 'assistant' && event.message?.content) {
                 for (const block of event.message.content) {
                   if (block.type === 'text' && block.text) {
@@ -982,6 +994,14 @@ const server = http.createServer(async (req, res) => {
           // Cleanup system prompt file
           if (systemPromptFile) projectChat.cleanupPromptFile(systemPromptFile)
 
+          // Check for CLI errors before processing result
+          if (result.error) {
+            console.error('[ProjectChat SSE] CLI error:', result.error)
+            res.write(`data: ${JSON.stringify({ type: 'error', message: result.error })}\n\n`)
+            res.end()
+            return
+          }
+
           // Store CLI session ID for future --resume
           if (result.sessionId && sessionId) {
             try {
@@ -989,19 +1009,29 @@ const server = http.createServer(async (req, res) => {
             } catch { /* non-critical */ }
           }
 
-          // Parse the structured result from Claude CLI
+          // Extract reply and operations from the CLI result
           let reply = ''
           let operations = []
-          try {
-            // Result may be a JSON string or already an object (depending on CLI version)
-            const parsed = typeof result.result === 'object' && result.result !== null
-              ? result.result
-              : JSON.parse(result.result)
-            reply = parsed.reply || (typeof result.result === 'string' ? result.result : '')
-            operations = parsed.operations || []
-          } catch {
-            // Not structured JSON — treat the whole result as plain text
-            reply = result.result || lastTextChunk || ''
+
+          if (responseMode === 'structured' && result.structuredOutput) {
+            // Structured mode: read from structured_output field
+            const so = typeof result.structuredOutput === 'string'
+              ? JSON.parse(result.structuredOutput)
+              : result.structuredOutput
+            reply = so.reply || result.result || ''
+            operations = so.operations || []
+          } else {
+            // Streaming mode: parse the result text as JSON (prompt-enforced format)
+            try {
+              const parsed = typeof result.result === 'object' && result.result !== null
+                ? result.result
+                : JSON.parse(result.result)
+              reply = parsed.reply || (typeof result.result === 'string' ? result.result : '')
+              operations = parsed.operations || []
+            } catch {
+              // Claude didn't return structured JSON — use plain text
+              reply = result.result || lastTextChunk || ''
+            }
           }
 
           // Validate operations — reject unknown task IDs

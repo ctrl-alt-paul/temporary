@@ -373,6 +373,9 @@ export async function reorderCanvasItems(
 
 // ─── CLI Chat Streaming ──────────────────────────────────────────────────────
 
+/** Response mode — controls streaming vs structured output */
+export type ResponseMode = 'streaming' | 'structured'
+
 /** Send a message via Claude CLI and stream the response as SSE events */
 export function streamChatMessage(
   projectId: string,
@@ -381,6 +384,7 @@ export function streamChatMessage(
     sessionId?: string | null
     model?: string | null
     contextPrefix?: string | null
+    responseMode?: ResponseMode
   },
   onEvent: (event: StreamEvent) => void,
 ): AbortController {
@@ -391,6 +395,7 @@ export function streamChatMessage(
     sessionId: options.sessionId || null,
     model: options.model || null,
     contextPrefix: options.contextPrefix || null,
+    responseMode: options.responseMode || 'streaming',
   })
 
   fetch(`${API_BASE}/project-chat/${projectId}/stream`, {

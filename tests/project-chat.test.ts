@@ -787,17 +787,38 @@ describe('Phase D: CLI session ID in database', () => {
   })
 })
 
-describe('Phase D: cliEngineService --json-schema support', () => {
-  it('buildCliArgs accepts jsonSchemaFile parameter', () => {
+describe('Phase D: cliEngineService dual-mode support', () => {
+  it('buildCliArgs accepts jsonSchema as inline string (not file path)', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
-    expect(src).toContain('jsonSchemaFile = null')
+    expect(src).toContain('jsonSchema = null')
     expect(src).toContain("'--json-schema'")
-    expect(src).toContain('if (jsonSchemaFile) args.push')
+    // Schema only applied in non-streaming mode (--output-format json)
+    expect(src).toContain('if (jsonSchema && !stream)')
   })
 
-  it('spawnCliChatStream is exported', () => {
+  it('spawnCliChatStream supports responseMode parameter', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
     expect(src).toContain('export function spawnCliChatStream(')
+    expect(src).toContain("responseMode = 'streaming'")
+    expect(src).toContain("const isStructured = responseMode === 'structured'")
+  })
+
+  it('structured mode uses --output-format json with --json-schema', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain('stream: !isStructured')
+    expect(src).toContain('jsonSchema: isStructured ? jsonSchema : null')
+  })
+
+  it('parseCliJsonResult reads structured_output field', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain('function parseCliJsonResult(')
+    expect(src).toContain('json.structured_output')
+  })
+
+  it('stderr is captured for debugging', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    expect(src).toContain("stderr += data.toString()")
+    expect(src).not.toContain("/* discard stderr for chat */")
   })
 })
 
@@ -884,6 +905,29 @@ describe('Phase D: SSE stream endpoint', () => {
   it('SSE route validates operations via processCliOperations', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(src).toContain('processCliOperations(projectId, operations)')
+  })
+
+  it('SSE route checks result.error before processing', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain('if (result.error)')
+    expect(src).toContain('CLI error')
+  })
+
+  it('SSE route supports dual response modes', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("body.responseMode === 'structured'")
+    expect(src).toContain('responseMode,')
+  })
+
+  it('structured mode reads JSON schema as inline string', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("readFileSync_(join(__dirname, 'services', 'projectChatSchema.json')")
+    expect(src).toContain('jsonSchema: jsonSchemaStr')
+  })
+
+  it('structured mode reads from structuredOutput field', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain('result.structuredOutput')
   })
 
   it('sync-context endpoint exists', () => {
@@ -1039,5 +1083,42 @@ describe('Phase D: SSE result parser handles object and string results', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(src).toContain("typeof result.result === 'object'")
     expect(src).toContain('JSON.parse(result.result)')
+  })
+})
+
+describe('Phase D: model selector in Project Chat header', () => {
+  it('ProjectChat.tsx has inline model selector dropdown', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('setChatModel')
+    expect(src).toContain('Claude model for this chat')
+    expect(src).toContain('Sonnet (default)')
+    expect(src).toContain('claude-sonnet-4-6')
+    expect(src).toContain('claude-opus-4-6')
+    expect(src).toContain('claude-haiku-4-5')
+  })
+})
+
+describe('Phase D: response mode toggle in Project Chat header', () => {
+  it('ProjectChat.tsx has response mode selector', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('responseMode')
+    expect(src).toContain('setResponseMode')
+    expect(src).toContain("value=\"streaming\"")
+    expect(src).toContain("value=\"structured\"")
+  })
+
+  it('sendChatMessage passes responseMode to streamChatMessage', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(src).toContain('responseMode,')
+  })
+
+  it('ProjectChatService.ts exports ResponseMode type', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain("export type ResponseMode = 'streaming' | 'structured'")
+  })
+
+  it('streamChatMessage sends responseMode in request body', () => {
+    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    expect(src).toContain("responseMode: options.responseMode || 'streaming'")
   })
 })

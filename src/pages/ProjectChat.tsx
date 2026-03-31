@@ -22,11 +22,11 @@ import {
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
   applyCanvasItems, triggerAnalysis, getChatModelInfo, resolveEffectiveChatModel,
   ensureSession, createSession, updateSession, getSessionHistory,
-  deleteSession, clearNeedsAssessment,
+  deleteSession, clearNeedsAssessment, setChatModel,
   streamChatMessage, getSyncContext, getPostApplyContext,
   CANVAS_SECTIONS, SECTION_LABELS,
 } from '@/services/ProjectChatService'
-import type { ChatModelInfo, StreamEvent } from '@/services/ProjectChatService'
+import type { ChatModelInfo, StreamEvent, ResponseMode } from '@/services/ProjectChatService'
 import type {
   ProjectCanvasState, ProjectChatSection,
   ProjectChatMessage, ApplyResult, ProjectChatSession,
@@ -423,6 +423,8 @@ export default function ProjectChat() {
   // Message queue — messages typed while Claude is processing
   const [messageQueue, setMessageQueue] = useState<Array<{ id: string; text: string }>>([])
   const queueIdCounter = useRef(0)
+  // Response mode: streaming (real-time text) or structured (wait for validated JSON)
+  const [responseMode, setResponseMode] = useState<ResponseMode>('streaming')
 
   // ─── Data ───────────────────────────────────────────────────────────────
 
@@ -570,6 +572,7 @@ export default function ProjectChat() {
           sessionId: activeSessionId,
           model: effectiveChatModel,
           contextPrefix,
+          responseMode,
         },
         (event: StreamEvent) => {
           if (event.type === 'text') {
@@ -643,7 +646,7 @@ export default function ProjectChat() {
       setStreamingText('')
       setSending(false)
     }
-  }, [projectId, sending, activeSessionId, effectiveChatModel, flashSection, queryClient])
+  }, [projectId, sending, activeSessionId, effectiveChatModel, responseMode, flashSection, queryClient])
 
   const handleSend = async () => {
     if (!input.trim() || !projectId) return
@@ -1031,6 +1034,37 @@ export default function ProjectChat() {
           <span className="text-[10px] text-accent-cyan" title="Context will be included in next message">
             synced
           </span>
+        )}
+
+        {/* Model + mode selectors */}
+        {isDesktop && (
+          <div className="flex items-center gap-1.5">
+            <select
+              value={effectiveChatModel || ''}
+              onChange={async (e) => {
+                if (!projectId) return
+                const val = e.target.value || null
+                await setChatModel(projectId, val)
+                queryClient.invalidateQueries({ queryKey: ['chat-model', projectId] })
+              }}
+              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[110px]"
+              title="Claude model for this chat"
+            >
+              <option value="">Sonnet (default)</option>
+              <option value="claude-sonnet-4-6">Sonnet 4.6</option>
+              <option value="claude-opus-4-6">Opus 4.6</option>
+              <option value="claude-haiku-4-5">Haiku 4.5</option>
+            </select>
+            <select
+              value={responseMode}
+              onChange={(e) => setResponseMode(e.target.value as ResponseMode)}
+              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[100px]"
+              title="Response mode: streaming shows text in real-time; structured waits for validated JSON output"
+            >
+              <option value="streaming">Stream</option>
+              <option value="structured">Structured</option>
+            </select>
+          </div>
         )}
 
         {/* Desktop session controls */}
