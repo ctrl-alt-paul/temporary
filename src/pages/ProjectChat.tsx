@@ -261,17 +261,22 @@ export default function ProjectChat() {
     return () => clearInterval(interval)
   }, [analysing])
 
-  // ─── Model selection — patch session when chat model is configured ─────
+  // ─── Model selection — patch session when chat model changes ────────────
+
+  const chatModelQuery = useQuery({
+    queryKey: ['chat-model', projectId],
+    queryFn: () => getChatModel(projectId!),
+    enabled: !!projectId,
+  })
 
   useEffect(() => {
-    if (!projectId) return
-    getChatModel(projectId).then(model => {
-      if (model) {
-        const sessionKey = `project-chat:${projectId}`
-        patchSession(sessionKey, { model }).catch(() => {})
-      }
-    }).catch(() => {})
-  }, [projectId])
+    const model = chatModelQuery.data
+    if (!projectId || model === undefined) return
+    if (model) {
+      const sessionKey = `project-chat:${projectId}`
+      patchSession(sessionKey, { model }).catch(() => {})
+    }
+  }, [projectId, chatModelQuery.data])
 
   // ─── Scroll ─────────────────────────────────────────────────────────────
 
