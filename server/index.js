@@ -909,6 +909,9 @@ const server = http.createServer(async (req, res) => {
         if (!project) return sendCors(res, 404, { error: 'Project not found' })
         if (!project.path) return sendCors(res, 400, { error: 'No codebase path set for this project.' })
 
+        // Expand ~ to real home directory (Node spawn doesn't expand shell tildes)
+        const resolvedProjectPath = project.path.replace(/^~/, homedir())
+
         // Resolve session and CLI session ID for --resume
         const sessionId = body.sessionId || null
         let cliSessionId = null
@@ -965,7 +968,7 @@ const server = http.createServer(async (req, res) => {
         let lastTextChunk = ''
         try {
           const result = await spawnCliChatStream({
-            projectPath: project.path,
+            projectPath: resolvedProjectPath,
             prompt: fullPrompt,
             systemPromptFile,
             jsonSchema: jsonSchemaStr,

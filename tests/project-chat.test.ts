@@ -820,6 +820,16 @@ describe('Phase D: cliEngineService dual-mode support', () => {
     expect(src).toContain("stderr += data.toString()")
     expect(src).not.toContain("/* discard stderr for chat */")
   })
+
+  it('spawnCliChatStream does not use shell: true (matches spawnCliEngine)', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'cliEngineService.js'), 'utf8')
+    // Extract the spawnCliChatStream function body
+    const chatStreamIdx = src.indexOf('export function spawnCliChatStream(')
+    const chatStreamBody = src.slice(chatStreamIdx, chatStreamIdx + 2000)
+    // Should not have shell: true — tilde expansion happens in the caller
+    expect(chatStreamBody).not.toContain('shell: true')
+    expect(chatStreamBody).not.toContain('shell:true')
+  })
 })
 
 describe('Phase D: projectChatService prompt builder', () => {
@@ -911,6 +921,12 @@ describe('Phase D: SSE stream endpoint', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(src).toContain('if (result.error)')
     expect(src).toContain('CLI error')
+  })
+
+  it('SSE route resolves ~ in project path before spawning CLI', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    expect(src).toContain("project.path.replace(/^~/, homedir())")
+    expect(src).toContain('projectPath: resolvedProjectPath')
   })
 
   it('SSE route supports dual response modes', () => {
