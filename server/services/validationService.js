@@ -16,6 +16,51 @@ import { getDb } from '../db/sqlite.js'
 
 const execAsync = promisify(execChild)
 
+// ─── Acceptance Criteria Helpers ───────────────────────────────────────────
+
+/**
+ * Parse acceptance criteria bullets from a structured task description.
+ * Looks for **Acceptance criteria:** section and extracts bullet points.
+ * Returns empty array for legacy unstructured descriptions.
+ */
+export function parseAcceptanceCriteria(description) {
+  if (!description) return []
+  const match = description.match(/\*\*Acceptance criteria:\*\*([\s\S]*?)(?=\n\*\*[A-Z]|$)/i)
+  if (!match) return []
+  return match[1]
+    .split('\n')
+    .map(l => l.replace(/^\s*[-•]\s*/, '').trim())
+    .filter(Boolean)
+}
+
+/**
+ * Build a validation check for acceptance criteria.
+ * Injects AC bullets into the validation feedback so the agent can self-check.
+ * Returns null if no structured AC found (skip silently).
+ */
+export function buildAcceptanceCriteriaCheck(task, agentResponse) {
+  const criteria = parseAcceptanceCriteria(task.description)
+  if (criteria.length === 0) return null
+
+  // We can't programmatically verify AC — but we inject them as a required
+  // self-check in the validation feedback so the agent verifies each one.
+  // The agent confirms in its completion summary; this check passes if it does.
+  const mentionedAll = criteria.every(c => {
+    const keyword = c.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter(w => w.length > 4)[0]
+    return !keyword || agentResponse.toLowerCase().includes(keyword)
+  })
+
+  return {
+    name: 'acceptance_criteria',
+    passed: mentionedAll,
+    detail: mentionedAll
+      ? `Acceptance criteria addressed (${criteria.length} items)`
+      : `Acceptance criteria check: verify each item is complete:\n${criteria.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}`,
+    required: false, // Advisory — doesn't hard-block, but feeds into validation feedback
+    criteria,
+  }
+}
+
 // ─── Main validation entry point ────────────────────────────────────────
 
 /**
@@ -86,6 +131,17 @@ export async function validateTaskCompletion(projectId, taskId) {
       if (project.test_command) {
         checks.push(await checkTestCountStable(projectPath, project.test_command))
       }
+    }
+
+    // 7. Acceptance criteria advisory check (structured descriptions only)
+    // Reads the deliverable response to check AC keywords are addressed.
+    // Non-blocking — feeds into validation feedback for agent self-check.
+    const deliverable = getDb().prepare(
+      'SELECT content FROM task_deliverables WHERE task_id = ? ORDER BY created_at DESC LIMIT 1'
+    ).get(taskId)
+    if (deliverable) {
+      const acCheck = buildAcceptanceCriteriaCheck(task, deliverable.content || '')
+      if (acCheck) checks.push(acCheck)
     }
 
     const requiredChecks = checks.filter(c => c.required !== false)
@@ -519,6 +575,10 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
       checks.push(checkPublishedUrl(deliverableContent))
       checks.push(await checkOpsReportExists(projectPath))
     }
+
+    // Acceptance criteria advisory check (non-engineering stages)
+    const acCheck = buildAcceptanceCriteriaCheck(task, deliverableContent || '')
+    if (acCheck) checks.push(acCheck)
 
     const requiredChecks = checks.filter(c => c.required !== false)
     const passed = requiredChecks.every(c => c.passed)

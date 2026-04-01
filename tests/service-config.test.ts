@@ -208,11 +208,11 @@ describe('Playbook assembly — token targets', () => {
     expect(tokens).toBeLessThanOrEqual(1400)
   })
 
-  it('product spec under 2500 tokens', async () => {
+  it('product spec under 2700 tokens', async () => {
     const { assemblePlaybook } = await import(join(ROOT, 'server', 'services', 'orchestratorService.js'))
     const pb = assemblePlaybook('product', null, null)
     const tokens = Math.round(pb.length / 4)
-    expect(tokens).toBeLessThanOrEqual(2500)
+    expect(tokens).toBeLessThanOrEqual(2700) // raised from 2500: structured task description format added
   })
 
   it('qa under 1500 tokens', async () => {

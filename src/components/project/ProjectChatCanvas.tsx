@@ -1,9 +1,10 @@
 /**
  * Project Chat canvas — right panel showing proposed changes grouped by section.
  * Sections: Proposed Tasks, Task Changes, Removals, Brief Changes, Decisions, Questions.
+ * Phase C: drag-to-reorder proposed tasks, richer inline editing for tasks.
  */
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap } from 'lucide-react'
+import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical, History } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectCanvasItem, ProjectCanvasState, ProjectChatSection } from '@/services/ProjectChatService'
 import { CANVAS_SECTIONS, SECTION_LABELS, ACTIONABLE_SECTIONS } from '@/services/ProjectChatService'
@@ -19,12 +20,17 @@ const SECTION_ICONS: Record<ProjectChatSection, string> = {
   questions: '❓',
 }
 
+// Stage and priority options for the task editing form
+const STAGE_OPTIONS = ['build', 'test', 'launch', 'maintain']
+const PRIORITY_OPTIONS = ['low', 'medium', 'high', 'critical']
+
 interface ProjectChatCanvasProps {
   canvas: ProjectCanvasState
   onUpdateItem: (itemId: string, updates: Partial<ProjectCanvasItem>) => void
   onDeleteItem: (itemId: string) => void
   onAddItem?: (section: ProjectChatSection, content: string) => void
   onReviewApply?: () => void
+  onReorderItems?: (items: Array<{ id: string; sort_order: number }>) => void
   flashSections?: Set<string>
   compact?: boolean
 }
@@ -92,6 +98,99 @@ function InlineAddForm({ onAdd, onCancel }: { onAdd: (text: string) => void; onC
   )
 }
 
+// ─── Task editing form (rich fields for proposed_tasks) ─────────────────────
+
+/** Structured editor for proposed_tasks — title, stage, priority, description */
+function TaskEditForm({
+  initialContent,
+  onSave,
+  onCancel,
+}: {
+  initialContent: string
+  onSave: (content: string) => void
+  onCancel: () => void
+}) {
+  let initial = { title: '', stage: 'build', priority: 'medium', description: '' }
+  try {
+    const parsed = JSON.parse(initialContent)
+    if (parsed.title) initial = { ...initial, ...parsed }
+  } catch { /* not JSON, use defaults */ }
+
+  const [title, setTitle] = useState(initial.title)
+  const [stage, setStage] = useState(initial.stage)
+  const [priority, setPriority] = useState(initial.priority)
+  const [description, setDescription] = useState(initial.description)
+  const descRef = useAutoResize(description)
+
+  const handleSave = () => {
+    if (!title.trim()) return
+    const content = JSON.stringify({ title: title.trim(), stage, priority, description: description.trim() })
+    onSave(content)
+  }
+
+  return (
+    <div className="space-y-2 p-2 rounded-lg bg-bg-tertiary/50 border border-accent-cyan/20">
+      <input
+        type="text"
+        value={title}
+        onChange={e => setTitle(e.target.value)}
+        placeholder="Task title"
+        className="w-full bg-bg-tertiary border border-border rounded px-2 py-1.5 text-xs text-text-primary focus:border-accent-cyan focus:outline-none"
+        autoFocus
+      />
+      <div className="flex gap-2">
+        <div className="flex-1">
+          <label className="text-[10px] text-text-tertiary font-medium">Stage</label>
+          <select
+            value={stage}
+            onChange={e => setStage(e.target.value)}
+            className="w-full bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none mt-0.5"
+          >
+            {STAGE_OPTIONS.map(s => (
+              <option key={s} value={s}>{s.charAt(0).toUpperCase() + s.slice(1)}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex-1">
+          <label className="text-[10px] text-text-tertiary font-medium">Priority</label>
+          <select
+            value={priority}
+            onChange={e => setPriority(e.target.value)}
+            className="w-full bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none mt-0.5"
+          >
+            {PRIORITY_OPTIONS.map(p => (
+              <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div>
+        <label className="text-[10px] text-text-tertiary font-medium">Description</label>
+        <textarea
+          ref={descRef}
+          value={description}
+          onChange={e => setDescription(e.target.value)}
+          placeholder="Implementation-ready description…"
+          className="w-full bg-bg-tertiary border border-border rounded px-2 py-1.5 text-xs text-text-primary focus:border-accent-cyan focus:outline-none resize-none overflow-hidden mt-0.5"
+          rows={3}
+        />
+      </div>
+      <div className="flex justify-end gap-1">
+        <button onClick={onCancel} className="px-2 py-1 text-[10px] text-text-tertiary hover:text-text-secondary rounded hover:bg-bg-hover">
+          Cancel
+        </button>
+        <button
+          onClick={handleSave}
+          disabled={!title.trim()}
+          className="px-2 py-1 text-[10px] text-accent-cyan hover:text-accent-cyan/80 font-medium rounded hover:bg-accent-cyan/5 disabled:opacity-50"
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  )
+}
+
 // ─── Canvas item row ────────────────────────────────────────────────────────
 
 /** Parse proposed_tasks JSON content for display */
@@ -108,20 +207,38 @@ function CanvasItemRow({
   section,
   onUpdate,
   onDelete,
+  isDraggable,
+  onDragStart,
+  onDragOver,
+  onDragEnd,
+  isDragOver,
 }: {
   item: ProjectCanvasItem
   section: ProjectChatSection
   onUpdate: (updates: Partial<ProjectCanvasItem>) => void
   onDelete: () => void
+  isDraggable?: boolean
+  onDragStart?: () => void
+  onDragOver?: () => void
+  onDragEnd?: () => void
+  isDragOver?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const [editText, setEditText] = useState(item.content)
   const [deleted, setDeleted] = useState(false)
   const textareaRef = useAutoResize(editText)
+  const isTask = section === 'proposed_tasks'
 
   const handleSave = () => {
     if (editText.trim() && editText !== item.content) {
       onUpdate({ content: editText.trim() })
+    }
+    setEditing(false)
+  }
+
+  const handleTaskSave = (content: string) => {
+    if (content !== item.content) {
+      onUpdate({ content })
     }
     setEditing(false)
   }
@@ -144,7 +261,6 @@ function CanvasItemRow({
     setDeleted(false)
   }
 
-  // Cleanup undo timer on unmount to prevent stale deletes
   useEffect(() => {
     return () => { if (undoTimerRef.current) clearTimeout(undoTimerRef.current) }
   }, [])
@@ -164,28 +280,51 @@ function CanvasItemRow({
     )
   }
 
-  // Proposed tasks: structured display
-  const taskData = section === 'proposed_tasks' ? parseTaskContent(item.content) : null
+  const taskData = isTask ? parseTaskContent(item.content) : null
 
   return (
-    <div className="group flex items-start gap-2 py-1.5 px-2 rounded hover:bg-bg-hover transition-colors">
+    <div
+      className={cn(
+        'group flex items-start gap-1 py-1.5 px-2 rounded hover:bg-bg-hover transition-colors',
+        isDragOver && 'border-t-2 border-accent-cyan',
+      )}
+      draggable={isDraggable && !editing}
+      onDragStart={e => { e.dataTransfer.effectAllowed = 'move'; onDragStart?.() }}
+      onDragOver={e => { e.preventDefault(); onDragOver?.() }}
+      onDragEnd={onDragEnd}
+    >
+      {/* Drag handle for proposed tasks */}
+      {isDraggable && !editing && (
+        <div className="opacity-0 group-hover:opacity-50 cursor-grab active:cursor-grabbing shrink-0 mt-1">
+          <GripVertical className="w-3 h-3 text-text-tertiary" />
+        </div>
+      )}
+
       <div className="flex-1 min-w-0">
         {editing ? (
-          <div className="flex gap-1">
-            <textarea
-              ref={textareaRef}
-              className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none resize-none overflow-hidden"
-              value={editText}
-              onChange={(e) => setEditText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSave() }
-                if (e.key === 'Escape') handleCancel()
-              }}
-              rows={1}
+          isTask ? (
+            <TaskEditForm
+              initialContent={item.content}
+              onSave={handleTaskSave}
+              onCancel={handleCancel}
             />
-            <button onClick={handleSave} className="text-accent-green p-0.5 self-start mt-0.5"><Check className="w-3.5 h-3.5" /></button>
-            <button onClick={handleCancel} className="text-text-tertiary p-0.5 self-start mt-0.5"><X className="w-3.5 h-3.5" /></button>
-          </div>
+          ) : (
+            <div className="flex gap-1">
+              <textarea
+                ref={textareaRef}
+                className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-1 text-xs text-text-primary focus:border-accent-cyan focus:outline-none resize-none overflow-hidden"
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSave() }
+                  if (e.key === 'Escape') handleCancel()
+                }}
+                rows={1}
+              />
+              <button onClick={handleSave} className="text-accent-green p-0.5 self-start mt-0.5"><Check className="w-3.5 h-3.5" /></button>
+              <button onClick={handleCancel} className="text-text-tertiary p-0.5 self-start mt-0.5"><X className="w-3.5 h-3.5" /></button>
+            </div>
+          )
         ) : taskData ? (
           // Structured task display
           <div>
@@ -244,14 +383,47 @@ export function ProjectChatCanvas({
   onDeleteItem,
   onAddItem,
   onReviewApply,
+  onReorderItems,
   flashSections,
   compact,
 }: ProjectChatCanvasProps) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [addingSection, setAddingSection] = useState<ProjectChatSection | null>(null)
 
+  // Drag-to-reorder state for proposed tasks
+  const [dragIdx, setDragIdx] = useState<number | null>(null)
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null)
+
   const toggleSection = (section: string) => {
     setCollapsed(prev => ({ ...prev, [section]: !prev[section] }))
+  }
+
+  /** Handle drag end — reorder items and persist */
+  const handleDragEnd = (section: ProjectChatSection, items: ProjectCanvasItem[]) => {
+    if (dragIdx === null || dragOverIdx === null || dragIdx === dragOverIdx) {
+      setDragIdx(null)
+      setDragOverIdx(null)
+      return
+    }
+
+    // Compute new order
+    const reordered = [...items]
+    const [moved] = reordered.splice(dragIdx, 1)
+    reordered.splice(dragOverIdx, 0, moved)
+
+    // Persist new sort_order values
+    const updates = reordered.map((item, idx) => ({ id: item.id, sort_order: idx }))
+    if (onReorderItems) {
+      onReorderItems(updates)
+    } else {
+      // Fallback: update each item individually
+      for (const u of updates) {
+        onUpdateItem(u.id, { sort_order: u.sort_order } as any)
+      }
+    }
+
+    setDragIdx(null)
+    setDragOverIdx(null)
   }
 
   return (
@@ -282,6 +454,7 @@ export function ProjectChatCanvas({
             if (items.length === 0) return null
             const isCollapsed = collapsed[section]
             const isFlashing = flashSections?.has(section)
+            const isDraggableSection = section === 'proposed_tasks'
 
             return (
               <div
@@ -308,13 +481,18 @@ export function ProjectChatCanvas({
                 {/* Items */}
                 {!isCollapsed && (
                   <div className="px-1 pb-1.5 space-y-0.5">
-                    {items.map((item) => (
+                    {items.map((item, idx) => (
                       <CanvasItemRow
                         key={item.id}
                         item={item}
                         section={section}
                         onUpdate={(updates) => onUpdateItem(item.id, updates)}
                         onDelete={() => onDeleteItem(item.id)}
+                        isDraggable={isDraggableSection}
+                        onDragStart={() => setDragIdx(idx)}
+                        onDragOver={() => setDragOverIdx(idx)}
+                        onDragEnd={() => handleDragEnd(section, items)}
+                        isDragOver={isDraggableSection && dragOverIdx === idx && dragIdx !== idx}
                       />
                     ))}
                     {/* Inline add */}
@@ -338,6 +516,52 @@ export function ProjectChatCanvas({
           })
         )}
       </div>
+
+      {/* Applied history — collapsed by default */}
+      {canvas.appliedItems && canvas.appliedItems.length > 0 && (
+        <div className="px-1 pb-1">
+          <button
+            onClick={() => toggleSection('__applied__')}
+            className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-bg-hover transition-colors rounded-lg border border-border/30"
+          >
+            {collapsed['__applied__']
+              ? <ChevronRight className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+              : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+            }
+            <History className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+            <span className="text-xs font-medium text-text-tertiary flex-1">Applied</span>
+            <span className="text-[10px] text-text-tertiary">{canvas.appliedItems.length}</span>
+          </button>
+          {!collapsed['__applied__'] && (
+            <div className="mt-1 px-1 space-y-0.5">
+              {canvas.appliedItems.map((item) => {
+                const taskData = item.section === 'proposed_tasks' ? parseTaskContent(item.content) : null
+                const appliedDate = item.applied_at
+                  ? new Date(item.applied_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  : ''
+                return (
+                  <div key={item.id} className="flex items-start gap-2 py-1.5 px-2 rounded opacity-50">
+                    <span className="text-sm shrink-0">{SECTION_ICONS[item.section]}</span>
+                    <div className="flex-1 min-w-0">
+                      {taskData ? (
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] px-1 py-0.5 rounded bg-accent-cyan/10 text-accent-cyan uppercase">{taskData.stage || 'build'}</span>
+                            <span className="text-xs text-text-secondary font-medium truncate">{taskData.title}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-text-secondary line-clamp-2">{item.content}</span>
+                      )}
+                      {appliedDate && <span className="text-[10px] text-text-tertiary">{appliedDate}</span>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Review & Apply button */}
       {canvas.actionableCount > 0 && onReviewApply && (

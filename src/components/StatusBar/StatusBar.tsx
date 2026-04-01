@@ -1,0 +1,172 @@
+import { useState, useEffect, useRef } from 'react'
+import { cn } from '@/lib/utils'
+import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useStatusData } from './useStatusData'
+import { StatusChip } from './StatusChip'
+import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, GatewayMiniCard } from './StatusBarCards'
+import { gateway } from '@/services'
+
+type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+
+const CONNECTION_LABEL: Record<ConnectionStatus, string> = {
+  connected: 'Connected',
+  connecting: 'Connecting',
+  disconnected: 'Disconnected',
+  error: 'Disconnected',
+}
+
+function ConnectionDot({ status }: { status: ConnectionStatus }) {
+  const isConnected = status === 'connected'
+  const isConnecting = status === 'connecting'
+
+  return (
+    <span
+      className={cn(
+        'h-2 w-2 rounded-full flex-shrink-0',
+        isConnected && 'bg-accent-green',
+        isConnecting && 'bg-accent-yellow animate-pulse',
+        !isConnected && !isConnecting && 'bg-accent-red',
+      )}
+      style={isConnected ? { boxShadow: '0 0 10px rgba(0, 255, 136, 0.6)' } : undefined}
+    />
+  )
+}
+
+function ExpandedPanel({ credits, todayUsd, sessionCount }: {
+  credits: NonNullable<ReturnType<typeof useStatusData>['credits']>
+  todayUsd: number | null
+  sessionCount: number | null
+}) {
+  const isDesktop = useIsDesktop()
+
+  return (
+    <div
+      className={cn(
+        'grid gap-3 pt-2',
+        isDesktop ? 'grid-cols-2' : 'grid-cols-1',
+      )}
+    >
+      {credits.claude && <ClaudeMiniCard claude={credits.claude} />}
+      {credits.cursor && <CursorMiniCard cursor={credits.cursor} />}
+      {credits.codex && <CodexMiniCard codex={credits.codex} />}
+      {todayUsd != null && sessionCount != null && (
+        <GatewayMiniCard todayUsd={todayUsd} sessionCount={sessionCount} />
+      )}
+    </div>
+  )
+}
+
+export function StatusBar() {
+  const [expanded, setExpanded] = useState(false)
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(gateway.status)
+  const isDesktop = useIsDesktop()
+  const { chips, todayUsd, sessionCount, credits } = useStatusData()
+  const panelRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    return gateway.onStatusChange((status) => setConnectionStatus(status))
+  }, [])
+
+  const hasCards = credits && (credits.claude || credits.cursor || credits.codex || todayUsd != null)
+
+  return (
+    <button
+      type="button"
+      onClick={() => setExpanded((v) => !v)}
+      className="border-b border-border bg-bg-secondary px-3 flex-shrink-0 text-left hover:bg-bg-secondary/90 transition-colors w-full"
+      style={{ paddingTop: 6, paddingBottom: expanded ? 8 : 6 }}
+    >
+      {isDesktop ? (
+        <div className="space-y-0">
+          {/* Collapsed row: dot + status + spend + chips + chevron */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pr-1">
+              <ConnectionDot status={connectionStatus} />
+              <span className="text-[11px] font-semibold text-text-secondary whitespace-nowrap">
+                {CONNECTION_LABEL[connectionStatus]}
+              </span>
+            </div>
+
+            {todayUsd != null && (
+              <span
+                className="text-[11px] font-bold text-accent-cyan tabular-nums whitespace-nowrap pr-1"
+                style={{ textShadow: '0 0 12px rgba(0, 240, 255, 0.4)' }}
+              >
+                ${todayUsd.toFixed(2)} today
+              </span>
+            )}
+
+            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+              {chips.map((chip) => (
+                <StatusChip key={chip.id} chip={chip} />
+              ))}
+            </div>
+
+            <span className="text-text-tertiary text-[11px] ml-1 flex-shrink-0">
+              {expanded ? '▴' : '▾'}
+            </span>
+          </div>
+
+          {/* Expanded panel */}
+          <div
+            ref={panelRef}
+            className="overflow-hidden transition-all duration-300 ease-in-out"
+            style={{
+              maxHeight: expanded && hasCards ? '500px' : '0px',
+              opacity: expanded && hasCards ? 1 : 0,
+            }}
+          >
+            {credits && (
+              <ExpandedPanel credits={credits} todayUsd={todayUsd} sessionCount={sessionCount} />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-1">
+          {/* Mobile row 1: dot + status + spend + chevron */}
+          <div className="flex items-center gap-1.5">
+            <ConnectionDot status={connectionStatus} />
+            <span className="text-[10px] font-semibold text-text-secondary whitespace-nowrap">
+              {CONNECTION_LABEL[connectionStatus]}
+            </span>
+            {todayUsd != null && (
+              <span
+                className="text-[10px] font-bold text-accent-cyan tabular-nums whitespace-nowrap"
+                style={{ textShadow: '0 0 12px rgba(0, 240, 255, 0.4)' }}
+              >
+                ${todayUsd.toFixed(2)}
+              </span>
+            )}
+            <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
+              {expanded ? '▴' : '▾'}
+            </span>
+          </div>
+
+          {/* Mobile row 2: chips in horizontal scroll */}
+          {chips.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto scrollbar-none snap-x snap-mandatory -mx-1 px-1">
+              {chips.map((chip) => (
+                <div key={chip.id} className="snap-start flex-shrink-0">
+                  <StatusChip chip={chip} compact />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Mobile expanded panel */}
+          <div
+            className="overflow-hidden transition-all duration-300 ease-in-out"
+            style={{
+              maxHeight: expanded && hasCards ? '600px' : '0px',
+              opacity: expanded && hasCards ? 1 : 0,
+            }}
+          >
+            {credits && (
+              <ExpandedPanel credits={credits} todayUsd={todayUsd} sessionCount={sessionCount} />
+            )}
+          </div>
+        </div>
+      )}
+    </button>
+  )
+}

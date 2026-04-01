@@ -42,6 +42,52 @@ export const ACTIONABLE_SECTIONS: ProjectChatSection[] = [
   'proposed_tasks', 'task_changes', 'removals', 'brief_changes',
 ]
 
+export interface ProjectChatSession {
+  id: string
+  project_id: string
+  title: string | null
+  summary: string | null
+  status: 'active' | 'archived'
+  model_used: string | null
+  cli_session_id: string | null
+  created_at: string
+  updated_at: string
+}
+
+// ─── CLI Operation Types ─────────────────────────────────────────────────────
+
+export type CliOperationType = 'add_task' | 'remove_task' | 'edit_task' | 'reorder' | 'add_decision' | 'add_question' | 'brief_change'
+
+export interface CliOperation {
+  op: CliOperationType
+  task_id?: string
+  title?: string
+  description?: string
+  stage?: string
+  priority?: string
+  sort_order?: number
+  updates?: Record<string, string>
+  reason?: string
+  content?: string
+}
+
+/** SSE event types from the stream endpoint */
+export interface StreamTextEvent { type: 'text'; text: string }
+export interface StreamToolEvent { type: 'tool'; tool: string; input: string }
+export interface StreamDoneEvent {
+  type: 'done'
+  reply: string
+  operations: CliOperation[]
+  rejected: Array<{ op: CliOperation; reason: string }>
+  needsRetry: boolean
+  usage: Record<string, number>
+  cost: number | null
+  sessionId: string | null
+}
+export interface StreamErrorEvent { type: 'error'; message: string }
+
+export type StreamEvent = StreamTextEvent | StreamToolEvent | StreamDoneEvent | StreamErrorEvent
+
 export interface ProjectChatMessage {
   id: string
   project_id: string
@@ -61,12 +107,14 @@ export interface ProjectCanvasItem {
   source_message_id: string | null
   created_at: string
   updated_at: string
+  applied_at: string | null
 }
 
 export interface ProjectCanvasState {
   sections: Record<ProjectChatSection, ProjectCanvasItem[]>
   actionableCount: number
   totalItems: number
+  appliedItems: ProjectCanvasItem[]
 }
 
 export interface ProjectChatExtraction {
@@ -76,12 +124,18 @@ export interface ProjectChatExtraction {
   sourceMessageId?: string | null
 }
 
+/** Queued task edits applied from canvas task_changes (edit_task / reorder ops) */
+export type TaskModifiedApplyEntry =
+  | { content: string; id: string; type: 'edit'; updates: Record<string, unknown> }
+  | { content: string; id: string; type: 'reorder'; sort_order: number }
+
 export interface ApplyResult {
   tasksCreated: Array<{ id: string; title: string; stage: string }>
-  tasksModified: Array<{ content: string }>
+  tasksModified: Array<TaskModifiedApplyEntry | { content: string }>
   tasksRemoved: Array<{ id?: string; title?: string; content?: string; deleted?: boolean; reason?: string }>
   briefChanges: Array<{ content: string }>
   briefVersion?: { id: string; version: number }
+  warnings: string[]
   stageRegressed: boolean
   newStage: string | null
 }
@@ -107,24 +161,28 @@ export interface AnalysisResult {
 
 // ─── API ────────────────────────────────────────────────────────────────────
 
-/** Get all messages + canvas state for a project */
-export async function getProjectChatData(projectId: string): Promise<{
+/** Get messages + canvas + sessions for a project, optionally scoped to a session */
+export async function getProjectChatData(projectId: string, sessionId?: string | null): Promise<{
   messages: ProjectChatMessage[]
   canvas: ProjectCanvasState
+  sessions: ProjectChatSession[]
+  activeSessionId: string | null
 }> {
-  return fetchJson(`/project-chat/${projectId}`)
+  const qs = sessionId ? `?sessionId=${sessionId}` : ''
+  return fetchJson(`/project-chat/${projectId}${qs}`)
 }
 
-/** Store a chat message (user or assistant) */
+/** Store a chat message (user or assistant), optionally tied to a session */
 export async function addMessage(
   projectId: string,
   role: 'user' | 'assistant',
   content: string,
   meta?: unknown,
+  sessionId?: string | null,
 ): Promise<ProjectChatMessage> {
   const data = await fetchJson(`/project-chat/${projectId}/messages`, {
     method: 'POST',
-    body: JSON.stringify({ role, content, meta }),
+    body: JSON.stringify({ role, content, meta, sessionId }),
   })
   return data.message
 }
@@ -249,4 +307,161 @@ export async function setChatModel(projectId: string, chatModel: string | null):
     method: 'PUT',
     body: JSON.stringify({ chat_model: chatModel }),
   })
+}
+
+// ─── Sessions ─────────────────────────────────────────────────────────────────
+
+/** List all sessions for a project (newest first) */
+export async function listSessions(projectId: string): Promise<ProjectChatSession[]> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions`)
+  return data.sessions
+}
+
+/** Create a new session */
+export async function createSession(projectId: string, title?: string): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions`, {
+    method: 'POST',
+    body: JSON.stringify({ title }),
+  })
+  return data.session
+}
+
+/** Update a session (title, summary, status) */
+export async function updateSession(
+  projectId: string,
+  sessionId: string,
+  updates: Partial<Pick<ProjectChatSession, 'title' | 'summary' | 'status'>>,
+): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/sessions/${sessionId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  })
+  return data.session
+}
+
+/** Delete a session and all its messages permanently */
+export async function deleteSession(projectId: string, sessionId: string): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/sessions/${sessionId}`, { method: 'DELETE' })
+}
+
+/** Get read-only transcript for an archived session */
+export async function getSessionHistory(
+  projectId: string,
+  sessionId: string,
+): Promise<{ messages: ProjectChatMessage[]; session: ProjectChatSession }> {
+  return fetchJson(`/project-chat/${projectId}/sessions/${sessionId}/messages`)
+}
+
+/** Ensure the project has an active session — creates one if needed */
+export async function ensureSession(projectId: string): Promise<ProjectChatSession> {
+  const data = await fetchJson(`/project-chat/${projectId}/ensure-session`, { method: 'POST' })
+  return data.session
+}
+
+/** Clear the needs_assessment flag */
+export async function clearNeedsAssessment(projectId: string): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/clear-assessment`, { method: 'POST' })
+}
+
+// ─── Canvas Reorder ──────────────────────────────────────────────────────────
+
+/** Batch update sort_order for drag-to-reorder */
+export async function reorderCanvasItems(
+  projectId: string,
+  items: Array<{ id: string; sort_order: number }>,
+): Promise<void> {
+  for (const item of items) {
+    await fetchJson(`/project-chat/${projectId}/canvas/${item.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sort_order: item.sort_order }),
+    })
+  }
+}
+
+// ─── CLI Chat Streaming ──────────────────────────────────────────────────────
+
+/** Response mode — controls streaming vs structured output */
+export type ResponseMode = 'streaming' | 'structured'
+
+/** Send a message via Claude CLI and stream the response as SSE events */
+export function streamChatMessage(
+  projectId: string,
+  message: string,
+  options: {
+    sessionId?: string | null
+    model?: string | null
+    contextPrefix?: string | null
+    responseMode?: ResponseMode
+  },
+  onEvent: (event: StreamEvent) => void,
+): AbortController {
+  const controller = new AbortController()
+
+  const body = JSON.stringify({
+    message,
+    sessionId: options.sessionId || null,
+    model: options.model || null,
+    contextPrefix: options.contextPrefix || null,
+    responseMode: options.responseMode || 'structured',
+  })
+
+  fetch(`${API_BASE}/project-chat/${projectId}/stream`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body,
+    signal: controller.signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+      onEvent({ type: 'error', message: err.error || `HTTP ${res.status}` })
+      return
+    }
+
+    const reader = res.body?.getReader()
+    if (!reader) {
+      onEvent({ type: 'error', message: 'No response body' })
+      return
+    }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() || ''
+
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          try {
+            const event = JSON.parse(line.slice(6)) as StreamEvent
+            onEvent(event)
+          } catch { /* malformed SSE data */ }
+        }
+      }
+    }
+  }).catch((err) => {
+    if (err.name !== 'AbortError') {
+      onEvent({ type: 'error', message: err.message || 'Stream failed' })
+    }
+  })
+
+  return controller
+}
+
+// ─── Context Refresh ─────────────────────────────────────────────────────────
+
+/** Get full project context for manual "Sync project context" button */
+export async function getSyncContext(projectId: string): Promise<string> {
+  const data = await fetchJson(`/project-chat/${projectId}/sync-context`)
+  return data.context
+}
+
+/** Get post-apply context to prepend to next message after canvas apply */
+export async function getPostApplyContext(projectId: string): Promise<string> {
+  const data = await fetchJson(`/project-chat/${projectId}/post-apply-context`)
+  return data.context
 }

@@ -28,13 +28,14 @@ import * as orchestrator from './services/orchestratorService.js'
 import * as stageSettings from './services/stageSettingsService.js'
 import * as validation from './services/validationService.js'
 import * as taskRunner from './services/taskRunnerService.js'
-import { ENGINE_MODELS, fetchCursorModels, readTranscript } from './services/cliEngineService.js'
+import { ENGINE_MODELS, fetchCursorModels, readTranscript, spawnCliChatStream } from './services/cliEngineService.js'
 import { getBuildEngine, setBuildEngine } from './services/stageSettingsService.js'
 import { getQaBugRouting, setQaBugRouting } from './services/qaBugRoutingService.js'
 import { resetTask } from './services/taskResetService.js'
 import * as github from './services/githubService.js'
 import * as importService from './services/importService.js'
 import * as manualWork from './services/manualWorkService.js'
+import * as costs from './services/costService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -705,7 +706,8 @@ const server = http.createServer(async (req, res) => {
       // ── Project Chat: get messages + canvas state ─────────────────────────
       if (pathParts[0] === 'project-chat' && pathParts.length === 2 && method === 'GET') {
         try {
-          const data = projectChat.getProjectChatData(pathParts[1])
+          const sessionId = new URL(req.url, 'http://localhost').searchParams.get('sessionId')
+          const data = projectChat.getProjectChatData(pathParts[1], sessionId)
           return sendCors(res, 200, data)
         } catch (err) {
           return sendCors(res, 404, { error: err.message })
@@ -717,8 +719,57 @@ const server = http.createServer(async (req, res) => {
         if (!body.content?.trim()) return sendCors(res, 400, { error: 'content is required' })
         const role = body.role || 'user'
         if (!['user', 'assistant'].includes(role)) return sendCors(res, 400, { error: 'role must be user or assistant' })
-        const msg = projectChat.addMessage(pathParts[1], role, body.content.trim(), body.meta || null)
+        const msg = projectChat.addMessage(pathParts[1], role, body.content.trim(), body.meta || null, body.sessionId || null)
         return sendCors(res, 200, { message: msg })
+      }
+      // ── Project Chat Sessions: list sessions ──────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 3 && method === 'GET') {
+        const sessions = projectChat.listSessions(pathParts[1])
+        return sendCors(res, 200, { sessions })
+      }
+      // ── Project Chat Sessions: create session ─────────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 3 && method === 'POST') {
+        const body = await readBody(req)
+        const session = projectChat.createSession(pathParts[1], {
+          title: body.title || null,
+          modelUsed: body.modelUsed || null,
+        })
+        return sendCors(res, 200, { session })
+      }
+      // ── Project Chat Sessions: update session (archive, set summary, rename) ─
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 4 && method === 'PATCH') {
+        const body = await readBody(req)
+        try {
+          const session = projectChat.updateSession(pathParts[3], body)
+          return sendCors(res, 200, { session })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat Sessions: delete session + its messages permanently ──
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts.length === 4 && method === 'DELETE') {
+        try {
+          projectChat.deleteSession(pathParts[3])
+          return sendCors(res, 200, { ok: true })
+        } catch (err) {
+          return sendCors(res, 400, { error: err.message })
+        }
+      }
+      // ── Project Chat Sessions: get session history (read-only transcript) ──
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sessions' && pathParts[3] && pathParts[4] === 'messages' && pathParts.length === 5 && method === 'GET') {
+        const messages = projectChat.getSessionHistory(pathParts[1], pathParts[3])
+        const session = projectChat.getSession(pathParts[3])
+        return sendCors(res, 200, { messages, session })
+      }
+      // ── Project Chat Sessions: ensure active session ──────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'ensure-session' && pathParts.length === 3 && method === 'POST') {
+        const session = projectChat.ensureActiveSession(pathParts[1])
+        return sendCors(res, 200, { session })
+      }
+      // ── Project Chat: clear needs_assessment flag ─────────────────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'clear-assessment' && pathParts.length === 3 && method === 'POST') {
+        projectChat.clearNeedsAssessment(pathParts[1])
+        return sendCors(res, 200, { ok: true })
       }
       // ── Project Chat: get prompt state ─────────────────────────────────────
       if (pathParts[0] === 'project-chat' && pathParts[2] === 'prompt-state' && pathParts.length === 3 && method === 'GET') {
@@ -827,6 +878,228 @@ const server = http.createServer(async (req, res) => {
         db.prepare("UPDATE projects SET chat_model = ?, updated_at = datetime('now') WHERE id = ?")
           .run(body.chat_model || null, pathParts[1])
         return sendCors(res, 200, { chat_model: body.chat_model || null })
+      }
+
+      // ── Project Chat: sync project context (manual refresh button) ────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'sync-context' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const context = projectChat.getProjectContextRefresh(pathParts[1])
+          return sendCors(res, 200, { context })
+        } catch (err) {
+          return sendCors(res, 404, { error: err.message })
+        }
+      }
+
+      // ── Project Chat: post-apply context (auto-sync after canvas apply) ───
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'post-apply-context' && pathParts.length === 3 && method === 'GET') {
+        try {
+          const context = projectChat.getPostApplyContext(pathParts[1])
+          return sendCors(res, 200, { context })
+        } catch (err) {
+          return sendCors(res, 404, { error: err.message })
+        }
+      }
+
+      // ── Project Chat: SSE stream — send message via Claude CLI ────────────
+      if (pathParts[0] === 'project-chat' && pathParts[2] === 'stream' && pathParts.length === 3 && method === 'POST') {
+        const projectId = pathParts[1]
+        const body = await readBody(req)
+        if (!body.message?.trim()) return sendCors(res, 400, { error: 'message is required' })
+
+        const project = projects.getProject(projectId)
+        if (!project) return sendCors(res, 404, { error: 'Project not found' })
+        if (!project.path) return sendCors(res, 400, { error: 'No codebase path set for this project.' })
+
+        // Expand ~ to real home directory (Node spawn doesn't expand shell tildes)
+        const resolvedProjectPath = project.path.replace(/^~/, homedir())
+
+        // Resolve session and CLI session ID for --resume
+        const sessionId = body.sessionId || null
+        let cliSessionId = null
+        if (sessionId) {
+          const session = projectChat.getSession(sessionId)
+          if (session) cliSessionId = session.cli_session_id || null
+        }
+
+        // Resolve effective model
+        const chatModel = body.model || project.chat_model || project.default_model || null
+
+        // Response mode: 'streaming' (default) or 'structured'
+        const responseMode = body.responseMode === 'structured' ? 'structured' : 'streaming'
+
+        // Build system prompt for first turn (when no CLI session to resume)
+        let systemPromptContent = null
+        if (!cliSessionId) {
+          const { systemPrompt } = projectChat.getPromptState(projectId)
+          systemPromptContent = systemPrompt
+          console.log(`[ProjectChat] System prompt built: ${systemPromptContent.length} chars`)
+        } else {
+          console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — skipping system prompt`)
+        }
+
+        // Load JSON schema as inline string for structured mode
+        let jsonSchemaStr = null
+        if (responseMode === 'structured') {
+          try {
+            jsonSchemaStr = readFileSync_(join(__dirname, 'services', 'projectChatSchema.json'), 'utf8')
+          } catch (err) {
+            console.error('[ProjectChat] Failed to read schema file:', err.message)
+          }
+        }
+
+        // Build the prompt — may include context refresh prefix
+        let fullPrompt = body.message.trim()
+        if (body.contextPrefix) {
+          fullPrompt = body.contextPrefix + '\n\n' + fullPrompt
+        }
+
+        // Store user message in DB
+        projectChat.addMessage(projectId, 'user', body.message.trim(), null, sessionId)
+
+        // SSE headers
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection': 'keep-alive',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type',
+        })
+
+        const abortController = new AbortController()
+        req.on('close', () => abortController.abort())
+
+        // Stream assistant text chunks as SSE events
+        let lastTextChunk = ''
+        try {
+          const result = await spawnCliChatStream({
+            projectPath: resolvedProjectPath,
+            prompt: fullPrompt,
+            systemPrompt: systemPromptContent,
+            jsonSchema: jsonSchemaStr,
+            model: chatModel,
+            resumeSessionId: cliSessionId,
+            responseMode,
+            onEvent: (event) => {
+              // Only forward events in streaming mode
+              if (event.type === 'assistant' && event.message?.content) {
+                for (const block of event.message.content) {
+                  if (block.type === 'text' && block.text) {
+                    lastTextChunk = block.text
+                    res.write(`data: ${JSON.stringify({ type: 'text', text: block.text })}\n\n`)
+                  } else if (block.type === 'tool_use') {
+                    const toolName = block.name || 'tool'
+                    const input = typeof block.input === 'object' ? (block.input.command || block.input.file_path || block.input.path || '') : ''
+                    res.write(`data: ${JSON.stringify({ type: 'tool', tool: toolName, input: String(input).slice(0, 100) })}\n\n`)
+                  }
+                }
+              }
+            },
+            timeout: 300_000,
+            abortController,
+          })
+
+          // No temp file cleanup needed — system prompt passed inline
+
+          // Check for CLI errors before processing result
+          if (result.error) {
+            console.error('[ProjectChat SSE] CLI error:', result.error)
+            res.write(`data: ${JSON.stringify({ type: 'error', message: result.error })}\n\n`)
+            res.end()
+            return
+          }
+
+          // Store CLI session ID for future --resume
+          if (result.sessionId && sessionId) {
+            try {
+              projectChat.updateSession(sessionId, { cli_session_id: result.sessionId })
+            } catch { /* non-critical */ }
+          }
+
+          // Extract reply and operations from the CLI result
+          let reply = ''
+          let operations = []
+
+          if (responseMode === 'structured' && result.structuredOutput) {
+            // Structured mode: read from structured_output field
+            const so = typeof result.structuredOutput === 'string'
+              ? JSON.parse(result.structuredOutput)
+              : result.structuredOutput
+            reply = so.reply || result.result || ''
+            operations = so.operations || []
+          } else {
+            // Streaming mode: parse the result text as JSON (prompt-enforced format)
+            try {
+              const parsed = typeof result.result === 'object' && result.result !== null
+                ? result.result
+                : JSON.parse(result.result)
+              reply = parsed.reply || (typeof result.result === 'string' ? result.result : '')
+              operations = parsed.operations || []
+            } catch {
+              // Claude didn't return structured JSON — use plain text
+              reply = result.result || lastTextChunk || ''
+            }
+          }
+
+          // Validate operations — reject unknown task IDs
+          const { valid, rejected, needsRetry } = projectChat.processCliOperations(projectId, operations)
+
+          // Add valid operations to canvas
+          for (const op of valid) {
+            try {
+              if (op.op === 'add_task') {
+                projectChat.addCanvasItem(projectId, {
+                  section: 'proposed_tasks',
+                  content: JSON.stringify({ title: op.title, description: op.description, stage: op.stage, priority: op.priority, sort_order: op.sort_order }),
+                  sourceMessageId: null,
+                })
+              } else if (op.op === 'remove_task') {
+                projectChat.addCanvasItem(projectId, { section: 'removals', content: `${op.task_id}: ${op.reason || 'Removed'}`, sourceMessageId: null })
+              } else if (op.op === 'edit_task') {
+                const updateDesc = JSON.stringify({ task_id: op.task_id, updates: op.updates })
+                projectChat.addCanvasItem(projectId, { section: 'task_changes', content: updateDesc, sourceMessageId: null })
+              } else if (op.op === 'reorder') {
+                const reorderDesc = JSON.stringify({ task_id: op.task_id, sort_order: op.sort_order })
+                projectChat.addCanvasItem(projectId, { section: 'task_changes', content: reorderDesc, sourceMessageId: null })
+              } else if (op.op === 'add_decision') {
+                projectChat.addCanvasItem(projectId, { section: 'decisions', content: op.content, sourceMessageId: null })
+              } else if (op.op === 'add_question') {
+                projectChat.addCanvasItem(projectId, { section: 'questions', content: op.content, sourceMessageId: null })
+              } else if (op.op === 'brief_change') {
+                projectChat.addCanvasItem(projectId, { section: 'brief_changes', content: op.content, sourceMessageId: null })
+              }
+            } catch (canvasErr) {
+              console.error('[ProjectChat SSE] Canvas add failed:', canvasErr.message)
+            }
+          }
+
+          // Store assistant message in DB
+          const meta = {
+            usage: result.usage || {},
+            cost: result.cost ?? null,
+            operations: valid.length > 0 ? valid : undefined,
+            rejected: rejected.length > 0 ? rejected : undefined,
+          }
+          projectChat.addMessage(projectId, 'assistant', reply, meta, sessionId)
+
+          // Send final SSE event with structured data
+          res.write(`data: ${JSON.stringify({
+            type: 'done',
+            reply,
+            operations: valid,
+            rejected,
+            needsRetry,
+            usage: result.usage || {},
+            cost: result.cost ?? null,
+            sessionId: result.sessionId || null,
+          })}\n\n`)
+
+        } catch (err) {
+          res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
+        }
+
+        res.end()
+        return
       }
 
       // ── Project Pipeline: dashboard stats ────────────────────────────────
@@ -1696,6 +1969,8 @@ const server = http.createServer(async (req, res) => {
             assessment: body.assessment,
             startStage: body.startStage,
           })
+          // Flag for auto-assessment in Project Chat
+          if (project?.id) projectChat.setNeedsAssessment(project.id)
           return sendCors(res, 200, { project })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
@@ -1713,6 +1988,8 @@ const server = http.createServer(async (req, res) => {
             assessment: body.assessment,
             startStage: body.startStage,
           })
+          // Flag for auto-assessment in Project Chat
+          if (project?.id) projectChat.setNeedsAssessment(project.id)
           return sendCors(res, 200, { project })
         } catch (err) {
           return sendCors(res, 400, { error: err.message })
@@ -1768,6 +2045,61 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+
+      // ── Costs: credits ──────────────────────────────────────────────────
+      if (apiPath === 'costs/credits' && method === 'GET') {
+        const [claude, cursor, gateway, codex] = await Promise.all([
+          costs.getClaudeUsage(),
+          costs.getCursorUsage(),
+          costs.getDailySpend(),
+          costs.getCodexUsage(),
+        ])
+
+        const response = {}
+
+        if (claude) {
+          response.claude = {
+            windows: claude.windows,
+            extraUsage: claude.extraUsage,
+            plan: 'max',
+          }
+        }
+
+        if (cursor) {
+          const plan = cursor.individualUsage?.plan
+          const onDemand = cursor.individualUsage?.onDemand
+          response.cursor = {
+            plan: plan ? {
+              totalPercentUsed: plan.totalPercentUsed ?? 0,
+              apiPercentUsed: plan.apiPercentUsed ?? 0,
+              used: plan.used ?? 0,
+              limit: plan.limit ?? 0,
+              bonus: plan.breakdown?.bonus ?? 0,
+              total: plan.breakdown?.total ?? plan.limit ?? 0,
+            } : null,
+            onDemand: onDemand ? { used: onDemand.used ?? 0, limit: onDemand.limit ?? 0 } : null,
+            membershipType: cursor.membershipType,
+            billingCycleStart: cursor.billingCycleStart,
+            billingCycleEnd: cursor.billingCycleEnd,
+          }
+        }
+
+        if (gateway) {
+          response.gateway = gateway
+        }
+
+        if (codex) {
+          response.codex = {
+            windows: codex.windows ?? [],
+            credits: codex.credits ?? null,
+            source: codex.source ?? 'oauth',
+            plan: codex.plan ?? null,
+            email: codex.email ?? null,
+          }
+        }
+
+        return sendCors(res, 200, response)
+      }
 
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {

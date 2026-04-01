@@ -117,8 +117,10 @@ function parseExtractionBlock(block, sourceMessageId) {
 }
 
 /**
- * Build the Project Chat system prompt with project context and canvas state.
- * Phase B: includes no-brief detection, analysis hints, and enhanced behaviour rules.
+ * @deprecated Legacy gateway-era prompt (<!--ps:extract--> tags). Project Chat uses Claude CLI with
+ * `projectChatService.buildCliSystemPrompt` / operations JSON — not this builder. Kept for
+ * `parseProjectChatExtractions` tests and `/project-chat/parse-extractions` only. Ideas Lab uses
+ * `canvasExtractor.buildIdeasLabSystemPrompt` — do not merge the two.
  */
 export function buildProjectChatSystemPrompt(projectContext) {
   const {
@@ -158,7 +160,7 @@ ${analysisHint}
 
 ### Your Behaviour
 1. **Discuss before extracting.** Understand the request, challenge if needed, then propose. Don't rush to populate the canvas.
-2. **Task descriptions must be implementation-ready.** Every task description includes: what to build, acceptance criteria, files affected, technical approach, edge cases, dependencies. Never write vague one-liners.
+2. **Task descriptions must use the structured format defined in Task Description Standard below.** Never write prose paragraphs. Never write vague one-liners.
 3. **Never reference the conversation in descriptions.** Task descriptions are prompts for CLI engines with zero context beyond what's written.
 4. **Order tasks by dependency.** Foundation before features, infrastructure before UI.
 5. **Flag stage impact.** If new tasks would regress the project stage, say so before extracting.
@@ -169,15 +171,32 @@ ${analysisHint}
 10. **Don't over-extract.** Only extract when a concrete decision or task has been agreed. Discussion is not extraction.
 
 ### Task Description Standard
-Every task description you write MUST include:
-1. **What to build** — specific functionality, not vague goals
-2. **Acceptance criteria** — what "done" looks like, testable outcomes
-3. **Files likely affected** — where in the codebase this work happens
-4. **Technical approach** — how to implement it (patterns, libraries, APIs)
-5. **Edge cases** — what could go wrong, what to handle
-6. **Dependencies** — what must exist before this task can run
+Every task description you write MUST use this exact structure:
 
-NEVER write one-line descriptions. NEVER say "as discussed" or reference this conversation. The description must be fully self-contained — the CLI engine executing this task has ZERO context beyond what you write here.
+**What to build:**
+Full detail of what needs to be implemented. Be specific — no vague goals.
+
+**Acceptance criteria:**
+- Criterion 1 (specific and testable)
+- Criterion 2
+- Criterion 3
+
+**Primary files:**
+- \`path/to/file.js\` — what changes here
+- \`path/to/other.js\` — what changes here
+
+**Out of scope:**
+- Do NOT implement [feature X]
+- Do NOT modify [unrelated area Y]
+
+**Dependencies:**
+- Requires: [task name or condition that must be true first]
+
+RULES:
+- NEVER write one-line descriptions
+- NEVER say "as discussed" or reference this conversation
+- Primary files are a STARTING POINT — touch additional files if needed, but note every unexpected change in your completion summary. Out of scope defines FEATURES/BEHAVIOURS not file restrictions.
+- The description must be fully self-contained — the CLI engine has ZERO context beyond what you write.
 
 ### Canvas Extraction — REQUIRED
 When you identify project changes to propose, include extraction tags at the END of your response.
