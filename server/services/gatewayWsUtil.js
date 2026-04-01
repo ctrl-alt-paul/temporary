@@ -85,7 +85,7 @@ export async function gatewayRpc(method, params) {
       if (frame.type === 'res' && frame.id === rpcId) {
         cleanup()
         if (frame.ok) {
-          resolve(frame.result)
+          resolve(frame.result !== undefined ? frame.result : frame.payload)
         } else {
           reject(new Error(frame.error?.message || `RPC '${method}' failed`))
         }

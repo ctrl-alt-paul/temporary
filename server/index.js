@@ -35,6 +35,7 @@ import { resetTask } from './services/taskResetService.js'
 import * as github from './services/githubService.js'
 import * as importService from './services/importService.js'
 import * as manualWork from './services/manualWorkService.js'
+import * as costs from './services/costService.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -2044,6 +2045,61 @@ const server = http.createServer(async (req, res) => {
         }
       }
 
+
+      // ── Costs: credits ──────────────────────────────────────────────────
+      if (apiPath === 'costs/credits' && method === 'GET') {
+        const [claude, cursor, gateway, codex] = await Promise.all([
+          costs.getClaudeUsage(),
+          costs.getCursorUsage(),
+          costs.getDailySpend(),
+          costs.getCodexUsage(),
+        ])
+
+        const response = {}
+
+        if (claude) {
+          response.claude = {
+            windows: claude.windows,
+            extraUsage: claude.extraUsage,
+            plan: 'max',
+          }
+        }
+
+        if (cursor) {
+          const plan = cursor.individualUsage?.plan
+          const onDemand = cursor.individualUsage?.onDemand
+          response.cursor = {
+            plan: plan ? {
+              totalPercentUsed: plan.totalPercentUsed ?? 0,
+              apiPercentUsed: plan.apiPercentUsed ?? 0,
+              used: plan.used ?? 0,
+              limit: plan.limit ?? 0,
+              bonus: plan.breakdown?.bonus ?? 0,
+              total: plan.breakdown?.total ?? plan.limit ?? 0,
+            } : null,
+            onDemand: onDemand ? { used: onDemand.used ?? 0, limit: onDemand.limit ?? 0 } : null,
+            membershipType: cursor.membershipType,
+            billingCycleStart: cursor.billingCycleStart,
+            billingCycleEnd: cursor.billingCycleEnd,
+          }
+        }
+
+        if (gateway) {
+          response.gateway = gateway
+        }
+
+        if (codex) {
+          response.codex = {
+            windows: codex.windows ?? [],
+            credits: codex.credits ?? null,
+            source: codex.source ?? 'oauth',
+            plan: codex.plan ?? null,
+            email: codex.email ?? null,
+          }
+        }
+
+        return sendCors(res, 200, response)
+      }
 
             sendCors(res, 404, { error: 'Not found' })
     } catch (err) {

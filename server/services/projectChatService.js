@@ -619,8 +619,8 @@ Full detail of what needs to be implemented. Be specific — no vague goals.
 - Criterion 3
 
 **Primary files:**
-- `path/to/file.js` — what changes here
-- `path/to/other.js` — what changes here
+- \`path/to/file.js\` — what changes here
+- \`path/to/other.js\` — what changes here
 
 **Out of scope:**
 - Do NOT implement [feature X]

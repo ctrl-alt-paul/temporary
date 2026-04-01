@@ -15,6 +15,7 @@ import {
   Wrench,
   BarChart3,
   ListTodo,
+  DollarSign,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -32,6 +33,7 @@ const navItems = [
   { path: '/prompts', icon: FileText, label: 'Prompts' },
   { path: '/devops', icon: Wrench, label: 'DevOps' },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
+  { path: '/credits', icon: DollarSign, label: 'Credits' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 
