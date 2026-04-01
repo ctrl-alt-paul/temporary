@@ -280,6 +280,12 @@ function buildEngineeringPrompt(task, dept, sessionKey) {
   sections.push(`\n**Priority:** ${task.priority}`)
   sections.push(`**Task Type:** ${taskType}\n`)
 
+  // Scope reinforcement — bounds the agent to the task spec
+  sections.push(`## Scope Boundaries\n`)
+  sections.push(`- **Primary files** listed above are your starting point. You MAY touch additional files if your implementation requires it — but note every unexpected file change in your completion summary with a clear reason.`)
+  sections.push(`- **Out of scope** defines features and behaviours you must NOT implement — not file restrictions.`)
+  sections.push(`- Complete THIS task only. Do not implement work belonging to other tasks in the pipeline.\n`)
+
   // Rules, report format, testing instructions, and TASK_COMPLETE marker
   // are ALL in the modular playbook files — no hardcoded duplication here.
 
@@ -363,6 +369,12 @@ function buildStandardPrompt(task, dept, sessionKey) {
   if (task.description) sections.push(`**Details:** ${task.description}`)
   sections.push(`**Priority:** ${task.priority}`)
   sections.push(`**Stage:** ${task.stage}\n`)
+
+  // Scope reinforcement
+  sections.push(`## Scope Boundaries\n`)
+  sections.push(`- **Primary files** listed above are your starting point. You MAY touch additional files if needed — but note every unexpected change in your completion summary.`)
+  sections.push(`- **Out of scope** defines deliverables and behaviours you must NOT produce — not file restrictions.`)
+  sections.push(`- Complete THIS task only. Do not implement work belonging to other tasks in the pipeline.\n`)
 
   // Project directory for file writing
   if (resolvedPath) {

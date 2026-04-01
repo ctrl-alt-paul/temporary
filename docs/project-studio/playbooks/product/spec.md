@@ -52,8 +52,8 @@ Tasks ordered by dependency. Each task is a complete vertical slice, NOT a horiz
 
 ### Task descriptions must include:
 - Title, type (`scaffolding` | `feature` | `integration`), department_id, stage, priority
-- Description with acceptance criteria, edge cases, integration points
 - `target_services` (optional) — which services this task affects
+- Description using the **mandatory 5-section format**: `**What to build:**` / `**Acceptance criteria:**` (bullet, testable) / `**Primary files:**` (starting point) / `**Out of scope:**` (features not behaviours) / `**Dependencies:**`. No prose. Self-contained.
 
 ## Step 7: Write to docs/spec.md
 
@@ -135,7 +135,7 @@ Every task in the `tasks` array MUST include ALL of:
       "department_id": "engineering",
       "stage": "build",
       "priority": "critical",
-      "description": "Implement main feature. AC: X, Y, Z."
+      "description": "**What to build:**\nImplement main feature.\n\n**Acceptance criteria:**\n- Criterion X\n- Criterion Y\n\n**Primary files:**\n- `src/feature.js`\n\n**Out of scope:**\n- No secondary features\n\n**Dependencies:**\n- Requires: Scaffolding complete"
     },
     {
       "title": "Full QA pass",

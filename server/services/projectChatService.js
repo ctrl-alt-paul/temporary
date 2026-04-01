@@ -458,8 +458,21 @@ function buildTasksTextForPrompt(projectId) {
     '|------|------|------|------|------|------|------|',
   ]
   for (const t of tasks) {
-    const desc = (t.description || '').replace(/\n/g, ' ').slice(0, 120)
-    lines.push(`| ${t.sort_order ?? '—'} | ${t.id} | ${t.title} | ${t.stage} | ${t.status} | ${t.priority} | ${desc} |`)
+    // Extract acceptance criteria bullets from structured description (if present)
+    // Falls back to first 120 chars of description for legacy unstructured tasks
+    const desc = t.description || ''
+    let contextSnippet = desc.replace(/\n/g, ' ').slice(0, 120)
+    const acMatch = desc.match(/\*\*Acceptance criteria:\*\*([\s\S]*?)(?=\n\*\*|$)/i)
+    if (acMatch) {
+      const bullets = acMatch[1]
+        .split('\n')
+        .map(l => l.replace(/^\s*[-•]\s*/, '').trim())
+        .filter(Boolean)
+        .slice(0, 4)
+        .join('; ')
+      if (bullets) contextSnippet = bullets.slice(0, 200)
+    }
+    lines.push(`| ${t.sort_order ?? '—'} | ${t.id} | ${t.title} | ${t.stage} | ${t.status} | ${t.priority} | ${contextSnippet} |`)
   }
   return lines.join('\n')
 }
@@ -595,15 +608,32 @@ ${canvasText || '(empty — no pending changes)'}
 10. **Don't over-propose.** Only return operations when a concrete decision or task has been agreed. Discussion is not action.
 
 ### Task Description Standard
-Every task description you write MUST include:
-1. **What to build** — specific functionality, not vague goals
-2. **Acceptance criteria** — what "done" looks like, testable outcomes
-3. **Files likely affected** — where in the codebase this work happens
-4. **Technical approach** — how to implement it (patterns, libraries, APIs)
-5. **Edge cases** — what could go wrong, what to handle
-6. **Dependencies** — what must exist before this task can run
+Every task description you write MUST use this exact structure:
 
-NEVER write one-line descriptions. The description must be fully self-contained — the CLI engine executing this task has ZERO context beyond what you write.
+**What to build:**
+Full detail of what needs to be implemented. Be specific — no vague goals.
+
+**Acceptance criteria:**
+- Criterion 1 (specific and testable)
+- Criterion 2
+- Criterion 3
+
+**Primary files:**
+- `path/to/file.js` — what changes here
+- `path/to/other.js` — what changes here
+
+**Out of scope:**
+- Do NOT implement [feature X]
+- Do NOT modify [unrelated area Y]
+
+**Dependencies:**
+- Requires: [task name or condition that must be true first]
+
+RULES:
+- NEVER write one-line descriptions
+- NEVER say "as discussed" or reference this conversation
+- Primary files are a STARTING POINT — touch additional files if needed, but note every unexpected change in your completion summary. Out of scope defines FEATURES/BEHAVIOURS not file restrictions.
+- The description must be fully self-contained — the CLI engine has ZERO context beyond what you write.
 
 ### Operations — structured output
 When the CEO confirms an action, populate the operations array in your response (JSON shape per Project Studio).
