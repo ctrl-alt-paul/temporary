@@ -9,6 +9,7 @@ import WebSocket from 'ws'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
+import { handleTerminalConnection } from './services/terminalService.js'
 import * as data from './dataLayer.js'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { readFileSync as readFileSync_ } from 'node:fs'
@@ -2164,12 +2165,20 @@ const server = http.createServer(async (req, res) => {
   res.end()
 })
 
-// Handle only WebSocket upgrade for /gateway-ws
+// Terminal WebSocket server (separate from gateway WS)
+const terminalWss = new WebSocketServer({ noServer: true })
+terminalWss.on('connection', (ws) => handleTerminalConnection(ws))
+
+// Handle WebSocket upgrades for /gateway-ws and /ws/terminal
 server.on('upgrade', (request, socket, head) => {
   const pathname = request.url?.split('?')[0] || ''
   if (pathname === '/gateway-ws') {
     wss.handleUpgrade(request, socket, head, (ws) => {
       wss.emit('connection', ws, request)
+    })
+  } else if (pathname === '/ws/terminal') {
+    terminalWss.handleUpgrade(request, socket, head, (ws) => {
+      terminalWss.emit('connection', ws, request)
     })
   } else {
     socket.destroy()

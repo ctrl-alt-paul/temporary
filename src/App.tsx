@@ -22,6 +22,7 @@ import ProjectDetail from '@/pages/ProjectDetail'
 import ProjectChat from '@/pages/ProjectChat'
 import Tasks from '@/pages/Tasks'
 import Credits from '@/pages/Credits'
+import CliTerminal from '@/pages/CliTerminal'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -69,6 +70,7 @@ export default function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/credits" element={<Credits />} />
+            <Route path="/cli" element={<CliTerminal />} />
           </Routes>
         </main>
       </div>
