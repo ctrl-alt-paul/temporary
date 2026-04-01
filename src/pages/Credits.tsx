@@ -3,50 +3,13 @@ import { Activity, RefreshCw, ShieldAlert, Wallet, Zap } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { cn } from '@/lib/utils'
 import type { CreditsData, UsageWindow } from '@/types/credits'
-
-function formatCountdown(resetsAt: string | null): string {
-  if (!resetsAt) return 'No reset'
-  const diff = new Date(resetsAt).getTime() - Date.now()
-  if (diff <= 0) return 'Resetting now'
-  const h = Math.floor(diff / 3_600_000)
-  const m = Math.floor((diff % 3_600_000) / 60_000)
-  if (h >= 24) return `${Math.floor(h / 24)}d ${h % 24}h`
-  return `${h}h ${m}m`
-}
-
-function formatResetDate(resetsAt: string | null): string {
-  if (!resetsAt) return 'No reset date'
-  return new Date(resetsAt).toLocaleString('en-AU', {
-    timeZone: 'Australia/Brisbane',
-    day: 'numeric',
-    month: 'short',
-    hour: 'numeric',
-    minute: '2-digit',
-    hour12: true,
-  }) + ' AEST'
-}
-
-function formatShortDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-AU', {
-    timeZone: 'Australia/Brisbane',
-    month: 'short',
-    day: 'numeric',
-  })
-}
-
-function thresholdTone(pct: number) {
-  if (pct >= 95) return 'text-accent-red'
-  if (pct >= 80) return 'text-accent-red'
-  if (pct >= 60) return 'text-accent-yellow'
-  return 'text-accent-green'
-}
-
-function thresholdBar(pct: number) {
-  if (pct >= 95) return 'from-accent-red to-accent-red'
-  if (pct >= 80) return 'from-accent-amber to-accent-red'
-  if (pct >= 60) return 'from-accent-yellow to-accent-amber'
-  return 'from-accent-green to-accent-cyan'
-}
+import {
+  formatCountdown,
+  formatResetDate,
+  formatShortDate,
+  thresholdTone,
+  thresholdBar,
+} from '@/components/StatusBar/utils'
 
 const WINDOW_BAR: Record<string, string> = {
   Session: 'from-accent-cyan to-accent-blue',
