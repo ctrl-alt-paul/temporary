@@ -447,7 +447,7 @@ export default function ProjectChat() {
   const sessions: ProjectChatSession[] = chatQuery.data?.sessions ?? []
   const emptyCanvas: ProjectCanvasState = {
     sections: Object.fromEntries(CANVAS_SECTIONS.map(s => [s, []])) as any,
-    actionableCount: 0, totalItems: 0,
+    actionableCount: 0, totalItems: 0, appliedItems: [],
   }
   const canvas: ProjectCanvasState = chatQuery.data?.canvas ?? emptyCanvas
 

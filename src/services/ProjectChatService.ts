@@ -107,12 +107,14 @@ export interface ProjectCanvasItem {
   source_message_id: string | null
   created_at: string
   updated_at: string
+  applied_at: string | null
 }
 
 export interface ProjectCanvasState {
   sections: Record<ProjectChatSection, ProjectCanvasItem[]>
   actionableCount: number
   totalItems: number
+  appliedItems: ProjectCanvasItem[]
 }
 
 export interface ProjectChatExtraction {

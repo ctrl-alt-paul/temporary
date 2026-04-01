@@ -4,7 +4,7 @@
  * Phase C: drag-to-reorder proposed tasks, richer inline editing for tasks.
  */
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical } from 'lucide-react'
+import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical, History } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectCanvasItem, ProjectCanvasState, ProjectChatSection } from '@/services/ProjectChatService'
 import { CANVAS_SECTIONS, SECTION_LABELS, ACTIONABLE_SECTIONS } from '@/services/ProjectChatService'
@@ -516,6 +516,52 @@ export function ProjectChatCanvas({
           })
         )}
       </div>
+
+      {/* Applied history — collapsed by default */}
+      {canvas.appliedItems && canvas.appliedItems.length > 0 && (
+        <div className="px-1 pb-1">
+          <button
+            onClick={() => toggleSection('__applied__')}
+            className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-bg-hover transition-colors rounded-lg border border-border/30"
+          >
+            {collapsed['__applied__']
+              ? <ChevronRight className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+              : <ChevronDown className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+            }
+            <History className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+            <span className="text-xs font-medium text-text-tertiary flex-1">Applied</span>
+            <span className="text-[10px] text-text-tertiary">{canvas.appliedItems.length}</span>
+          </button>
+          {!collapsed['__applied__'] && (
+            <div className="mt-1 px-1 space-y-0.5">
+              {canvas.appliedItems.map((item) => {
+                const taskData = item.section === 'proposed_tasks' ? parseTaskContent(item.content) : null
+                const appliedDate = item.applied_at
+                  ? new Date(item.applied_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  : ''
+                return (
+                  <div key={item.id} className="flex items-start gap-2 py-1.5 px-2 rounded opacity-50">
+                    <span className="text-sm shrink-0">{SECTION_ICONS[item.section]}</span>
+                    <div className="flex-1 min-w-0">
+                      {taskData ? (
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] px-1 py-0.5 rounded bg-accent-cyan/10 text-accent-cyan uppercase">{taskData.stage || 'build'}</span>
+                            <span className="text-xs text-text-secondary font-medium truncate">{taskData.title}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-text-secondary line-clamp-2">{item.content}</span>
+                      )}
+                      {appliedDate && <span className="text-[10px] text-text-tertiary">{appliedDate}</span>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Review & Apply button */}
       {canvas.actionableCount > 0 && onReviewApply && (

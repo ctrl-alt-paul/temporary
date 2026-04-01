@@ -352,7 +352,7 @@ export function getProjectWithDetails(projectId) {
     FROM tasks t
     LEFT JOIN departments d ON d.id = t.department_id
     WHERE t.project_id = ?
-    ORDER BY t.created_at DESC
+    ORDER BY t.sort_order ASC, t.created_at ASC
   `).all(projectId)
 
   // Find linked idea

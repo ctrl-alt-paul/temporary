@@ -992,7 +992,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const prevStage = stageIdx > 0 ? stages[stageIdx - 1] : null
 
   // Tasks for this stage
-  const stageTasks = tasks.filter(t => t.stage === stageKey)
+  const stageTasks = tasks.filter(t => t.stage === stageKey).sort((a: any, b: any) => (a.sort_order ?? 999) - (b.sort_order ?? 999))
   const doneTasks = stageTasks.filter(t => t.status === 'done')
 
   // State

@@ -158,14 +158,25 @@ export function getCanvasItems(projectId) {
   const db = getDb()
   return db.prepare(`
     SELECT * FROM project_chat_canvas
-    WHERE project_id = ?
+    WHERE project_id = ? AND applied_at IS NULL
     ORDER BY section, sort_order ASC
+  `).all(projectId)
+}
+
+/** Get applied (historical) canvas items for a project, newest first */
+export function getAppliedCanvasItems(projectId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT * FROM project_chat_canvas
+    WHERE project_id = ? AND applied_at IS NOT NULL
+    ORDER BY applied_at DESC
   `).all(projectId)
 }
 
 /** Get canvas state grouped by section with counts */
 export function getCanvasState(projectId) {
   const items = getCanvasItems(projectId)
+  const appliedItems = getAppliedCanvasItems(projectId)
   const sections = {}
   for (const section of VALID_SECTIONS) {
     sections[section] = items.filter(i => i.section === section)
@@ -174,7 +185,7 @@ export function getCanvasState(projectId) {
     + (sections.task_changes?.length || 0)
     + (sections.removals?.length || 0)
     + (sections.brief_changes?.length || 0)
-  return { sections, actionableCount, totalItems: items.length }
+  return { sections, actionableCount, totalItems: items.length, appliedItems }
 }
 
 export function addCanvasItem(projectId, { section, content, sourceMessageId }) {
@@ -220,11 +231,11 @@ export function deleteCanvasItem(id) {
   db.prepare('DELETE FROM project_chat_canvas WHERE id = ?').run(id)
 }
 
-/** Clear specific canvas items by IDs (used after apply) */
+/** Mark specific canvas items as applied (used after apply — preserves history) */
 function clearCanvasItems(ids) {
   const db = getDb()
   for (const id of ids) {
-    db.prepare('DELETE FROM project_chat_canvas WHERE id = ?').run(id)
+    db.prepare(`UPDATE project_chat_canvas SET applied_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`).run(id)
   }
 }
 
