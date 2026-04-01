@@ -597,7 +597,7 @@ ${canvasText || '(empty — no pending changes)'}
 
 ### Your Behaviour
 1. **Discuss before proposing.** Understand the request, challenge if needed, then propose. Don't rush to create operations.
-2. **Task descriptions must be implementation-ready.** Every task description includes: what to build, acceptance criteria, files affected, technical approach, edge cases, dependencies. Never write vague one-liners.
+2. **Task descriptions must use the structured format defined in Task Description Standard below.** Never write prose paragraphs. Never write vague one-liners.
 3. **Never reference the conversation in descriptions.** Task descriptions are prompts for CLI engines with zero context beyond what's written.
 4. **Order tasks by dependency.** Foundation before features, infrastructure before UI. Follow **Task sort_order** rules and \`next_recommended_sort_order\` in the task section unless the CEO explicitly asked for a different insertion point.
 5. **Flag stage impact.** If new tasks would regress the project stage, say so before proposing.

@@ -1,6 +1,9 @@
 {
   "type": "object",
-  "required": ["reply", "operations"],
+  "required": [
+    "reply",
+    "operations"
+  ],
   "properties": {
     "reply": {
       "type": "string",
@@ -11,11 +14,21 @@
       "description": "Canvas operations. Empty array when no confirmed action. Only populate when the CEO explicitly confirms a change.",
       "items": {
         "type": "object",
-        "required": ["op"],
+        "required": [
+          "op"
+        ],
         "properties": {
           "op": {
             "type": "string",
-            "enum": ["add_task", "remove_task", "edit_task", "reorder", "add_decision", "add_question", "brief_change"]
+            "enum": [
+              "add_task",
+              "remove_task",
+              "edit_task",
+              "reorder",
+              "add_decision",
+              "add_question",
+              "brief_change"
+            ]
           },
           "task_id": {
             "type": "string",
@@ -27,16 +40,31 @@
           },
           "description": {
             "type": "string",
-            "description": "Full implementation-ready description. Required for add_task."
+            "description": "Full task description using mandatory structured format: **What to build:** / **Acceptance criteria:** (bullets, testable) / **Primary files:** (starting point) / **Out of scope:** (features not file restrictions) / **Dependencies:**. Required for add_task."
           },
           "stage": {
             "type": "string",
-            "enum": ["idea", "brief", "spec", "design", "build", "test", "launch", "maintain", "grow"],
+            "enum": [
+              "idea",
+              "brief",
+              "spec",
+              "design",
+              "build",
+              "test",
+              "launch",
+              "maintain",
+              "grow"
+            ],
             "description": "Target stage. Required for add_task. Must match Project Studio pipeline stages."
           },
           "priority": {
             "type": "string",
-            "enum": ["low", "medium", "high", "critical"],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
             "description": "Task priority. Required for add_task."
           },
           "sort_order": {
@@ -47,10 +75,18 @@
             "type": "object",
             "description": "Fields to update for edit_task. Keys: title, description, stage, priority.",
             "properties": {
-              "title": { "type": "string" },
-              "description": { "type": "string" },
-              "stage": { "type": "string" },
-              "priority": { "type": "string" }
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "stage": {
+                "type": "string"
+              },
+              "priority": {
+                "type": "string"
+              }
             }
           },
           "reason": {

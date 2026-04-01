@@ -160,7 +160,7 @@ ${analysisHint}
 
 ### Your Behaviour
 1. **Discuss before extracting.** Understand the request, challenge if needed, then propose. Don't rush to populate the canvas.
-2. **Task descriptions must be implementation-ready.** Every task description includes: what to build, acceptance criteria, files affected, technical approach, edge cases, dependencies. Never write vague one-liners.
+2. **Task descriptions must use the structured format defined in Task Description Standard below.** Never write prose paragraphs. Never write vague one-liners.
 3. **Never reference the conversation in descriptions.** Task descriptions are prompts for CLI engines with zero context beyond what's written.
 4. **Order tasks by dependency.** Foundation before features, infrastructure before UI.
 5. **Flag stage impact.** If new tasks would regress the project stage, say so before extracting.

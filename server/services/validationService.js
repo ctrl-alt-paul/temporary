@@ -576,6 +576,10 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
       checks.push(await checkOpsReportExists(projectPath))
     }
 
+    // Acceptance criteria advisory check (non-engineering stages)
+    const acCheck = buildAcceptanceCriteriaCheck(task, deliverableContent || '')
+    if (acCheck) checks.push(acCheck)
+
     const requiredChecks = checks.filter(c => c.required !== false)
     const passed = requiredChecks.every(c => c.passed)
     return { passed, checks, error: null }

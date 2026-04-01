@@ -552,7 +552,8 @@ Generate tasks for this project. Consider:
 5. **Engineering build tasks must be vertical slices** — each task produces end-to-end functionality
 6. **First engineering task must be "scaffolding"** — project setup, structure, tooling, architecture doc
 7. **Last engineering task should be "integration"** — verify everything works together
-8. For engineering tasks, include: acceptance criteria, integration points, edge cases to handle
+8. For engineering tasks, use this structured description format:
+   **What to build:** / **Acceptance criteria:** (bullet, testable) / **Primary files:** / **Out of scope:** / **Dependencies:**
 9. Not every department needs tasks — skip departments that aren't relevant to this project
 10. Be practical — this is a ${briefContent.description?.length > 100 ? 'complex' : 'simple'} project
 
@@ -561,7 +562,7 @@ Respond with ONLY a JSON array. No markdown, no explanation. Each task:
 [
   {
     "title": "Task title",
-    "description": "What needs to be done. For engineering tasks: include acceptance criteria, integration points, edge cases.",
+    "description": "**What to build:**\nDetail.\n\n**Acceptance criteria:**\n- Criterion\n\n**Primary files:**\n- path/file.js\n\n**Out of scope:**\n- Not this feature\n\n**Dependencies:**\n- Requires: prior task",
     "department_id": "product|design|engineering|qa|ops|marketing",
     "stage": "spec|design|build|test|launch",
     "priority": "critical|high|medium|low",
