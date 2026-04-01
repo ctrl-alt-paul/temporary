@@ -122,9 +122,9 @@ export function StatusBar() {
           </div>
         </div>
       ) : (
-        <div className="space-y-1">
-          {/* Mobile row 1: dot + status + spend + chevron */}
-          <div className="flex items-center gap-1.5">
+        <div>
+          {/* Mobile: single scrollable row — dot + status + spend + chips + chevron */}
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
             <ConnectionDot status={connectionStatus} />
             <span className="text-[10px] font-semibold text-text-secondary whitespace-nowrap">
               {CONNECTION_LABEL[connectionStatus]}
@@ -137,21 +137,13 @@ export function StatusBar() {
                 ${todayUsd.toFixed(2)}
               </span>
             )}
+            {chips.map((chip) => (
+              <StatusChip key={chip.id} chip={chip} compact />
+            ))}
             <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>
           </div>
-
-          {/* Mobile row 2: chips in horizontal scroll */}
-          {chips.length > 0 && (
-            <div className="flex gap-1.5 overflow-x-auto scrollbar-none snap-x snap-mandatory -mx-1 px-1">
-              {chips.map((chip) => (
-                <div key={chip.id} className="snap-start flex-shrink-0">
-                  <StatusChip chip={chip} compact />
-                </div>
-              ))}
-            </div>
-          )}
 
           {/* Mobile expanded panel */}
           <div
