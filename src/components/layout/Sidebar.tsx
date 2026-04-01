@@ -17,6 +17,7 @@ import {
   ListTodo,
   BarChart3,
   DollarSign,
+  Terminal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -34,6 +35,7 @@ const navItems = [
   { path: '/devops', icon: Wrench, label: 'DevOps' },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/credits', icon: DollarSign, label: 'Credits' },
+  { path: '/cli', icon: Terminal, label: 'CLI' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 

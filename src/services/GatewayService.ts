@@ -404,6 +404,13 @@ class GatewayClient {
     })
   }
 
+  /** Send a raw JSON message over the WebSocket (for terminal multiplexing etc.). */
+  sendRaw(msg: Record<string, unknown>): void {
+    if (this.ws?.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg))
+    }
+  }
+
   private handleMessage(data: string): void {
     try {
       const message = JSON.parse(data)
@@ -472,6 +479,11 @@ class GatewayClient {
           ;(error as any).code = message.error?.code
           pending.reject(error)
         }
+      }
+
+      // Pass through terminal.* messages (multiplexed over gateway WS)
+      if (typeof message.type === 'string' && message.type.startsWith('terminal.')) {
+        this.eventHandlers.forEach((handler) => handler(message as any))
       }
     } catch (error) {
       console.error('[Gateway] Failed to parse message:', error)

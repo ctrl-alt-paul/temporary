@@ -9,6 +9,7 @@ import WebSocket from 'ws'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
+import pty from "node-pty"
 import * as data from './dataLayer.js'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { readFileSync as readFileSync_ } from 'node:fs'
@@ -367,6 +368,24 @@ const server = http.createServer(async (req, res) => {
     try {
       if (apiPath === 'health' && method === 'GET') {
         return sendCors(res, 200, { ok: true })
+      }
+
+      // ── PS Logs: tail mission-control-dev service logs ──────────────────
+      if (apiPath === 'ps-logs' && method === 'GET') {
+        const rawQs = (req.url || '').split('?')[1] || ''
+        const qs = Object.fromEntries(new URLSearchParams(rawQs))
+        const lines = Math.min(parseInt(qs.lines) || 200, 1000)
+        const since = qs.since || '1h ago'
+        try {
+          const { stdout } = await execAsync(
+            `journalctl --user -u mission-control-dev --no-pager -n ${lines} --since "${since}" -o short-monotonic 2>&1`
+          )
+          // Strip journalctl prefix + concurrently [0]/[1] tag for clean output
+          const cleaned = stdout.replace(/^\s*\[[\d.]+\]\s+\S+\s+\S+:\s*(?:\[[01]\]\s*)?/gm, '')
+          return sendCors(res, 200, { logs: cleaned })
+        } catch (err) {
+          return sendCors(res, 200, { logs: err.stdout || err.message || 'Failed to read logs' })
+        }
       }
 
       // ── Chat drafts: get ──────────────────────────────────────────────────
@@ -2164,7 +2183,7 @@ const server = http.createServer(async (req, res) => {
   res.end()
 })
 
-// Handle only WebSocket upgrade for /gateway-ws
+// Handle WebSocket upgrades for /gateway-ws
 server.on('upgrade', (request, socket, head) => {
   const pathname = request.url?.split('?')[0] || ''
   if (pathname === '/gateway-ws') {
@@ -2188,7 +2207,74 @@ wss.on('connection', (clientWs, req) => {
   let handshakeDone = false
   let clientReady = false
 
+  // ── Terminal PTY (multiplexed over gateway WS) ──
+  let termPty = null
+
+  function spawnTerminal(cols, rows) {
+    if (termPty) return // already open
+    const shell = process.env.SHELL || '/bin/bash'
+    termPty = pty.spawn(shell, [], {
+      name: 'xterm-256color',
+      cols: cols || 80,
+      rows: rows || 24,
+      cwd: process.env.HOME || '/home/paul',
+      env: { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor' },
+    })
+    console.log(`[Terminal] PTY spawned (pid=${termPty.pid})`)
+
+    termPty.onData((d) => {
+      if (clientWs.readyState === 1) {
+        clientWs.send(JSON.stringify({ type: 'terminal.data', data: d }))
+      }
+    })
+    termPty.onExit(({ exitCode }) => {
+      console.log(`[Terminal] PTY exited (code=${exitCode})`)
+      termPty = null
+      if (clientWs.readyState === 1) {
+        clientWs.send(JSON.stringify({ type: 'terminal.exited', code: exitCode }))
+      }
+    })
+  }
+
+  function killTerminal() {
+    if (termPty) {
+      console.log(`[Terminal] Killing PTY (pid=${termPty.pid})`)
+      termPty.kill()
+      termPty = null
+    }
+  }
+
+  function handleTerminalMessage(msg) {
+    switch (msg.type) {
+      case 'terminal.open':
+        spawnTerminal(msg.cols, msg.rows)
+        return true
+      case 'terminal.input':
+        if (termPty && typeof msg.data === 'string') termPty.write(msg.data)
+        return true
+      case 'terminal.resize':
+        if (termPty && typeof msg.cols === 'number' && typeof msg.rows === 'number') {
+          termPty.resize(Math.max(1, msg.cols), Math.max(1, msg.rows))
+        }
+        return true
+      case 'terminal.close':
+        killTerminal()
+        return true
+      default:
+        return false
+    }
+  }
+
   clientWs.on('message', (data) => {
+    // Check for terminal messages first (before gateway init check)
+    try {
+      const parsed = JSON.parse(data.toString())
+      if (parsed.type?.startsWith('terminal.')) {
+        handleTerminalMessage(parsed)
+        return
+      }
+    } catch { /* not JSON or not terminal — fall through */ }
+
     if (!clientReady) {
       try {
         const msg = JSON.parse(data.toString())
@@ -2245,6 +2331,7 @@ wss.on('connection', (clientWs, req) => {
   })
 
   clientWs.on('close', () => {
+    killTerminal()
     if (ocWs && ocWs.readyState === WebSocket.OPEN) ocWs.close()
   })
 })
