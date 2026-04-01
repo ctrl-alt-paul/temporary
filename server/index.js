@@ -370,6 +370,24 @@ const server = http.createServer(async (req, res) => {
         return sendCors(res, 200, { ok: true })
       }
 
+      // ── PS Logs: tail mission-control-dev service logs ──────────────────
+      if (apiPath === 'ps-logs' && method === 'GET') {
+        const rawQs = (req.url || '').split('?')[1] || ''
+        const qs = Object.fromEntries(new URLSearchParams(rawQs))
+        const lines = Math.min(parseInt(qs.lines) || 200, 1000)
+        const since = qs.since || '1h ago'
+        try {
+          const { stdout } = await execAsync(
+            `journalctl --user -u mission-control-dev --no-pager -n ${lines} --since "${since}" -o short-monotonic 2>&1`
+          )
+          // Strip journalctl prefix + concurrently [0]/[1] tag for clean output
+          const cleaned = stdout.replace(/^\s*\[[\d.]+\]\s+\S+\s+\S+:\s*(?:\[[01]\]\s*)?/gm, '')
+          return sendCors(res, 200, { logs: cleaned })
+        } catch (err) {
+          return sendCors(res, 200, { logs: err.stdout || err.message || 'Failed to read logs' })
+        }
+      }
+
       // ── Chat drafts: get ──────────────────────────────────────────────────
       if (pathParts[0] === 'chat-draft' && pathParts.length === 2 && method === 'GET') {
         const row = db.prepare('SELECT draft_text FROM chat_drafts WHERE context_key = ?').get(pathParts[1])

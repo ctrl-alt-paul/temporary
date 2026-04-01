@@ -1,16 +1,18 @@
 import { useState, useRef } from 'react'
 import { motion } from 'framer-motion'
-import { Terminal, BookOpen } from 'lucide-react'
+import { Terminal, BookOpen, ScrollText } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { cn } from '@/lib/utils'
 import TerminalPanel from '@/components/cli/TerminalPanel'
 import CommandExplorer from '@/components/cli/CommandExplorer'
+import LogsPanel from '@/components/cli/LogsPanel'
 
-type Tab = 'terminal' | 'commands'
+type Tab = 'terminal' | 'commands' | 'logs'
 
 const tabs: { id: Tab; label: string; icon: typeof Terminal }[] = [
   { id: 'terminal', label: 'Terminal', icon: Terminal },
   { id: 'commands', label: 'Commands', icon: BookOpen },
+  { id: 'logs', label: 'PS Logs', icon: ScrollText },
 ]
 
 export default function CliTerminal() {
@@ -19,7 +21,7 @@ export default function CliTerminal() {
 
   return (
     <PageContainer className="flex flex-col h-full overflow-hidden">
-      <PageHeader title="CLI" description="Terminal & command reference" />
+      <PageHeader title="CLI" description="Terminal, command reference & service logs" />
 
       {/* Tab bar */}
       <div className="relative flex gap-1 mb-4 border-b border-border">
@@ -50,9 +52,17 @@ export default function CliTerminal() {
         })}
       </div>
 
-      {/* Content */}
+      {/* Content — all panels stay mounted, hidden via CSS to preserve state */}
       <div className="flex-1 min-h-0">
-        {activeTab === 'terminal' ? <TerminalPanel /> : <CommandExplorer />}
+        <div className={cn('h-full', activeTab !== 'terminal' && 'hidden')}>
+          <TerminalPanel />
+        </div>
+        <div className={cn('h-full', activeTab !== 'commands' && 'hidden')}>
+          <CommandExplorer />
+        </div>
+        <div className={cn('h-full', activeTab !== 'logs' && 'hidden')}>
+          <LogsPanel active={activeTab === 'logs'} />
+        </div>
       </div>
     </PageContainer>
   )
