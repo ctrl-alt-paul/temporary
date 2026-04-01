@@ -4,10 +4,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Wifi, WifiOff, Loader2, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import gateway from '@/services/GatewayService'
 import type { ConnectionStatus } from './types'
 import '@xterm/xterm/css/xterm.css'
-
-const WS_URL = `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/terminal`
 
 const XTERM_THEME = {
   background: '#0a0a0f',
@@ -37,34 +36,14 @@ export default function TerminalPanel() {
   const containerRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<XTerm | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
-  const wsRef = useRef<WebSocket | null>(null)
   const [status, setStatus] = useState<ConnectionStatus>('disconnected')
+  const openedRef = useRef(false)
 
-  const connect = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.OPEN || wsRef.current?.readyState === WebSocket.CONNECTING) return
-
-    setStatus('connecting')
-    const ws = new WebSocket(WS_URL)
-    wsRef.current = ws
-
-    ws.onopen = () => {
-      setStatus('connected')
-      // Send initial size
-      const term = termRef.current
-      if (term) {
-        ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }))
-      }
-    }
-
-    ws.onmessage = (e) => {
-      termRef.current?.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data as ArrayBuffer))
-    }
-
-    ws.onclose = () => setStatus('disconnected')
-    ws.onerror = () => setStatus('disconnected')
+  const send = useCallback((msg: Record<string, unknown>) => {
+    gateway.sendRaw(msg)
   }, [])
 
-  // Initialize terminal
+  // Initialize xterm + gateway event listener
   useEffect(() => {
     if (!containerRef.current) return
 
@@ -89,52 +68,89 @@ export default function TerminalPanel() {
     termRef.current = term
     fitRef.current = fit
 
-    // Forward input to WS
+    // Forward typed input to backend PTY
     term.onData((data) => {
-      const ws = wsRef.current
-      if (ws?.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data }))
-      }
+      send({ type: 'terminal.input', data })
     })
 
     term.onBinary((data) => {
-      const ws = wsRef.current
-      if (ws?.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'input', data }))
+      send({ type: 'terminal.input', data })
+    })
+
+    // Listen for terminal messages from gateway WS (multiplexed)
+    const unsubEvent = gateway.onEvent((event: any) => {
+      if (event.type === 'terminal.data' && typeof event.data === 'string') {
+        term.write(event.data)
+      } else if (event.type === 'terminal.exited') {
+        setStatus('disconnected')
+        openedRef.current = false
       }
     })
 
-    // Connect WS
-    connect()
+    // Open terminal if gateway is already connected
+    function openTerm() {
+      if (openedRef.current) return
+      openedRef.current = true
+      setStatus('connected')
+      send({ type: 'terminal.open', cols: term.cols, rows: term.rows })
+    }
+
+    if (gateway.isConnected()) {
+      openTerm()
+    } else {
+      setStatus('connecting')
+    }
+
+    // Watch gateway status for connect/disconnect
+    const unsubStatus = gateway.onStatusChange((gwStatus) => {
+      if (gwStatus === 'connected') {
+        openTerm()
+      } else if (gwStatus === 'disconnected' || gwStatus === 'error') {
+        setStatus('disconnected')
+        openedRef.current = false
+      }
+    })
 
     // Resize observer
     const ro = new ResizeObserver(() => {
       try {
         fit.fit()
-        const ws = wsRef.current
-        if (ws?.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }))
+        if (openedRef.current) {
+          send({ type: 'terminal.resize', cols: term.cols, rows: term.rows })
         }
-      } catch {
-        // container not ready
-      }
+      } catch { /* container not ready */ }
     })
     ro.observe(containerRef.current)
 
     return () => {
       ro.disconnect()
-      wsRef.current?.close()
-      wsRef.current = null
+      unsubEvent()
+      unsubStatus()
+      send({ type: 'terminal.close' })
+      openedRef.current = false
       term.dispose()
       termRef.current = null
       fitRef.current = null
     }
-  }, [connect])
+  }, [send])
 
   const handleReconnect = useCallback(() => {
     termRef.current?.clear()
-    connect()
-  }, [connect])
+    openedRef.current = false
+    if (gateway.isConnected()) {
+      openedRef.current = true
+      setStatus('connected')
+      send({
+        type: 'terminal.open',
+        cols: termRef.current?.cols || 80,
+        rows: termRef.current?.rows || 24,
+      })
+    } else {
+      setStatus('connecting')
+      gateway.enableReconnect()
+      gateway.connect().catch(() => {})
+    }
+  }, [send])
 
   return (
     <div className="relative flex flex-col h-full rounded-lg border border-border overflow-hidden bg-[#0a0a0f]">

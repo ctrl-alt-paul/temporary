@@ -30,12 +30,6 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
-      '/ws/terminal': {
-        target: 'http://127.0.0.1:9091',
-        ws: true,
-        changeOrigin: true,
-        secure: false,
-      },
     },
   },
   preview: {
