@@ -31,8 +31,8 @@
           },
           "stage": {
             "type": "string",
-            "enum": ["spec", "design", "build", "test", "launch", "maintain", "grow"],
-            "description": "Target stage. Required for add_task."
+            "enum": ["idea", "brief", "spec", "design", "build", "test", "launch", "maintain", "grow"],
+            "description": "Target stage. Required for add_task. Must match Project Studio pipeline stages."
           },
           "priority": {
             "type": "string",

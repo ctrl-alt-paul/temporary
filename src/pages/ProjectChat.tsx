@@ -424,7 +424,7 @@ export default function ProjectChat() {
   const [messageQueue, setMessageQueue] = useState<Array<{ id: string; text: string }>>([])
   const queueIdCounter = useRef(0)
   // Response mode: streaming (real-time text) or structured (wait for validated JSON)
-  const [responseMode, setResponseMode] = useState<ResponseMode>('streaming')
+  const [responseMode, setResponseMode] = useState<ResponseMode>('structured')
 
   // ─── Data ───────────────────────────────────────────────────────────────
 

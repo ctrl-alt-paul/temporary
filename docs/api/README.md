@@ -92,7 +92,7 @@ Chat uses Claude CLI via SSE streaming. The browser sends a message, the server 
 |----------|--------|-------------|
 | `/api/project-chat/:projectId` | GET | Get messages + canvas + sessions (optional `?sessionId=`) |
 | `/api/project-chat/:projectId/messages` | POST | Store a message (user or assistant, with optional sessionId) |
-| `/api/project-chat/:projectId/stream` | POST | **SSE** — Send message via Claude CLI, stream response. Body: `{ message, sessionId?, model?, contextPrefix? }` |
+| `/api/project-chat/:projectId/stream` | POST | **SSE** — Claude CLI in project `cwd`. Body: `{ message, sessionId?, model?, contextPrefix?, responseMode?: 'structured' \| 'streaming' }` (client default: structured). |
 | `/api/project-chat/:projectId/prompt-state` | GET | Get system prompt with project context |
 | `/api/project-chat/:projectId/sync-context` | GET | Get full project context for manual sync button |
 | `/api/project-chat/:projectId/post-apply-context` | GET | Get compact task list for auto-sync after canvas apply |

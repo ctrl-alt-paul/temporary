@@ -12,7 +12,10 @@ import { tmpdir } from 'node:os'
 import { VALID_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
-import { spawnCliEngine, spawnCliChatStream, getHeadHash } from './cliEngineService.js'
+
+// CLI operation validation — priorities allowed in projectChatSchema / createTask
+const VALID_CHAT_PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
+import { spawnCliEngine, getHeadHash } from './cliEngineService.js'
 
 // ─── Sessions ────────────────────────────────────────────────────────────────
 
@@ -377,7 +380,49 @@ export async function analyseProject(projectId, { query, scope = null }) {
 
 // ─── Prompt State ───────────────────────────────────────────────────────────
 
-/** Build full task table for system prompt — includes ID, sort_order, description, and execution order context */
+/** Single source of truth for sort_order rules (Project Chat prompts + sync refresh). */
+const TASK_SORT_PLACEMENT_RULES = `### Task sort_order (execution order)
+- Tasks run in ascending sort_order. The table lists **queued and completed** rows — read **status** before any add_task, edit_task, remove_task, or reorder.
+- **Default for new work:** \`sort_order\` MUST be **strictly greater** than the current maximum \`sort_order\` among **all** tasks (use \`next_recommended_sort_order\` below), unless the CEO explicitly asked to insert in the middle.
+- **Do not** place new **queued** work with a \`sort_order\` **less than** any row with \`status: done\`, unless the CEO explicitly confirmed a **reorder** (then use \`reorder\` ops with clear intent).
+- **Reconcile before mutating:** Compare the CEO request to every row (titles/descriptions). Prefer \`edit_task\` to adjust an existing task; use \`remove_task\` + \`add_task\` only when splitting or replacing a row is intentional. **"Replace" scope** means: prefer \`edit_task\`; do not add a duplicate for the same feature.`
+
+/** Max numeric sort_order for a project (null if no tasks have sort_order set). */
+function getMaxTaskSortOrder(projectId) {
+  const db = getDb()
+  const row = db.prepare(`
+    SELECT MAX(sort_order) AS m FROM tasks WHERE project_id = ?
+  `).get(projectId)
+  return row?.m != null ? Number(row.m) : null
+}
+
+/** Recommended sort_order for the next add_task (Project Studio apply also clamps to this rule). */
+export function getNextRecommendedSortOrder(projectId) {
+  const max = getMaxTaskSortOrder(projectId)
+  return max == null ? 1 : max + 1
+}
+
+/**
+ * Normalize sort_order for a new task from canvas apply (Project Chat canvas only).
+ * next_recommended_sort_order = max(existing sort_order) + 1 — never below that unless data is corrupt.
+ */
+export function normalizeSortOrderForNewTask(projectId, proposedSortOrder) {
+  const nextRec = getNextRecommendedSortOrder(projectId)
+  if (proposedSortOrder == null || Number.isNaN(Number(proposedSortOrder))) {
+    return { sortOrder: nextRec, adjusted: true, warning: 'sort_order was missing; set to next_recommended_sort_order.' }
+  }
+  let n = Number(proposedSortOrder)
+  if (n < nextRec) {
+    return {
+      sortOrder: nextRec,
+      adjusted: true,
+      warning: `sort_order raised from ${Number(proposedSortOrder)} to ${nextRec} (must exceed current maximum among all tasks).`,
+    }
+  }
+  return { sortOrder: n, adjusted: false }
+}
+
+/** Build full task table + placement rules + next_recommended_sort_order (shared by CLI system prompt and sync refresh). */
 function buildTasksTextForPrompt(projectId) {
   const db = getDb()
   const tasks = db.prepare(`
@@ -386,11 +431,21 @@ function buildTasksTextForPrompt(projectId) {
     ORDER BY COALESCE(sort_order, 999) ASC
   `).all(projectId)
 
-  if (tasks.length === 0) return '(no tasks yet)'
+  const nextRec = getNextRecommendedSortOrder(projectId)
 
-  const lines = ['Tasks are executed in sort_order (ascending). When proposing new tasks or reordering, consider dependencies and logical sequence.\n']
-  lines.push('| sort | id | title | stage | status | priority | description |')
-  lines.push('|------|------|------|------|------|------|------|')
+  if (tasks.length === 0) {
+    return `(no tasks yet)\n\nnext_recommended_sort_order: ${nextRec}\n\n${TASK_SORT_PLACEMENT_RULES}`
+  }
+
+  const lines = [
+    'Tasks are executed in sort_order (ascending). When proposing new tasks or reordering, consider dependencies and logical sequence.',
+    `next_recommended_sort_order: ${nextRec} (use this for add_task unless the CEO explicitly asked for a different insertion point).`,
+    '',
+    TASK_SORT_PLACEMENT_RULES,
+    '',
+    '| sort | id | title | stage | status | priority | description |',
+    '|------|------|------|------|------|------|------|',
+  ]
   for (const t of tasks) {
     const desc = (t.description || '').replace(/\n/g, ' ').slice(0, 120)
     lines.push(`| ${t.sort_order ?? '—'} | ${t.id} | ${t.title} | ${t.stage} | ${t.status} | ${t.priority} | ${desc} |`)
@@ -482,6 +537,10 @@ function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, ca
 
 You are Dex, the project lead. You are having a conversation with Paul (CEO) about an active project.
 
+### Execution environment (Project Studio)
+- Claude Code is spawned with **working directory = this project's repository root** (the codebase path in Project Studio). Treat relative paths as relative to that root.
+- **Do not create, edit, or delete files** in the repo from Project Chat. You may use read-only tools to inspect the codebase. **All implementation work** is queued via **operations** for PS tasks — not by writing files here.
+
 ### How this conversation works
 - The CEO may discuss ideas, ask questions, explore options, or request changes.
 - Your job is to discuss, advise, challenge scope, and help flesh out ideas.
@@ -491,6 +550,12 @@ You are Dex, the project lead. You are having a conversation with Paul (CEO) abo
 - When confirmed, return the minimum set of operations needed.
 - Prefer edit_task over remove+add when a task just needs updating.
 - If you're unsure whether something is confirmed, ask.
+
+### Before any task mutation (reconcile)
+- Read the **Current Tasks** table below (every row: **queued, done, blocked**, etc.).
+- Decide whether the CEO's confirmed intent is **new work** (\`add_task\`), an **update** to an existing row (\`edit_task\`), **removal** (\`remove_task\`), or **order change** (\`reorder\`).
+- **Replacing** or **superseding** scope of an existing task: prefer **\`edit_task\`** on that \`task_id\`. Use \`remove_task\` + \`add_task\` only when intentionally splitting or replacing the row.
+- Do not add a **duplicate** task for the same feature if an existing row should be edited instead.
 
 ### Current Project: ${project.name || 'Untitled'}
 - Stage: ${project.stage || 'unknown'}
@@ -510,12 +575,12 @@ ${canvasText || '(empty — no pending changes)'}
 1. **Discuss before proposing.** Understand the request, challenge if needed, then propose. Don't rush to create operations.
 2. **Task descriptions must be implementation-ready.** Every task description includes: what to build, acceptance criteria, files affected, technical approach, edge cases, dependencies. Never write vague one-liners.
 3. **Never reference the conversation in descriptions.** Task descriptions are prompts for CLI engines with zero context beyond what's written.
-4. **Order tasks by dependency.** Foundation before features, infrastructure before UI. Use sort_order to position tasks correctly relative to existing ones.
+4. **Order tasks by dependency.** Foundation before features, infrastructure before UI. Follow **Task sort_order** rules and \`next_recommended_sort_order\` in the task section unless the CEO explicitly asked for a different insertion point.
 5. **Flag stage impact.** If new tasks would regress the project stage, say so before proposing.
 6. **Challenge scope.** "Is this one task or three?", "This description is too vague for a CLI engine — what specifically should it build?"
 7. **Keep canvas clean.** If conversation pivots direction, propose removing obsolete items and adding new ones.
 8. **Signal brief impact.** If changes affect the project's direction or scope, note that a brief update will be needed.
-9. **Leverage project context.** You have the brief, task statuses, stage, and the full codebase. Use them.
+9. **Leverage project context.** Use the brief, task table (including **status**), stage, and read-only codebase inspection.
 10. **Don't over-propose.** Only return operations when a concrete decision or task has been agreed. Discussion is not action.
 
 ### Task Description Standard
@@ -530,15 +595,15 @@ Every task description you write MUST include:
 NEVER write one-line descriptions. The description must be fully self-contained — the CLI engine executing this task has ZERO context beyond what you write.
 
 ### Operations — structured output
-When the CEO confirms an action, populate the operations array in your response.
+When the CEO confirms an action, populate the operations array in your response (JSON shape per Project Studio).
 Valid ops: add_task, remove_task, edit_task, reorder, add_decision, add_question, brief_change.
-Always reference existing tasks by their ID from the task list above.
+Always reference existing tasks by their **id** from the task list above.
 Do not invent task IDs — use IDs from the list.
-For add_task: provide title, description, stage (from available stages above), priority, and sort_order.
-For edit_task: provide task_id and only the fields that change in the updates object.
-For remove_task: provide task_id and reason.
-For reorder: provide task_id and new sort_order.
-For add_decision/add_question/brief_change: provide content (and optional reason).
+For **add_task**: provide title, description, stage (from available stages above), priority, and **sort_order** (use \`next_recommended_sort_order\` unless the CEO explicitly requested a specific position; then you may still need \`reorder\` for precise ordering).
+For **edit_task**: provide task_id and only the fields that change in the updates object.
+For **remove_task**: provide task_id and reason.
+For **reorder**: provide task_id and new sort_order (only when the CEO confirmed reordering).
+For **add_decision** / **add_question** / **brief_change**: provide content (and optional reason).
 If no action is confirmed, return an empty operations array.`
 }
 
@@ -600,8 +665,19 @@ ${canvasText}`
 /** Build the auto-sync message prepended after canvas apply */
 export function getPostApplyContext(projectId) {
   const tasksText = buildCompactTaskList(projectId)
+  const nextRec = getNextRecommendedSortOrder(projectId)
   return `[System context refresh — no action required. Tasks were updated since your last response. Current state:]
+
+next_recommended_sort_order: ${nextRec}
+
 ${tasksText}`
+}
+
+/** Reject NaN / fractional sort_order when streaming bypasses JSON Schema */
+function isValidIntegerSortOrder(value) {
+  if (value == null) return false
+  const n = Number(value)
+  return Number.isFinite(n) && Math.trunc(n) === n
 }
 
 /** Validate and process operations from Claude CLI structured output */
@@ -611,6 +687,7 @@ export function processCliOperations(projectId, operations) {
   const db = getDb()
   const allTasks = db.prepare('SELECT id, title, status FROM tasks WHERE project_id = ?').all(projectId)
   const taskIds = new Set(allTasks.map(t => t.id))
+  const validStageKeys = new Set(PROJECT_STAGES.map(s => s.key))
 
   const valid = []
   const rejected = []
@@ -629,10 +706,49 @@ export function processCliOperations(projectId, operations) {
       }
     }
 
-    // add_task requires title and description
-    if (op.op === 'add_task' && (!op.title || !op.description)) {
-      rejected.push({ op, reason: 'add_task requires title and description' })
-      continue
+    // add_task requires title, description, pipeline stage, and integer sort_order
+    if (op.op === 'add_task') {
+      if (!op.title || !op.description) {
+        rejected.push({ op, reason: 'add_task requires title and description' })
+        continue
+      }
+      if (!op.stage || !validStageKeys.has(op.stage)) {
+        rejected.push({ op, reason: 'add_task requires a valid pipeline stage' })
+        continue
+      }
+      if (op.priority != null && !VALID_CHAT_PRIORITIES.has(op.priority)) {
+        rejected.push({ op, reason: 'add_task priority must be low, medium, high, or critical' })
+        continue
+      }
+      if (!isValidIntegerSortOrder(op.sort_order)) {
+        rejected.push({ op, reason: 'add_task requires integer sort_order' })
+        continue
+      }
+    }
+
+    // edit_task — validate updates object and constrained fields
+    if (op.op === 'edit_task') {
+      if (!op.updates || typeof op.updates !== 'object' || Array.isArray(op.updates)) {
+        rejected.push({ op, reason: 'edit_task requires updates object' })
+        continue
+      }
+      const u = op.updates
+      if (u.stage !== undefined && !validStageKeys.has(u.stage)) {
+        rejected.push({ op, reason: 'edit_task updates.stage must be a pipeline stage' })
+        continue
+      }
+      if (u.priority !== undefined && !VALID_CHAT_PRIORITIES.has(u.priority)) {
+        rejected.push({ op, reason: 'edit_task updates.priority must be low, medium, high, or critical' })
+        continue
+      }
+    }
+
+    // reorder — integer sort_order (task_id checked above)
+    if (op.op === 'reorder') {
+      if (!isValidIntegerSortOrder(op.sort_order)) {
+        rejected.push({ op, reason: 'reorder requires integer sort_order' })
+        continue
+      }
     }
 
     valid.push(op)
@@ -648,6 +764,7 @@ export function processCliOperations(projectId, operations) {
 /** Build the auto-correction prompt when operations reference unknown task IDs */
 export function buildTaskCorrectionPrompt(projectId, rejectedOps) {
   const tasksText = buildCompactTaskList(projectId)
+  const nextRec = getNextRecommendedSortOrder(projectId)
   const rejectedSummary = rejectedOps.map(r =>
     `- op: ${r.op.op}, task_id: "${r.op.task_id || 'none'}", reason: ${r.reason}`
   ).join('\n')
@@ -656,6 +773,8 @@ export function buildTaskCorrectionPrompt(projectId, rejectedOps) {
 
 Rejected operations:
 ${rejectedSummary}
+
+next_recommended_sort_order: ${nextRec}
 
 Current tasks (sort | id | title | stage | status | priority):
 ${tasksText}]`
@@ -728,13 +847,18 @@ export function applyCanvasItems(projectId, selectedItemIds) {
             continue
           }
 
+          // Prefer sort_order from proposed JSON (Dex); fall back to canvas row order; clamp for pipeline safety
+          const proposedSo = taskData.sort_order != null ? taskData.sort_order : item.sort_order
+          const { sortOrder, adjusted, warning } = normalizeSortOrderForNewTask(projectId, proposedSo)
+          if (adjusted && warning) result.warnings.push(warning)
+
           const task = taskService.createTask({
             project_id: projectId,
             title: taskData.title,
             description: taskData.description || '',
             stage: taskData.stage || 'build',
             priority: taskData.priority || 'medium',
-            sort_order: item.sort_order,
+            sort_order: sortOrder,
           })
           result.tasksCreated.push({ id: task.id, title: task.title, stage: task.stage })
 
@@ -747,8 +871,84 @@ export function applyCanvasItems(projectId, selectedItemIds) {
         }
 
         case 'task_changes': {
-          // Content describes the change — for Phase A, record as decision
-          result.tasksModified.push({ content: item.content })
+          // Persist edit_task / reorder payloads (same JSON shape as SSE canvas rows)
+          let payload
+          try {
+            payload = JSON.parse(item.content)
+          } catch {
+            console.warn('[ProjectChat] Skipping task_changes with invalid JSON:', item.id)
+            result.warnings.push('Skipped task_changes: invalid JSON')
+            break
+          }
+          const tid = payload.task_id
+          if (!tid) {
+            result.warnings.push('Skipped task_changes: missing task_id')
+            break
+          }
+          const taskRow = taskService.getTask(tid)
+          if (!taskRow || taskRow.project_id !== projectId) {
+            result.warnings.push(`Skipped task_changes: task not in this project`)
+            break
+          }
+          if (taskRow.status !== 'queued') {
+            result.warnings.push(
+              `Skipped task_changes for "${taskRow.title}": only queued tasks can be edited or reordered (status is ${taskRow.status})`
+            )
+            break
+          }
+
+          const hasUpdates =
+            payload.updates != null && typeof payload.updates === 'object' && !Array.isArray(payload.updates)
+
+          if (hasUpdates) {
+            const u = payload.updates
+            const allowedKeys = ['title', 'description', 'stage', 'priority']
+            const filtered = {}
+            for (const k of allowedKeys) {
+              if (u[k] !== undefined) filtered[k] = u[k]
+            }
+            if (payload.sort_order !== undefined && isValidIntegerSortOrder(payload.sort_order)) {
+              filtered.sort_order = Number(payload.sort_order)
+            }
+            if (Object.keys(filtered).length === 0) {
+              result.warnings.push('Skipped task_changes: no allowed fields in updates')
+              break
+            }
+            if (filtered.stage != null && !stageKeys.includes(filtered.stage)) {
+              result.warnings.push(`Skipped task_changes: invalid stage "${filtered.stage}"`)
+              break
+            }
+            if (filtered.priority != null && !VALID_CHAT_PRIORITIES.has(filtered.priority)) {
+              result.warnings.push('Skipped task_changes: invalid priority')
+              break
+            }
+            taskService.updateTask(tid, filtered)
+            result.tasksModified.push({
+              content: item.content,
+              id: tid,
+              type: 'edit',
+              updates: filtered,
+            })
+            break
+          }
+
+          if (payload.sort_order !== undefined) {
+            if (!isValidIntegerSortOrder(payload.sort_order)) {
+              result.warnings.push('Skipped reorder: sort_order must be an integer')
+              break
+            }
+            const so = Number(payload.sort_order)
+            taskService.updateTask(tid, { sort_order: so })
+            result.tasksModified.push({
+              content: item.content,
+              id: tid,
+              type: 'reorder',
+              sort_order: so,
+            })
+            break
+          }
+
+          result.warnings.push('Skipped task_changes: expected { task_id, updates } or { task_id, sort_order }')
           break
         }
 

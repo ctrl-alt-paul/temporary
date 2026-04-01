@@ -566,6 +566,7 @@ export function spawnCliChatStream({
   model = null,
   resumeSessionId = null,
   allowedTools = null,
+  disallowedTools = 'Write,Edit',
   responseMode = 'streaming',
   onEvent = null,
   timeout = DEFAULT_HARD_TIMEOUT_MS,
@@ -582,6 +583,7 @@ export function spawnCliChatStream({
     mode: null,
     allowedTools: allowedTools || 'Read,Bash(find *),Bash(cat *),Bash(grep *),Bash(ls *)',
     jsonSchema: isStructured ? jsonSchema : null,
+    disallowedTools,
   })
 
   console.log(`[spawnCliChatStream] cwd=${projectPath}, mode=${responseMode}, args=`, args.map((a, i) => a.length > 100 ? `[${i}] (${a.length} chars)` : `[${i}] ${a}`))
@@ -730,7 +732,7 @@ function parseCliJsonResult(stdout) {
 
 // ─── CLI Argument Building ──────────────────────────────────────────────────
 
-function buildCliArgs(engine, { prompt, systemPromptFile, systemPrompt = null, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchema = null }) {
+function buildCliArgs(engine, { prompt, systemPromptFile, systemPrompt = null, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchema = null, disallowedTools = null }) {
   if (engine === 'claude-code') {
     const format = stream ? 'stream-json' : 'json'
     const tools = allowedTools || 'Read,Write,Edit,Bash'
@@ -738,6 +740,8 @@ function buildCliArgs(engine, { prompt, systemPromptFile, systemPrompt = null, m
     if (mode) args.push('--mode', mode)
     if (stream) args.push('--verbose')
     if (resumeSessionId) args.push('--resume', resumeSessionId)
+    // Strip mutating tools from Project Chat (comma-separated list per Claude Code CLI)
+    if (disallowedTools) args.push('--disallowedTools', disallowedTools)
     // Inject system prompt: prefer inline string, fall back to file
     if (!resumeSessionId) {
       if (systemPrompt) {

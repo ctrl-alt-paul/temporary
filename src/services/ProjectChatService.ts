@@ -122,9 +122,14 @@ export interface ProjectChatExtraction {
   sourceMessageId?: string | null
 }
 
+/** Queued task edits applied from canvas task_changes (edit_task / reorder ops) */
+export type TaskModifiedApplyEntry =
+  | { content: string; id: string; type: 'edit'; updates: Record<string, unknown> }
+  | { content: string; id: string; type: 'reorder'; sort_order: number }
+
 export interface ApplyResult {
   tasksCreated: Array<{ id: string; title: string; stage: string }>
-  tasksModified: Array<{ content: string }>
+  tasksModified: Array<TaskModifiedApplyEntry | { content: string }>
   tasksRemoved: Array<{ id?: string; title?: string; content?: string; deleted?: boolean; reason?: string }>
   briefChanges: Array<{ content: string }>
   briefVersion?: { id: string; version: number }
@@ -395,7 +400,7 @@ export function streamChatMessage(
     sessionId: options.sessionId || null,
     model: options.model || null,
     contextPrefix: options.contextPrefix || null,
-    responseMode: options.responseMode || 'streaming',
+    responseMode: options.responseMode || 'structured',
   })
 
   fetch(`${API_BASE}/project-chat/${projectId}/stream`, {

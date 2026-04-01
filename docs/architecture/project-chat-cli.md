@@ -7,11 +7,11 @@ Project Chat uses Claude CLI (`claude -p`) directly instead of the OpenClaw gate
 ## Data Flow
 
 ```
-Browser → POST /api/project-chat/:id/stream
-       → PS Server spawns: claude -p "{message}" --json-schema schema.json --output-format stream-json
-       → Claude reads project files, responds with structured JSON
-       → Server streams NDJL events → SSE events → Browser
-       → Server validates operations, adds to canvas, stores message
+Browser → POST /api/project-chat/:id/stream (responseMode: structured | streaming; default structured)
+       → PS Server spawns claude with cwd = project repo root, read-only tools, --disallowedTools Write,Edit
+       → Structured: --output-format json + --json-schema (enforced { reply, operations[] })
+       → Streaming: --output-format stream-json (prompt-led JSON parse on server)
+       → Server → SSE → Browser; validates operations (IDs, stage, integer sort_order); apply clamps new tasks and persists task_changes (edit/reorder) to DB
 ```
 
 ## Key Components
@@ -21,7 +21,7 @@ Browser → POST /api/project-chat/:id/stream
 | `spawnCliChatStream` | Spawns Claude CLI, streams NDJL events via callback |
 | `projectChatSchema.json` | JSON schema enforcing `{ reply, operations[] }` structure |
 | `buildCliSystemPrompt` | Builds turn-1 system prompt with project context and behaviour rules |
-| `processCliOperations` | Validates operations (checks task IDs exist, rejects invalid) |
+| `processCliOperations` | Validates operations (task IDs, add_task stage/sort_order, edit/reorder fields) |
 | `streamChatMessage` (frontend) | Connects to SSE endpoint, parses events, updates UI |
 
 ## Session Management
@@ -35,14 +35,14 @@ Browser → POST /api/project-chat/:id/stream
 
 | Trigger | What's sent | Mechanism |
 |---------|------------|-----------|
-| Turn 1 | Full system prompt | `--append-system-prompt-file` |
+| Turn 1 | Full system prompt | `--append-system-prompt` |
 | Manual sync button | Full state (brief + stages + tasks + canvas) | Prepended to next message with non-actionable preamble |
 | After canvas apply | Compact task list update | Auto-prepended to next message |
 | Unknown task ID | Task list + correction prompt | Auto-sent as follow-up turn |
 
-## Structured Output
+## Structured output (default UI mode)
 
-Every Claude response is constrained by `--json-schema` to return:
+When `responseMode` is `structured`, each turn uses `--json-schema` to return:
 
 ```json
 {
@@ -55,7 +55,7 @@ Every Claude response is constrained by `--json-schema` to return:
 }
 ```
 
-Operations are validated server-side before being added to the canvas. Invalid task IDs trigger an auto-correction prompt.
+Operations are validated server-side before being added to the canvas (including pipeline stage and integer `sort_order` when streaming skips schema). Invalid task IDs trigger an auto-correction prompt. **Apply** writes `task_changes` rows to the database via `taskService.updateTask` for **queued** tasks only (same shapes as SSE stores: `{ task_id, updates }` or `{ task_id, sort_order }`).
 
 ## Model Selection
 

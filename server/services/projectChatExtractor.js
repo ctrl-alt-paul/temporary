@@ -117,8 +117,10 @@ function parseExtractionBlock(block, sourceMessageId) {
 }
 
 /**
- * Build the Project Chat system prompt with project context and canvas state.
- * Phase B: includes no-brief detection, analysis hints, and enhanced behaviour rules.
+ * @deprecated Legacy gateway-era prompt (<!--ps:extract--> tags). Project Chat uses Claude CLI with
+ * `projectChatService.buildCliSystemPrompt` / operations JSON — not this builder. Kept for
+ * `parseProjectChatExtractions` tests and `/project-chat/parse-extractions` only. Ideas Lab uses
+ * `canvasExtractor.buildIdeasLabSystemPrompt` — do not merge the two.
  */
 export function buildProjectChatSystemPrompt(projectContext) {
   const {
