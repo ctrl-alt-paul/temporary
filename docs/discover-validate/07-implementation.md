@@ -76,35 +76,46 @@ Before starting:
 
 ## Phase 3 — Validate
 
-**Goal:** Validation workflow that stress-tests proposals or ideas with targeted research.
+**Goal:** Validation workflow that stress-tests proposals, ideas, AND existing projects with targeted research.
 
 ### Tasks
-1. **Migration: validation_reports table**
+1. **Migration: validation_reports table** (with project_id column)
 2. **Backend: validationService.js** — validation engine
-   - Multi-query Brave Search (competitors, pricing, demand, reviews)
-   - LLM analysis pass (structured report)
+   - Multi-query Brave Search (competitors, pricing, demand, reviews, monetisation, go-to-market)
+   - Context gathering per entry point (proposal data, idea canvas, project brief + features)
+   - LLM analysis pass (structured report — different prompts per entry point)
    - LLM challenge pass (sceptical counter-analysis)
-   - Report compilation
+   - Report compilation with entry-point-specific recommendation types
    - Cost tracking
-3. **Backend: API routes** — `/api/validations/*`
-4. **Frontend: Validate button** on proposal cards + Ideas Lab
-5. **Frontend: Validation report display** — inline on proposal detail, expandable sections
-6. **Frontend: Ideas Lab integration** — "Validate" in canvas footer, report as side panel
-7. **Frontend: Standalone validation** — validate an idea by description (not tied to proposal)
+3. **Backend: API routes** — `/api/validations/*` including project validation endpoints
+4. **Frontend: Validate button** on proposal cards + Ideas Lab canvas
+5. **Frontend: Project Detail — Market Analysis panel**
+   - "Market Analysis" button in project header
+   - Full report view with tabbed sections (competitors, demand, monetisation, go-to-market, risks)
+   - Verdict bar with recommendation type + confidence
+   - Action buttons: "Discuss with Dex", "Create Tasks", "Re-run"
+6. **Frontend: Validation report display** — shared component used by proposal detail + project detail
+7. **Frontend: Ideas Lab integration** — "Validate" in canvas footer, report as side panel
+8. **Frontend: Standalone validation** — validate a concept by description
+9. **Backend: "Create Tasks" action** — extract actionable items from report into project tasks
+10. **Backend: Project Chat context injection** — when project has validation report, include in Dex's context
 
 ### Validation
-- Validate produces structured report with competitor landscape, demand signals, recommendation
+- Validate produces structured report for all entry points (proposal, idea, project, standalone)
+- Project validation includes monetisation analysis, go-to-market, competitor comparison matrix
 - Challenge pass actually pokes holes (not just agrees with first pass)
-- Report attached to proposal/idea and viewable inline
+- "Create Tasks" extracts actionable recommendations into project pipeline
+- "Discuss with Dex" injects report into Project Chat context
 - Standard depth: 8-12 searches, ~$0.50-1.50
 - Deep depth: 15-25 searches, ~$1.50-3.00
 - Costs tracked
 
 ### Dependencies
-- Phase 1 (proposals exist)
+- Phase 1 (proposals exist — for proposal validation)
 - Brave Search API
+- Project detail page (for market analysis panel)
 
-### Estimated Effort: Medium (8-10 tasks)
+### Estimated Effort: Large (10-12 tasks)
 
 ---
 
@@ -158,8 +169,8 @@ Phases 2 and 3 can be built in parallel after Phase 1. Phase 4 ties everything t
 |---|---|---|
 | 1 — Proposals | 8-12 | Medium |
 | 2 — Discover | 10-15 | Large |
-| 3 — Validate | 8-10 | Medium |
+| 3 — Validate | 10-12 | Large |
 | 4 — Automation | 6-8 | Medium |
-| **Total** | **32-45** | — |
+| **Total** | **34-47** | — |
 
 _Created: 2026-04-02_

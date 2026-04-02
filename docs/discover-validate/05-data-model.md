@@ -91,6 +91,7 @@ CREATE TABLE IF NOT EXISTS validation_reports (
   id TEXT PRIMARY KEY,
   proposal_id TEXT,                        -- nullable (can validate standalone concepts)
   idea_id TEXT,                            -- nullable (can validate from Ideas Lab)
+  project_id TEXT,                         -- nullable (market analysis for existing projects)
   status TEXT NOT NULL DEFAULT 'running' CHECK (status IN ('running', 'completed', 'failed')),
   depth TEXT NOT NULL DEFAULT 'standard' CHECK (depth IN ('standard', 'deep')),
   report_json TEXT,                        -- full structured report
@@ -104,11 +105,13 @@ CREATE TABLE IF NOT EXISTS validation_reports (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   completed_at TEXT,
   FOREIGN KEY (proposal_id) REFERENCES proposals(id) ON DELETE SET NULL,
-  FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE SET NULL
+  FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE SET NULL,
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_validation_reports_proposal ON validation_reports(proposal_id);
 CREATE INDEX IF NOT EXISTS idx_validation_reports_idea ON validation_reports(idea_id);
+CREATE INDEX IF NOT EXISTS idx_validation_reports_project ON validation_reports(project_id);
 ```
 
 ## New API Routes
@@ -146,7 +149,11 @@ CREATE INDEX IF NOT EXISTS idx_validation_reports_idea ON validation_reports(ide
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/validations/:id` | Get validation report |
+| GET | `/api/validations/project/:projectId` | Get latest validation for a project |
 | POST | `/api/validations/run` | Trigger standalone validation (body: description) |
+| POST | `/api/validations/project/:projectId` | Trigger project market analysis (body: depth) |
+| POST | `/api/validations/proposal/:proposalId` | Trigger proposal validation (body: depth) |
+| POST | `/api/validations/idea/:ideaId` | Trigger idea validation (body: depth) |
 
 ## Relationship to Existing Tables
 

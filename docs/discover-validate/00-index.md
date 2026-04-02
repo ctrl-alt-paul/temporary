@@ -20,6 +20,7 @@ Two new capabilities for Project Studio that close the gap between "I have a pla
 - Three scan modes: Open (new ideas), Competitive (gaps), Feature (existing projects)
 - Two research depths: Quick (Brave Search) and Deep (multi-pass with LLM analysis)
 - Proposals route to Ideas Lab (new ideas) or Project Chat (feature ideas)
+- Project validation: "Market Analysis" on existing/imported projects (monetisation, competitors, go-to-market)
 - Cron OR manual trigger for all scans
 - Budget-controlled — per-scan cost caps, tracked in credits system
 
