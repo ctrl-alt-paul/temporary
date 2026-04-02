@@ -7,6 +7,21 @@
 
 ---
 
+## ⚠️ Standing Rules — Apply to ALL Refactor Docs
+
+Every agent executing any R## doc must also follow these rules:
+
+1. **Read `CODING_STANDARDS.md` before starting.** It is the authority on file size, tokens, types, and structure.
+2. **Add comments on all new/modified files:**
+   - **Module header** (top of file): 1-2 line comment — what the file does + where it fits in the system
+   - **JSDoc on all exported functions**: params, return type, brief purpose
+   - **"Why" comments** on non-obvious decisions, workarounds, or architectural choices
+3. **No noise comments.** Don't restate what TypeScript types or obvious code already says.
+4. **Delete commented-out code.** Git has history.
+5. **All tests must pass** after every refactor doc is complete (`npm test` + `npm run build`).
+
+---
+
 ## Phase 1 — Quick Wins (independent, small effort)
 
 | # | Doc | Target | Effort | Status | Notes |
@@ -103,3 +118,4 @@ Phase 4 (all depend on Phase 3 completion)
 - **Phase 3 frontend splits** depend on Phase 1 shared component extractions being done first
 - **Phase 3 backend splits** should start with R29 (index.js) to reduce merge conflicts
 - **Phase 4** should only begin after Phase 3 is complete — these are structural moves that touch many files
+- **Standing rules above apply to every doc** — module headers, JSDoc, "why" comments on all new/modified files
