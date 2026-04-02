@@ -1278,7 +1278,7 @@ export async function processEngineeringCompletion(projectId, taskId) {
   }
 
   // Retry — send feedback to agent
-  db.prepare("UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(taskId)
+  db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(taskId)
 
   const feedback = formatValidationFeedback(validationResult)
 
@@ -1355,8 +1355,8 @@ export async function rejectEngineeringTaskWithNotes(taskId, notes) {
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
   if (!task) throw new Error('Task not found')
 
-  // Task goes back to in_progress, code stays on disk
-  db.prepare("UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(taskId)
+  // Task goes back to queued so CEO can re-run. Code stays on disk (not reverted).
+  db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(taskId)
 
   // Delete deliverable so agent can resubmit
   db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)

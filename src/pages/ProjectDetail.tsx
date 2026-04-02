@@ -687,6 +687,9 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
         {activeTab === 'summary' && filesData.length > 0 && <FileManifest files={filesData} />}
 
         {/* Content */}
+        {!tabContent || tabContent.trim() === '' ? (
+          <p className="text-xs text-text-tertiary italic py-4 text-center">No deliverable content recorded for this task</p>
+        ) : (
         <div
           className="text-sm text-text-secondary leading-relaxed whitespace-normal break-words
             [&_h1]:text-base [&_h1]:font-bold [&_h1]:text-text-primary [&_h1]:mt-4 [&_h1]:mb-2
@@ -708,6 +711,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
             [&_hr]:border-border/50 [&_hr]:my-3"
           dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(tabContent) }}
         />
+        )}
 
         {/* Task plan preview (for spec deliverables — summary tab only) */}
         {activeTab === 'summary' && <TaskPlanPreview content={deliverable.content} />}
@@ -1118,7 +1122,8 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
 
   const handleRunTask = async (taskId: string) => {
     setRunning(taskId)
-    onManualRunStart?.()
+    // Await SSE connection before firing run API so task_started isn't missed (fixes T2)
+    await onManualRunStart?.()
     try {
       const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' })
       const data = await res.json()
@@ -1395,9 +1400,13 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                       const liveKey = taskSessionKeys?.[task.id]
                       const dbKey = (task as any).last_session_key
                       const sessionKey = liveKey || dbKey
-                      if (!sessionKey) return
+                      if (!sessionKey) {
+                        setErrorNotice('Session data not available yet — try again shortly')
+                        return
+                      }
                       const isCliTask = sessionKey.startsWith('cli:')
-                      const taskRunning = task.status === 'in_progress' || running === task.id || pipelineCurrentTaskId === task.id
+                      // Use DB status as source of truth for running state (fixes E1)
+                      const taskRunning = task.status === 'in_progress' || task.status === 'validating'
                       setSessionViewer({
                         sessionKey,
                         taskTitle: task.title,
@@ -1594,6 +1603,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
         <SessionViewerDialog
           sessionKey={sessionViewer.sessionKey}
           taskTitle={sessionViewer.taskTitle}
+          isRunning={sessionViewer.isRunning}
           onClose={() => setSessionViewer(null)}
         />
       ))}
@@ -1726,7 +1736,11 @@ export default function ProjectDetail() {
   const pipeline = usePipelineRunner(id || '')
 
   // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
-  const pipelineActive = pipeline.isRunning || pipeline.currentTaskId !== null
+  // Also poll when any task is active in DB — safety net if SSE missed task_started (fixes T3)
+  const hasActiveTaskInData = data?.project?.tasks?.some(
+    (t: { status: string }) => t.status === 'in_progress' || t.status === 'validating'
+  )
+  const pipelineActive = pipeline.isRunning || pipeline.currentTaskId !== null || hasActiveTaskInData
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
     queryFn: () => getProjectDetail(id!),
