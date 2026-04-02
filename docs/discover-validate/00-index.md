@@ -13,6 +13,12 @@ Two new capabilities for Project Studio that close the gap between "I have a pla
 | [05-data-model.md](./05-data-model.md) | DB tables, migrations, API routes | Draft |
 | [06-ui.md](./06-ui.md) | Pages, components, navigation changes | Draft |
 | [07-implementation.md](./07-implementation.md) | Phased build plan with dependencies | Draft |
+| **Wireframes** | | |
+| [wireframes/proposals-page-wireframe.html](./wireframes/proposals-page-wireframe.html) | Proposals inbox — cards, metrics, filters | ✅ |
+| [wireframes/proposal-detail-wireframe.html](./wireframes/proposal-detail-wireframe.html) | Detail view + validation report | ✅ |
+| [wireframes/market-analysis-wireframe.html](./wireframes/market-analysis-wireframe.html) | Project Market Analysis (PLYNK-IO) | ✅ |
+
+**Live preview:** https://celest-hearth-mw2r.here.now/
 
 ## Key Decisions
 
