@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proposals Page — Project Studio Wireframe</title>
+<style>
+:root {
+  --bg-primary: #0a0e17;
+  --bg-secondary: #111827;
+  --bg-tertiary: #1a2235;
+  --bg-card: rgba(26, 34, 53, 0.7);
+  --border: rgba(55, 65, 81, 0.5);
+  --border-subtle: rgba(55, 65, 81, 0.3);
+  --text-primary: #f0f2f5;
+  --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --accent-cyan: #22d3ee;
+  --accent-purple: #a78bfa;
+  --accent-green: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-red: #f87171;
+  --accent-blue: #60a5fa;
+  --accent-magenta: #e879f9;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); line-height: 1.5; }
+.page { max-width: 1100px; margin: 0 auto; padding: 24px; }
+
+/* Header */
+.page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.page-title { font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.page-title .icon { font-size: 20px; }
+.header-actions { display: flex; gap: 8px; }
+.btn { padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+.btn-primary { background: var(--accent-cyan); color: #0a0e17; }
+.btn-primary:hover { box-shadow: 0 0 20px rgba(34, 211, 238, 0.3); }
+.btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+.btn-ghost:hover { color: var(--text-primary); border-color: var(--accent-cyan); }
+
+/* Metrics */
+.metrics-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.metric-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 14px 16px; position: relative; overflow: hidden; }
+.metric-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; }
+.metric-card:nth-child(1)::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+.metric-card:nth-child(2)::before { background: linear-gradient(90deg, var(--accent-green), transparent); }
+.metric-card:nth-child(3)::before { background: linear-gradient(90deg, var(--accent-purple), transparent); }
+.metric-card:nth-child(4)::before { background: linear-gradient(90deg, var(--accent-amber), transparent); }
+.metric-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-tertiary); font-weight: 600; margin-bottom: 4px; }
+.metric-value { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.metric-value.cyan { color: var(--accent-cyan); text-shadow: 0 0 20px rgba(34,211,238,0.3); }
+.metric-value.green { color: var(--accent-green); }
+.metric-value.purple { color: var(--accent-purple); }
+.metric-value.amber { color: var(--accent-amber); }
+.metric-sub { font-size: 10px; color: var(--text-tertiary); margin-top: 2px; }
+
+/* Filter Tabs */
+.filter-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.filter-tabs { display: flex; gap: 2px; background: var(--bg-secondary); border-radius: 10px; padding: 3px; border: 1px solid var(--border-subtle); }
+.filter-tab { padding: 7px 16px; border-radius: 8px; font-size: 12px; font-weight: 500; cursor: pointer; color: var(--text-tertiary); transition: all 0.2s; user-select: none; display: flex; align-items: center; gap: 6px; }
+.filter-tab.active { background: var(--bg-tertiary); color: var(--text-primary); box-shadow: 0 0 15px rgba(34,211,238,0.1); border: 1px solid rgba(34,211,238,0.15); }
+.filter-tab:hover:not(.active) { color: var(--text-secondary); }
+.filter-tab .count { background: var(--accent-cyan); color: #0a0e17; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 10px; }
+
+/* Proposal Cards */
+.proposals-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
+.proposal-card { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px; position: relative; overflow: hidden; cursor: pointer; transition: all 0.15s; }
+.proposal-card:hover { border-color: rgba(34,211,238,0.3); transform: translateY(-1px); }
+.proposal-card::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; }
+.proposal-card.strong::before { background: var(--accent-green); box-shadow: 0 0 12px var(--accent-green); }
+.proposal-card.strong { box-shadow: 0 0 25px rgba(34,211,238,0.08); }
+.proposal-card.moderate::before { background: var(--accent-amber); }
+.proposal-card.weak::before { background: var(--text-tertiary); }
+
+.card-top { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 12px; }
+.signal-badge { width: 52px; height: 52px; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; flex-shrink: 0; }
+.signal-badge.strong { background: rgba(52,211,153,0.12); color: var(--accent-green); border: 1px solid rgba(52,211,153,0.25); }
+.signal-badge.moderate { background: rgba(251,191,36,0.12); color: var(--accent-amber); border: 1px solid rgba(251,191,36,0.25); }
+.signal-badge.weak { background: rgba(107,114,128,0.12); color: var(--text-tertiary); border: 1px solid rgba(107,114,128,0.25); }
+.signal-dots { display: flex; gap: 3px; margin-bottom: 3px; }
+.signal-dot { width: 6px; height: 6px; border-radius: 50%; }
+.signal-dot.filled { background: currentColor; }
+.signal-dot.empty { background: rgba(255,255,255,0.15); }
+
+.card-content { flex: 1; min-width: 0; }
+.card-title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.card-title { font-size: 15px; font-weight: 600; }
+.type-pill { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px; text-transform: lowercase; }
+.type-pill.new_product { background: rgba(34,211,238,0.12); color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.2); }
+.type-pill.market_gap { background: rgba(232,121,249,0.12); color: var(--accent-magenta); border: 1px solid rgba(232,121,249,0.2); }
+.type-pill.feature { background: rgba(167,139,250,0.12); color: var(--accent-purple); border: 1px solid rgba(167,139,250,0.2); }
+.type-pill.improvement { background: rgba(52,211,153,0.12); color: var(--accent-green); border: 1px solid rgba(52,211,153,0.2); }
+.card-summary { font-size: 13px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 12px; }
+.card-target { font-size: 11px; color: var(--accent-purple); font-weight: 500; margin-bottom: 8px; }
+
+.card-stats { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.stat-pill { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-tertiary); background: var(--bg-tertiary); padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border-subtle); }
+.stat-pill .val { color: var(--text-secondary); font-weight: 600; }
+.rec-pill { font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 6px; text-transform: uppercase; letter-spacing: 0.04em; }
+.rec-pill.explore { color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.3); background: rgba(34,211,238,0.08); }
+.rec-pill.build { color: var(--accent-green); border: 1px solid rgba(52,211,153,0.3); background: rgba(52,211,153,0.12); box-shadow: 0 0 8px rgba(52,211,153,0.15); }
+.rec-pill.watch { color: var(--accent-amber); border: 1px solid rgba(251,191,36,0.3); background: rgba(251,191,36,0.08); }
+.rec-pill.skip { color: var(--text-tertiary); border: 1px solid var(--border-subtle); background: transparent; }
+
+.card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card-date { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
+.btn-sm { padding: 6px 12px; border-radius: 7px; font-size: 11px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; display: flex; align-items: center; gap: 5px; }
+.btn-approve { background: var(--accent-green); color: #0a0e17; }
+.btn-approve:hover { box-shadow: 0 0 12px rgba(52,211,153,0.3); }
+.btn-validate { background: transparent; color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.3); }
+.btn-validate:hover { background: rgba(34,211,238,0.08); }
+.btn-shelve { background: transparent; color: var(--accent-amber); border: 1px solid rgba(251,191,36,0.2); }
+.btn-shelve:hover { background: rgba(251,191,36,0.06); }
+.btn-reject { background: transparent; color: var(--accent-red); border: 1px solid rgba(248,113,113,0.2); width: 30px; height: 30px; border-radius: 7px; display: flex; align-items: center; justify-content: center; padding: 0; font-size: 14px; }
+.btn-reject:hover { background: rgba(248,113,113,0.08); }
+.btn-project { background: var(--accent-purple); color: #fff; }
+.btn-project:hover { box-shadow: 0 0 12px rgba(167,139,250,0.3); }
+
+/* Scan Activity Bar */
+.scan-bar { background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-tertiary); }
+.scan-bar .label { color: var(--text-secondary); }
+.scan-bar .cost { color: var(--accent-amber); font-weight: 600; }
+
+/* Responsive */
+@media (max-width: 768px) {
+  .metrics-row { grid-template-columns: repeat(2, 1fr); }
+  .card-actions { flex-wrap: wrap; }
+  .card-date { margin-left: 0; width: 100%; margin-top: 4px; }
+  .filter-bar { flex-direction: column; gap: 8px; align-items: stretch; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Header -->
+  <div class="page-header">
+    <div class="page-title">
+      <span class="icon">📬</span> Proposals
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary">▶ Run Scan ▾</button>
+      <button class="btn btn-ghost">⚙</button>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics-row">
+    <div class="metric-card">
+      <div class="metric-label">Pending Review</div>
+      <div class="metric-value cyan">7</div>
+      <div class="metric-sub">3 strong signals</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Approved</div>
+      <div class="metric-value green">12</div>
+      <div class="metric-sub">8 → Ideas Lab · 4 → Projects</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">This Week</div>
+      <div class="metric-value purple">3</div>
+      <div class="metric-sub">from 2 scan runs</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Scan Spend</div>
+      <div class="metric-value amber">$1.24</div>
+      <div class="metric-sub">of $10.00 monthly budget</div>
+    </div>
+  </div>
+
+  <!-- Filter -->
+  <div class="filter-bar">
+    <div class="filter-tabs">
+      <div class="filter-tab active">Pending <span class="count">7</span></div>
+      <div class="filter-tab">Approved</div>
+      <div class="filter-tab">Shelved</div>
+      <div class="filter-tab">All</div>
+    </div>
+  </div>
+
+  <!-- Proposals -->
+  <div class="proposals-list">
+
+    <!-- Card 1: Strong signal, new product -->
+    <div class="proposal-card strong">
+      <div class="card-top">
+        <div class="signal-badge strong">
+          <div class="signal-dots">
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+          </div>
+          STRONG
+        </div>
+        <div class="card-content">
+          <div class="card-title-row">
+            <span class="card-title">CDR Bill Tracker for AU Consumers</span>
+            <span class="type-pill new_product">new product</span>
+          </div>
+          <div class="card-summary">
+            47 threads across r/AusFinance and r/australia asking for automated bill tracking. Existing solutions (Pocketsmith, Frollo) don't leverage CDR for real-time transaction data. Gap: real-time CDR-powered bill forecasting for everyday consumers.
+          </div>
+          <div class="card-stats">
+            <span class="stat-pill">📊 <span class="val">10 signals</span></span>
+            <span class="stat-pill">🔎 Reddit Scan</span>
+            <span class="stat-pill">⚡ Effort: <span class="val">M</span></span>
+            <span class="rec-pill explore">Dex: Explore</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-approve">✓ Approve → Ideas Lab ▾</button>
+            <button class="btn-sm btn-validate">🔍 Validate</button>
+            <button class="btn-sm btn-shelve">📦 Shelve</button>
+            <button class="btn-reject">✗</button>
+            <span class="card-date">2 Apr 2026</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 2: Moderate, feature for existing project -->
+    <div class="proposal-card moderate">
+      <div class="card-top">
+        <div class="signal-badge moderate">
+          <div class="signal-dots">
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot empty"></div>
+          </div>
+          MOD
+        </div>
+        <div class="card-content">
+          <div class="card-title-row">
+            <span class="card-title">Auto-Detect Connected Hardware</span>
+            <span class="type-pill feature">feature</span>
+          </div>
+          <div class="card-target">Target: PLYNK-IO</div>
+          <div class="card-summary">
+            5 competing apps offer automatic hardware detection for serial/USB devices. 3 forum threads in r/arduino and r/esp32 requesting this capability. Low effort, high user impact — competitors all have it.
+          </div>
+          <div class="card-stats">
+            <span class="stat-pill">📊 <span class="val">5 signals</span></span>
+            <span class="stat-pill">🔎 Feature Scan</span>
+            <span class="stat-pill">⚡ Effort: <span class="val">S</span></span>
+            <span class="rec-pill build">Dex: Build</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-project">✓ → Project Chat</button>
+            <button class="btn-sm btn-validate">🔍 Validate</button>
+            <button class="btn-sm btn-shelve">📦 Shelve</button>
+            <button class="btn-reject">✗</button>
+            <span class="card-date">1 Apr 2026</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 3: Strong, market gap -->
+    <div class="proposal-card strong">
+      <div class="card-top">
+        <div class="signal-badge strong">
+          <div class="signal-dots">
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+          </div>
+          STRONG
+        </div>
+        <div class="card-content">
+          <div class="card-title-row">
+            <span class="card-title">Retro Game ROM Manager with Cloud Sync</span>
+            <span class="type-pill market_gap">market gap</span>
+          </div>
+          <div class="card-summary">
+            7 Reddit/forum threads of people asking for a better ROM manager. Existing tools are CLI-only or abandonware. No cloud sync, no mobile UI. Clear gap for a modern, cross-platform solution.
+          </div>
+          <div class="card-stats">
+            <span class="stat-pill">📊 <span class="val">7 signals</span></span>
+            <span class="stat-pill">🔎 Open Scan</span>
+            <span class="stat-pill">⚡ Effort: <span class="val">M</span></span>
+            <span class="rec-pill explore">Dex: Explore</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-approve">✓ Approve → Ideas Lab ▾</button>
+            <button class="btn-sm btn-validate">🔍 Validate</button>
+            <button class="btn-sm btn-shelve">📦 Shelve</button>
+            <button class="btn-reject">✗</button>
+            <span class="card-date">2 Apr 2026</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 4: Moderate, improvement -->
+    <div class="proposal-card moderate">
+      <div class="card-top">
+        <div class="signal-badge moderate">
+          <div class="signal-dots">
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot empty"></div>
+          </div>
+          MOD
+        </div>
+        <div class="card-content">
+          <div class="card-title-row">
+            <span class="card-title">Protocol Analysis & Logging</span>
+            <span class="type-pill improvement">improvement</span>
+          </div>
+          <div class="card-target">Target: PLYNK-IO</div>
+          <div class="card-summary">
+            Emerging pattern: 3 hardware bridge competitors now offer protocol-level analysis with exportable logs. Useful for debugging embedded systems. Would differentiate PLYNK-IO's paid tier.
+          </div>
+          <div class="card-stats">
+            <span class="stat-pill">📊 <span class="val">3 signals</span></span>
+            <span class="stat-pill">🔎 Feature Scan</span>
+            <span class="stat-pill">⚡ Effort: <span class="val">M</span></span>
+            <span class="rec-pill watch">Dex: Watch</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-project">✓ → Project Chat</button>
+            <button class="btn-sm btn-shelve">📦 Shelve</button>
+            <button class="btn-reject">✗</button>
+            <span class="card-date">30 Mar 2026</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Card 5: Weak signal -->
+    <div class="proposal-card weak">
+      <div class="card-top">
+        <div class="signal-badge weak">
+          <div class="signal-dots">
+            <div class="signal-dot filled"></div>
+            <div class="signal-dot empty"></div>
+            <div class="signal-dot empty"></div>
+          </div>
+          WEAK
+        </div>
+        <div class="card-content">
+          <div class="card-title-row">
+            <span class="card-title">AR Overlay for Arcade Cabinet Diagnostics</span>
+            <span class="type-pill market_gap">market gap</span>
+          </div>
+          <div class="card-summary">
+            3 niche forum threads about using AR for arcade machine repair. Technically interesting but extremely niche market. No competing products or revenue signals found.
+          </div>
+          <div class="card-stats">
+            <span class="stat-pill">📊 <span class="val">3 signals</span></span>
+            <span class="stat-pill">🔎 Open Scan</span>
+            <span class="stat-pill">⚡ Effort: <span class="val">L</span></span>
+            <span class="rec-pill skip">Dex: Skip</span>
+          </div>
+          <div class="card-actions">
+            <button class="btn-sm btn-shelve">📦 Shelve</button>
+            <button class="btn-reject">✗</button>
+            <span class="card-date">28 Mar 2026</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scan Activity Bar -->
+  <div class="scan-bar">
+    <span>Last scan: <span class="label">Open Scan (Arcade)</span> · 2h ago · 3 proposals · <span class="cost">$0.24</span></span>
+    <span>Next scheduled: <span class="label">Weekly Broad Scan</span> · in 5 days</span>
+  </div>
+
+</div>
+</body>
+</html>

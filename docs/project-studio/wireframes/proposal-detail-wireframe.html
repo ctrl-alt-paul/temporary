@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Proposal Detail + Validation — Project Studio Wireframe</title>
+<style>
+:root {
+  --bg-primary: #0a0e17;
+  --bg-secondary: #111827;
+  --bg-tertiary: #1a2235;
+  --bg-card: rgba(26, 34, 53, 0.7);
+  --border: rgba(55, 65, 81, 0.5);
+  --border-subtle: rgba(55, 65, 81, 0.3);
+  --text-primary: #f0f2f5;
+  --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --accent-cyan: #22d3ee;
+  --accent-purple: #a78bfa;
+  --accent-green: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-red: #f87171;
+  --accent-blue: #60a5fa;
+  --accent-magenta: #e879f9;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); line-height: 1.5; }
+.page { max-width: 900px; margin: 0 auto; padding: 24px; }
+
+.back-link { font-size: 13px; color: var(--text-tertiary); cursor: pointer; margin-bottom: 16px; display: inline-flex; align-items: center; gap: 6px; }
+.back-link:hover { color: var(--accent-cyan); }
+
+/* Header */
+.detail-header { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; position: relative; overflow: hidden; }
+.detail-header::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan), transparent); }
+.header-row { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; flex-wrap: wrap; }
+.signal-badge-lg { padding: 4px 12px; border-radius: 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; background: rgba(52,211,153,0.12); color: var(--accent-green); border: 1px solid rgba(52,211,153,0.25); display: flex; align-items: center; gap: 6px; }
+.signal-badge-lg .dots { display: flex; gap: 3px; }
+.signal-badge-lg .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent-green); }
+.detail-title { font-size: 20px; font-weight: 700; }
+.type-pill { font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: rgba(34,211,238,0.12); color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.2); }
+.header-meta { font-size: 12px; color: var(--text-tertiary); display: flex; gap: 16px; flex-wrap: wrap; }
+.header-meta span { display: flex; align-items: center; gap: 4px; }
+
+/* Sections */
+.section { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 20px 24px; margin-bottom: 12px; }
+.section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.section.summary { border-left: 3px solid var(--accent-cyan); }
+.section.summary .summary-text { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+
+/* Evidence */
+.evidence-item { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border-subtle); }
+.evidence-item:last-child { border-bottom: none; }
+.evidence-icon { color: var(--accent-blue); font-size: 14px; flex-shrink: 0; margin-top: 2px; }
+.evidence-content { flex: 1; }
+.evidence-title { font-size: 13px; font-weight: 500; color: var(--accent-blue); cursor: pointer; }
+.evidence-title:hover { text-decoration: underline; }
+.evidence-meta { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; display: flex; gap: 12px; }
+.evidence-relevance { font-size: 11px; color: var(--text-secondary); margin-top: 4px; font-style: italic; }
+.show-more { font-size: 12px; color: var(--accent-cyan); cursor: pointer; padding: 8px 0; font-weight: 500; }
+.show-more:hover { text-decoration: underline; }
+
+/* Analysis Sections */
+.analysis-section { padding: 12px 0; border-bottom: 1px solid var(--border-subtle); }
+.analysis-section:last-child { border-bottom: none; }
+.analysis-header { font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
+.analysis-header:hover { color: var(--accent-cyan); }
+.analysis-body { margin-top: 10px; font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+.analysis-body ul { margin-left: 16px; margin-top: 6px; }
+.analysis-body li { margin-bottom: 4px; }
+.risk-item { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+.risk-icon { color: var(--accent-amber); flex-shrink: 0; }
+
+/* Dex's Take */
+.dex-section { background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-cyan); border-radius: 14px; padding: 20px 24px; margin-bottom: 12px; }
+.dex-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.dex-emoji { font-size: 18px; }
+.dex-label { font-size: 12px; font-weight: 600; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; }
+.dex-rec { font-size: 12px; font-weight: 700; color: var(--accent-cyan); padding: 2px 10px; border-radius: 6px; border: 1px solid rgba(34,211,238,0.3); background: rgba(34,211,238,0.08); margin-left: auto; }
+.dex-text { font-size: 14px; color: var(--text-secondary); line-height: 1.6; }
+
+/* Validation Report */
+.validation-section { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; overflow: hidden; margin-bottom: 12px; }
+.verdict-bar { padding: 14px 24px; display: flex; align-items: center; gap: 12px; }
+.verdict-bar.pursue { background: linear-gradient(90deg, rgba(52,211,153,0.15), rgba(52,211,153,0.05)); border-bottom: 1px solid rgba(52,211,153,0.2); }
+.verdict-icon { font-size: 20px; }
+.verdict-label { font-size: 16px; font-weight: 800; color: var(--accent-green); text-transform: uppercase; letter-spacing: 0.04em; }
+.verdict-confidence { font-size: 12px; color: var(--text-secondary); padding: 2px 10px; border-radius: 6px; background: rgba(52,211,153,0.1); border: 1px solid rgba(52,211,153,0.2); }
+.verdict-meta { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }
+
+.val-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border-subtle); padding: 0 24px; overflow-x: auto; }
+.val-tab { padding: 10px 16px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.15s; white-space: nowrap; }
+.val-tab.active { color: var(--accent-cyan); border-bottom-color: var(--accent-cyan); }
+.val-tab:hover:not(.active) { color: var(--text-secondary); }
+
+.val-content { padding: 20px 24px; }
+
+/* Competitor Table */
+.comp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.comp-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); font-weight: 600; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.comp-table td { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); }
+.comp-table tr:hover td { background: rgba(34,211,238,0.03); }
+.comp-table .name { color: var(--text-primary); font-weight: 500; }
+.comp-table .advantage { color: var(--accent-green); font-size: 11px; font-weight: 500; }
+.comp-gap { margin-top: 14px; font-size: 13px; color: var(--text-secondary); padding: 12px 16px; background: rgba(34,211,238,0.05); border-radius: 8px; border: 1px solid rgba(34,211,238,0.1); line-height: 1.5; }
+.comp-gap strong { color: var(--accent-cyan); }
+
+/* Challenge */
+.challenge-section { margin-top: 16px; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-amber); border-radius: 10px; padding: 16px 20px; }
+.challenge-header { font-size: 12px; font-weight: 600; color: var(--accent-amber); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.challenge-text { font-size: 13px; color: var(--text-secondary); line-height: 1.6; font-style: italic; }
+
+/* Action Bar */
+.action-bar { position: sticky; bottom: 0; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 14px; padding: 14px 24px; display: flex; align-items: center; gap: 10px; margin-top: 16px; box-shadow: 0 -8px 32px rgba(0,0,0,0.4); }
+.btn-action { padding: 10px 20px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+.btn-action.approve { background: var(--accent-green); color: #0a0e17; }
+.btn-action.approve:hover { box-shadow: 0 0 20px rgba(52,211,153,0.3); }
+.btn-action.validate { background: transparent; color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.3); }
+.btn-action.validate:hover { background: rgba(34,211,238,0.08); }
+.btn-action.shelve { background: transparent; color: var(--accent-amber); border: 1px solid rgba(251,191,36,0.2); }
+.btn-action.reject { background: transparent; color: var(--accent-red); border: 1px solid rgba(248,113,113,0.2); }
+
+@media (max-width: 768px) {
+  .header-row { flex-direction: column; align-items: flex-start; }
+  .action-bar { flex-wrap: wrap; }
+  .verdict-meta { margin-left: 0; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="back-link">← Back to Proposals</div>
+
+  <!-- Header -->
+  <div class="detail-header">
+    <div class="header-row">
+      <span class="signal-badge-lg">
+        <span class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+        STRONG
+      </span>
+      <span class="detail-title">CDR Bill Tracker for AU Consumers</span>
+      <span class="type-pill">new product</span>
+    </div>
+    <div class="header-meta">
+      <span>📅 Created: 2 Apr 2026</span>
+      <span>🔎 Source: Reddit Scan</span>
+      <span>💰 Scan cost: $0.18</span>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="section summary">
+    <div class="summary-text">
+      47 threads across r/AusFinance and r/australia asking for automated bill tracking. Existing solutions (Pocketsmith, Frollo) don't leverage CDR for real-time transaction data. Gap: real-time CDR-powered bill forecasting for everyday AU consumers.
+    </div>
+  </div>
+
+  <!-- Evidence -->
+  <div class="section">
+    <div class="section-title">📊 Evidence (10 signals)</div>
+
+    <div class="evidence-item">
+      <div class="evidence-icon">🔗</div>
+      <div class="evidence-content">
+        <div class="evidence-title">r/AusFinance — "Anyone know a good bill tracker that actually connects to Aussie banks?"</div>
+        <div class="evidence-meta">
+          <span>↑ 156 upvotes</span>
+          <span>💬 47 comments</span>
+          <span>r/AusFinance</span>
+        </div>
+        <div class="evidence-relevance">Highly relevant — direct request for the exact product</div>
+      </div>
+    </div>
+
+    <div class="evidence-item">
+      <div class="evidence-icon">🔗</div>
+      <div class="evidence-content">
+        <div class="evidence-title">r/australia — "CDR is live but no apps use it properly for bill tracking"</div>
+        <div class="evidence-meta">
+          <span>↑ 89 upvotes</span>
+          <span>💬 23 comments</span>
+          <span>r/australia</span>
+        </div>
+        <div class="evidence-relevance">Directly relevant — frustration with CDR adoption gap</div>
+      </div>
+    </div>
+
+    <div class="evidence-item">
+      <div class="evidence-icon">🔗</div>
+      <div class="evidence-content">
+        <div class="evidence-title">r/AusFinance — "Pocketsmith vs YNAB for Australians — neither is great"</div>
+        <div class="evidence-meta">
+          <span>↑ 67 upvotes</span>
+          <span>💬 34 comments</span>
+          <span>r/AusFinance</span>
+        </div>
+        <div class="evidence-relevance">Competitor dissatisfaction — opening for better solution</div>
+      </div>
+    </div>
+
+    <div class="show-more">+ 7 more signals</div>
+  </div>
+
+  <!-- Analysis -->
+  <div class="section">
+    <div class="section-title">🔍 Analysis</div>
+
+    <div class="analysis-section">
+      <div class="analysis-header">▼ Target Users</div>
+      <div class="analysis-body">
+        Australian consumers managing 5+ recurring bills. Primarily 25-45 age group, tech-comfortable but not developers. Secondary: small business owners tracking business expenses.
+      </div>
+    </div>
+
+    <div class="analysis-section">
+      <div class="analysis-header">▼ Existing Solutions</div>
+      <div class="analysis-body">
+        <ul>
+          <li><strong>Pocketsmith</strong> — manual CSV import, no CDR ($9.95/mo AU plan)</li>
+          <li><strong>Frollo</strong> — CDR connected but broad finance focus, not bill-specific (free)</li>
+          <li><strong>WeMoney</strong> — CDR connected, budgeting focus, bills are an afterthought</li>
+          <li><strong>YNAB</strong> — US-focused, no AU bank integration ($14.99/mo USD)</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="analysis-section">
+      <div class="analysis-header">▼ The Gap</div>
+      <div class="analysis-body">
+        No Australian app combines CDR real-time data + bill-specific forecasting + "will I have enough?" alerts. Frollo is closest but positions as a general money app. There's a clear niche for a <strong>bill-first</strong> tool that answers: "Can I pay all my bills this month?"
+      </div>
+    </div>
+
+    <div class="analysis-section">
+      <div class="analysis-header">▼ Monetisation Angle</div>
+      <div class="analysis-body">
+        Freemium: free for basic tracking (up to 3 accounts), paid for forecasting + multi-account + alerts + bill negotiation prompts. $4.99-9.99/mo based on competitor pricing analysis.
+      </div>
+    </div>
+
+    <div class="analysis-section">
+      <div class="analysis-header">▼ Risks</div>
+      <div class="analysis-body">
+        <div class="risk-item"><span class="risk-icon">⚠️</span> CDR accreditation requires ACCC approval — $50-100K+ and 6-12 months (can use intermediary like Basiq/Adatree instead)</div>
+        <div class="risk-item"><span class="risk-icon">⚠️</span> Privacy concerns with financial data — requires robust security and compliance</div>
+        <div class="risk-item"><span class="risk-icon">⚠️</span> Frollo could add bill-specific features quickly — first-mover advantage matters</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dex's Take -->
+  <div class="dex-section">
+    <div class="dex-header">
+      <span class="dex-emoji">🧠</span>
+      <span class="dex-label">Dex's Recommendation</span>
+      <span class="dex-rec">Explore</span>
+    </div>
+    <div class="dex-text">
+      Strong demand signal confirmed across multiple communities. CDR is a genuine moat — competitors can't easily replicate without accreditation or intermediary partnership. Main risk is regulatory overhead. Worth exploring in Ideas Lab to flesh out the CDR approach (direct accreditation vs. intermediary) and validate user willingness to pay before committing build resources.
+    </div>
+  </div>
+
+  <!-- Validation Report -->
+  <div class="validation-section">
+    <div class="verdict-bar pursue">
+      <span class="verdict-icon">✅</span>
+      <span class="verdict-label">Pursue</span>
+      <span class="verdict-confidence">High Confidence</span>
+      <span class="verdict-meta">Validated 3 Apr 2026 · $0.82</span>
+    </div>
+
+    <div class="val-tabs">
+      <div class="val-tab active">Competitors</div>
+      <div class="val-tab">Demand</div>
+      <div class="val-tab">Users</div>
+      <div class="val-tab">Effort</div>
+      <div class="val-tab">Distribution</div>
+      <div class="val-tab">Risks</div>
+    </div>
+
+    <div class="val-content">
+      <table class="comp-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Pricing</th>
+            <th>CDR?</th>
+            <th>Bill Focus</th>
+            <th>vs You</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="name">Pocketsmith</td>
+            <td>$9.95/mo</td>
+            <td>✗ Manual CSV</td>
+            <td>Partial</td>
+            <td class="advantage">You: real-time CDR</td>
+          </tr>
+          <tr>
+            <td class="name">Frollo</td>
+            <td>Free</td>
+            <td>✓ Basic</td>
+            <td>✗ General finance</td>
+            <td class="advantage">You: bill-specific</td>
+          </tr>
+          <tr>
+            <td class="name">WeMoney</td>
+            <td>Free + $6.99/mo</td>
+            <td>✓ Basic</td>
+            <td>✗ Budgeting focus</td>
+            <td class="advantage">You: forecasting</td>
+          </tr>
+          <tr>
+            <td class="name">YNAB</td>
+            <td>$14.99/mo USD</td>
+            <td>✗ US only</td>
+            <td>✗ General budget</td>
+            <td class="advantage">You: AU-native</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div class="comp-gap">
+        <strong>Gap:</strong> No competitor combines CDR real-time data + bill-specific forecasting + predictive alerts. Frollo is closest but positions as general finance. Your advantage: purpose-built for the "can I pay my bills?" question.
+      </div>
+
+      <div class="challenge-section">
+        <div class="challenge-header">⚠️ Devil's Advocate</div>
+        <div class="challenge-text">
+          "CDR accreditation costs $50-100K and takes 6-12 months. Frollo already has it. If they pivot to bills, you're toast. <strong>Counter:</strong> CDR intermediary services (Basiq, Adatree) exist — you can use their accreditation for ~$500/mo. Frollo is broad-focus; bill specialisation is a defensible niche they're unlikely to prioritise. Their revenue model (partnerships with banks) conflicts with a consumer-first bill tracker."
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky Action Bar -->
+  <div class="action-bar">
+    <button class="btn-action approve">✓ Approve → Ideas Lab ▾</button>
+    <button class="btn-action validate">🔍 Validate</button>
+    <button class="btn-action shelve">📦 Shelve</button>
+    <button class="btn-action reject">✗ Reject</button>
+  </div>
+
+</div>
+</body>
+</html>

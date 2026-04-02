@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Market Analysis (Project) — Project Studio Wireframe</title>
+<style>
+:root {
+  --bg-primary: #0a0e17;
+  --bg-secondary: #111827;
+  --bg-tertiary: #1a2235;
+  --bg-card: rgba(26, 34, 53, 0.7);
+  --border: rgba(55, 65, 81, 0.5);
+  --border-subtle: rgba(55, 65, 81, 0.3);
+  --text-primary: #f0f2f5;
+  --text-secondary: #9ca3af;
+  --text-tertiary: #6b7280;
+  --accent-cyan: #22d3ee;
+  --accent-purple: #a78bfa;
+  --accent-green: #34d399;
+  --accent-amber: #fbbf24;
+  --accent-red: #f87171;
+  --accent-blue: #60a5fa;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); line-height: 1.5; }
+.page { max-width: 960px; margin: 0 auto; padding: 24px; }
+
+/* Project Header (simplified) */
+.project-header { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 14px; padding: 16px 24px; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.project-info { display: flex; align-items: center; gap: 12px; }
+.project-emoji { font-size: 28px; }
+.project-name { font-size: 18px; font-weight: 700; }
+.project-stage { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 6px; background: rgba(34,211,238,0.1); color: var(--accent-cyan); border: 1px solid rgba(34,211,238,0.2); }
+.project-actions { display: flex; gap: 8px; }
+.btn { padding: 8px 16px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+.btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+.btn-ghost:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+.btn-active { background: var(--accent-cyan); color: #0a0e17; box-shadow: 0 0 12px rgba(34,211,238,0.2); }
+
+/* Verdict */
+.verdict { border-radius: 14px; padding: 20px 24px; margin-bottom: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.verdict.monetise-after { background: linear-gradient(135deg, rgba(251,191,36,0.12), rgba(251,191,36,0.04)); border: 1px solid rgba(251,191,36,0.25); }
+.verdict.monetise-now { background: linear-gradient(135deg, rgba(52,211,153,0.12), rgba(52,211,153,0.04)); border: 1px solid rgba(52,211,153,0.25); }
+.verdict-icon { font-size: 32px; }
+.verdict-main { flex: 1; }
+.verdict-label { font-size: 18px; font-weight: 800; color: var(--accent-amber); text-transform: uppercase; letter-spacing: 0.03em; }
+.verdict.monetise-now .verdict-label { color: var(--accent-green); }
+.verdict-sub { font-size: 13px; color: var(--text-secondary); margin-top: 4px; line-height: 1.5; }
+.verdict-badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.v-badge { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 6px; }
+.v-badge.confidence { background: rgba(251,191,36,0.1); color: var(--accent-amber); border: 1px solid rgba(251,191,36,0.2); }
+.v-badge.cost { background: rgba(107,114,128,0.1); color: var(--text-tertiary); border: 1px solid var(--border-subtle); }
+.v-badge.date { background: rgba(107,114,128,0.1); color: var(--text-tertiary); border: 1px solid var(--border-subtle); }
+
+/* Tabs */
+.report-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--border-subtle); margin-bottom: 0; overflow-x: auto; background: var(--bg-secondary); border-radius: 14px 14px 0 0; border: 1px solid var(--border-subtle); border-bottom: none; padding: 0 8px; }
+.report-tab { padding: 12px 18px; font-size: 12px; font-weight: 500; color: var(--text-tertiary); cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.15s; white-space: nowrap; }
+.report-tab.active { color: var(--accent-cyan); border-bottom-color: var(--accent-cyan); }
+.report-tab:hover:not(.active) { color: var(--text-secondary); }
+.tab-panel { background: var(--bg-card); border: 1px solid var(--border-subtle); border-top: none; border-radius: 0 0 14px 14px; padding: 24px; display: none; }
+.tab-panel.active { display: block; }
+
+/* Competitor Table */
+.comp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.comp-table th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-tertiary); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+.comp-table td { padding: 10px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); vertical-align: top; }
+.comp-table tr:hover td { background: rgba(34,211,238,0.02); }
+.comp-table .name { color: var(--text-primary); font-weight: 500; }
+.comp-table .you { color: var(--accent-green); font-size: 11px; font-weight: 500; }
+.comp-table .them { color: var(--accent-red); font-size: 11px; }
+.feature-check { color: var(--accent-green); }
+.feature-x { color: var(--text-tertiary); }
+
+/* Monetisation */
+.rec-card { background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 20px; margin-bottom: 16px; position: relative; overflow: hidden; }
+.rec-card.primary { border-color: rgba(52,211,153,0.3); }
+.rec-card.primary::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, var(--accent-green), transparent); }
+.rec-card.alt { border-color: var(--border-subtle); }
+.rec-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-green); margin-bottom: 6px; }
+.rec-card.alt .rec-label { color: var(--text-tertiary); }
+.rec-title { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+.rec-price { font-size: 22px; font-weight: 800; color: var(--accent-green); margin-bottom: 8px; }
+.rec-card.alt .rec-price { color: var(--text-secondary); }
+.rec-reason { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.tier-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+.tier { background: var(--bg-tertiary); border-radius: 10px; padding: 14px; border: 1px solid var(--border-subtle); }
+.tier-name { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+.tier-name.free { color: var(--text-secondary); }
+.tier-name.pro { color: var(--accent-green); }
+.tier-features { font-size: 11px; color: var(--text-tertiary); line-height: 1.6; }
+.tier-features li { margin-bottom: 2px; list-style: none; }
+.tier-features li::before { content: '✓ '; }
+.tier-features li.pro-only::before { content: '⭐ '; color: var(--accent-green); }
+
+/* Go-to-market */
+.gtm-step { display: flex; gap: 14px; margin-bottom: 16px; }
+.gtm-step:last-child { margin-bottom: 0; }
+.gtm-num { width: 32px; height: 32px; border-radius: 50%; background: var(--bg-tertiary); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; color: var(--accent-cyan); flex-shrink: 0; }
+.gtm-content { flex: 1; }
+.gtm-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+.gtm-detail { font-size: 12px; color: var(--text-tertiary); line-height: 1.5; }
+.gtm-channels { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.gtm-channel { font-size: 10px; font-weight: 500; padding: 3px 8px; border-radius: 6px; background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
+
+/* Challenge */
+.challenge { background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-amber); border-radius: 10px; padding: 16px 20px; margin-top: 16px; }
+.challenge-header { font-size: 12px; font-weight: 600; color: var(--accent-amber); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+.challenge-text { font-size: 13px; color: var(--text-secondary); line-height: 1.6; font-style: italic; }
+
+/* Actions */
+.report-actions { display: flex; gap: 10px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-subtle); flex-wrap: wrap; }
+.btn-action { padding: 10px 18px; border-radius: 10px; font-size: 13px; font-weight: 600; cursor: pointer; border: none; transition: all 0.15s; display: flex; align-items: center; gap: 6px; }
+.btn-action.discuss { background: var(--accent-cyan); color: #0a0e17; }
+.btn-action.discuss:hover { box-shadow: 0 0 16px rgba(34,211,238,0.3); }
+.btn-action.tasks { background: transparent; color: var(--accent-green); border: 1px solid rgba(52,211,153,0.3); }
+.btn-action.tasks:hover { background: rgba(52,211,153,0.06); }
+.btn-action.rerun { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+
+@media (max-width: 768px) {
+  .project-header { flex-direction: column; align-items: flex-start; }
+  .verdict { flex-direction: column; align-items: flex-start; }
+  .tier-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Simulated Project Header -->
+  <div class="project-header">
+    <div class="project-info">
+      <span class="project-emoji">🔌</span>
+      <span class="project-name">PLYNK-IO</span>
+      <span class="project-stage">🔨 Build</span>
+    </div>
+    <div class="project-actions">
+      <button class="btn btn-ghost">Run Pipeline</button>
+      <button class="btn btn-ghost">Project Chat</button>
+      <button class="btn btn-active">📊 Market Analysis</button>
+      <button class="btn btn-ghost">⚙</button>
+    </div>
+  </div>
+
+  <!-- Verdict Bar -->
+  <div class="verdict monetise-after">
+    <span class="verdict-icon">💰</span>
+    <div class="verdict-main">
+      <div class="verdict-label">Monetise After</div>
+      <div class="verdict-sub">Add protocol analysis + hardware profiles before launch. One-time purchase ($29) recommended. Maker community reachable via Arduino forums + Product Hunt.</div>
+    </div>
+    <div class="verdict-badges">
+      <span class="v-badge confidence">Medium Confidence</span>
+      <span class="v-badge cost">$1.20</span>
+      <span class="v-badge date">3 Apr 2026</span>
+    </div>
+  </div>
+
+  <!-- Report Tabs -->
+  <div class="report-tabs">
+    <div class="report-tab active" onclick="showTab('competitors')">Competitors</div>
+    <div class="report-tab" onclick="showTab('demand')">Demand</div>
+    <div class="report-tab" onclick="showTab('monetisation')">Monetisation</div>
+    <div class="report-tab" onclick="showTab('gtm')">Go-to-Market</div>
+    <div class="report-tab" onclick="showTab('risks')">Risks</div>
+  </div>
+
+  <!-- Competitors Tab -->
+  <div class="tab-panel active" id="tab-competitors">
+    <table class="comp-table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Price</th>
+          <th>Platforms</th>
+          <th>Modern UI</th>
+          <th>Multi-Protocol</th>
+          <th>Profiles</th>
+          <th>vs You</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="name">CoolTerm</td>
+          <td>Free</td>
+          <td>macOS</td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="you">You win</span></td>
+        </tr>
+        <tr>
+          <td class="name">PuTTY</td>
+          <td>Free</td>
+          <td>Windows</td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-check">✓</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="you">You win</span></td>
+        </tr>
+        <tr>
+          <td class="name">Tera Term</td>
+          <td>Free</td>
+          <td>Windows</td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-check">✓</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="you">You win</span></td>
+        </tr>
+        <tr>
+          <td class="name">Serial Monitor</td>
+          <td>Free (IDE)</td>
+          <td>All</td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="feature-x">✗</span></td>
+          <td><span class="you">You win</span></td>
+        </tr>
+        <tr>
+          <td class="name">Serial Studio</td>
+          <td>$29</td>
+          <td>All</td>
+          <td><span class="feature-check">✓</span></td>
+          <td><span class="feature-check">✓</span></td>
+          <td><span class="feature-check">✓</span></td>
+          <td><span class="them">Closest rival</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="margin-top: 16px; font-size: 13px; color: var(--text-secondary); line-height: 1.6; padding: 14px 18px; background: rgba(34,211,238,0.04); border-radius: 10px; border: 1px solid rgba(34,211,238,0.1);">
+      <strong style="color: var(--accent-cyan);">Your advantage:</strong> Modern cross-platform UI + multi-protocol + hardware profiles. Only Serial Studio competes on features, but it lacks community presence. Most tools are Windows-only relics from 2005.
+    </div>
+
+    <div class="challenge">
+      <div class="challenge-header">⚠️ Devil's Advocate</div>
+      <div class="challenge-text">
+        "All major competitors are free. Serial Studio charges $29 but has minimal traction. Charging for a serial tool is a hard sell unless premium features genuinely save 10x time. Consider open-core: free base, paid protocol analysis + export."
+      </div>
+    </div>
+  </div>
+
+  <!-- Demand Tab -->
+  <div class="tab-panel" id="tab-demand">
+    <div style="font-size: 14px; font-weight: 600; margin-bottom: 12px;">Demand Signal Summary</div>
+    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px;">
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; text-align: center;">
+        <div style="font-size: 22px; font-weight: 800; color: var(--accent-amber);">Moderate</div>
+        <div style="font-size: 11px; color: var(--text-tertiary); margin-top: 2px;">Overall Signal</div>
+      </div>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; text-align: center;">
+        <div style="font-size: 22px; font-weight: 800; color: var(--accent-cyan);">12</div>
+        <div style="font-size: 11px; color: var(--text-tertiary); margin-top: 2px;">Forum Threads</div>
+      </div>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 10px; padding: 14px; text-align: center;">
+        <div style="font-size: 22px; font-weight: 800; color: var(--accent-purple);">Growing</div>
+        <div style="font-size: 11px; color: var(--text-tertiary); margin-top: 2px;">Maker/IoT Trend</div>
+      </div>
+    </div>
+    <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.7;">
+      <p style="margin-bottom: 10px;">The maker/IoT community is growing steadily. Arduino and ESP32 subreddits show consistent frustration with existing serial tools:</p>
+      <ul style="margin-left: 18px;">
+        <li style="margin-bottom: 6px;">r/arduino — "Why is every serial monitor terrible?" (89 upvotes, 2026)</li>
+        <li style="margin-bottom: 6px;">r/esp32 — "Best serial tool for debugging?" (45 upvotes, recurring question)</li>
+        <li style="margin-bottom: 6px;">Hackaday — "The State of Serial Tools in 2026" — mentions the gap for modern UIs</li>
+      </ul>
+      <p style="margin-top: 12px;"><strong style="color: var(--text-primary);">Signal quality:</strong> Real but niche. Passionate audience, small market. Not a mass-market app — but the audience that exists will pay for quality if the premium features save debugging time.</p>
+    </div>
+  </div>
+
+  <!-- Monetisation Tab -->
+  <div class="tab-panel" id="tab-monetisation">
+    <div class="rec-card primary">
+      <div class="rec-label">Recommended</div>
+      <div class="rec-title">One-Time Purchase</div>
+      <div class="rec-price">$29</div>
+      <div class="rec-reason">
+        Maker audience strongly dislikes subscriptions for tools. One-time purchase aligns with developer tool norms (Sublime Text, Tower, Kaleidoscope). Serial Studio validates this model at the same price point. Include 1 year of updates, then paid major versions.
+      </div>
+      <div class="tier-grid">
+        <div class="tier">
+          <div class="tier-name free">Free Tier</div>
+          <ul class="tier-features">
+            <li>Basic serial monitor</li>
+            <li>Single connection</li>
+            <li>Standard baud rates</li>
+            <li>Light/dark theme</li>
+          </ul>
+        </div>
+        <div class="tier">
+          <div class="tier-name pro">Pro — $29</div>
+          <ul class="tier-features">
+            <li class="pro-only">Multi-device connections</li>
+            <li class="pro-only">Protocol analysis</li>
+            <li class="pro-only">Hardware profiles & macros</li>
+            <li class="pro-only">Exportable session logs</li>
+            <li class="pro-only">Custom baud rates</li>
+            <li class="pro-only">Auto-detect hardware</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="rec-card alt">
+      <div class="rec-label">Alternative</div>
+      <div class="rec-title">Open-Core</div>
+      <div class="rec-price">Free + Paid Plugins</div>
+      <div class="rec-reason">
+        Open-source the core serial tool (builds community, trust, GitHub stars). Sell premium plugins: protocol analyzer ($9), session recorder ($9), hardware profile packs ($4 each). Lower barrier to entry, recurring revenue from plugins.
+      </div>
+    </div>
+
+    <div class="challenge">
+      <div class="challenge-header">⚠️ Devil's Advocate</div>
+      <div class="challenge-text">
+        "Free alternatives dominate this space. The $29 price point only works if you can clearly demonstrate time savings. Your landing page needs a 'watch me debug in 30 seconds vs 5 minutes with PuTTY' video. Without that proof, conversions will be low."
+      </div>
+    </div>
+  </div>
+
+  <!-- Go-to-Market Tab -->
+  <div class="tab-panel" id="tab-gtm">
+    <div class="gtm-step">
+      <div class="gtm-num">1</div>
+      <div class="gtm-content">
+        <div class="gtm-title">Polish + Premium Features (2-3 weeks)</div>
+        <div class="gtm-detail">Add protocol analysis, hardware profiles, session logging. These are the features that justify the $29 price tag.</div>
+      </div>
+    </div>
+    <div class="gtm-step">
+      <div class="gtm-num">2</div>
+      <div class="gtm-content">
+        <div class="gtm-title">Landing Page + Demo Video</div>
+        <div class="gtm-detail">Single-page site showing the "aha moment" — side-by-side debugging: PLYNK-IO vs PuTTY. Record a 60-second demo.</div>
+      </div>
+    </div>
+    <div class="gtm-step">
+      <div class="gtm-num">3</div>
+      <div class="gtm-content">
+        <div class="gtm-title">Soft Launch — Communities</div>
+        <div class="gtm-detail">Post in communities where target users gather. Free tier available, collect feedback.</div>
+        <div class="gtm-channels">
+          <span class="gtm-channel">r/arduino</span>
+          <span class="gtm-channel">r/esp32</span>
+          <span class="gtm-channel">r/embedded</span>
+          <span class="gtm-channel">Hackaday</span>
+          <span class="gtm-channel">Arduino Forum</span>
+        </div>
+      </div>
+    </div>
+    <div class="gtm-step">
+      <div class="gtm-num">4</div>
+      <div class="gtm-content">
+        <div class="gtm-title">Product Hunt Launch</div>
+        <div class="gtm-detail">Maker tools do well on Product Hunt. Time for a weekday launch. Target: 200+ upvotes. "Show HN" post same day.</div>
+      </div>
+    </div>
+    <div class="gtm-step">
+      <div class="gtm-num">5</div>
+      <div class="gtm-content">
+        <div class="gtm-title">SEO + Content</div>
+        <div class="gtm-detail">Target long-tail: "best serial monitor 2026", "Arduino serial tool", "ESP32 debugging tool". Write 3 comparison posts.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Risks Tab -->
+  <div class="tab-panel" id="tab-risks">
+    <div style="display: flex; flex-direction: column; gap: 12px;">
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-amber); border-radius: 10px; padding: 14px 18px;">
+        <div style="font-size: 13px; font-weight: 600; color: var(--accent-amber); margin-bottom: 4px;">⚠️ Market Risk — Small Niche</div>
+        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">Total addressable market is limited. Estimated 50K-200K potential users globally. At 1% conversion to paid: 500-2000 customers × $29 = $14.5K-58K lifetime revenue. Viable as a side product but not a business.</div>
+      </div>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-amber); border-radius: 10px; padding: 14px 18px;">
+        <div style="font-size: 13px; font-weight: 600; color: var(--accent-amber); margin-bottom: 4px;">⚠️ Competition Risk — Free Incumbents</div>
+        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">PuTTY and CoolTerm are entrenched defaults. Users default to free. Your marketing must prove the time-savings case convincingly. Serial Studio already tried the paid model with limited success.</div>
+      </div>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-green); border-radius: 10px; padding: 14px 18px;">
+        <div style="font-size: 13px; font-weight: 600; color: var(--accent-green); margin-bottom: 4px;">✓ Low Execution Risk</div>
+        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">App is already built. Premium features are 2-3 weeks of work. No external API dependencies. No regulatory requirements. Low maintenance burden.</div>
+      </div>
+      <div style="background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-left: 3px solid var(--accent-green); border-radius: 10px; padding: 14px 18px;">
+        <div style="font-size: 13px; font-weight: 600; color: var(--accent-green); margin-bottom: 4px;">✓ Low Cost Risk</div>
+        <div style="font-size: 12px; color: var(--text-secondary); line-height: 1.5;">Minimal ongoing costs. Static hosting for landing page. No servers for the core app (desktop). Only cost: code signing certificate (~$99/yr) for distribution.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div class="report-actions">
+    <button class="btn-action discuss">💬 Discuss with Dex</button>
+    <button class="btn-action tasks">📋 Create Tasks from Report</button>
+    <button class="btn-action rerun">🔄 Re-run Analysis</button>
+  </div>
+
+</div>
+
+<script>
+function showTab(name) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.report-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  event.target.classList.add('active');
+}
+</script>
+</body>
+</html>
