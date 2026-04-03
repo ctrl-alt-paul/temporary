@@ -650,37 +650,37 @@ describe('Frontend Components', () => {
   })
 
   it('ProjectDetail has manual_in_progress status config', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("manual_in_progress")
     expect(source).toContain("'Manual'")
   })
 
   it('ProjectDetail has I\'ll Do This button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("I'll Do This")
     expect(source).toContain('claimTask')
   })
 
   it('ProjectDetail has Mark Complete button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('Mark Complete')
     expect(source).toContain('completeManualTask')
   })
 
   it('ProjectDetail has Cancel Manual button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('unclaimTask')
     expect(source).toContain('Cancel')
   })
 
   it('ProjectDetail shows manual_in_progress with purple glow', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('border-accent-purple/60')
     expect(source).toContain('manual_in_progress')
   })
 
   it('ProjectDetail shows Manual badge on manual_in_progress tasks', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('👤 Manual')
   })
 })
