@@ -9,7 +9,9 @@
 
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
-import { buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
+import { buildCliTaskPrompt } from '../prompts/taskPromptBuilder.js'
+import { calculateCost } from './costCalcService.js'
+import { createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, ensureCursorGitignore, discardChanges, getGitDiffSummary, getHeadHash, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
