@@ -273,7 +273,7 @@ describe('Frontend session button', () => {
 
   it('should guard against missing session key', () => {
     const source = readFileSync(join(ROOT, 'src/pages/ProjectDetail.tsx'), 'utf8')
-    expect(source).toContain('if (!sessionKey) return')
+    expect(source).toContain('if (!sessionKey) {')
   })
 })
 
