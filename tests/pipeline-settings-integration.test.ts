@@ -312,9 +312,12 @@ describe('Frontend components exist and are correct', () => {
     expect(content).toContain("key: 'report'")
     expect(content).toContain("emoji: '📊'")
     expect(content).toContain('ProjectReport')
-    expect(content).toContain('ElapsedTimer')
-    expect(content).toContain('LastActivityLabel')
     expect(content).toContain('isReport')
+    // ElapsedTimer and LastActivityLabel are now in extracted StageContent
+    const stageContentPath = join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx')
+    const stageContent = readFileSync(stageContentPath, 'utf8')
+    expect(stageContent).toContain('ElapsedTimer')
+    expect(stageContent).toContain('LastActivityLabel')
   })
 
   it('usePipelineRunner tracks lastActivity', () => {
