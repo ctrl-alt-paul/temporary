@@ -7,17 +7,19 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin, Search,
-  X as XIcon, Plus, MoreVertical, History, ChevronDown, Clock,
-  Trash2, Check, RefreshCw,
+  ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin,
+  X as XIcon, Plus, MoreVertical, History, Check, RefreshCw,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
-import { formatDate } from '@/services/dateTimeFormat'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useChatDraft } from '@/hooks/useChatDraft'
 import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
 import { ApplyReviewDialog } from '@/components/project/ApplyReviewDialog'
+import { AnalysisProgressCard } from '@/components/project/AnalysisProgressCard'
+import { SessionHistoryDropdown } from '@/components/project/SessionHistoryDropdown'
+import { SessionTranscriptViewer } from '@/components/project/SessionTranscriptViewer'
+import { OverflowMenu } from '@/components/project/OverflowMenu'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
 import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import {
@@ -35,7 +37,6 @@ import type {
   ProjectChatMessage, ApplyResult, ProjectChatSession,
 } from '@/services/ProjectChatService'
 import { getProjectDetail } from '@/services/ProjectService'
-import { renderAssistantMarkdown } from '@/ui/markdown'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -53,286 +54,6 @@ function formatTokens(usage: Record<string, number> | null | undefined): string 
   const out = usage.output_tokens || usage.outputTokens || 0
   if (!inp && !out) return ''
   return `${inp.toLocaleString()}↑ ${out.toLocaleString()}↓`
-}
-
-// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
-
-// ─── Analysis Progress Card ──────────────────────────────────────────────────
-
-/** Inline progress card shown while code analysis is running */
-function AnalysisProgressCard({
-  elapsed, onStop,
-}: {
-  elapsed: number; onStop: () => void
-}) {
-  return (
-    <div className="flex justify-start">
-      <div className="bg-bg-tertiary border border-accent-cyan/20 rounded-xl px-4 py-3 max-w-[85%]">
-        <div className="flex items-center gap-2 mb-1.5">
-          <Search className="w-3.5 h-3.5 text-accent-cyan animate-pulse" />
-          <span className="text-xs font-medium text-text-primary">Analysing codebase...</span>
-          <span className="text-[10px] text-text-tertiary">({Math.round(elapsed / 1000)}s)</span>
-        </div>
-        <button
-          onClick={onStop}
-          className="text-[10px] text-text-tertiary hover:text-accent-red transition-colors flex items-center gap-1"
-        >
-          <XIcon className="w-3 h-3" /> Stop
-        </button>
-      </div>
-    </div>
-  )
-}
-
-// ─── Session History Dropdown ────────────────────────────────────────────────
-
-function SessionHistoryDropdown({
-  sessions,
-  activeSessionId,
-  projectId,
-  onViewSession,
-  onDeleteSession,
-  onClose,
-}: {
-  sessions: ProjectChatSession[]
-  activeSessionId: string | null
-  projectId: string
-  onViewSession: (sessionId: string) => void
-  onDeleteSession: (sessionId: string) => void
-  onClose: () => void
-}) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.session-history-dropdown')) onClose()
-    }
-    setTimeout(() => document.addEventListener('click', handler), 0)
-    return () => document.removeEventListener('click', handler)
-  }, [onClose])
-
-  const archived = sessions.filter(s => s.status === 'archived')
-
-  return (
-    <div className="session-history-dropdown absolute right-0 top-full mt-1 z-50 bg-bg-secondary border border-border rounded-lg shadow-lg py-1 w-72 max-h-80 overflow-y-auto">
-      <div className="px-3 py-1.5 text-[10px] text-text-tertiary font-medium uppercase tracking-wider">
-        Session History
-      </div>
-      {archived.length === 0 ? (
-        <div className="px-3 py-3 text-xs text-text-tertiary text-center">No previous sessions</div>
-      ) : (
-        archived.map(s => (
-          <div key={s.id} className="group relative">
-            <button
-              onClick={() => onViewSession(s.id)}
-              className="w-full px-3 py-2 text-left hover:bg-bg-hover transition-colors"
-            >
-              <div className="flex items-center gap-2">
-                <Clock className="w-3 h-3 text-text-tertiary shrink-0" />
-                <span className="text-xs text-text-primary font-medium truncate flex-1">
-                  {s.title || 'Untitled session'}
-                </span>
-              </div>
-              {s.summary && (
-                <p className="text-[10px] text-text-tertiary mt-0.5 line-clamp-2 ml-5">{s.summary}</p>
-              )}
-              <p className="text-[10px] text-text-tertiary/50 mt-0.5 ml-5">
-                {formatDate(s.created_at)}
-              </p>
-            </button>
-            {/* Delete button — visible on hover */}
-            {confirmDeleteId === s.id ? (
-              <div className="absolute right-1 top-1 flex items-center gap-1 bg-bg-secondary border border-border rounded px-1.5 py-0.5">
-                <span className="text-[10px] text-text-tertiary">Delete?</span>
-                <button
-                  onClick={(e) => { e.stopPropagation(); onDeleteSession(s.id); setConfirmDeleteId(null) }}
-                  className="text-[10px] text-accent-red hover:text-accent-red/80 font-medium"
-                >
-                  Yes
-                </button>
-                <button
-                  onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null) }}
-                  className="text-[10px] text-text-tertiary hover:text-text-secondary"
-                >
-                  No
-                </button>
-              </div>
-            ) : (
-              <button
-                onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(s.id) }}
-                className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 text-text-tertiary hover:text-accent-red transition-all p-0.5"
-                title="Delete session"
-              >
-                <XIcon className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-        ))
-      )}
-    </div>
-  )
-}
-
-// ─── Session Transcript Viewer (read-only) ───────────────────────────────────
-
-function SessionTranscriptViewer({
-  projectId, sessionId, onBack, onDelete, onRenameSession,
-}: {
-  projectId: string; sessionId: string; onBack: () => void; onDelete: () => void; onRenameSession: (title: string) => void
-}) {
-  const queryClient = useQueryClient()
-  const { data, isLoading } = useQuery({
-    queryKey: ['session-history', projectId, sessionId],
-    queryFn: () => getSessionHistory(projectId, sessionId),
-  })
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [titleInput, setTitleInput] = useState('')
-  const [confirmDelete, setConfirmDelete] = useState(false)
-
-  // Sync title input when data loads
-  useEffect(() => {
-    if (data?.session?.title) setTitleInput(data.session.title)
-  }, [data?.session?.title])
-
-  const handleSaveTitle = () => {
-    const trimmed = titleInput.trim()
-    if (trimmed && trimmed !== data?.session?.title) {
-      onRenameSession(trimmed)
-    }
-    setEditingTitle(false)
-  }
-
-  return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-border bg-bg-secondary shrink-0">
-        <button onClick={onBack} className="text-text-tertiary hover:text-text-primary p-1">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div className="flex-1 min-w-0">
-          {editingTitle ? (
-            <div className="flex items-center gap-1">
-              <input
-                type="text"
-                value={titleInput}
-                onChange={e => setTitleInput(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter') handleSaveTitle(); if (e.key === 'Escape') setEditingTitle(false) }}
-                className="flex-1 bg-bg-tertiary border border-accent-cyan/50 rounded px-2 py-0.5 text-xs text-text-primary focus:border-accent-cyan focus:outline-none"
-                autoFocus
-              />
-              <button onClick={handleSaveTitle} className="text-accent-cyan p-0.5"><Check className="w-3 h-3" /></button>
-              <button onClick={() => setEditingTitle(false)} className="text-text-tertiary p-0.5"><XIcon className="w-3 h-3" /></button>
-            </div>
-          ) : (
-            <button onClick={() => setEditingTitle(true)} className="text-left w-full group">
-              <p className="text-xs font-medium text-text-primary truncate group-hover:text-accent-cyan transition-colors">
-                {data?.session?.title || 'Session transcript'}
-              </p>
-              <p className="text-[10px] text-text-tertiary">Read-only · click to rename</p>
-            </button>
-          )}
-        </div>
-        {/* Delete session button */}
-        {confirmDelete ? (
-          <div className="flex items-center gap-1 shrink-0">
-            <span className="text-[10px] text-text-tertiary">Delete?</span>
-            <button onClick={onDelete} className="text-[10px] text-accent-red font-medium">Yes</button>
-            <button onClick={() => setConfirmDelete(false)} className="text-[10px] text-text-tertiary">No</button>
-          </div>
-        ) : (
-          <button
-            onClick={() => setConfirmDelete(true)}
-            className="text-text-tertiary hover:text-accent-red p-1 shrink-0"
-            title="Delete session"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
-        {isLoading && (
-          <div className="flex justify-center py-8">
-            <Loader2 className="w-5 h-5 text-accent-cyan animate-spin" />
-          </div>
-        )}
-        {data?.messages?.map(msg => {
-          const isUser = msg.role === 'user'
-          return (
-            <div key={msg.id} className={cn('flex', isUser ? 'justify-end' : 'justify-start')}>
-              <div
-                className={cn(
-                  'max-w-[85%] rounded-xl px-4 py-2.5 text-sm leading-relaxed opacity-70',
-                  isUser
-                    ? 'bg-accent-cyan/10 border border-accent-cyan/20 text-text-primary'
-                    : 'bg-bg-tertiary border border-border text-text-primary'
-                )}
-              >
-                {isUser ? (
-                  <div className="whitespace-pre-wrap break-words">{msg.content}</div>
-                ) : (
-                  <AssistantMarkdown text={msg.content} variant="secondary" />
-                )}
-              </div>
-            </div>
-          )
-        })}
-        {data?.session?.summary && (
-          <div className="mt-4 p-3 rounded-lg bg-accent-cyan/5 border border-accent-cyan/10">
-            <p className="text-[10px] text-text-tertiary uppercase font-medium mb-1">Session Summary</p>
-            <p className="text-xs text-text-secondary">{data.session.summary}</p>
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-// ─── Overflow Menu (mobile & desktop) ────────────────────────────────────────
-
-function OverflowMenu({
-  onNewSession,
-  onShowHistory,
-  onAnalyse,
-  hasPath,
-  onClose,
-}: {
-  onNewSession: () => void
-  onShowHistory: () => void
-  onAnalyse: () => void
-  hasPath: boolean
-  onClose: () => void
-}) {
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (!(e.target as HTMLElement).closest('.overflow-menu')) onClose()
-    }
-    setTimeout(() => document.addEventListener('click', handler), 0)
-    return () => document.removeEventListener('click', handler)
-  }, [onClose])
-
-  return (
-    <div className="overflow-menu absolute right-0 top-full mt-1 z-50 bg-bg-secondary border border-border rounded-lg shadow-lg py-1 w-44">
-      <button
-        onClick={() => { onNewSession(); onClose() }}
-        className="w-full px-3 py-2 text-xs text-text-primary hover:bg-bg-hover text-left flex items-center gap-2"
-      >
-        <Plus className="w-3.5 h-3.5" /> New Session
-      </button>
-      <button
-        onClick={() => { onShowHistory(); onClose() }}
-        className="w-full px-3 py-2 text-xs text-text-primary hover:bg-bg-hover text-left flex items-center gap-2"
-      >
-        <History className="w-3.5 h-3.5" /> Session History
-      </button>
-      {hasPath && (
-        <button
-          onClick={() => { onAnalyse(); onClose() }}
-          className="w-full px-3 py-2 text-xs text-text-primary hover:bg-bg-hover text-left flex items-center gap-2"
-        >
-          <Search className="w-3.5 h-3.5" /> Analyse Codebase
-        </button>
-      )}
-    </div>
-  )
 }
 
 // ─── Main page component ────────────────────────────────────────────────────
