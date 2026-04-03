@@ -5,10 +5,10 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent } from '@/components/ui'
+import { Card, CardContent, ErrorCard, EmptyState } from '@/components/ui'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { FolderKanban, Lightbulb, WifiOff, Download } from 'lucide-react'
+import { FolderKanban, Lightbulb, Download } from 'lucide-react'
 import { ImportProjectModal } from '@/components/project/ImportProjectModal'
 import { listPipelineProjects } from '@/services/ProjectService'
 import type { PipelineProject, StageDefinition } from '@/services/ProjectService'
@@ -196,13 +196,7 @@ export default function Projects() {
 
       {/* Content */}
       {error ? (
-        <Card>
-          <CardContent className="py-10 text-center">
-            <WifiOff className="w-8 h-8 text-accent-red mx-auto mb-3" />
-            <p className="text-sm text-accent-red">Failed to load projects</p>
-            <p className="text-xs text-text-tertiary mt-1">{(error as Error).message}</p>
-          </CardContent>
-        </Card>
+        <ErrorCard error={error as Error} />
       ) : isLoading ? (
         <div className="space-y-3">
           {[0, 1, 2].map(i => (
@@ -210,24 +204,18 @@ export default function Projects() {
           ))}
         </div>
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20">
-          <div className="w-16 h-16 rounded-2xl bg-bg-tertiary flex items-center justify-center mb-4">
-            <FolderKanban className="w-8 h-8 text-text-tertiary" />
-          </div>
-          <p className="text-sm font-medium text-text-secondary">
-            {projects.length === 0 ? 'No projects yet' : 'No projects match filters'}
-          </p>
-          <p className="text-xs text-text-tertiary mt-1 text-center max-w-xs">
-            {projects.length === 0
-              ? 'Approve a brief from the Ideas Lab to create your first project'
-              : 'Try adjusting your filters'}
-          </p>
-          {projects.length === 0 && (
-            <Button variant="primary" size="sm" onClick={() => navigate('/ideas')} className="mt-4">
+        <EmptyState
+          icon={FolderKanban}
+          message={projects.length === 0 ? 'No projects yet' : 'No projects match filters'}
+          description={projects.length === 0
+            ? 'Approve a brief from the Ideas Lab to create your first project'
+            : 'Try adjusting your filters'}
+          action={projects.length === 0 ? (
+            <Button variant="primary" size="sm" onClick={() => navigate('/ideas')}>
               <Lightbulb className="w-4 h-4 mr-1.5" /> Go to Ideas Lab
             </Button>
-          )}
-        </div>
+          ) : undefined}
+        />
       ) : (
         <div className="space-y-3">
           {filtered.map(project => (

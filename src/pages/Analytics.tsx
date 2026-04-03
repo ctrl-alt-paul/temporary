@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { PageContainer } from '@/components/layout'
-import { Card } from '@/components/ui'
+import { Card, EmptyState } from '@/components/ui'
 import { ProjectReport } from '@/components/project/ProjectReport'
 import {
   Loader2, BarChart3, DollarSign, Zap, Clock, Target, FolderKanban,
@@ -140,7 +140,7 @@ export default function Analytics() {
           <div className="space-y-3">
             <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">Projects</h2>
             {projects.length === 0 && (
-              <p className="text-sm text-text-tertiary text-center py-8">No projects with data yet.</p>
+              <EmptyState message="No projects with data yet" />
             )}
             {projects.map(p => {
               const isExpanded = expandedProject === p.id

@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Badge, Skeleton, Button } from '@/components/ui'
+import { Card, CardContent, Badge, Button, ErrorCard, EmptyState, ListSkeleton } from '@/components/ui'
 import { tailLogs, formatDate, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { LogEntry } from '@/types'
-import { AlertCircle, Info, AlertTriangle, Bug, WifiOff } from 'lucide-react'
+import { AlertCircle, Info, AlertTriangle, Bug } from 'lucide-react'
 
 const levelConfig = {
   debug: { icon: Bug, color: 'text-text-tertiary', badge: 'default' as const },
@@ -38,21 +38,6 @@ function ActivityItem({ entry }: { entry: LogEntry }) {
   )
 }
 
-function ActivitySkeleton() {
-  return (
-    <div className="space-y-4">
-      {[...Array(10)].map((_, i) => (
-        <div key={i} className="flex gap-3">
-          <Skeleton variant="circular" width={36} height={36} />
-          <div className="flex-1 space-y-2">
-            <Skeleton variant="text" width="80%" />
-            <Skeleton variant="text" width="40%" />
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
 
 export default function Activity() {
   const { isConnected } = useGatewayStatus()
@@ -85,26 +70,15 @@ export default function Activity() {
         {isLoading ? (
           <Card>
             <CardContent>
-              <ActivitySkeleton />
+              <ListSkeleton rows={10} showAvatar />
             </CardContent>
           </Card>
         ) : logsError ? (
-          <Card>
-            <CardContent className="py-12 text-center">
-              <div className="flex flex-col items-center gap-3">
-                <WifiOff className="w-8 h-8 text-accent-red" />
-                <p className="text-text-primary font-medium">Connection Error</p>
-                <p className="text-text-secondary text-sm">{logsError.message}</p>
-                <Button variant="secondary" size="sm" onClick={() => refetch()}>
-                  Retry
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+          <ErrorCard error={logsError} onRetry={() => refetch()} />
         ) : Object.keys(groupedLogs).length === 0 ? (
           <Card>
-            <CardContent className="py-12 text-center">
-              <p className="text-text-tertiary">No activity yet</p>
+            <CardContent>
+              <EmptyState message="No activity yet" />
             </CardContent>
           </Card>
         ) : (
