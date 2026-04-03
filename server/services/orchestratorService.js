@@ -1191,7 +1191,7 @@ export function createTasksFromPlan(projectId, taskPlan) {
 
 // ─── Validation Loop & Git Integration ──────────────────────────────────
 
-const MAX_VALIDATION_ATTEMPTS = 3
+import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 
 /**
  * Process a completed engineering task: run validation, commit or retry.

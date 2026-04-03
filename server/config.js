@@ -38,3 +38,6 @@ export const SCOPE_LIST = ['operator.admin', 'operator.approvals', 'operator.pai
 
 /** Absolute path to the server directory (for resolving relative paths) */
 export const SERVER_DIR = __dirname
+
+/** Maximum validation attempts before blocking a task (shared between taskRunnerService and orchestratorService) */
+export const MAX_VALIDATION_ATTEMPTS = 3
