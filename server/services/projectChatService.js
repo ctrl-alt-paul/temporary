@@ -1051,4 +1051,21 @@ export function getProjectChatData(projectId, sessionId = null) {
   return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }
 
+// ─── Chat Model ─────────────────────────────────────────────────────────────
+
+/** Get the chat model and default model for a project */
+export function getChatModel(projectId) {
+  const db = getDb()
+  const row = db.prepare('SELECT chat_model, default_model FROM projects WHERE id = ?').get(projectId)
+  return { chat_model: row?.chat_model || null, default_model: row?.default_model || null }
+}
+
+/** Set the chat model for a project */
+export function setChatModel(projectId, model) {
+  const db = getDb()
+  db.prepare("UPDATE projects SET chat_model = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(model || null, projectId)
+  return { chat_model: model || null }
+}
+
 export { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS }

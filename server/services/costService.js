@@ -351,3 +351,61 @@ export async function getDailySpend() {
     return cache.gateway.lastGood ?? null
   }
 }
+
+/**
+ * Get a combined credits overview from all providers.
+ * @returns {Promise<Object>}
+ */
+export async function getCreditsOverview() {
+  const [claude, cursor, gateway, codex] = await Promise.all([
+    getClaudeUsage(),
+    getCursorUsage(),
+    getDailySpend(),
+    getCodexUsage(),
+  ])
+
+  const response = {}
+
+  if (claude) {
+    response.claude = {
+      windows: claude.windows,
+      extraUsage: claude.extraUsage,
+      plan: 'max',
+    }
+  }
+
+  if (cursor) {
+    const plan = cursor.individualUsage?.plan
+    const onDemand = cursor.individualUsage?.onDemand
+    response.cursor = {
+      plan: plan ? {
+        totalPercentUsed: plan.totalPercentUsed ?? 0,
+        apiPercentUsed: plan.apiPercentUsed ?? 0,
+        used: plan.used ?? 0,
+        limit: plan.limit ?? 0,
+        bonus: plan.breakdown?.bonus ?? 0,
+        total: plan.breakdown?.total ?? plan.limit ?? 0,
+      } : null,
+      onDemand: onDemand ? { used: onDemand.used ?? 0, limit: onDemand.limit ?? 0 } : null,
+      membershipType: cursor.membershipType,
+      billingCycleStart: cursor.billingCycleStart,
+      billingCycleEnd: cursor.billingCycleEnd,
+    }
+  }
+
+  if (gateway) {
+    response.gateway = gateway
+  }
+
+  if (codex) {
+    response.codex = {
+      windows: codex.windows ?? [],
+      credits: codex.credits ?? null,
+      source: codex.source ?? 'oauth',
+      plan: codex.plan ?? null,
+      email: codex.email ?? null,
+    }
+  }
+
+  return response
+}

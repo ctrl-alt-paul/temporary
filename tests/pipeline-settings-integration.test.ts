@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('Migration files', () => {
   it('has all migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(28)
+    expect(files).toHaveLength(33)
   })
 
   it('024 adds execution settings columns', () => {
@@ -389,15 +389,14 @@ describe('Backend routes all task types to CLI', () => {
     expect(content).toContain('autoRetryMax > 5')
   })
 
-  it('server/index.js has all new API endpoints', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route has all new API endpoints', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('execution-settings')
     expect(content).toContain('analytics')
     expect(content).toContain('dex-review')
     expect(content).toContain('review')
-    expect(content).toContain('buildDexReviewPrompt')
-    expect(content).toContain('parseDexReviewResponse')
+    expect(content).toContain('runDexReview')
   })
 })
 

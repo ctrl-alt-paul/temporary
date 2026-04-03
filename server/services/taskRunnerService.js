@@ -2040,6 +2040,62 @@ async function saveRecoveryFile(projectId, taskId, content) {
  * Check for orphaned running pipelines on startup and attempt recovery.
  * Called once when the backend starts.
  */
+/**
+ * Validate that a single task can be run. Returns { ok: true } or { ok: false, status, error }.
+ * @param {string} taskId
+ * @returns {{ ok: boolean, status?: number, error?: string, task?: Object }}
+ */
+export function validateTaskRun(taskId) {
+  const db = getDb()
+  const task = getTask(taskId)
+  if (!task) return { ok: false, status: 404, error: 'Task not found' }
+  const runningPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(task.project_id)
+  if (runningPipeline) return { ok: false, status: 409, error: 'A pipeline is already running for this project' }
+  const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(task.project_id)
+  if (activeTask) return { ok: false, status: 409, error: `Task "${activeTask.title}" is already in progress` }
+  if (task.status !== 'queued') return { ok: false, status: 409, error: `Task is in '${task.status}' status, not queued` }
+  const precedingIncomplete = db.prepare(`
+    SELECT t.id, t.title, t.status FROM tasks t
+    WHERE t.project_id = ? AND t.stage = ? AND t.sort_order < (
+      SELECT sort_order FROM tasks WHERE id = ?
+    ) AND t.status NOT IN ('done', 'skipped')
+    ORDER BY t.sort_order LIMIT 1
+  `).get(task.project_id, task.stage, taskId)
+  if (precedingIncomplete) {
+    return { ok: false, status: 409, error: `Cannot run: preceding task "${precedingIncomplete.title}" is ${precedingIncomplete.status} (must be approved first)` }
+  }
+  return { ok: true, task }
+}
+
+/**
+ * Validate that a pipeline can be started for a project.
+ * @param {string} projectId
+ * @returns {{ ok: boolean, status?: number, error?: string }}
+ */
+export function validatePipelineStart(projectId) {
+  const db = getDb()
+  const existingPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
+  if (existingPipeline) return { ok: false, status: 409, error: 'A pipeline is already running for this project' }
+  const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(projectId)
+  if (activeTask) return { ok: false, status: 409, error: `Task "${activeTask.title}" is already in progress` }
+  return { ok: true }
+}
+
+/**
+ * Get pipeline run history for a project.
+ * @param {string} projectId
+ * @returns {Array}
+ */
+export function getPipelineRuns(projectId) {
+  const db = getDb()
+  const runs = db.prepare(`
+    SELECT id, project_id, status, current_stage, from_stage, tasks_completed, stages_completed,
+           total_cost_usd, error, log_json, started_at, updated_at, completed_at
+    FROM pipeline_runs WHERE project_id = ? ORDER BY started_at DESC
+  `).all(projectId)
+  return runs.map(r => ({ ...r, log: JSON.parse(r.log_json || '[]') }))
+}
+
 export async function recoverRunningPipelines() {
   const db = getDb()
   const running = db.prepare("SELECT * FROM pipeline_runs WHERE status = 'running'").all()

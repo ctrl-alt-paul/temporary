@@ -80,7 +80,7 @@ const pipelineSource = readFileSync(join(ROOT, 'server', 'services', 'taskRunner
 const hookSource = readFileSync(join(ROOT, 'src', 'hooks', 'usePipelineRunner.ts'), 'utf8')
 const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
 const gateSource = readFileSync(join(ROOT, 'server', 'services', 'gateService.js'), 'utf8')
-const indexSource = readFileSync(join(ROOT, 'server', 'index.js'), 'utf8')
+const taskRunnerRouteSource = readFileSync(join(ROOT, 'server', 'routes', 'taskRunner.js'), 'utf8')
 
 describe('Pipeline post-execution status handling', () => {
   it('detects queued status and stops pipeline (not silently continue)', () => {
@@ -375,8 +375,8 @@ describe('cancelPipeline graceful handling', () => {
   })
 
   it('cancel endpoint returns result to frontend', () => {
-    expect(indexSource).toContain('const result = await taskRunner.cancelPipeline')
-    expect(indexSource).toContain('{ ok: true, ...result }')
+    expect(taskRunnerRouteSource).toContain('const result = await taskRunner.cancelPipeline')
+    expect(taskRunnerRouteSource).toContain('{ ok: true, ...result }')
   })
 
   it('DB: cancel sees terminal pipeline status', () => {

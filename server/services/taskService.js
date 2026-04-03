@@ -367,5 +367,16 @@ export function sendBackTasks(taskIds) {
   }
 }
 
+// ─── Task Attempts ──────────────────────────────────────────────────────
+
+/** List run attempts for a task */
+export function getTaskAttempts(taskId) {
+  const db = getDb()
+  return db.prepare(`
+    SELECT id, attempt, session_key, tokens_input, tokens_output, cost_usd, model_used, status, started_at, completed_at, transcript_summary, result_text
+    FROM task_run_attempts WHERE task_id = ? ORDER BY attempt
+  `).all(taskId)
+}
+
 // ─── Helpers ────────────────────────────────────────────────────────────
 

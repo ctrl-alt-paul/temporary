@@ -146,9 +146,11 @@ describe('R18: SSE code moved to utility', () => {
     expect(src).not.toMatch(/const sseClients = new Map/)
   })
 
-  it('index.js imports setupSseResponse', () => {
-    const src = readSrc('server/index.js')
-    expect(src).toContain("import { setupSseResponse } from './utils/sse.js'")
+  it('route files import setupSseResponse from sse utility', () => {
+    const projectChatSrc = readSrc('server/routes/projectChat.js')
+    const taskRunnerSrc = readSrc('server/routes/taskRunner.js')
+    expect(projectChatSrc).toContain("import { setupSseResponse } from '../utils/sse.js'")
+    expect(taskRunnerSrc).toContain("import { setupSseResponse } from '../utils/sse.js'")
   })
 
   it('index.js no longer has inline SSE header blocks', () => {

@@ -336,21 +336,21 @@ describe('Project Chat: server-side files exist', () => {
     expect(service).toContain('export async function analyseProject')
   })
 
-  it('server index.js includes project-chat endpoints', () => {
-    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(index).toContain("import * as projectChat from './services/projectChatService.js'")
-    expect(index).toContain("import { parseProjectChatExtractions } from './services/projectChatExtractor.js'")
-    expect(index).toContain("'project-chat'")
-    expect(index).toContain('prompt-state')
-    expect(index).toContain('parse-extractions')
-    expect(index).toContain("pathParts[2] === 'apply'")
+  it('server routes/projectChat.js includes project-chat endpoints', () => {
+    const routeSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
+    expect(routeSrc).toContain("import * as projectChat from '../services/projectChatService.js'")
+    expect(routeSrc).toContain("import { parseProjectChatExtractions } from '../services/projectChatExtractor.js'")
+    expect(routeSrc).toContain("'/api/project-chat/:id'")
+    expect(routeSrc).toContain('prompt-state')
+    expect(routeSrc).toContain('parse-extractions')
+    expect(routeSrc).toContain("'/api/project-chat/:id/apply'")
   })
 
-  it('server index.js includes Phase B endpoints', () => {
-    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(index).toContain("'briefs'")
-    expect(index).toContain("'analyse'")
-    expect(index).toContain("'chat-model'")
+  it('server routes/projectChat.js includes Phase B endpoints', () => {
+    const routeSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
+    expect(routeSrc).toContain("'/api/project-chat/:id/briefs'")
+    expect(routeSrc).toContain("'/api/project-chat/:id/analyse'")
+    expect(routeSrc).toContain("'/api/project-chat/:id/chat-model'")
   })
 })
 
@@ -472,12 +472,12 @@ describe('Project Chat Phase C: session management', () => {
     expect(service).toContain('summary: string | null')
   })
 
-  it('server/index.js has session endpoints', () => {
-    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(index).toContain("pathParts[2] === 'sessions'")
-    expect(index).toContain("pathParts[2] === 'ensure-session'")
-    expect(index).toContain("pathParts[2] === 'clear-assessment'")
-    expect(index).toContain("pathParts[4] === 'messages'")
+  it('server routes/projectChat.js has session endpoints', () => {
+    const routeSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
+    expect(routeSrc).toContain("'/api/project-chat/:id/sessions'")
+    expect(routeSrc).toContain("'/api/project-chat/:id/ensure-session'")
+    expect(routeSrc).toContain("'/api/project-chat/:id/clear-assessment'")
+    expect(routeSrc).toContain("'/api/project-chat/:id/sessions/:sid/messages'")
   })
 })
 
@@ -528,8 +528,8 @@ describe('Project Chat Phase C: import assessment', () => {
   })
 
   it('import endpoints set needs_assessment flag', () => {
-    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(index).toContain('projectChat.setNeedsAssessment(project.id)')
+    const importRoute = readFileSync(join(__dirname, '..', 'server', 'routes', 'import.js'), 'utf8')
+    expect(importRoute).toContain('projectChat.setNeedsAssessment(project.id)')
   })
 
   it('ProjectChat.tsx auto-triggers analysis for imported projects', () => {
@@ -648,10 +648,10 @@ describe('Project Chat Phase C: session delete', () => {
     expect(service).toContain("Cannot delete the active session")
   })
 
-  it('server index.js has DELETE route for sessions', () => {
-    const index = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(index).toContain("method === 'DELETE'")
-    expect(index).toContain('deleteSession(pathParts[3])')
+  it('server routes/projectChat.js has DELETE route for sessions', () => {
+    const routeSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
+    expect(routeSrc).toContain("router.delete(")
+    expect(routeSrc).toContain('deleteSession(')
   })
 
   it('frontend service has deleteSession function', () => {
@@ -947,37 +947,39 @@ describe('Phase D: context refresh functions', () => {
 })
 
 describe('Phase D: SSE stream endpoint', () => {
-  it('server/index.js has SSE stream route', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(src).toContain("pathParts[2] === 'stream'")
+  const chatRoutePath = join(__dirname, '..', 'server', 'routes', 'projectChat.js')
+
+  it('routes/projectChat.js has SSE stream route', () => {
+    const src = readFileSync(chatRoutePath, 'utf8')
+    expect(src).toContain("'/api/project-chat/:id/stream'")
     expect(src).toContain('setupSseResponse(res')
     expect(src).toContain('spawnCliChatStream')
   })
 
   it('SSE route stores CLI session ID on session', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('cli_session_id: result.sessionId')
   })
 
   it('SSE route validates operations via processCliOperations', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('processCliOperations(projectId, operations)')
   })
 
   it('SSE route checks result.error before processing', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('if (result.error)')
     expect(src).toContain('CLI error')
   })
 
   it('SSE route resolves ~ in project path before spawning CLI', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain("project.path.replace(/^~/, homedir())")
     expect(src).toContain('projectPath: resolvedProjectPath')
   })
 
   it('SSE route passes system prompt inline (not file) to spawnCliChatStream', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('getPromptState(projectId)')
     expect(src).toContain('systemPrompt: systemPromptContent')
     // Should NOT use file-based approach for chat
@@ -985,31 +987,31 @@ describe('Phase D: SSE stream endpoint', () => {
   })
 
   it('SSE route supports dual response modes', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(src).toContain("body.responseMode === 'structured'")
+    const src = readFileSync(chatRoutePath, 'utf8')
+    expect(src).toContain("req.body.responseMode === 'structured'")
     expect(src).toContain('responseMode,')
   })
 
   it('structured mode reads JSON schema as inline string', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(src).toContain("readFileSync_(join(__dirname, 'services', 'projectChatSchema.json')")
+    const src = readFileSync(chatRoutePath, 'utf8')
+    expect(src).toContain("readFileSync(join(SERVER_DIR, 'services', 'projectChatSchema.json')")
     expect(src).toContain('jsonSchema: jsonSchemaStr')
   })
 
   it('structured mode reads from structuredOutput field', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('result.structuredOutput')
   })
 
   it('sync-context endpoint exists', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(src).toContain("pathParts[2] === 'sync-context'")
+    const src = readFileSync(chatRoutePath, 'utf8')
+    expect(src).toContain("'/api/project-chat/:id/sync-context'")
     expect(src).toContain('getProjectContextRefresh')
   })
 
   it('post-apply-context endpoint exists', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
-    expect(src).toContain("pathParts[2] === 'post-apply-context'")
+    const src = readFileSync(chatRoutePath, 'utf8')
+    expect(src).toContain("'/api/project-chat/:id/post-apply-context'")
     expect(src).toContain('getPostApplyContext')
   })
 })
@@ -1113,7 +1115,7 @@ describe('Phase D: ProjectChatService types and API', () => {
 
 describe('Phase D: reorder operation handling', () => {
   it('SSE endpoint handles reorder operation and adds to task_changes canvas', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
     expect(src).toContain("op.op === 'reorder'")
     expect(src).toContain("section: 'task_changes'")
   })
@@ -1150,8 +1152,8 @@ describe('Phase D: pending context indicator uses state (not just ref)', () => {
 })
 
 describe('Phase D: SSE result parser handles object and string results', () => {
-  it('server/index.js handles both JSON string and object result from CLI', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
+  it('routes/projectChat.js handles both JSON string and object result from CLI', () => {
+    const src = readFileSync(join(__dirname, '..', 'server', 'routes', 'projectChat.js'), 'utf8')
     expect(src).toContain("typeof result.result === 'object'")
     expect(src).toContain('JSON.parse(result.result)')
   })

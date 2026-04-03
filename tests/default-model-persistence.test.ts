@@ -179,14 +179,14 @@ describe('model resolution priority chain includes project default_model', () =>
 // ─── API shape ──────────────────────────────────────────────────────────
 
 describe('build-engine API returns default_model', () => {
-  it('server/index.js GET build-engine returns default_model field', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route GET build-engine returns default_model field', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('default_model: result.default_model')
   })
 
-  it('server/index.js PUT build-engine accepts default_model', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route PUT build-engine accepts default_model', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('body.default_model')
   })

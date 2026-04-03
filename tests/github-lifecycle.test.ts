@@ -21,7 +21,7 @@ const SERVICES_DIR = join(__dirname, '..', 'server', 'services')
 describe('Migration 027', () => {
   it('should have 27 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(27)
+    expect(files).toHaveLength(33)
     expect(files[26]).toBe('027_github_lifecycle.sql')
   })
 
@@ -307,87 +307,90 @@ describe('Pipeline Branch Integration', () => {
 // ─── API Routes ─────────────────────────────────────────────────────────
 
 describe('API Routes', () => {
-  const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
+  const githubSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'github.js'), 'utf-8')
+  const importSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'import.js'), 'utf-8')
 
   // GitHub routes
   it('has GitHub create repo route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'create'")
+    expect(githubSrc).toContain("'/api/github/create/:id'")
   })
 
   it('has GitHub link repo route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'link'")
+    expect(githubSrc).toContain("'/api/github/link/:id'")
   })
 
   it('has GitHub disconnect route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'disconnect'")
+    expect(githubSrc).toContain("'/api/github/disconnect/:id'")
   })
 
   it('has GitHub push route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'push'")
+    expect(githubSrc).toContain("'/api/github/push/:id'")
   })
 
   it('has GitHub auto-push toggle route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'auto-push'")
+    expect(githubSrc).toContain("'/api/github/auto-push/:id'")
   })
 
   it('has GitHub branch info route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'branch'")
+    expect(githubSrc).toContain("'/api/github/branch/:id'")
   })
 
   // Import routes
   it('has import check-duplicate route', () => {
-    expect(indexSource).toContain("'import/check-duplicate'")
+    expect(importSrc).toContain("'/api/import/check-duplicate'")
   })
 
   it('has import scan route', () => {
-    expect(indexSource).toContain("'import/scan'")
+    expect(importSrc).toContain("'/api/import/scan'")
   })
 
   it('has import from GitHub route', () => {
-    expect(indexSource).toContain("'import/github'")
+    expect(importSrc).toContain("'/api/import/github'")
   })
 
   it('has import from local route', () => {
-    expect(indexSource).toContain("'import/local'")
+    expect(importSrc).toContain("'/api/import/local'")
   })
 
   // Manual work routes
+  const manualWorkSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'manualWork.js'), 'utf-8')
+
   it('has manual work detect route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'detect'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/detect/:id'")
   })
 
   it('has manual work sync route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'sync'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/sync/:id'")
   })
 
   it('has manual work check route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'check'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/check/:id'")
   })
 
   // Task claim routes
   it('has task claim route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'claim'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/claim'")
   })
 
   it('has task unclaim route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'unclaim'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/unclaim'")
   })
 
   it('has task complete-manual route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'complete-manual'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/complete-manual'")
   })
 
-  // Import service imports
-  it('imports githubService', () => {
-    expect(indexSource).toContain("import * as github from './services/githubService.js'")
+  // Route files import services
+  it('github route imports githubService', () => {
+    expect(githubSrc).toContain("import * as github from '../services/githubService.js'")
   })
 
-  it('imports importService', () => {
-    expect(indexSource).toContain("import * as importService from './services/importService.js'")
+  it('import route imports importService', () => {
+    expect(importSrc).toContain("import * as importService from '../services/importService.js'")
   })
 
-  it('imports manualWorkService', () => {
-    expect(indexSource).toContain("import * as manualWork from './services/manualWorkService.js'")
+  it('manualWork route imports manualWorkService', () => {
+    expect(manualWorkSrc).toContain("import * as manualWork from '../services/manualWorkService.js'")
   })
 })
 
@@ -619,8 +622,8 @@ describe('Gap Fixes', () => {
   })
 
   it('manual-work check API exists for uncommitted changes detection', () => {
-    const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'check'")
+    const manualWorkRoute = readFileSync(join(__dirname, '..', 'server', 'routes', 'manualWork.js'), 'utf-8')
+    expect(manualWorkRoute).toContain("'/api/manual-work/check/:id'")
   })
 })
 
@@ -812,8 +815,8 @@ describe('GitHub Section UX', () => {
 
 describe('GitHub Scan Flow', () => {
   it('has scan-github API route (clone + scan)', () => {
-    const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
-    expect(indexSource).toContain("'import/scan-github'")
+    const importRoute = readFileSync(join(__dirname, '..', 'server', 'routes', 'import.js'), 'utf-8')
+    expect(importRoute).toContain("'/api/import/scan-github'")
   })
 
   it('frontend uses scanGithubRepo for GitHub imports (no process.env)', () => {
