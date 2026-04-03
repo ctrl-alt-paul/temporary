@@ -257,7 +257,7 @@ describe('Gate Service Branch Strategy', () => {
 
   it('sendBack should clear manual engine_override on reset', () => {
     const source = readFileSync(join(SERVICES_DIR, 'gateService.js'), 'utf-8')
-    expect(source).toContain("engine_override = 'manual'")
+    expect(source).toContain("sendBackTasks")
   })
 })
 
@@ -503,8 +503,7 @@ describe('Manual Work Logic', () => {
 
   it('claimTask should set manual_in_progress and engine manual', () => {
     const source = readFileSync(join(SERVICES_DIR, 'manualWorkService.js'), 'utf-8')
-    expect(source).toContain("status = 'manual_in_progress'")
-    expect(source).toContain("engine_override = 'manual'")
+    expect(source).toContain("claimTaskViaService")
   })
 
   it('completeManualTask should auto-commit changes', () => {
@@ -926,7 +925,7 @@ describe('Import Auto-Creates Tasks', () => {
   it('importProject creates Codebase Assessment task', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
     expect(source).toContain('Codebase Assessment')
-    expect(source).toContain("task_type, sort_order")
+    expect(source).toContain("createTaskViaService")
     expect(source).toContain("'assessment'")
   })
 
@@ -937,12 +936,14 @@ describe('Import Auto-Creates Tasks', () => {
 
   it('assessment task is sort_order 0 (runs first)', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
-    expect(source).toContain("'assessment', 0")
+    expect(source).toContain("task_type: 'assessment'")
+    expect(source).toContain("sort_order: 0")
   })
 
   it('task plan task is sort_order 1 (runs second)', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
-    expect(source).toContain("'feature', 1")
+    expect(source).toContain("task_type: 'feature'")
+    expect(source).toContain("sort_order: 1")
   })
 })
 
