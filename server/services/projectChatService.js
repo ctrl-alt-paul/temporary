@@ -10,6 +10,7 @@ import { writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
+import { createCanvasCrud } from './canvasService.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
 
@@ -152,15 +153,19 @@ export function addMessage(projectId, role, content, metaJson = null, sessionId 
   return db.prepare('SELECT * FROM project_chat_messages WHERE id = ?').get(id)
 }
 
-// ─── Canvas Items ───────────────────────────────────────────────────────────
+// ─── Canvas Items (via shared factory) ──────────────────────────────────────
+
+const projectChatCanvas = createCanvasCrud({
+  table: 'project_chat_canvas',
+  foreignKey: 'project_id',
+  validSections: VALID_PROJECT_CHAT_SECTIONS,
+  extraInsertCols: [],
+  extraUpdateCols: [],
+  activeFilter: 'applied_at IS NULL',
+})
 
 export function getCanvasItems(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM project_chat_canvas
-    WHERE project_id = ? AND applied_at IS NULL
-    ORDER BY section, sort_order ASC
-  `).all(projectId)
+  return projectChatCanvas.getItems(projectId)
 }
 
 /** Get applied (historical) canvas items for a project, newest first */
@@ -188,47 +193,16 @@ export function getCanvasState(projectId) {
   return { sections, actionableCount, totalItems: items.length, appliedItems }
 }
 
-export function addCanvasItem(projectId, { section, content, sourceMessageId }) {
-  if (!VALID_PROJECT_CHAT_SECTIONS.includes(section)) {
-    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_PROJECT_CHAT_SECTIONS.join(', ')}`)
-  }
-  const db = getDb()
-  const id = randomUUID()
-  // Get next sort order for this section
-  const maxOrder = db.prepare(
-    'SELECT COALESCE(MAX(sort_order), -1) as max_order FROM project_chat_canvas WHERE project_id = ? AND section = ?'
-  ).get(projectId, section)
-  const sortOrder = (maxOrder?.max_order ?? -1) + 1
-
-  db.prepare(`
-    INSERT INTO project_chat_canvas (id, project_id, section, content, sort_order, source_message_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-  `).run(id, projectId, section, content, sortOrder, sourceMessageId || null)
-
-  return db.prepare('SELECT * FROM project_chat_canvas WHERE id = ?').get(id)
+export function addCanvasItem(projectId, fields) {
+  return projectChatCanvas.addItem(projectId, fields)
 }
 
 export function updateCanvasItem(id, updates) {
-  const db = getDb()
-  const allowed = ['content', 'section', 'sort_order']
-  const sets = []
-  const values = []
-  for (const key of allowed) {
-    if (updates[key] !== undefined) {
-      sets.push(`${key} = ?`)
-      values.push(updates[key])
-    }
-  }
-  if (sets.length === 0) return db.prepare('SELECT * FROM project_chat_canvas WHERE id = ?').get(id)
-  sets.push("updated_at = datetime('now')")
-  values.push(id)
-  db.prepare(`UPDATE project_chat_canvas SET ${sets.join(', ')} WHERE id = ?`).run(...values)
-  return db.prepare('SELECT * FROM project_chat_canvas WHERE id = ?').get(id)
+  return projectChatCanvas.updateItem(id, updates)
 }
 
 export function deleteCanvasItem(id) {
-  const db = getDb()
-  db.prepare('DELETE FROM project_chat_canvas WHERE id = ?').run(id)
+  return projectChatCanvas.deleteItem(id)
 }
 
 /** Mark specific canvas items as applied (used after apply — preserves history) */

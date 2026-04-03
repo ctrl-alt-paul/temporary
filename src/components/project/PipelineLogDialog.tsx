@@ -10,6 +10,7 @@ import { Modal } from '@/components/ui'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, AlertCircle, Clock, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDurationCompact } from '@/infra/format-time/format-duration'
+import { formatTime as formatTimeFull, formatDateTimeShort } from '@/services/dateTimeFormat'
 import type { PipelineLogEntry as LogEntry, PipelineRun } from '@/types/pipeline'
 
 interface PipelineLogDialogProps {
@@ -91,22 +92,13 @@ function formatLogEntry(entry: LogEntry): { icon: string; text: string; color: s
 }
 
 function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  } catch {
-    return iso
-  }
+  const result = formatTimeFull(iso)
+  return result || iso
 }
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString('en-AU', {
-      month: 'short', day: 'numeric',
-      hour: '2-digit', minute: '2-digit',
-    })
-  } catch {
-    return iso
-  }
+  const result = formatDateTimeShort(iso)
+  return result || iso
 }
 
 function formatElapsed(startedAt: string, completedAt: string | null): string {

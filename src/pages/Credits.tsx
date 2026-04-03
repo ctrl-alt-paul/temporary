@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Activity, RefreshCw, ShieldAlert, Wallet, Zap } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
+import { ListSkeleton } from '@/components/ui/ListSkeleton'
 import { cn } from '@/lib/utils'
 import type { CreditsData, UsageWindow } from '@/types/credits'
 import {
@@ -227,7 +228,7 @@ function GatewayCard({ gateway }: { gateway: NonNullable<CreditsData['gateway']>
 }
 
 function SkeletonBlock() {
-  return <div className="h-72 rounded-2xl border border-border bg-bg-secondary/70 animate-pulse" />
+  return <div className="h-72 rounded-2xl border border-border bg-bg-secondary/70 animate-pulse p-6"><ListSkeleton rows={3} /></div>
 }
 
 export default function Credits() {

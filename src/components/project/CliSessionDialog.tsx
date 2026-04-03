@@ -4,14 +4,15 @@
  * Tabbed view: Summary (when complete) | Attempt 1 | Attempt 2 | ... | Live (when running)
  * Polls for new events while task is running, shows full history when complete.
  */
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getTaskAttempts } from '@/services/TaskService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import { useAutoScroll } from '@/hooks/useAutoScroll'
 import {
-  X, Bot, Wrench, Loader2, Terminal, FileText, Code2,
+  Bot, Wrench, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
 import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
 import type { CliEvent, AttemptInfo, DisplayItem } from '@/types/cli'
@@ -235,8 +236,6 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
   isRunning?: boolean
   onClose: () => void
 }) {
-  const backdropRef = useRef<HTMLDivElement>(null)
-
   // Fetch attempt history
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-dialog', taskId],
@@ -259,120 +258,95 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
     if (isRunning) setActiveTab(latestAttempt)
   }, [isRunning, latestAttempt])
 
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
-
   const totalCost = attempts.reduce((s, a) => s + (a.cost_usd || 0), 0)
 
+  const modalTitle = `${taskTitle} — CLI Engine`
+
   return (
-    <div
-      ref={backdropRef}
-      onClick={(e) => e.target === backdropRef.current && onClose()}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4"
-    >
-      <div className="w-full sm:max-w-5xl h-[95dvh] sm:h-[80vh] bg-bg-primary rounded-t-xl sm:rounded-xl border border-accent-yellow/30 shadow-[0_0_40px_rgba(234,179,8,0.1)] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-bg-secondary/80 shrink-0">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <Terminal className="w-4 h-4 text-accent-yellow shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm font-semibold text-text-primary">{taskTitle}</h2>
-                <span className="text-[10px] text-accent-yellow/70 font-medium px-1.5 py-0.5 rounded bg-accent-yellow/10 border border-accent-yellow/20">
-                  CLI Engine
-                </span>
-              </div>
-              <p className="text-[10px] text-text-tertiary font-mono mt-0.5">
-                {attempts.length} attempt{attempts.length !== 1 ? 's' : ''} · ${totalCost.toFixed(4)}
-              </p>
-            </div>
-            {isRunning && (
-              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-yellow/10 border border-accent-yellow/20 shrink-0">
-                <Loader2 className="w-3 h-3 text-accent-yellow animate-spin" />
-                <span className="text-[10px] text-accent-yellow font-medium">Running</span>
-              </div>
-            )}
+    <Modal open onClose={onClose} title={modalTitle} size="xl" className="bg-bg-primary border-accent-yellow/30 shadow-[0_0_40px_rgba(234,179,8,0.1)]">
+      {/* Sub-header: attempts + running indicator */}
+      <div className="flex items-center gap-3 -mt-2 mb-2 shrink-0">
+        <p className="text-[10px] text-text-tertiary font-mono">
+          {attempts.length} attempt{attempts.length !== 1 ? 's' : ''} · ${totalCost.toFixed(4)}
+        </p>
+        {isRunning && (
+          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-yellow/10 border border-accent-yellow/20 shrink-0">
+            <Loader2 className="w-3 h-3 text-accent-yellow animate-spin" />
+            <span className="text-[10px] text-accent-yellow font-medium">Running</span>
           </div>
-          <button onClick={onClose} className="p-1 rounded-md hover:bg-bg-tertiary transition-colors shrink-0 ml-2">
-            <X className="w-4 h-4 text-text-tertiary" />
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex items-center gap-0 border-b border-border/50 bg-bg-secondary/30 px-2 overflow-x-auto shrink-0">
-          {/* Summary tab — only when complete with multiple attempts */}
-          {!isRunning && hasMultipleAttempts && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('summary')}
-              className={cn(
-                'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0',
-                activeTab === 'summary'
-                  ? 'border-accent-cyan text-accent-cyan'
-                  : 'border-transparent text-text-tertiary hover:text-text-secondary'
-              )}
-            >Summary</button>
-          )}
-          {/* Attempt tabs */}
-          {attempts.map(a => (
-            <button
-              key={a.attempt}
-              type="button"
-              onClick={() => setActiveTab(a.attempt)}
-              className={cn(
-                'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0 flex items-center gap-1',
-                activeTab === a.attempt
-                  ? 'border-accent-yellow text-accent-yellow'
-                  : 'border-transparent text-text-tertiary hover:text-text-secondary'
-              )}
-            >
-              {isRunning && a.attempt === latestAttempt ? 'Live' : `Attempt ${a.attempt}`}
-              {a.status === 'completed' && <span className="text-accent-green text-[9px]">✓</span>}
-              {a.status === 'failed' && <span className="text-accent-red text-[9px]">✗</span>}
-              {a.status === 'running' && <Loader2 className="w-2.5 h-2.5 text-accent-yellow animate-spin" />}
-              {a.cost_usd > 0 && <span className="text-text-quaternary text-[9px]">${a.cost_usd.toFixed(2)}</span>}
-            </button>
-          ))}
-          {/* Fallback tab when no attempts yet */}
-          {attempts.length === 0 && (
-            <button
-              type="button"
-              className="px-3 py-1.5 text-[11px] font-medium border-b-2 border-accent-yellow text-accent-yellow shrink-0"
-            >{isRunning ? 'Live' : 'Session'}</button>
-          )}
-        </div>
-
-        {/* Content */}
-        {activeTab === 'summary' ? (
-          <SummaryContent attempts={attempts} />
-        ) : (
-          <TranscriptContent
-            taskId={taskId}
-            attempt={typeof activeTab === 'number' ? activeTab : (attempt || 1)}
-            isLive={isRunning && activeTab === latestAttempt}
-          />
         )}
-
-        {/* Footer */}
-        <div className="px-4 py-2 border-t border-border/50 bg-bg-secondary/50 flex items-center justify-between shrink-0">
-          <span className="text-[10px] text-text-tertiary">
-            {activeTab === 'summary'
-              ? `${attempts.length} attempts · ${attempts.reduce((s, a) => s + (a.tokens_output || 0), 0).toLocaleString()} output tokens`
-              : (() => {
-                  const att = attempts.find(a => a.attempt === activeTab)
-                  return att ? `Attempt ${att.attempt} · ${att.tokens_output?.toLocaleString() || 0} output tokens` : ''
-                })()
-            }
-          </span>
-          <span className="text-[10px] text-text-tertiary">
-            ${totalCost.toFixed(4)} total
-          </span>
-        </div>
       </div>
-    </div>
+
+      {/* Tabs */}
+      <div className="flex items-center gap-0 -mx-4 border-b border-border/50 bg-bg-secondary/30 px-2 overflow-x-auto shrink-0">
+        {/* Summary tab — only when complete with multiple attempts */}
+        {!isRunning && hasMultipleAttempts && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('summary')}
+            className={cn(
+              'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0',
+              activeTab === 'summary'
+                ? 'border-accent-cyan text-accent-cyan'
+                : 'border-transparent text-text-tertiary hover:text-text-secondary'
+            )}
+          >Summary</button>
+        )}
+        {/* Attempt tabs */}
+        {attempts.map(a => (
+          <button
+            key={a.attempt}
+            type="button"
+            onClick={() => setActiveTab(a.attempt)}
+            className={cn(
+              'px-3 py-1.5 text-[11px] font-medium border-b-2 transition-colors shrink-0 flex items-center gap-1',
+              activeTab === a.attempt
+                ? 'border-accent-yellow text-accent-yellow'
+                : 'border-transparent text-text-tertiary hover:text-text-secondary'
+            )}
+          >
+            {isRunning && a.attempt === latestAttempt ? 'Live' : `Attempt ${a.attempt}`}
+            {a.status === 'completed' && <span className="text-accent-green text-[9px]">✓</span>}
+            {a.status === 'failed' && <span className="text-accent-red text-[9px]">✗</span>}
+            {a.status === 'running' && <Loader2 className="w-2.5 h-2.5 text-accent-yellow animate-spin" />}
+            {a.cost_usd > 0 && <span className="text-text-quaternary text-[9px]">${a.cost_usd.toFixed(2)}</span>}
+          </button>
+        ))}
+        {/* Fallback tab when no attempts yet */}
+        {attempts.length === 0 && (
+          <button
+            type="button"
+            className="px-3 py-1.5 text-[11px] font-medium border-b-2 border-accent-yellow text-accent-yellow shrink-0"
+          >{isRunning ? 'Live' : 'Session'}</button>
+        )}
+      </div>
+
+      {/* Content */}
+      {activeTab === 'summary' ? (
+        <SummaryContent attempts={attempts} />
+      ) : (
+        <TranscriptContent
+          taskId={taskId}
+          attempt={typeof activeTab === 'number' ? activeTab : (attempt || 1)}
+          isLive={isRunning && activeTab === latestAttempt}
+        />
+      )}
+
+      {/* Footer */}
+      <div className="px-4 py-2 -mx-4 -mb-4 border-t border-border/50 bg-bg-secondary/50 flex items-center justify-between shrink-0 mt-2">
+        <span className="text-[10px] text-text-tertiary">
+          {activeTab === 'summary'
+            ? `${attempts.length} attempts · ${attempts.reduce((s, a) => s + (a.tokens_output || 0), 0).toLocaleString()} output tokens`
+            : (() => {
+                const att = attempts.find(a => a.attempt === activeTab)
+                return att ? `Attempt ${att.attempt} · ${att.tokens_output?.toLocaleString() || 0} output tokens` : ''
+              })()
+          }
+        </span>
+        <span className="text-[10px] text-text-tertiary">
+          ${totalCost.toFixed(4)} total
+        </span>
+      </div>
+    </Modal>
   )
 }

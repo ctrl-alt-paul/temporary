@@ -1,11 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Badge, Button, Skeleton, StatusBadge } from '@/components/ui'
+import { Card, CardContent, Badge, Button, StatusBadge, ErrorCard, EmptyState, ListSkeleton } from '@/components/ui'
 import { listSessions, abortSession, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Session } from '@/types'
-import { Play, Square, MessageSquare, Clock, Zap, WifiOff } from 'lucide-react'
+import { Play, Square, MessageSquare, Clock, Zap } from 'lucide-react'
 import { formatTokens } from '@/ui/format'
 
 
@@ -69,22 +69,6 @@ function SessionRow({ session, onResume, onAbort }: { session: Session; onResume
   )
 }
 
-function SessionsSkeleton() {
-  return (
-    <div className="space-y-3">
-      {[...Array(5)].map((_, i) => (
-        <div key={i} className="flex items-center gap-4 p-4 bg-bg-secondary rounded-lg">
-          <Skeleton variant="circular" width={40} height={40} />
-          <div className="flex-1 space-y-2">
-            <Skeleton variant="text" width="40%" />
-            <Skeleton variant="text" width="20%" />
-          </div>
-          <Skeleton variant="rectangular" width={60} height={24} />
-        </div>
-      ))}
-    </div>
-  )
-}
 
 export default function Sessions() {
   const { isConnected } = useGatewayStatus()
@@ -127,26 +111,15 @@ export default function Sessions() {
       {isLoading ? (
         <Card>
           <CardContent>
-            <SessionsSkeleton />
+            <ListSkeleton rows={5} showAvatar />
           </CardContent>
         </Card>
       ) : sessionError ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <div className="flex flex-col items-center gap-3">
-              <WifiOff className="w-8 h-8 text-accent-red" />
-              <p className="text-text-primary font-medium">Connection Error</p>
-              <p className="text-text-secondary text-sm">{sessionError.message}</p>
-              <Button variant="secondary" size="sm" onClick={() => queryClient.invalidateQueries({ queryKey: ['sessions'] })}>
-                Retry
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        <ErrorCard error={sessionError} onRetry={() => queryClient.invalidateQueries({ queryKey: ['sessions'] })} />
       ) : sessions.length === 0 ? (
         <Card>
-          <CardContent className="py-12 text-center">
-            <p className="text-text-tertiary">No active sessions</p>
+          <CardContent>
+            <EmptyState message="No active sessions" />
           </CardContent>
         </Card>
       ) : (

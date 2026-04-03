@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, G
 import { cn } from '@/lib/utils'
 import type { ProjectCanvasItem, ProjectCanvasState, ProjectChatSection } from '@/services/ProjectChatService'
 import { CANVAS_SECTIONS, SECTION_LABELS, ACTIONABLE_SECTIONS } from '@/services/ProjectChatService'
+import { formatDateTimeShort } from '@/services/dateTimeFormat'
 
 // ─── Section icons (emoji labels matching phase doc) ────────────────────────
 
@@ -537,7 +538,7 @@ export function ProjectChatCanvas({
               {canvas.appliedItems.map((item) => {
                 const taskData = item.section === 'proposed_tasks' ? parseTaskContent(item.content) : null
                 const appliedDate = item.applied_at
-                  ? new Date(item.applied_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+                  ? formatDateTimeShort(item.applied_at)
                   : ''
                 return (
                   <div key={item.id} className="flex items-start gap-2 py-1.5 px-2 rounded opacity-50">

@@ -37,6 +37,7 @@ import * as github from './services/githubService.js'
 import * as importService from './services/importService.js'
 import * as manualWork from './services/manualWorkService.js'
 import * as costs from './services/costService.js'
+import { setupSseResponse } from './utils/sse.js'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 
@@ -981,14 +982,7 @@ const server = http.createServer(async (req, res) => {
         projectChat.addMessage(projectId, 'user', body.message.trim(), null, sessionId)
 
         // SSE headers
-        res.writeHead(200, {
-          'Content-Type': 'text/event-stream',
-          'Cache-Control': 'no-cache',
-          'Connection': 'keep-alive',
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-          'Access-Control-Allow-Headers': 'Content-Type',
-        })
+        setupSseResponse(res)
 
         const abortController = new AbortController()
         req.on('close', () => abortController.abort())
@@ -1882,13 +1876,7 @@ const server = http.createServer(async (req, res) => {
         const params = new URLSearchParams(rawQuery)
         const projectId = params.get("projectId")
         if (!projectId) { res.writeHead(400); res.end("projectId required"); return }
-        res.writeHead(200, {
-          "Content-Type": "text/event-stream",
-          "Cache-Control": "no-cache",
-          "Connection": "keep-alive",
-          "Access-Control-Allow-Origin": "*",
-        })
-        res.write("event: connected\ndata: {}\n\n")
+        setupSseResponse(res, { sendConnected: true })
         taskRunner.addSseClient(projectId, res)
         return
       }

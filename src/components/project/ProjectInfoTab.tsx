@@ -13,6 +13,7 @@ import {
 import { getProjectFileContent, updatePipelineProject, createGithubRepo } from '@/services/ProjectService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/services/dateTimeFormat'
 
 interface Props {
   projectId: string
@@ -160,7 +161,7 @@ export function ProjectInfoTab({ projectId, project, onCreateReadmeTask }: Props
           </div>
           <div className="p-2.5 rounded-lg bg-bg-tertiary/50 border border-border/30">
             <p className="text-[9px] text-text-tertiary uppercase tracking-wider mb-0.5">Created</p>
-            <p className="text-xs font-medium text-text-primary">{new Date(project.created_at).toLocaleDateString()}</p>
+            <p className="text-xs font-medium text-text-primary">{formatDate(project.created_at)}</p>
           </div>
           <div className="p-2.5 rounded-lg bg-bg-tertiary/50 border border-border/30">
             <p className="text-[9px] text-text-tertiary uppercase tracking-wider mb-0.5">GitHub</p>

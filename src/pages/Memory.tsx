@@ -6,7 +6,7 @@ import {
   Clock, Database, Cpu, AlertCircle, Loader2, CheckCircle, Edit3,
 } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Badge, Button, Input } from '@/components/ui'
+import { Card, CardContent, Badge, Button, Input, EmptyState } from '@/components/ui'
 import {
   fetchMemoryStatus,
   searchMemory,
@@ -375,7 +375,7 @@ export default function Memory() {
                       </div>
                       <div className="p-3 space-y-2">
                         {searchData.results.length === 0 ? (
-                          <div className="py-6 text-center text-text-tertiary text-sm">No results</div>
+                          <EmptyState message="No results" />
                         ) : (
                           searchData.results.map((r, i) => (
                             <SearchResultCard
@@ -407,7 +407,7 @@ export default function Memory() {
                     />
                   ))}
                   {!filesLoading && !filesData?.files.length && (
-                    <div className="py-6 text-center text-text-tertiary text-sm">No files found</div>
+                    <EmptyState message="No files found" />
                   )}
                 </CardContent>
               </Card>

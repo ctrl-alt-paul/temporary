@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Input, FormDialog } from '@/components/ui'
+import { Card, CardContent, Button, Input, FormDialog, EmptyState, ErrorCard, ListSkeleton } from '@/components/ui'
 import { getPrompts, updatePrompt, addPrompt, deletePrompt } from '@/services'
 import type { Prompt } from '@/types'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
@@ -89,11 +89,11 @@ export default function PromptsPage() {
       <Card>
         <CardContent className="p-0">
           {isLoading ? (
-            <div className="p-8 text-center text-text-tertiary text-sm">Loading…</div>
+            <div className="p-8"><ListSkeleton rows={4} /></div>
           ) : error ? (
-            <div className="p-8 text-center text-accent-red text-sm">Failed to load prompts. Is the server running?</div>
+            <div className="p-4"><ErrorCard error={error as Error} /></div>
           ) : prompts.length === 0 ? (
-            <div className="p-8 text-center text-text-tertiary text-sm">No prompts yet. Add one or they will be seeded when the server starts.</div>
+            <EmptyState message="No prompts yet" description="Add one or they will be seeded when the server starts." />
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">

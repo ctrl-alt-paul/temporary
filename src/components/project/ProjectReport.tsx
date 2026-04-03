@@ -13,6 +13,7 @@ import { Loader2, BarChart3, DollarSign, Zap, Clock, Target, Trophy, Bot, Refres
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
+import { formatTimeShort } from '@/services/dateTimeFormat'
 
 const STAGE_EMOJIS: Record<string, string> = {
   spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈',
@@ -366,9 +367,9 @@ function TaskTimeline({ tasks }: { tasks: Array<{ id: string; title: string; sta
         <div className="flex items-center gap-2 mt-1">
           <div className="w-32 shrink-0" />
           <div className="flex-1 flex justify-between text-[9px] text-text-quaternary font-mono">
-            <span>{new Date(minTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            <span>{formatTimeShort(minTime)}</span>
             <span>{formatDuration(Math.round(range / 1000))}</span>
-            <span>{new Date(maxTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            <span>{formatTimeShort(maxTime)}</span>
           </div>
         </div>
       </div>

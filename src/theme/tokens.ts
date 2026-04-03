@@ -22,6 +22,14 @@ export const tokens = {
       purple: '#aa55ff',
       blue: '#4488ff',
       yellow: '#f59e0b',
+      // Bright terminal variants
+      redBright: '#ff5577',
+      greenBright: '#33ffaa',
+      amberBright: '#ffcc33',
+      blueBright: '#66aaff',
+      magentaBright: '#ff33ee',
+      cyanBright: '#33f5ff',
+      whiteBright: '#ffffff',
     },
     border: {
       DEFAULT: '#2a2a40',
@@ -72,6 +80,16 @@ export const tokens = {
     toast: '400',
     tooltip: '500',
   },
+  /** Box-shadow presets for cards and elevated elements */
+  shadow: {
+    card: '0 4px 24px rgba(0, 0, 0, 0.2)',
+    cardHover: '0 8px 32px rgba(0, 0, 0, 0.3)',
+    elevated: '0 8px 40px rgba(0, 0, 0, 0.3)',
+  },
+  /** Font-size presets (numeric, for non-Tailwind contexts like xterm) */
+  fontSize: {
+    mono: 14,
+  },
   /** Glow box-shadow presets */
   glow: {
     cyan: '0 0 8px rgba(0, 240, 255, 0.3), 0 0 20px rgba(0, 240, 255, 0.1)',
@@ -80,6 +98,9 @@ export const tokens = {
     amber: '0 0 8px rgba(255, 170, 0, 0.3), 0 0 20px rgba(255, 170, 0, 0.1)',
     red: '0 0 8px rgba(255, 51, 85, 0.3), 0 0 20px rgba(255, 51, 85, 0.1)',
     purple: '0 0 8px rgba(170, 85, 255, 0.3), 0 0 20px rgba(170, 85, 255, 0.1)',
+    // Text-shadow presets
+    textCyan: '0 0 12px rgba(0, 240, 255, 0.4)',
+    textGreen: '0 0 10px rgba(0, 255, 136, 0.6)',
   },
 } as const
 

@@ -4,32 +4,33 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Wifi, WifiOff, Loader2, RotateCcw } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { tokens } from '@/theme/tokens'
 import gateway from '@/services/GatewayService'
 import type { ConnectionStatus } from './types'
 import '@xterm/xterm/css/xterm.css'
 
 const XTERM_THEME = {
-  background: '#0a0a0f',
-  foreground: '#e8e8f0',
-  cursor: '#00f0ff',
-  cursorAccent: '#0a0a0f',
-  selectionBackground: 'rgba(0, 240, 255, 0.2)',
-  black: '#0a0a0f',
-  red: '#ff3355',
-  green: '#00ff88',
-  yellow: '#ffaa00',
-  blue: '#4488ff',
-  magenta: '#ff00e5',
-  cyan: '#00f0ff',
-  white: '#e8e8f0',
-  brightBlack: '#555570',
-  brightRed: '#ff5577',
-  brightGreen: '#33ffaa',
-  brightYellow: '#ffcc33',
-  brightBlue: '#66aaff',
-  brightMagenta: '#ff33ee',
-  brightCyan: '#33f5ff',
-  brightWhite: '#ffffff',
+  background: tokens.colors.bg.primary,
+  foreground: tokens.colors.text.primary,
+  cursor: tokens.colors.accent.cyan,
+  cursorAccent: tokens.colors.bg.primary,
+  selectionBackground: 'rgba(0, 240, 255, 0.2)', // derived from accent.cyan with alpha
+  black: tokens.colors.bg.primary,
+  red: tokens.colors.accent.red,
+  green: tokens.colors.accent.green,
+  yellow: tokens.colors.accent.amber,
+  blue: tokens.colors.accent.blue,
+  magenta: tokens.colors.accent.magenta,
+  cyan: tokens.colors.accent.cyan,
+  white: tokens.colors.text.primary,
+  brightBlack: tokens.colors.text.tertiary,
+  brightRed: tokens.colors.accent.redBright,
+  brightGreen: tokens.colors.accent.greenBright,
+  brightYellow: tokens.colors.accent.amberBright,
+  brightBlue: tokens.colors.accent.blueBright,
+  brightMagenta: tokens.colors.accent.magentaBright,
+  brightCyan: tokens.colors.accent.cyanBright,
+  brightWhite: tokens.colors.accent.whiteBright,
 }
 
 export default function TerminalPanel() {
@@ -50,7 +51,7 @@ export default function TerminalPanel() {
     const term = new XTerm({
       theme: XTERM_THEME,
       fontFamily: "'JetBrains Mono', 'Fira Code', monospace",
-      fontSize: 14,
+      fontSize: tokens.fontSize.mono,
       lineHeight: 1.3,
       cursorBlink: true,
       cursorStyle: 'block',

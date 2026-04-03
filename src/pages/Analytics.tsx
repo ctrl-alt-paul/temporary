@@ -7,7 +7,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { PageContainer } from '@/components/layout'
-import { Card } from '@/components/ui'
+import { Card, EmptyState } from '@/components/ui'
 import { ProjectReport } from '@/components/project/ProjectReport'
 import {
   Loader2, BarChart3, DollarSign, Zap, Clock, Target, FolderKanban,
@@ -118,7 +118,7 @@ export default function Analytics() {
             </Card>
             <Card className="p-4 bg-bg-tertiary/60">
               <p className="text-sm font-semibold text-text-primary mb-2">Quality Distribution</p>
-              <div className="flex items-end gap-1.5" style={{ height: 48 }}>
+              <div className="flex items-end gap-1.5" style={{ height: 48 }}> {/* tokens.spacing['2xl'] is '48px' — numeric here for inline style */}
                 {[5, 4, 3, 2, 1].map(score => {
                   const count = scoredProjects.filter(p => Math.round(p.quality_score) === score).length
                   const maxCount = Math.max(1, ...([5,4,3,2,1].map(s => scoredProjects.filter(p => Math.round(p.quality_score) === s).length)))
@@ -140,7 +140,7 @@ export default function Analytics() {
           <div className="space-y-3">
             <h2 className="text-sm font-semibold text-text-secondary uppercase tracking-wider">Projects</h2>
             {projects.length === 0 && (
-              <p className="text-sm text-text-tertiary text-center py-8">No projects with data yet.</p>
+              <EmptyState message="No projects with data yet" />
             )}
             {projects.map(p => {
               const isExpanded = expandedProject === p.id

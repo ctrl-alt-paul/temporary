@@ -10,6 +10,7 @@ import type { Idea } from '@/services/IdeasService'
 import { STATUS_LABELS } from '@/services/IdeasService'
 import type { BadgeVariant } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/services/dateTimeFormat'
 
 /** Hardcoded template idea ID for quick test duplication */
 const TEMPLATE_IDEA_ID = '16629f7e-324e-479b-9f16-698c8fc56b15'
@@ -53,7 +54,7 @@ function formatRelativeTime(dateStr: string): string {
   if (diffHours < 24) return `${diffHours}h ago`
   const diffDays = Math.floor(diffHours / 24)
   if (diffDays < 7) return `${diffDays}d ago`
-  return date.toLocaleDateString()
+  return formatDate(date)
 }
 
 /** Fill bar: visual indicator of canvas sections filled (out of 9) */

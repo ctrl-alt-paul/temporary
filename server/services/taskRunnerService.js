@@ -26,6 +26,7 @@ import { directAdvance } from './gateService.js'
 import { createStageBranch, findActiveStageBranch } from './githubService.js'
 import { ingestManualWorkFile, checkUncommittedChanges } from './manualWorkService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, ensureCursorGitignore, runProjectTests, discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, checkEngineAvailability, checkEngineAuth, getTranscriptPath, readTranscript } from './cliEngineService.js'
+import { createSseClientManager } from '../utils/sse.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
@@ -94,8 +95,8 @@ function buildCombinedDeliverableSummary(taskId, engineLabel, initialResult, res
   return parts.join('\n')
 }
 
-// SSE clients keyed by projectId — Set of response objects
-const sseClients = new Map()
+// SSE client manager for pipeline progress events
+const sseManager = createSseClientManager()
 
 // ─── SSE Progress Events ────────────────────────────────────────────────────
 
@@ -106,17 +107,11 @@ function emitProgress(projectId, event, data) {
   const entry = { time: new Date().toISOString(), event, ...data }
 
   // Send to connected SSE clients
-  const clients = sseClients.get(projectId)
-  const clientCount = clients ? clients.size : 0
+  const clientCount = sseManager.getClientCount(projectId)
   if (event === 'task_complete' || event === 'task_blocked' || event === 'task_started') {
     console.log(`[SSE] Emitting ${event} to ${clientCount} client(s) for project ${projectId}`)
   }
-  if (clients) {
-    const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
-    for (const res of clients) {
-      try { res.write(payload) } catch { /* client disconnected */ }
-    }
-  }
+  sseManager.broadcast(projectId, event, data)
 
   // Persist to pipeline log if a pipeline is running
   const db = getDb()
@@ -133,15 +128,7 @@ function emitProgress(projectId, event, data) {
  * Register an SSE client for a project.
  */
 export function addSseClient(projectId, res) {
-  if (!sseClients.has(projectId)) sseClients.set(projectId, new Set())
-  sseClients.get(projectId).add(res)
-  res.on('close', () => {
-    const clients = sseClients.get(projectId)
-    if (clients) {
-      clients.delete(res)
-      if (clients.size === 0) sseClients.delete(projectId)
-    }
-  })
+  sseManager.addClient(projectId, res)
 }
 
 // ─── File Path Extraction ───────────────────────────────────────────────────

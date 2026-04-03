@@ -11,6 +11,7 @@
  */
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { formatTime as formatTimeFull } from '@/services/dateTimeFormat'
 async function fetchJson(path: string, opts?: RequestInit) {
   const res = await fetch(path, opts)
   if (!res.ok) {
@@ -37,13 +38,11 @@ interface PipelineState {
 const API_BASE = '/api'
 
 function formatTime(): string {
-  return new Date().toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  return formatTimeFull(new Date()) || ''
 }
 
 function formatTimeFromIso(iso: string): string {
-  try {
-    return new Date(iso).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-  } catch { return iso }
+  return formatTimeFull(iso) || iso
 }
 
 /**

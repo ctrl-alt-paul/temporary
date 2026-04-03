@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
+import { tokens } from '@/theme/tokens'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useStatusData } from './useStatusData'
 import { StatusChip } from './StatusChip'
@@ -27,7 +28,7 @@ function ConnectionDot({ status }: { status: ConnectionStatus }) {
         isConnecting && 'bg-accent-yellow animate-pulse',
         !isConnected && !isConnecting && 'bg-accent-red',
       )}
-      style={isConnected ? { boxShadow: '0 0 10px rgba(0, 255, 136, 0.6)' } : undefined}
+      style={isConnected ? { boxShadow: tokens.glow.textGreen } : undefined}
     />
   )
 }
@@ -90,7 +91,7 @@ export function StatusBar() {
             {todayUsd != null && (
               <span
                 className="text-[11px] font-bold text-accent-cyan tabular-nums whitespace-nowrap pr-1"
-                style={{ textShadow: '0 0 12px rgba(0, 240, 255, 0.4)' }}
+                style={{ textShadow: tokens.glow.textCyan }}
               >
                 ${todayUsd.toFixed(2)} today
               </span>
@@ -132,7 +133,7 @@ export function StatusBar() {
             {todayUsd != null && (
               <span
                 className="text-[10px] font-bold text-accent-cyan tabular-nums whitespace-nowrap"
-                style={{ textShadow: '0 0 12px rgba(0, 240, 255, 0.4)' }}
+                style={{ textShadow: tokens.glow.textCyan }}
               >
                 ${todayUsd.toFixed(2)}
               </span>
