@@ -395,14 +395,14 @@ describe('Project Chat Phase B: migration 030', () => {
 
 describe('Project Chat: routing and navigation', () => {
   it('App.tsx has project chat route', () => {
-    const app = readFileSync(join(__dirname, '..', 'src', 'App.tsx'), 'utf8')
-    expect(app).toContain("import ProjectChat from '@/pages/ProjectChat'")
+    const app = readFileSync(join(__dirname, '..', 'src', 'app', 'App.tsx'), 'utf8')
+    expect(app).toContain("import ProjectChatPage from '@/features/project/ProjectChatPage'")
     expect(app).toContain('/projects/:id/chat')
-    expect(app).toContain('ProjectChat')
+    expect(app).toContain('ProjectChatPage')
   })
 
-  it('ProjectDetail.tsx has Project Chat button instead of Discuss', () => {
-    const detail = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+  it('ProjectDetailPage.tsx has Project Chat button instead of Discuss', () => {
+    const detail = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectDetailPage.tsx'), 'utf8')
     expect(detail).toContain('Project Chat')
     expect(detail).toContain('/chat')
   })

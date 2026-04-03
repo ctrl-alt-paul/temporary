@@ -149,14 +149,14 @@ describe('R17: dateTimeFormat service', () => {
 
 describe('R17: raw date formatting removed from codebase', () => {
   const filesToCheck = [
-    'src/pages/Dashboard.tsx',
-    'src/pages/ProjectChat.tsx',
-    'src/pages/ProjectDetail.tsx',
-    'src/components/project/ProjectInfoTab.tsx',
-    'src/components/project/ProjectChatCanvas.tsx',
-    'src/components/ideas/IdeasList.tsx',
-    'src/components/project/ProjectReport.tsx',
-    'src/components/project/SessionViewerDialog.tsx',
+    'src/features/dashboard/DashboardPage.tsx',
+    'src/features/project/ProjectChatPage.tsx',
+    'src/features/project/ProjectDetailPage.tsx',
+    'src/features/project/ProjectInfoTab.tsx',
+    'src/features/project/ProjectChatCanvas.tsx',
+    'src/features/ideas/IdeasList.tsx',
+    'src/features/project/ProjectReport.tsx',
+    'src/features/project/SessionViewerDialog.tsx',
   ]
 
   for (const file of filesToCheck) {
@@ -172,7 +172,7 @@ describe('R17: raw date formatting removed from codebase', () => {
   })
 
   it('PipelineLogDialog imports from dateTimeFormat', () => {
-    const src = readSrc('src/components/project/PipelineLogDialog.tsx')
+    const src = readSrc('src/features/project/PipelineLogDialog.tsx')
     expect(src).toContain("from '@/services/dateTimeFormat'")
   })
 

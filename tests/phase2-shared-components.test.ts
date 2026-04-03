@@ -39,7 +39,7 @@ describe('R14: Modal size variants', () => {
 
 describe('R14: Dialog files use Modal', () => {
   it('FileExplorerDialog imports and uses Modal', () => {
-    const src = readSrc('src/components/project/FileExplorerDialog.tsx')
+    const src = readSrc('src/features/project/FileExplorerDialog.tsx')
     expect(src).toContain("import { Modal }")
     expect(src).toContain('<Modal')
     expect(src).toContain('size="xl"')
@@ -49,7 +49,7 @@ describe('R14: Dialog files use Modal', () => {
   })
 
   it('SessionViewerDialog imports and uses Modal', () => {
-    const src = readSrc('src/components/project/SessionViewerDialog.tsx')
+    const src = readSrc('src/features/project/SessionViewerDialog.tsx')
     expect(src).toContain("import { Modal }")
     expect(src).toContain('<Modal')
     expect(src).toContain('size="xl"')
@@ -59,7 +59,7 @@ describe('R14: Dialog files use Modal', () => {
   })
 
   it('CliSessionDialog imports and uses Modal', () => {
-    const src = readSrc('src/components/project/CliSessionDialog.tsx')
+    const src = readSrc('src/features/project/CliSessionDialog.tsx')
     expect(src).toContain("import { Modal }")
     expect(src).toContain('<Modal')
     expect(src).toContain('size="xl"')
@@ -161,7 +161,7 @@ describe('R15: Barrel exports', () => {
 
 describe('R15: Pages use shared components', () => {
   it('Activity.tsx uses ErrorCard and ListSkeleton', () => {
-    const src = readSrc('src/pages/Activity.tsx')
+    const src = readSrc('src/features/activity/ActivityPage.tsx')
     expect(src).toContain('ErrorCard')
     expect(src).toContain('ListSkeleton')
     expect(src).toContain('EmptyState')
@@ -170,7 +170,7 @@ describe('R15: Pages use shared components', () => {
   })
 
   it('Sessions.tsx uses ErrorCard and ListSkeleton', () => {
-    const src = readSrc('src/pages/Sessions.tsx')
+    const src = readSrc('src/features/sessions/SessionsPage.tsx')
     expect(src).toContain('ErrorCard')
     expect(src).toContain('ListSkeleton')
     expect(src).toContain('EmptyState')
@@ -179,24 +179,24 @@ describe('R15: Pages use shared components', () => {
   })
 
   it('Prompts.tsx uses shared components', () => {
-    const src = readSrc('src/pages/Prompts.tsx')
+    const src = readSrc('src/features/prompts/PromptsPage.tsx')
     expect(src).toContain('EmptyState')
     expect(src).toContain('ListSkeleton')
   })
 
   it('Projects.tsx uses ErrorCard and EmptyState', () => {
-    const src = readSrc('src/pages/Projects.tsx')
+    const src = readSrc('src/features/project/ProjectsPage.tsx')
     expect(src).toContain('ErrorCard')
     expect(src).toContain('EmptyState')
   })
 
   it('Memory.tsx uses EmptyState', () => {
-    const src = readSrc('src/pages/Memory.tsx')
+    const src = readSrc('src/features/memory/MemoryPage.tsx')
     expect(src).toContain('EmptyState')
   })
 
   it('Analytics.tsx uses EmptyState', () => {
-    const src = readSrc('src/pages/Analytics.tsx')
+    const src = readSrc('src/features/analytics/AnalyticsPage.tsx')
     expect(src).toContain('EmptyState')
   })
 })
@@ -236,7 +236,7 @@ describe('R16: Token expansion', () => {
 
 describe('R16: Token usage in components', () => {
   it('TerminalPanel uses tokens for theme', () => {
-    const src = readSrc('src/components/cli/TerminalPanel.tsx')
+    const src = readSrc('src/features/cli/TerminalPanel.tsx')
     expect(src).toContain("import { tokens }")
     expect(src).toContain('tokens.colors.bg.primary')
     expect(src).toContain('tokens.colors.accent.cyan')
@@ -258,7 +258,7 @@ describe('R16: Token usage in components', () => {
   })
 
   it('StatusBar uses tokens for glow', () => {
-    const src = readSrc('src/components/StatusBar/StatusBar.tsx')
+    const src = readSrc('src/features/status-bar/StatusBar.tsx')
     expect(src).toContain("import { tokens }")
     expect(src).toContain('tokens.glow.textCyan')
     expect(src).toContain('tokens.glow.textGreen')
@@ -268,7 +268,7 @@ describe('R16: Token usage in components', () => {
   })
 
   it('OrgChart uses tokens for elevated shadow', () => {
-    const src = readSrc('src/components/org/LeaderCard.tsx')
+    const src = readSrc('src/features/org-chart/LeaderCard.tsx')
     expect(src).toContain("import { tokens }")
     expect(src).toContain('tokens.shadow.elevated')
   })

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { commands, categories, filterCommands } from '../src/components/cli/commandData'
-import type { Command, CommandCategory, ConnectionStatus, TerminalMessage } from '../src/components/cli/types'
+import { commands, categories, filterCommands } from '../src/features/cli/commandData'
+import type { Command, CommandCategory, ConnectionStatus, TerminalMessage } from '../src/features/cli/types'
 
 // ── Command data integrity ──
 

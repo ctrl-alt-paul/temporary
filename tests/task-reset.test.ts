@@ -64,7 +64,7 @@ describe('Task Reset Service', () => {
     const fs = require('fs')
     const path = require('path')
     const component = fs.readFileSync(
-      path.join(__dirname, '../src/pages/ProjectDetail.tsx'),
+      path.join(__dirname, '../src/features/project/ProjectDetailPage.tsx'),
       'utf8'
     )
     expect(component).toContain('resetTaskMut')

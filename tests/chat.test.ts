@@ -2,7 +2,7 @@
  * Chat message queue: send vs enqueue decision and effective model resolution.
  */
 import { describe, it, expect } from 'vitest'
-import { getSendMode, getEffectiveModel } from '@/pages/Chat'
+import { getSendMode, getEffectiveModel } from '@/features/chat/ChatPage'
 
 describe('getSendMode', () => {
   it('returns "send" when not streaming and not pending', () => {
