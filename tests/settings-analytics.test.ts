@@ -152,12 +152,12 @@ describe('ProjectService - Analytics', () => {
 
 describe('Frontend Types', () => {
   it('ProjectReport component exists', () => {
-    expect(existsSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectReport.tsx'))).toBe(true)
+    expect(existsSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectReport.tsx'))).toBe(true)
   })
 
   it('StageSettingsDialog is updated', () => {
     const content = require('node:fs').readFileSync(
-      join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf8'
+      join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx'), 'utf8'
     )
     // Should have 3 tabs
     expect(content).toContain("'engine'")

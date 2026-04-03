@@ -155,7 +155,7 @@ describe('resetTask full cleanup', () => {
 
   it('should delete task_run_attempts', () => {
     const source = readFileSync(join(ROOT, 'server/services/taskResetService.js'), 'utf8')
-    expect(source).toContain('DELETE FROM task_run_attempts WHERE task_id')
+    expect(source).toContain('attemptRepo.deleteByTaskId')
   })
 
   it('should call deleteTaskTranscripts', () => {
@@ -223,7 +223,7 @@ describe('runTask cleans stale attempts before execution', () => {
       source.indexOf('export async function runTask('),
       source.indexOf('async function executeTask(')
     )
-    expect(runTaskBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
+    expect(runTaskBlock).toContain("attemptRepo.deleteByTaskId")
   })
 
   it('pipeline executePipeline cleans stale attempts before each task', () => {
@@ -232,7 +232,7 @@ describe('runTask cleans stale attempts before execution', () => {
       source.indexOf('async function executePipeline('),
       source.indexOf('export async function cancelPipeline(') || source.length
     )
-    expect(pipelineBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
+    expect(pipelineBlock).toContain("attemptRepo.deleteByTaskId")
   })
 })
 
@@ -245,7 +245,7 @@ describe('abortTask cleans attempts', () => {
       source.indexOf('export async function abortTask('),
       source.indexOf('export async function cancelPipeline(')
     )
-    expect(abortBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
+    expect(abortBlock).toContain("attemptRepo.deleteByTaskId")
     expect(abortBlock).toContain("transitionTask(taskId, 'queued')")
   })
 })
@@ -258,7 +258,7 @@ describe('Pipeline recovery cleans stale attempts', () => {
     const recoveryBlock = source.slice(
       source.indexOf('export async function recoverRunningPipelines(')
     )
-    expect(recoveryBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
+    expect(recoveryBlock).toContain("attemptRepo.deleteByTaskId")
   })
 })
 
