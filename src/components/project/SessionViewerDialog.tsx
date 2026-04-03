@@ -13,6 +13,7 @@ import { formatTokens } from '@/ui/format'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
+import { formatTimeShort } from '@/services/dateTimeFormat'
 import { useAutoScroll } from '@/hooks/useAutoScroll'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
@@ -79,7 +80,7 @@ function renderBlocks(msg: ChatMessage): JSX.Element[] {
 
 function MessageBubble({ msg }: { msg: ChatMessage }) {
   const isAssistant = msg.role === 'assistant'
-  const time = msg.timestamp ? new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : null
+  const time = msg.timestamp ? formatTimeShort(msg.timestamp) || null : null
 
   return (
     <div className={cn('flex gap-3', isAssistant ? 'items-start' : 'items-start flex-row-reverse')}>

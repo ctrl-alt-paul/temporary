@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
+import { formatDate } from '@/services/dateTimeFormat'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useChatDraft } from '@/hooks/useChatDraft'
 import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
@@ -136,7 +137,7 @@ function SessionHistoryDropdown({
                 <p className="text-[10px] text-text-tertiary mt-0.5 line-clamp-2 ml-5">{s.summary}</p>
               )}
               <p className="text-[10px] text-text-tertiary/50 mt-0.5 ml-5">
-                {new Date(s.created_at).toLocaleDateString()}
+                {formatDate(s.created_at)}
               </p>
             </button>
             {/* Delete button — visible on hover */}

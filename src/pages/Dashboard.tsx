@@ -10,6 +10,7 @@ import {
   MessageSquare, FileText, ArrowRight,
 } from 'lucide-react'
 import { getAgents, listSessions, listCronJobs, tailLogs, formatTime, formatDateTime } from '@/services'
+import { formatDate, formatTimeShort } from '@/services/dateTimeFormat'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { getDashboardStats, getPendingApprovals, getRecentActivity } from '@/services/ProjectService'
 import { formatTokens } from '@/ui/format'
@@ -300,7 +301,7 @@ function CEODashboard() {
                       <div className="flex flex-wrap gap-3 mt-2 text-[10px] text-text-tertiary">
                         <span>{approval.content.features?.must?.length ?? 0} must-have features</span>
                         <span>{approval.content.completionPct}% canvas complete</span>
-                        <span>Generated {new Date(approval.createdAt).toLocaleDateString()}</span>
+                        <span>Generated {formatDate(approval.createdAt)}</span>
                       </div>
                     </div>
                     <div className="flex gap-2 shrink-0">
@@ -348,7 +349,7 @@ function CEODashboard() {
                       <p className="text-xs text-text-secondary mt-1">{gate.message}</p>
                       <div className="flex flex-wrap gap-3 mt-2 text-[10px] text-text-tertiary">
                         {gate.gateName && <span>Gate: {gate.gateName}</span>}
-                        <span>Requested {new Date(gate.createdAt).toLocaleDateString()}</span>
+                        <span>Requested {formatDate(gate.createdAt)}</span>
                         {gate.override && <span className="text-accent-yellow">⚠ Override requested</span>}
                       </div>
                     </div>
@@ -406,7 +407,7 @@ function CEODashboard() {
                         </>
                       )}
                       <span className="text-text-tertiary ml-auto shrink-0">
-                        {new Date(item.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {formatTimeShort(item.createdAt)}
                       </span>
                     </div>
                     <p className="text-xs text-text-secondary mt-0.5 line-clamp-2">{item.content}</p>

@@ -23,6 +23,7 @@ import {
 import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } from '@/services/OrchestratorService'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
+import { formatDate } from '@/services/dateTimeFormat'
 import { getBriefVersions } from '@/services/ProjectChatService'
 
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
@@ -292,7 +293,7 @@ function BriefVersionCard({ brief }: { brief: any }) {
       <div className="flex items-center gap-2 flex-wrap">
         <Badge variant="purple" className="text-[10px]">v{brief.version}</Badge>
         <StatusBadge status={brief.status} type="brief" className="text-[10px]" />
-        {c.generatedAt && <span className="text-[10px] text-text-tertiary">Generated {new Date(c.generatedAt).toLocaleDateString()}</span>}
+        {c.generatedAt && <span className="text-[10px] text-text-tertiary">Generated {formatDate(c.generatedAt)}</span>}
       </div>
 
       {/* Changes from previous version */}
@@ -848,7 +849,7 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           {task.model_used && <span>Model: <span className="text-text-secondary">{task.model_used}</span></span>}
           {task.token_actual ? <span>Tokens: <span className="text-text-secondary">{task.token_actual.toLocaleString()}</span></span> : null}
           {task.validation_attempts ? <span>Attempts: <span className="text-text-secondary">{task.validation_attempts}</span></span> : null}
-          <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
+          <span>Created: <span className="text-text-secondary">{formatDate(task.created_at)}</span></span>
         </div>
         {/* Status reason banner (blocked/failed tasks) */}
         {task.status_reason && (task.status === 'blocked' || task.status === 'failed') && (
@@ -1956,7 +1957,7 @@ export default function ProjectDetail() {
             </div>
           </div>
           <p className="text-xs text-text-tertiary mt-1">
-            {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {new Date(project.created_at).toLocaleDateString()}
+            {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {formatDate(project.created_at)}
           </p>
         </div>
         <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${project.id}/chat`)}
