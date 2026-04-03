@@ -27,6 +27,7 @@ import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
+import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
@@ -112,47 +113,7 @@ async function applyExtractions(
   return [...new Set(affected)]
 }
 
-// ─── Pin to Canvas context menu ──────────────────────────────────────────
-
-interface PinMenuProps {
-  x: number; y: number
-  onPin: (section: CanvasSection) => void
-  onClose: () => void
-}
-
-function PinToCanvasMenu({ x, y, onPin, onClose }: PinMenuProps) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [onClose])
-
-  return (
-    <div
-      ref={ref}
-      className="fixed z-50 bg-bg-secondary border border-border rounded-lg shadow-xl py-1 min-w-[180px] animate-fade-in"
-      style={{ left: Math.min(x, window.innerWidth - 200), top: Math.min(y, window.innerHeight - 400) }}
-    >
-      <div className="px-3 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-wider">
-        Pin to Canvas
-      </div>
-      {CANVAS_SECTIONS.map(section => (
-        <button
-          key={section}
-          onClick={() => { onPin(section); onClose() }}
-          className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors text-left"
-        >
-          <Pin className="w-3 h-3 text-accent-cyan shrink-0" />
-          {SECTION_LABELS[section]}
-        </button>
-      ))}
-    </div>
-  )
-}
+// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
 
 // ─── Main Component ──────────────────────────────────────────────────────
 
@@ -618,7 +579,7 @@ export default function IdeasLab() {
     <div className="flex flex-col h-full">
       {/* Pin context menu */}
       {pinMenu && (
-        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
+        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
       )}
 
       {/* Top bar */}

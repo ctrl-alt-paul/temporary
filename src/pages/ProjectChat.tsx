@@ -17,6 +17,7 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
 import { ApplyReviewDialog } from '@/components/project/ApplyReviewDialog'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
+import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import {
   getProjectChatData, addMessage, getPromptState,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
@@ -52,41 +53,7 @@ function formatTokens(usage: Record<string, number> | null | undefined): string 
   return `${inp.toLocaleString()}↑ ${out.toLocaleString()}↓`
 }
 
-// ─── Pin to Canvas context menu ─────────────────────────────────────────────
-
-function PinToCanvasMenu({
-  x, y, onPin, onClose,
-}: {
-  x: number; y: number
-  onPin: (section: ProjectChatSection) => void
-  onClose: () => void
-}) {
-  useEffect(() => {
-    const handler = () => onClose()
-    document.addEventListener('click', handler)
-    return () => document.removeEventListener('click', handler)
-  }, [onClose])
-
-  return (
-    <div
-      className="fixed z-50 bg-bg-secondary border border-border rounded-lg shadow-lg py-1 w-48"
-      style={{ left: x, top: y }}
-    >
-      <div className="px-3 py-1.5 text-[10px] text-text-tertiary font-medium uppercase tracking-wider">
-        Pin to Canvas
-      </div>
-      {CANVAS_SECTIONS.map((section) => (
-        <button
-          key={section}
-          onClick={() => onPin(section)}
-          className="w-full px-3 py-1.5 text-xs text-text-primary hover:bg-bg-hover text-left"
-        >
-          {SECTION_LABELS[section]}
-        </button>
-      ))}
-    </div>
-  )
-}
+// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
 
 // ─── Analysis Progress Card ──────────────────────────────────────────────────
 
@@ -923,7 +890,7 @@ export default function ProjectChat() {
     <div className="flex flex-col h-full">
       {/* Pin context menu */}
       {pinMenu && (
-        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
+        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
       )}
 
       {/* Apply review dialog */}
