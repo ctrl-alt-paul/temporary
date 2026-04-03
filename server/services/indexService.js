@@ -3,7 +3,7 @@
  * INDEX.md generation for project directories — file tree summary with heuristic descriptions.
  * Extracted from projectService.js (R31).
  */
-import { getDb } from '../db/sqlite.js'
+import * as projectRepo from '../repos/projectRepo.js'
 import { resolveProjectPath } from './fileBrowserService.js'
 import { existsSync, readdirSync, mkdirSync, writeFileSync, statSync } from 'node:fs'
 import { join, extname, relative } from 'node:path'
@@ -94,8 +94,7 @@ function describeFile(relPath, name) {
  * Rebuild docs/INDEX.md from the project's file tree and DB config.
  */
 export function updateProjectIndex(projectId) {
-  const db = getDb()
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = projectRepo.findById(projectId)
   if (!project?.path) return false
 
   const root = resolveProjectPath(project.path)

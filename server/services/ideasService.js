@@ -8,72 +8,53 @@ import { createAssessment as createImpactAssessment } from './impactService.js'
 import { randomUUID } from 'node:crypto'
 import { VALID_CANVAS_SECTIONS } from '../constants/sections.js'
 import { createCanvasCrud } from './canvasService.js'
+import * as ideaRepo from '../repos/ideaRepo.js'
+import * as canvasRepo from '../repos/canvasRepo.js'
+import * as briefRepo from '../repos/briefRepo.js'
+import * as taskRepo from '../repos/taskRepo.js'
 
 // ─── Ideas ─────────────────────────────────────────────────────────────────
 
 export function listIdeas() {
-  const db = getDb()
-  const ideas = db.prepare(`
-    SELECT i.*,
-      (SELECT COUNT(*) FROM canvas_items ci WHERE ci.idea_id = i.id) as canvas_count,
-      (SELECT COUNT(DISTINCT ci.section) FROM canvas_items ci WHERE ci.idea_id = i.id) as sections_filled
-    FROM ideas i
-    WHERE i.archived_at IS NULL
-    ORDER BY i.updated_at DESC
-  `).all()
-  return ideas
+  return ideaRepo.listAll()
 }
 
 export function getIdea(id) {
-  const db = getDb()
-  return db.prepare('SELECT * FROM ideas WHERE id = ?').get(id) || null
+  return ideaRepo.findById(id) || null
 }
 
 export function createIdea(name) {
-  const db = getDb()
   const id = randomUUID()
   const now = new Date().toISOString()
-  db.prepare(`
-    INSERT INTO ideas (id, name, status, created_at, updated_at)
-    VALUES (?, ?, 'exploring', ?, ?)
-  `).run(id, name, now, now)
+  ideaRepo.create({ id, name, status: 'exploring', created_at: now, updated_at: now })
   return getIdea(id)
 }
 
 export function updateIdea(id, updates) {
-  const db = getDb()
   const allowed = ['name', 'status', 'summary', 'project_id']
-  const sets = []
-  const values = []
+  const filtered = {}
   for (const key of allowed) {
     if (updates[key] !== undefined) {
-      sets.push(`${key} = ?`)
-      values.push(updates[key])
+      filtered[key] = updates[key]
     }
   }
-  if (sets.length === 0) return getIdea(id)
-  sets.push("updated_at = datetime('now')")
-  values.push(id)
-  db.prepare(`UPDATE ideas SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+  if (Object.keys(filtered).length === 0) return getIdea(id)
+  ideaRepo.updateFields(id, filtered)
   return getIdea(id)
 }
 
 export function deleteIdea(id) {
-  const db = getDb()
-  db.prepare("DELETE FROM ideas WHERE id = ?").run(id)
+  ideaRepo.deleteById(id)
 }
 
 /** Duplicate an idea: clones the idea row + all canvas items (no messages, no brief). */
 export function duplicateIdea(sourceId) {
-  const db = getDb()
   const source = getIdea(sourceId)
   if (!source) throw new Error('Source idea not found')
 
   // Determine next number suffix for the name
   const baseName = source.name.replace(/\s+\d+$/, '') // strip trailing number if present
-  const existing = db.prepare(
-    "SELECT name FROM ideas WHERE archived_at IS NULL AND (name = ? OR name LIKE ? || ' %')"
-  ).all(baseName, baseName)
+  const existing = ideaRepo.findExistingNames(baseName, `${baseName} %`)
 
   let maxNum = 1
   for (const row of existing) {
@@ -86,24 +67,19 @@ export function duplicateIdea(sourceId) {
   // Create the new idea
   const newId = randomUUID()
   const now = new Date().toISOString()
-  db.prepare(`
-    INSERT INTO ideas (id, name, status, created_at, updated_at)
-    VALUES (?, ?, 'exploring', ?, ?)
-  `).run(newId, newName, now, now)
+  ideaRepo.create({ id: newId, name: newName, status: 'exploring', created_at: now, updated_at: now })
 
   // Clone all canvas items
   const canvasItems = getCanvasItems(sourceId)
-  const insertCanvas = db.prepare(`
-    INSERT INTO canvas_items (id, idea_id, section, content, sort_order, priority, severity, blocking, rationale, source_message_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, datetime('now'), datetime('now'))
-  `)
-
+  const db = getDb()
   const cloneAll = db.transaction(() => {
     for (const item of canvasItems) {
-      insertCanvas.run(
-        randomUUID(), newId, item.section, item.content, item.sort_order,
-        item.priority, item.severity, item.blocking, item.rationale
-      )
+      canvasRepo.createCanvasItem({
+        id: randomUUID(), idea_id: newId, section: item.section, content: item.content,
+        sort_order: item.sort_order, priority: item.priority, severity: item.severity,
+        blocking: item.blocking, rationale: item.rationale, source_message_id: null,
+        created_at: now, updated_at: now,
+      })
     }
   })
   cloneAll()
@@ -114,24 +90,19 @@ export function duplicateIdea(sourceId) {
 // ─── Messages ──────────────────────────────────────────────────────────────
 
 export function getMessages(ideaId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM idea_messages 
-    WHERE idea_id = ? 
-    ORDER BY created_at ASC
-  `).all(ideaId)
+  return ideaRepo.getMessages(ideaId)
 }
 
 export function addMessage(ideaId, role, content, metaJson = null) {
-  const db = getDb()
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO idea_messages (id, idea_id, role, content, created_at, meta_json)
-    VALUES (?, ?, ?, ?, datetime('now'), ?)
-  `).run(id, ideaId, role, content, metaJson ? JSON.stringify(metaJson) : null)
+  const now = new Date().toISOString()
+  ideaRepo.addMessage({
+    id, idea_id: ideaId, role, content, created_at: now,
+    meta_json: metaJson ? JSON.stringify(metaJson) : null,
+  })
   // Touch idea updated_at
-  db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
-  return db.prepare('SELECT * FROM idea_messages WHERE id = ?').get(id)
+  ideaRepo.touch(ideaId)
+  return ideaRepo.findMessageById(id)
 }
 
 // ─── Canvas Items (via shared factory) ────────────────────────────────────
@@ -139,19 +110,15 @@ export function addMessage(ideaId, role, content, metaJson = null) {
 /** Touch ideas.updated_at for the given idea */
 function touchIdeaUpdatedAt(ideaId) {
   if (!ideaId) return
-  const db = getDb()
-  db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
+  ideaRepo.touch(ideaId)
 }
 
 /** Sync idea name when canvas 'name' section has exactly 1 item */
 function syncIdeaNameAfterAdd(ideaId, item) {
   if (item.section === 'name' && item.content?.trim()) {
-    const db = getDb()
-    const nameCount = db.prepare(
-      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
-    ).get(ideaId)
+    const nameCount = canvasRepo.countCanvasItemsBySection(ideaId, 'name')
     if (nameCount.c === 1) {
-      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(item.content.trim(), ideaId)
+      ideaRepo.updateName(ideaId, item.content.trim())
     }
   }
   touchIdeaUpdatedAt(ideaId)
@@ -160,14 +127,11 @@ function syncIdeaNameAfterAdd(ideaId, item) {
 /** Sync idea name when updating a canvas item */
 function syncIdeaNameAfterUpdate(id, updates) {
   if (!updates.content?.trim()) return
-  const db = getDb()
-  const item = db.prepare('SELECT idea_id, section FROM canvas_items WHERE id = ?').get(id)
+  const item = canvasRepo.getCanvasItemContext(id)
   if (item?.section === 'name') {
-    const nameCount = db.prepare(
-      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
-    ).get(item.idea_id)
+    const nameCount = canvasRepo.countCanvasItemsBySection(item.idea_id, 'name')
     if (nameCount.c === 1) {
-      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(updates.content.trim(), item.idea_id)
+      ideaRepo.updateName(item.idea_id, updates.content.trim())
     }
   }
   if (item) touchIdeaUpdatedAt(item.idea_id)
@@ -175,8 +139,7 @@ function syncIdeaNameAfterUpdate(id, updates) {
 
 /** Touch updated_at after canvas item update (when name sync not needed) */
 function touchIdeaAfterUpdate(id) {
-  const db = getDb()
-  const item = db.prepare('SELECT idea_id FROM canvas_items WHERE id = ?').get(id)
+  const item = canvasRepo.getCanvasItemParent(id)
   if (item) touchIdeaUpdatedAt(item.idea_id)
 }
 
@@ -255,7 +218,6 @@ export function buildCanvasStateForPrompt(ideaId) {
 // ─── Brief Generation ──────────────────────────────────────────────────────
 
 export function generateBrief(ideaId) {
-  const db = getDb()
   const idea = getIdea(ideaId)
   if (!idea) throw new Error('Idea not found')
   
@@ -296,29 +258,24 @@ export function generateBrief(ideaId) {
   }
   
   // Get next version number
-  const maxVersion = db.prepare(
-    'SELECT COALESCE(MAX(version), 0) as max_v FROM briefs WHERE idea_id = ?'
-  ).get(ideaId)
+  const maxVersion = briefRepo.maxVersionByIdeaId(ideaId)
   const version = (maxVersion?.max_v ?? 0) + 1
-  
+
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO briefs (id, idea_id, version, status, content_json, created_at)
-    VALUES (?, ?, ?, 'draft', ?, datetime('now'))
-  `).run(id, ideaId, version, JSON.stringify(briefContent))
-  
+  const now = new Date().toISOString()
+  briefRepo.create({
+    id, idea_id: ideaId, version, status: 'draft',
+    content_json: JSON.stringify(briefContent), created_at: now,
+  })
+
   // Update idea status
-  db.prepare("UPDATE ideas SET status = 'briefed', updated_at = datetime('now') WHERE id = ?").run(ideaId)
-  
+  ideaRepo.markBriefed(ideaId)
+
   // Trigger impact assessment if this is v2+ and project has tasks
   if (version > 1 && idea.project_id) {
     try {
-      const prevBrief = db.prepare(
-        'SELECT id FROM briefs WHERE idea_id = ? AND version = ? LIMIT 1'
-      ).get(ideaId, version - 1)
-      const taskCount = db.prepare(
-        'SELECT COUNT(*) as count FROM tasks WHERE project_id = ?'
-      ).get(idea.project_id)
+      const prevBrief = briefRepo.findByIdeaIdAndVersion(ideaId, version - 1)
+      const taskCount = taskRepo.countByProject(idea.project_id)
       if (prevBrief && taskCount.count > 0) {
         createImpactAssessment(idea.project_id, prevBrief.id, id)
       }
@@ -331,18 +288,13 @@ export function generateBrief(ideaId) {
 }
 
 export function getBrief(briefId) {
-  const db = getDb()
-  const brief = db.prepare('SELECT * FROM briefs WHERE id = ?').get(briefId)
+  const brief = briefRepo.findById(briefId)
   if (!brief) return null
   return { ...brief, content: JSON.parse(brief.content_json) }
 }
 
 export function approveBrief(briefId) {
-  const db = getDb()
-  db.prepare(`
-    UPDATE briefs SET status = 'approved', approved_at = datetime('now'), approved_by = 'CEO'
-    WHERE id = ?
-  `).run(briefId)
+  briefRepo.approve(briefId)
 
   // Create project with full DevOps fields (slug, description, tech_stack)
   const project = createProjectFromBrief(briefId)
@@ -352,24 +304,22 @@ export function approveBrief(briefId) {
 }
 
 export function getLatestBrief(ideaId) {
-  const db = getDb()
-  const brief = db.prepare('SELECT * FROM briefs WHERE idea_id = ? ORDER BY version DESC LIMIT 1').get(ideaId)
+  const brief = briefRepo.findLatestByIdeaId(ideaId)
   if (!brief) return null
   return { ...brief, content: JSON.parse(brief.content_json) }
 }
 
 export function retractBrief(briefId) {
-  const db = getDb()
-  const brief = db.prepare('SELECT * FROM briefs WHERE id = ?').get(briefId)
+  const brief = briefRepo.findById(briefId)
   if (!brief) throw new Error('Brief not found')
   if (brief.status === 'approved') throw new Error('Cannot retract an approved brief')
 
-  db.prepare('DELETE FROM briefs WHERE id = ?').run(briefId)
+  briefRepo.deleteById(briefId)
 
   // Check if there are other briefs for this idea
-  const remaining = db.prepare('SELECT COUNT(*) as count FROM briefs WHERE idea_id = ?').get(brief.idea_id)
+  const remaining = briefRepo.countByIdeaId(brief.idea_id)
   if (remaining.count === 0) {
-    db.prepare("UPDATE ideas SET status = 'exploring', updated_at = datetime('now') WHERE id = ?").run(brief.idea_id)
+    ideaRepo.resetToExploring(brief.idea_id)
   }
 
   return { deleted: true, ideaId: brief.idea_id }

@@ -5,6 +5,11 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
+import * as impactRepo from '../repos/impactRepo.js'
+import * as briefRepo from '../repos/briefRepo.js'
+import * as taskRepo from '../repos/taskRepo.js'
+import * as ideaRepo from '../repos/ideaRepo.js'
+import * as canvasRepo from '../repos/canvasRepo.js'
 
 // ─── Brief Diff ─────────────────────────────────────────────────────────
 
@@ -83,11 +88,9 @@ function diffFeatures(from, to) {
 // ─── Assessment CRUD ────────────────────────────────────────────────────
 
 export function createAssessment(projectId, fromBriefId, toBriefId) {
-  const db = getDb()
-
   // Get brief contents for diff
-  const fromBrief = db.prepare('SELECT content_json FROM briefs WHERE id = ?').get(fromBriefId)
-  const toBrief = db.prepare('SELECT content_json FROM briefs WHERE id = ?').get(toBriefId)
+  const fromBrief = briefRepo.findContentById(fromBriefId)
+  const toBrief = briefRepo.findContentById(toBriefId)
   if (!fromBrief || !toBrief) throw new Error('Brief not found')
 
   const fromContent = JSON.parse(fromBrief.content_json)
@@ -101,21 +104,30 @@ export function createAssessment(projectId, fromBriefId, toBriefId) {
   const id = randomUUID()
   const summary = buildDiffSummary(diff)
 
-  db.prepare(`
-    INSERT INTO impact_assessments (id, project_id, from_brief_id, to_brief_id, status, diff_json, summary, created_at)
-    VALUES (?, ?, ?, ?, 'pending', ?, ?, datetime('now'))
-  `).run(id, projectId, fromBriefId, toBriefId, JSON.stringify(diff), summary)
+  impactRepo.createAssessment({
+    id,
+    project_id: projectId,
+    from_brief_id: fromBriefId,
+    to_brief_id: toBriefId,
+    status: 'pending',
+    diff_json: JSON.stringify(diff),
+    summary,
+    created_at: new Date().toISOString(),
+  })
 
   // Create impact items for all existing tasks
-  const tasks = db.prepare('SELECT id, title, status, stage FROM tasks WHERE project_id = ?').all(projectId)
+  const tasks = taskRepo.listForAssessment(projectId)
   for (const task of tasks) {
-    db.prepare(`
-      INSERT INTO impact_assessment_items (id, assessment_id, task_id, impact_level, recommendation)
-      VALUES (?, ?, ?, 'none', 'keep')
-    `).run(randomUUID(), id, task.id)
+    impactRepo.createItem({
+      id: randomUUID(),
+      assessment_id: id,
+      task_id: task.id,
+      impact_level: 'none',
+      recommendation: 'keep',
+    })
   }
 
-  logAudit(db, 'IMPACT_ASSESSMENT_CREATED', 'impact_assessment', id, projectId,
+  logAudit(getDb(), 'IMPACT_ASSESSMENT_CREATED', 'impact_assessment', id, projectId,
     `Impact assessment created: brief v${fromContent.name || ''} → v${toContent.name || ''}`,
     { fromBriefId, toBriefId, changeCount: diff.changes.length, taskCount: tasks.length }
   )
@@ -124,24 +136,11 @@ export function createAssessment(projectId, fromBriefId, toBriefId) {
 }
 
 export function getAssessment(id) {
-  const db = getDb()
-  const assessment = db.prepare('SELECT * FROM impact_assessments WHERE id = ?').get(id)
+  const assessment = impactRepo.findById(id)
   if (!assessment) return null
 
-  const items = db.prepare(`
-    SELECT iai.*, t.title as task_title, t.status as task_status, t.stage as task_stage,
-           d.name as department_name
-    FROM impact_assessment_items iai
-    JOIN tasks t ON t.id = iai.task_id
-    LEFT JOIN departments d ON d.id = t.department_id
-    WHERE iai.assessment_id = ?
-    ORDER BY
-      CASE iai.impact_level WHEN 'invalidated' THEN 0 WHEN 'major' THEN 1 WHEN 'minor' THEN 2 WHEN 'none' THEN 3 END
-  `).all(id)
-
-  const questions = db.prepare(
-    'SELECT * FROM impact_assessment_questions WHERE assessment_id = ? ORDER BY created_at'
-  ).all(id)
+  const items = impactRepo.findItemsByAssessment(id)
+  const questions = impactRepo.findQuestionsByAssessment(id)
 
   return {
     ...assessment,
@@ -153,24 +152,11 @@ export function getAssessment(id) {
 }
 
 export function getProjectAssessments(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT ia.*, 
-      (SELECT COUNT(*) FROM impact_assessment_items WHERE assessment_id = ia.id AND impact_level != 'none') as affected_count,
-      (SELECT COUNT(*) FROM impact_assessment_questions WHERE assessment_id = ia.id AND status = 'pending') as pending_questions
-    FROM impact_assessments ia
-    WHERE ia.project_id = ?
-    ORDER BY ia.created_at DESC
-  `).all(projectId)
+  return impactRepo.findByProjectId(projectId)
 }
 
 export function getActiveAssessment(projectId) {
-  const db = getDb()
-  const row = db.prepare(`
-    SELECT id FROM impact_assessments
-    WHERE project_id = ? AND status IN ('pending', 'analysing', 'ready')
-    ORDER BY created_at DESC LIMIT 1
-  `).get(projectId)
+  const row = impactRepo.findActive(projectId)
   if (!row) return null
   return getAssessment(row.id)
 }
@@ -178,70 +164,58 @@ export function getActiveAssessment(projectId) {
 // ─── Assessment Updates (from LLM analysis) ─────────────────────────────
 
 export function updateAssessmentItem(itemId, updates) {
-  const db = getDb()
   const allowed = ['impact_level', 'reasoning', 'recommendation']
-  const sets = []
-  const params = []
+  const filtered = {}
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowed.includes(key)) {
-      sets.push(`${key} = ?`)
-      params.push(value)
+      filtered[key] = value
     }
   }
 
-  if (sets.length === 0) return
-  params.push(itemId)
-  db.prepare(`UPDATE impact_assessment_items SET ${sets.join(', ')} WHERE id = ?`).run(...params)
+  if (Object.keys(filtered).length === 0) return
+  impactRepo.updateItem(itemId, filtered)
 }
 
 export function updateAssessmentStatus(id, status) {
-  const db = getDb()
   const validStatuses = ['pending', 'analysing', 'ready', 'reviewed', 'dismissed']
   if (!validStatuses.includes(status)) throw new Error(`Invalid status: ${status}`)
 
   // If moving to 'ready' but no items are actually affected, auto-dismiss
   if (status === 'ready') {
-    const affected = db.prepare(
-      "SELECT COUNT(*) as count FROM impact_assessment_items WHERE assessment_id = ? AND impact_level != 'none'"
-    ).get(id)
-    if (affected && affected.count === 0) {
+    const items = impactRepo.findItemsByAssessment(id)
+    const affectedCount = items.filter(i => i.impact_level !== 'none').length
+    if (affectedCount === 0) {
       status = 'dismissed'
     }
   }
 
-  const updates = status === 'reviewed' || status === 'dismissed'
-    ? "status = ?, reviewed_at = datetime('now')"
-    : 'status = ?'
-
-  db.prepare(`UPDATE impact_assessments SET ${updates} WHERE id = ?`).run(status, id)
+  if (status === 'reviewed' || status === 'dismissed') {
+    impactRepo.updateStatusWithReview(id, status)
+  } else {
+    impactRepo.updateStatus(id, status)
+  }
 }
 
 export function updateAssessmentSummary(id, summary) {
-  const db = getDb()
-  db.prepare('UPDATE impact_assessments SET summary = ? WHERE id = ?').run(summary, id)
+  impactRepo.updateSummary(id, summary)
 }
 
 // ─── CEO Decisions ──────────────────────────────────────────────────────
 
 export function decideOnItem(itemId, decision, notes = '') {
-  const db = getDb()
   const validDecisions = ['approved', 'dismissed', 'modified']
   if (!validDecisions.includes(decision)) throw new Error(`Invalid decision: ${decision}`)
 
-  db.prepare(`
-    UPDATE impact_assessment_items SET ceo_decision = ?, ceo_notes = ?, decided_at = datetime('now')
-    WHERE id = ?
-  `).run(decision, notes || null, itemId)
+  impactRepo.recordDecision(itemId, decision, notes || null)
 
-  // Check if all items are decided
-  const item = db.prepare('SELECT assessment_id FROM impact_assessment_items WHERE id = ?').get(itemId)
-  if (item) {
-    const undecided = db.prepare(
-      "SELECT COUNT(*) as count FROM impact_assessment_items WHERE assessment_id = ? AND ceo_decision IS NULL AND impact_level != 'none'"
-    ).get(item.assessment_id)
+  // Check if all items are decided — need assessment_id (no repo helper for single-item lookup)
+  const db = getDb()
+  const itemRow = db.prepare('SELECT assessment_id FROM impact_assessment_items WHERE id = ?').get(itemId)
+  if (itemRow) {
+    const undecided = impactRepo.countUndecided(itemRow.assessment_id)
     if (undecided.count === 0) {
-      updateAssessmentStatus(item.assessment_id, 'reviewed')
+      updateAssessmentStatus(itemRow.assessment_id, 'reviewed')
     }
   }
 }
@@ -249,28 +223,25 @@ export function decideOnItem(itemId, decision, notes = '') {
 // ─── Questions ──────────────────────────────────────────────────────────
 
 export function addQuestion(assessmentId, question) {
-  const db = getDb()
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO impact_assessment_questions (id, assessment_id, question, status, created_at)
-    VALUES (?, ?, ?, 'pending', datetime('now'))
-  `).run(id, assessmentId, question)
+  impactRepo.addQuestion({
+    id,
+    assessment_id: assessmentId,
+    question,
+    status: 'pending',
+    created_at: new Date().toISOString(),
+  })
   return { id, question, status: 'pending' }
 }
 
 export function answerQuestion(questionId, answer) {
-  const db = getDb()
-  db.prepare(`
-    UPDATE impact_assessment_questions SET answer = ?, status = 'answered', answered_at = datetime('now')
-    WHERE id = ?
-  `).run(answer, questionId)
+  impactRepo.answerQuestion(questionId, answer)
 
-  // Check if all questions answered — if so, assessment can proceed
+  // Check if all questions answered — need assessment_id (no repo helper for single-question lookup)
+  const db = getDb()
   const q = db.prepare('SELECT assessment_id FROM impact_assessment_questions WHERE id = ?').get(questionId)
   if (q) {
-    const pending = db.prepare(
-      "SELECT COUNT(*) as count FROM impact_assessment_questions WHERE assessment_id = ? AND status = 'pending'"
-    ).get(q.assessment_id)
+    const pending = impactRepo.countPendingQuestions(q.assessment_id)
     return { allAnswered: pending.count === 0, assessmentId: q.assessment_id }
   }
   return { allAnswered: false }
@@ -279,24 +250,16 @@ export function answerQuestion(questionId, answer) {
 // ─── Brief Staleness Check ──────────────────────────────────────────────
 
 export function checkBriefStaleness(projectId) {
-  const db = getDb()
-
   // Get the idea linked to this project
-  const idea = db.prepare('SELECT id FROM ideas WHERE project_id = ?').get(projectId)
+  const idea = ideaRepo.findByProjectId(projectId)
   if (!idea) return { stale: false, reason: 'no_idea' }
 
   // Get the LATEST brief for this idea (not just project-linked ones)
-  const brief = db.prepare(`
-    SELECT b.id, b.content_json, b.created_at as brief_created
-    FROM briefs b WHERE b.idea_id = ? ORDER BY b.version DESC LIMIT 1
-  `).get(idea.id)
+  const brief = briefRepo.findLatestByIdeaId(idea.id)
   if (!brief) return { stale: false, reason: 'no_brief' }
 
   // Check for canvas items created OR updated after brief generation
-  const newerItems = db.prepare(`
-    SELECT COUNT(*) as count FROM canvas_items
-    WHERE idea_id = ? AND (created_at > ? OR updated_at > ?)
-  `).get(idea.id, brief.brief_created, brief.brief_created)
+  const newerItems = canvasRepo.countNewerCanvasItems(idea.id, brief.created_at)
 
   if (newerItems.count > 0) {
     return {
@@ -304,7 +267,7 @@ export function checkBriefStaleness(projectId) {
       briefId: brief.id,
       ideaId: idea.id,
       newerItemsCount: newerItems.count,
-      briefCreatedAt: brief.brief_created,
+      briefCreatedAt: brief.created_at,
     }
   }
 
@@ -331,4 +294,3 @@ function buildDiffSummary(diff) {
 
   return parts.join('. ') || 'No significant changes'
 }
-

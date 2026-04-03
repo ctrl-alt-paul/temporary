@@ -17,6 +17,10 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { homedir } from 'node:os'
+import * as taskRepo from '../repos/taskRepo.js'
+import * as pipelineRepo from '../repos/pipelineRepo.js'
+import * as attemptRepo from '../repos/attemptRepo.js'
+import * as projectRepo from '../repos/projectRepo.js'
 import { join } from 'node:path'
 import { randomUUID } from 'crypto'
 import { sendAndStream, getGatewayConfig } from './gatewayHttpClient.js'
@@ -54,14 +58,12 @@ const activeAbortControllers = new Map()
 
 /** Set status_reason on a task (visible in UI). */
 function setTaskStatusReason(taskId, reason) {
-  const db = getDb()
-  db.prepare("UPDATE tasks SET status_reason = ?, updated_at = datetime('now') WHERE id = ?").run(reason, taskId)
+  taskRepo.updateFields(taskId, { status_reason: reason })
 }
 
 /** Clear status_reason when task starts. */
 function clearTaskStatusReason(taskId) {
-  const db = getDb()
-  db.prepare("UPDATE tasks SET status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(taskId)
+  taskRepo.updateFields(taskId, { status_reason: null })
 }
 
 // SSE client manager for pipeline progress events
@@ -81,13 +83,11 @@ function emitProgress(projectId, event, data) {
   }
   sseManager.broadcast(projectId, event, data)
 
-  const db = getDb()
-  const run = db.prepare("SELECT id, log_json FROM pipeline_runs WHERE project_id = ? AND status IN ('running', 'paused')").get(projectId)
+  const run = pipelineRepo.findActiveByProjectId(projectId)
   if (run) {
     const log = JSON.parse(run.log_json || '[]')
     log.push(entry)
-    db.prepare("UPDATE pipeline_runs SET log_json = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(JSON.stringify(log), run.id)
+    pipelineRepo.updateLog(run.id, JSON.stringify(log))
   }
 }
 
@@ -122,34 +122,26 @@ function extractFilePaths(text) {
 // ─── Attempt Tracking ───────────────────────────────────────────────────────
 
 function recordAttemptStart(taskId, attempt, sessionKey, model) {
-  const db = getDb()
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO task_run_attempts (id, task_id, attempt, session_key, model_used, status)
-    VALUES (?, ?, ?, ?, ?, 'running')
-  `).run(id, taskId, attempt, sessionKey, model)
+  attemptRepo.create({
+    id, task_id: taskId, attempt, session_key: sessionKey,
+    model_used: model, status: 'running',
+  })
   return id
 }
 
 function recordAttemptEnd(attemptId, usage, model, status = 'completed') {
-  const db = getDb()
   const cost = calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
-  db.prepare(`
-    UPDATE task_run_attempts
-    SET tokens_input = ?, tokens_output = ?, cost_usd = ?, status = ?, completed_at = datetime('now')
-    WHERE id = ?
-  `).run(usage.prompt_tokens, usage.completion_tokens, cost, status, attemptId)
+  attemptRepo.updateCompletion(attemptId, {
+    tokens_input: usage.prompt_tokens,
+    tokens_output: usage.completion_tokens,
+    cost_usd: cost,
+    status,
+  })
 }
 
 function getCumulativeUsage(taskId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT COALESCE(SUM(tokens_input), 0) as total_input,
-           COALESCE(SUM(tokens_output), 0) as total_output,
-           COALESCE(SUM(cost_usd), 0) as total_cost,
-           COUNT(*) as attempt_count
-    FROM task_run_attempts WHERE task_id = ?
-  `).get(taskId)
+  return attemptRepo.getCumulativeUsage(taskId)
 }
 
 // ─── Core: Send Prompt with Stall Detection ─────────────────────────────────
@@ -225,13 +217,13 @@ export async function runTask(taskId, options = {}) {
   if (!task) throw new Error('Task not found')
 
   const projectId = task.project_id
-  const runningPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
+  const runningPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (runningPipeline) throw new Error('A pipeline is already running for this project')
 
   startTask(taskId)
   clearTaskStatusReason(taskId)
 
-  db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+  attemptRepo.deleteByTaskId(taskId)
 
   const abortController = new AbortController()
   activeAbortControllers.set(taskId, abortController)
@@ -327,10 +319,9 @@ function executeTask(taskId, projectId, abortController) {
  * Inner task execution — contains the actual routing logic.
  */
 async function executeTaskInner(taskId, projectId, abortController) {
-  const db = getDb()
   const task = getTask(taskId)
 
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = projectRepo.findById(projectId)
   const stageEngineOverride = resolveStageEngine(projectId, task.stage, task.engine_override)
   const engine = getEffectiveEngine(project, task, stageEngineOverride !== task.engine_override ? stageEngineOverride : null)
 
@@ -404,7 +395,6 @@ async function executeTaskInner(taskId, projectId, abortController) {
 
 async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abortController, onOcActivity = null) {
   let currentPrompt = prompt
-  const db = getDb()
 
   for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
     if (abortController.signal.aborted) {
@@ -472,7 +462,7 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
       })
 
       currentPrompt = feedback
-      db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+      taskRepo.updateFields(taskId, { validation_attempts: attempt })
       continue
     }
 
@@ -563,8 +553,7 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
       return
     }
 
-    const dbInner = getDb()
-    dbInner.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+    taskRepo.updateFields(taskId, { validation_attempts: attempt })
 
     emitProgress(projectId, 'task_validating', { taskId, attempt })
 
@@ -608,7 +597,7 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
 
     const db = getDb()
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
-    db.prepare("UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?").run(taskId)
+    taskRepo.updateStatus(taskId, 'in_progress')
   }
 }
 
@@ -616,10 +605,9 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
 
 async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, prompt, abortController, onOcActivity = null) {
   let currentPrompt = prompt
-  const db = getDb()
 
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
-  const task = db.prepare('SELECT qa_round FROM tasks WHERE id = ?').get(taskId)
+  const project = projectRepo.findById(projectId)
+  const task = taskRepo.findById(taskId)
   const projectPath = project?.path || null
   const qaRound = task?.qa_round || 1
 
@@ -679,7 +667,7 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
           return
         }
         currentPrompt = 'Your response did not include the <!--TASK_COMPLETE--> marker. Please complete the task and end with the marker on its own line.'
-        db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+        taskRepo.updateFields(taskId, { validation_attempts: attempt })
         continue
       }
       responseText = historyText
@@ -703,7 +691,7 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
       })
 
       currentPrompt = feedback
-      db.prepare("UPDATE tasks SET validation_attempts = ?, updated_at = datetime('now') WHERE id = ?").run(attempt, taskId)
+      taskRepo.updateFields(taskId, { validation_attempts: attempt })
       continue
     }
 
@@ -752,18 +740,17 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
 // ─── Core: Run Pipeline ─────────────────────────────────────────────────────
 
 export async function runPipeline(projectId, fromStage, options = {}) {
-  const db = getDb()
-
-  const existingPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
+  const existingPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (existingPipeline) throw new Error('A pipeline is already running for this project')
 
-  const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(projectId)
+  const activeTask = taskRepo.findActiveByProject(projectId)
   if (activeTask) throw new Error(`Task "${activeTask.title}" is already in progress`)
 
   const startIdx = STAGE_ORDER.indexOf(fromStage)
   if (startIdx < 0) throw new Error(`Invalid stage: ${fromStage}`)
 
   const pipelineId = randomUUID()
+  const db = getDb()
   db.prepare(`
     INSERT INTO pipeline_runs (id, project_id, status, from_stage, current_stage, log_json, started_at, updated_at)
     VALUES (?, ?, 'running', ?, ?, '[]', datetime('now'), datetime('now'))
@@ -787,25 +774,22 @@ export async function abortTask(taskId) {
   const controller = activeAbortControllers.get(taskId)
   if (controller) controller.abort()
 
-  const db = getDb()
   const task = getTask(taskId)
   if (task?.status === 'in_progress' || task?.status === 'validating') {
-    const lastAttempt = db.prepare(
-      'SELECT session_key FROM task_run_attempts WHERE task_id = ? ORDER BY attempt DESC LIMIT 1'
-    ).get(taskId)
+    const lastAttempt = attemptRepo.findLastSessionKey(taskId)
     const isCliTask = lastAttempt?.session_key?.startsWith('cli:')
 
     if (isCliTask) {
-      const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(task.project_id)
-      if (project?.path) {
-        const projectPath = project.path.startsWith('/') ? project.path : join(homedir(), '.openclaw/workspace/projects', project.path)
+      const projectPath = projectRepo.findPathById(task.project_id)
+      if (projectPath) {
+        const resolvedPath = projectPath.startsWith('/') ? projectPath : join(homedir(), '.openclaw/workspace/projects', projectPath)
         console.log(`[TaskRunner] Discarding CLI changes for cancelled task ${taskId}`)
         try {
-          const baseline = await findBaselineHash(projectPath)
-          await discardChanges(projectPath, baseline)
+          const baseline = await findBaselineHash(resolvedPath)
+          await discardChanges(resolvedPath, baseline)
         } catch (err) {
           console.warn(`[TaskRunner] Failed to discard changes: ${err.message}`)
-          try { await discardChanges(projectPath) } catch {}
+          try { await discardChanges(resolvedPath) } catch {}
         }
       }
     } else if (lastAttempt?.session_key) {
@@ -814,7 +798,7 @@ export async function abortTask(taskId) {
       }
     }
 
-    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+    attemptRepo.deleteByTaskId(taskId)
     try { transitionTask(taskId, 'queued') } catch {}
   }
 
@@ -866,8 +850,7 @@ async function checkHistoryForCompletion(sessionKey) {
 async function saveRecoveryFile(projectId, taskId, content) {
   try {
     const { writeFile, mkdir } = await import('node:fs/promises')
-    const db = getDb()
-    const project = db.prepare('SELECT slug FROM projects WHERE id = ?').get(projectId)
+    const project = projectRepo.findById(projectId)
     if (!project?.slug) return
 
     const recoveryDir = join(homedir(), '.openclaw', 'workspace', 'projects', project.slug, '.recovery')
@@ -882,14 +865,15 @@ async function saveRecoveryFile(projectId, taskId, content) {
 // ─── Validation (exported for routes) ───────────────────────────────────────
 
 export function validateTaskRun(taskId) {
-  const db = getDb()
   const task = getTask(taskId)
   if (!task) return { ok: false, status: 404, error: 'Task not found' }
-  const runningPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(task.project_id)
+  const runningPipeline = pipelineRepo.findRunningByProjectId(task.project_id)
   if (runningPipeline) return { ok: false, status: 409, error: 'A pipeline is already running for this project' }
-  const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(task.project_id)
+  const activeTask = taskRepo.findActiveByProject(task.project_id)
   if (activeTask) return { ok: false, status: 409, error: `Task "${activeTask.title}" is already in progress` }
   if (task.status !== 'queued') return { ok: false, status: 409, error: `Task is in '${task.status}' status, not queued` }
+  // Complex preceding-task check — unique query, kept as raw SQL
+  const db = getDb()
   const precedingIncomplete = db.prepare(`
     SELECT t.id, t.title, t.status FROM tasks t
     WHERE t.project_id = ? AND t.stage = ? AND t.sort_order < (
@@ -904,10 +888,9 @@ export function validateTaskRun(taskId) {
 }
 
 export function validatePipelineStart(projectId) {
-  const db = getDb()
-  const existingPipeline = db.prepare("SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'running'").get(projectId)
+  const existingPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (existingPipeline) return { ok: false, status: 409, error: 'A pipeline is already running for this project' }
-  const activeTask = db.prepare("SELECT id, title FROM tasks WHERE project_id = ? AND status = 'in_progress'").get(projectId)
+  const activeTask = taskRepo.findActiveByProject(projectId)
   if (activeTask) return { ok: false, status: 409, error: `Task "${activeTask.title}" is already in progress` }
   return { ok: true }
 }

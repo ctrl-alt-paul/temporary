@@ -13,6 +13,9 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
+import { findById as findProjectById, findPathById as findProjectPathById, updateStage as updateProjectStage } from '../repos/projectRepo.js'
+import { countDoneByStage, findStageTasksAll } from '../repos/taskRepo.js'
+import { findPendingGateAdvance, findLatestPendingGateAdvance, updateMetadata as updateAuditMetadata } from '../repos/auditRepo.js'
 import { createTask as createTaskViaService, sendBackTasks } from './taskService.js'
 import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
 import { exec as execChild } from 'node:child_process'
@@ -31,15 +34,12 @@ import { deleteTaskTranscripts } from './transcriptService.js'
  * @returns {Promise<{ mergeResult: object|null, pushResult: object|null }>}
  */
 async function mergeAndAdvanceStage({ projectId, fromStage }) {
-  const db = getDb()
   let mergeResult = null
   let pushResult = null
   const activeBranch = await findActiveStageBranch(projectId)
 
   if (activeBranch) {
-    const taskCount = db.prepare(
-      "SELECT COUNT(*) as c FROM tasks WHERE project_id = ? AND stage = ? AND status = 'done'"
-    ).get(projectId, fromStage)?.c || 0
+    const taskCount = countDoneByStage(projectId, fromStage)?.c || 0
 
     mergeResult = await mergeStageBranch(projectId, activeBranch, fromStage, taskCount)
 
@@ -56,8 +56,8 @@ async function mergeAndAdvanceStage({ projectId, fromStage }) {
     // Tag v1.0 on launch stage completion
     if (fromStage === 'launch') {
       try {
-        const proj = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
-        const cwd = resolveProjectPath(proj?.path)
+        const projPath = findProjectPathById(projectId)
+        const cwd = resolveProjectPath(projPath)
         if (cwd) {
           await execAsync('git tag -f v1.0', { cwd, timeout: 5000 })
           await pushTag(projectId, 'v1.0')
@@ -107,8 +107,7 @@ function getGateKey(fromStage, toStage) {
 // ─── Validation ─────────────────────────────────────────────────────────
 
 export function validateAdvancement(projectId) {
-  const db = getDb()
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = findProjectById(projectId)
   if (!project) return { ok: false, reason: 'Project not found', nextStage: null }
 
   const nextStage = getNextStage(project.stage)
@@ -118,13 +117,11 @@ export function validateAdvancement(projectId) {
   const gateDef = GATE_DEFINITIONS[gateKey]
 
   // Check for pending advancement
-  const pending = db.prepare(
-    "SELECT id FROM audit_log WHERE project_id = ? AND event_type = 'GATE_ADVANCE_REQUESTED' AND metadata_json LIKE '%\"pending\":true%' LIMIT 1"
-  ).get(projectId)
+  const pending = findPendingGateAdvance(projectId)
   if (pending) return { ok: false, reason: 'Advancement already pending', nextStage }
 
   // Stage-specific validation
-  const tasks = db.prepare('SELECT * FROM tasks WHERE project_id = ? AND stage = ?').all(projectId, project.stage)
+  const tasks = findStageTasksAll(projectId, project.stage)
 
   let requirementMet = true
   let requirementText = ''
@@ -175,7 +172,6 @@ export function validateAdvancement(projectId) {
 // ─── Request Advancement ─────────────────────────────────────────────────
 
 export function requestAdvancement(projectId, options = {}) {
-  const db = getDb()
   const validation = validateAdvancement(projectId)
 
   const override = options.override === true
@@ -190,7 +186,7 @@ export function requestAdvancement(projectId, options = {}) {
   }
 
   const gateId = randomUUID()
-  logAudit(db, 'GATE_ADVANCE_REQUESTED', 'project', projectId, projectId,
+  logAudit(getDb(), 'GATE_ADVANCE_REQUESTED', 'project', projectId, projectId,
     `Stage advance requested: ${validation.currentStage} → ${validation.nextStage}`,
     {
       pending: true,
@@ -210,17 +206,11 @@ export function requestAdvancement(projectId, options = {}) {
 // ─── Approve Advancement ─────────────────────────────────────────────────
 
 export async function approveAdvancement(projectId, notes = '') {
-  const db = getDb()
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = findProjectById(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
 
   // Find pending gate request
-  const pendingLog = db.prepare(`
-    SELECT id, metadata_json FROM audit_log
-    WHERE project_id = ? AND event_type = 'GATE_ADVANCE_REQUESTED'
-    AND metadata_json LIKE '%"pending":true%'
-    ORDER BY created_at DESC LIMIT 1
-  `).get(projectId)
+  const pendingLog = findLatestPendingGateAdvance(projectId)
 
   if (!pendingLog) return { ok: false, reason: 'No pending advancement request' }
 
@@ -235,10 +225,10 @@ export async function approveAdvancement(projectId, notes = '') {
 
   // Mark pending as resolved
   const resolvedMeta = { ...meta, pending: false, resolved: 'approved', resolvedAt: new Date().toISOString(), notes }
-  db.prepare('UPDATE audit_log SET metadata_json = ? WHERE id = ?').run(JSON.stringify(resolvedMeta), pendingLog.id)
+  updateAuditMetadata(pendingLog.id, JSON.stringify(resolvedMeta))
 
   // Advance project stage
-  db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(toStage, projectId)
+  updateProjectStage(projectId, toStage)
 
   // Auto-create README update task at build→test and launch→maintain gates
   if (fromStage === 'build' || fromStage === 'launch') {
@@ -259,7 +249,7 @@ export async function approveAdvancement(projectId, notes = '') {
     }
   }
 
-  logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
+  logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced: ${fromStage} → ${toStage}`,
     {
       gateId, fromStage, toStage, notes: notes || undefined,
@@ -268,20 +258,13 @@ export async function approveAdvancement(projectId, notes = '') {
     }
   )
 
-  return { ok: true, fromStage, toStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
+  return { ok: true, fromStage, toStage, project: findProjectById(projectId) }
 }
 
 // ─── Reject Advancement ──────────────────────────────────────────────────
 
 export function rejectAdvancement(projectId, reason = '') {
-  const db = getDb()
-
-  const pendingLog = db.prepare(`
-    SELECT id, metadata_json FROM audit_log
-    WHERE project_id = ? AND event_type = 'GATE_ADVANCE_REQUESTED'
-    AND metadata_json LIKE '%"pending":true%'
-    ORDER BY created_at DESC LIMIT 1
-  `).get(projectId)
+  const pendingLog = findLatestPendingGateAdvance(projectId)
 
   if (!pendingLog) return { ok: false, reason: 'No pending advancement request' }
 
@@ -291,9 +274,9 @@ export function rejectAdvancement(projectId, reason = '') {
 
   const meta = JSON.parse(pendingLog.metadata_json)
   const resolvedMeta = { ...meta, pending: false, resolved: 'rejected', resolvedAt: new Date().toISOString(), rejectionReason: reason }
-  db.prepare('UPDATE audit_log SET metadata_json = ? WHERE id = ?').run(JSON.stringify(resolvedMeta), pendingLog.id)
+  updateAuditMetadata(pendingLog.id, JSON.stringify(resolvedMeta))
 
-  logAudit(db, 'GATE_REJECTED', 'project', meta.fromStage, projectId,
+  logAudit(getDb(), 'GATE_REJECTED', 'project', meta.fromStage, projectId,
     `Stage advance rejected: ${meta.fromStage} → ${meta.toStage}. Reason: ${reason}`,
     { gateId: meta.gateId, fromStage: meta.fromStage, toStage: meta.toStage, reason }
   )
@@ -305,7 +288,7 @@ export function rejectAdvancement(projectId, reason = '') {
 
 export async function sendBack(projectId, reason = '') {
   const db = getDb()
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = findProjectById(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
 
   if (!reason || reason.trim().length < 5) {
@@ -333,9 +316,7 @@ export async function sendBack(projectId, reason = '') {
   const prevStage = PROJECT_STAGES[currentIdx - 1].key
 
   // Reset tasks in the current stage: delete deliverables, reset to queued
-  const currentStageTasks = db.prepare(
-    'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
-  ).all(projectId, currentStage)
+  const currentStageTasks = findStageTasksAll(projectId, currentStage)
 
   // Cleanup deliverables and transcripts, then reset status via taskService
   for (const task of currentStageTasks) {
@@ -363,14 +344,14 @@ export async function sendBack(projectId, reason = '') {
   }
 
   // Move project stage backward
-  db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(prevStage, projectId)
+  updateProjectStage(projectId, prevStage)
 
   logAudit(db, 'STAGE_SENT_BACK', 'project', projectId, projectId,
     `Stage sent back: ${currentStage} -> ${prevStage}. Reason: ${reason}. Tasks reset: ${currentStageTasks.length}`,
     { fromStage: currentStage, toStage: prevStage, reason, tasksReset: currentStageTasks.length, gitResult, branchDeleted: !!activeBranch }
   )
 
-  return { ok: true, fromStage: currentStage, toStage: prevStage, project: db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId) }
+  return { ok: true, fromStage: currentStage, toStage: prevStage, project: findProjectById(projectId) }
 }
 
 // ─── Pending Gates Query ─────────────────────────────────────────────────
@@ -415,8 +396,7 @@ export function getGateHistory(projectId) {
 
 // Direct advance — skips request/approve workflow. Used when CEO approves inline.
 export async function directAdvance(projectId, notes = '') {
-  const db = getDb()
-  const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
+  const project = findProjectById(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
 
   const validation = validateAdvancement(projectId)
@@ -433,9 +413,9 @@ export async function directAdvance(projectId, notes = '') {
   }
 
   // Advance project stage
-  db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(toStage, projectId)
+  updateProjectStage(projectId, toStage)
 
-  logAudit(db, 'GATE_APPROVED', 'project', projectId, projectId,
+  logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced (direct): ${fromStage} -> ${toStage}`,
     {
       fromStage, toStage, notes: notes || undefined, direct: true,
