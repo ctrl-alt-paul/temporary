@@ -14,7 +14,8 @@ import { calculateCost } from './costCalcService.js'
 import { createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
-import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, ensureCursorGitignore, discardChanges, getGitDiffSummary, getHeadHash, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
+import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
+import { discardChanges, getGitDiffSummary, getHeadHash, ensureCursorGitignore } from '../utils/git.js'
 import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 
 // ─── Shared Helpers (from taskRunnerService) ───────────────────────────────

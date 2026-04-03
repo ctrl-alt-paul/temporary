@@ -16,7 +16,8 @@ import * as taskService from './taskService.js'
 
 // CLI operation validation — priorities allowed in projectChatSchema / createTask
 const VALID_CHAT_PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
-import { spawnCliEngine, getHeadHash } from './cliEngineService.js'
+import { spawnCliEngine } from './cliEngineService.js'
+import { getHeadHash } from '../utils/git.js'
 
 // ─── Sessions ────────────────────────────────────────────────────────────────
 

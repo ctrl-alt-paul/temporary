@@ -20,7 +20,7 @@ import { promisify } from 'node:util'
 
 const execAsync = promisify(execChild)
 import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
-import { deleteTaskTranscripts } from './cliEngineService.js'
+import { deleteTaskTranscripts } from './transcriptService.js'
 
 /**
  * Merge a stage branch into main, commit gate tag, and push.

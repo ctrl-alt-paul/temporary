@@ -201,13 +201,13 @@ describe('abortChat param fix', () => {
 // ─── CLI Transcript Cleanup ──────────────────────────────────────────────────
 
 describe('CLI transcript cleanup', () => {
-  it('cliEngineService exports deleteTaskTranscripts', async () => {
-    const source = readFileSync(join(ROOT, 'server/services/cliEngineService.js'), 'utf8')
+  it('transcriptService exports deleteTaskTranscripts', async () => {
+    const source = readFileSync(join(ROOT, 'server/services/transcriptService.js'), 'utf8')
     expect(source).toContain('export function deleteTaskTranscripts(taskId)')
   })
 
   it('deleteTaskTranscripts filters files by taskId prefix', () => {
-    const source = readFileSync(join(ROOT, 'server/services/cliEngineService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/transcriptService.js'), 'utf8')
     expect(source).toContain('f.startsWith(`${taskId}-`)')
     expect(source).toContain(".endsWith('.jsonl')")
   })

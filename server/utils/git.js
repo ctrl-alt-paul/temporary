@@ -5,7 +5,7 @@
  */
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { getProject } from '../services/projectService.js'
 import { resolveProjectPath } from '../services/fileBrowserService.js'
@@ -217,4 +217,127 @@ export async function gitResetToGate(projectId, targetStage) {
     console.error(`[Project] gitResetToGate failed:`, err.message)
     return { ok: false, error: err.message }
   }
+}
+
+// ─── CLI Git Safety Operations (R33) ───────────────────────────────────────
+
+/**
+ * Check if project has uncommitted changes.
+ */
+export async function hasUncommittedChanges(projectPath) {
+  try {
+    const { stdout } = await execAsync('git status --porcelain', { cwd: projectPath })
+    return stdout.trim().length > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Discard all changes since a baseline commit hash.
+ * Falls back to heuristic commit detection if no baseline provided.
+ */
+export async function discardChanges(projectPath, baselineHash = null) {
+  try {
+    if (baselineHash) {
+      // Hard reset to baseline — discards all CLI commits + working tree changes
+      console.log(`[CliEngine] Resetting to baseline ${baselineHash.slice(0, 7)}`)
+      await execAsync(`git reset --hard ${baselineHash}`, { cwd: projectPath })
+    }
+
+    // Discard any remaining unstaged/staged changes
+    await execAsync('git checkout -- .', { cwd: projectPath })
+    // Clean untracked files created by CLI
+    await execAsync('git clean -fd', { cwd: projectPath })
+  } catch (err) {
+    console.warn(`[CliEngine] Failed to discard changes: ${err.message}`)
+  }
+}
+
+/**
+ * Get current HEAD commit hash.
+ */
+export async function getHeadHash(projectPath) {
+  try {
+    const { stdout } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
+    return stdout.trim()
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Find the most recent PS system/task commit hash as a baseline for reverting CLI work.
+ * Walks git log looking for [system] or [task-] prefixed commits.
+ */
+export async function findBaselineHash(projectPath) {
+  try {
+    const { stdout } = await execAsync('git log --oneline -20', { cwd: projectPath })
+    for (const line of stdout.trim().split('\n')) {
+      if (!line.trim()) continue
+      const lower = line.toLowerCase()
+      if (lower.includes('[system]') || lower.includes('[task-') || lower.includes('initial scaffolding')) {
+        return line.split(' ')[0]
+      }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Check if the CLI made any changes since a baseline commit.
+ * @param {string} projectPath - Project directory
+ * @param {string} baselineHash - HEAD hash from before CLI ran (optional)
+ * @returns {string} Summary of changes, or empty string if none
+ */
+export async function getGitDiffSummary(projectPath, baselineHash = null) {
+  try {
+    // Check unstaged changes
+    const { stdout: unstaged } = await execAsync('git diff --stat', { cwd: projectPath })
+    if (unstaged.trim()) return unstaged.trim()
+
+    // Check staged changes (git add but not committed)
+    const { stdout: staged } = await execAsync('git diff --cached --stat', { cwd: projectPath })
+    if (staged.trim()) return staged.trim()
+
+    // Check for new untracked files
+    const { stdout: untracked } = await execAsync('git ls-files --others --exclude-standard', { cwd: projectPath })
+    if (untracked.trim()) return `Untracked files:\n${untracked.trim()}`
+
+    // Check if HEAD moved since baseline (CLI committed via git/Bash)
+    if (baselineHash) {
+      const { stdout: currentHead } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
+      if (currentHead.trim() !== baselineHash) {
+        const { stdout: diffStat } = await execAsync(`git diff --stat ${baselineHash}..HEAD`, { cwd: projectPath })
+        return diffStat.trim() || `HEAD moved: ${baselineHash.slice(0, 7)} → ${currentHead.trim().slice(0, 7)}`
+      }
+    }
+
+    return ''
+  } catch {
+    return ''
+  }
+}
+
+// ─── Cursor Gitignore Management (R33) ─────────────────────────────────────
+
+/**
+ * Ensure .cursor/rules/task.mdc is in .gitignore for Cursor projects.
+ */
+export function ensureCursorGitignore(projectPath) {
+  if (!projectPath) return
+  const gitignorePath = join(projectPath, '.gitignore')
+  const entry = '.cursor/rules/task.mdc'
+
+  try {
+    if (existsSync(gitignorePath)) {
+      const existing = readFileSync(gitignorePath, 'utf8')
+      if (existing.includes(entry)) return  // Already there
+      appendFileSync(gitignorePath, `\n# PS CLI engine temp files\n${entry}\n`)
+    } else {
+      writeFileSync(gitignorePath, `# PS CLI engine temp files\n${entry}\n`)
+    }
+  } catch { /* best effort */ }
 }

@@ -5,7 +5,7 @@
 
 import * as tasks from '../services/taskService.js'
 import { resetTask } from '../services/taskResetService.js'
-import { readTranscript } from '../services/cliEngineService.js'
+import { readTranscript } from '../services/transcriptService.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {

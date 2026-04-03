@@ -6,7 +6,7 @@
 import * as projects from '../services/projectService.js'
 import * as stageSettings from '../services/stageSettingsService.js'
 import { getBuildEngine, setBuildEngine } from '../services/projectService.js'
-import { ENGINE_MODELS, fetchCursorModels } from '../services/cliEngineService.js'
+import { ENGINE_MODELS, fetchCursorModels } from '../services/modelRegistryService.js'
 import { runDexReview } from '../services/dexReviewService.js'
 
 /** @param {import('../router.js').createRouter} router */
