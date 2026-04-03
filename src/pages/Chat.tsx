@@ -10,118 +10,15 @@ import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { saveDraft, loadDraft } from '@/services/ChatService'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
-import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatTokens } from '@/ui/format'
-import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
-import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
-import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
+import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, BookOpen, MoreVertical, Pencil, Check, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
-
-// Extract text from message content blocks for clipboard (markdown for assistant, plain for user)
-function getMessageCopyText(msg: ChatMessage): string {
-  if (!Array.isArray(msg.content)) return String(msg.content ?? '')
-  return (msg.content as ContentBlock[])
-    .filter((b) => b.type === 'text' && b.text)
-    .map((b) => b.text ?? '')
-    .join('\n\n')
-}
-
-// Small copy-to-clipboard button; shows Check briefly after copy
-function CopyMessageButton({ text, className = '' }: { text: string; className?: string }) {
-  const [copied, setCopied] = useState(false)
-  const handleCopy = (e: React.MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    if (!text.trim()) return
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }
-  if (!text.trim()) return null
-  return (
-    <button
-      type="button"
-      onClick={handleCopy}
-      aria-label={copied ? 'Copied' : 'Copy to clipboard'}
-      title={copied ? 'Copied' : 'Copy to clipboard'}
-      className={`p-1 rounded text-text-tertiary hover:text-text-primary hover:bg-bg-secondary/80 transition-colors focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 ${className}`}
-    >
-      {copied ? <Check className="w-3.5 h-3.5 text-accent-green" /> : <Copy className="w-3.5 h-3.5" />}
-    </button>
-  )
-}
-
-// Render a chat message's content blocks, concatenating text for assistant messages
-// so markdown and tables can be parsed across the whole message.
-function renderMessageBlocks(
-  msg: ChatMessage,
-  setExpandedImageUrl: (url: string | null) => void,
-): JSX.Element[] {
-  const elements: JSX.Element[] = []
-  let textBuffer: string[] = []
-  let keyCounter = 0
-
-  const flushText = () => {
-    if (textBuffer.length === 0) return
-    const text = textBuffer.join('\n\n')
-    if (msg.role === 'assistant') {
-      elements.push(
-        <AssistantMarkdown key={`msg-text-${keyCounter++}`} text={text} />,
-      )
-    } else {
-      elements.push(
-        <p
-          key={`msg-text-${keyCounter++}`}
-          className="text-sm whitespace-pre-wrap break-words"
-        >
-          {text}
-        </p>,
-      )
-    }
-    textBuffer = []
-  }
-
-  (msg.content ?? []).forEach((block, index) => {
-    if (block.type === 'text') {
-      const text = block.text ?? ''
-      if (text) {
-        textBuffer.push(text)
-      }
-      return
-    }
-
-    flushText()
-
-    if (block.type === 'tool_call') {
-      elements.push(
-        <ToolCallBlock
-          key={`tool-${index}`}
-          toolName={(block as ContentBlock).toolName ?? 'tool'}
-          input={(block as ContentBlock).input}
-          result={(block as ContentBlock).result}
-          copyButton={<CopyMessageButton text={formatToolCallForCopy(block as ContentBlock)} />}
-        />,
-      )
-      return
-    }
-
-    if (block.type === 'image') {
-      elements.push(
-        <ImageBlock
-          key={`img-${index}`}
-          block={block as ContentBlock}
-          onExpand={(url) => setExpandedImageUrl(url)}
-        />,
-      )
-    }
-  })
-
-  flushText()
-
-  return elements
-}
+import { generateId } from '@/utils/id'
+import { getMessageCopyText, enrichMessagesWithImages } from '@/utils/chatUtils'
+import { CopyMessageButton } from '@/components/chat/CopyMessageButton'
+import { renderMessageBlocks } from '@/components/chat/MessageBlocks'
+import { AssistantMessageStats } from '@/components/chat/AssistantMessageStats'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -138,19 +35,6 @@ function getSessionDisplayName(session: { label?: string | null; displayName?: s
 const PROMPT_ID_SAVE_TO_MEMORY = 'save_to_memory'
 const PROMPT_ID_SAVE_TO_MEMORY_AND_NEW = 'save_to_memory_and_new'
 const MEMORY_SAVED_MARKER = 'memory saved'
-
-/** Whether to send immediately or enqueue; used so send-vs-enqueue logic can be unit-tested. */
-
-// UUID generation with fallback for non-secure contexts (plain HTTP on LAN)
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-    const r = Math.random() * 16 | 0
-    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16)
-  })
-}
 
 export function getSendMode(isStreaming: boolean, isPending: boolean): 'send' | 'enqueue' {
   return !isStreaming && !isPending ? 'send' : 'enqueue'
@@ -182,122 +66,6 @@ function lastAssistantMessageHasMemorySaved(messages: { role: string; content: C
 }
 
 import type { PendingAttachment, QueuedMessage } from '@/types'
-
-// Normalise image block to a data URL for display (gateway may return raw base64 or full URL)
-function imageBlockToDataUrl(block: ContentBlock): string | null {
-  if (block.type !== 'image' || !block.data) return null
-  if (block.data.startsWith('data:')) return block.data
-  return `data:${block.mimeType || 'image/png'};base64,${block.data}`
-}
-
-// Image in message: thumbnail (click to expand) or placeholder when gateway stripped data
-function ImageBlock({
-  block,
-  onExpand,
-}: {
-  block: ContentBlock
-  onExpand: (dataUrl: string) => void
-}) {
-  const dataUrl = imageBlockToDataUrl(block)
-  if (dataUrl) {
-    return (
-      <div className="mt-1">
-        <button
-          type="button"
-          onClick={() => onExpand(dataUrl)}
-          className="block w-full text-left rounded overflow-hidden focus:outline-none focus:ring-2 focus:ring-accent-cyan/50"
-        >
-          <img src={dataUrl} alt="" className="max-w-full rounded max-h-48 object-contain cursor-pointer" />
-        </button>
-      </div>
-    )
-  }
-  return (
-    <div className="mt-1">
-      <button
-        type="button"
-        title="Image not stored in history (gateway omits for size)"
-        className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-md bg-bg-tertiary/80 text-text-tertiary text-xs hover:bg-bg-tertiary transition-colors"
-      >
-        <ImageOff className="w-3.5 h-3.5" />
-        Image {block.bytes != null ? `(${(block.bytes / 1024).toFixed(1)} KB)` : ''}
-      </button>
-    </div>
-  )
-}
-
-// Format tool call block for clipboard (tool name + input + result)
-function formatToolCallForCopy(block: ContentBlock): string {
-  const name = block.toolName ?? 'tool'
-  const formatJson = (v: unknown) => {
-    if (v === undefined || v === null) return '—'
-    try {
-      return typeof v === 'string' ? v : JSON.stringify(v, null, 2)
-    } catch {
-      return String(v)
-    }
-  }
-  const parts: string[] = [`[Tool: ${name}]`]
-  if (block.input !== undefined) parts.push(`Input:\n${formatJson(block.input)}`)
-  if (block.result !== undefined) parts.push(`Result:\n${formatJson(block.result)}`)
-  return parts.join('\n\n')
-}
-
-
-// Stats row under assistant messages: agent name, time, input/output tokens, ctx %, model (ctx red when ≥100%)
-function AssistantMessageStats({
-  message,
-  agentDisplayName,
-  contextTokens,
-  formatTokens,
-}: {
-  message: ChatMessage
-  agentDisplayName: string
-  contextTokens: number | undefined
-  formatTokens: (value: number) => string
-}) {
-  const time = formatTime(message.timestamp) || '—'
-  const input = message.usage?.input ?? undefined
-  const output = message.usage?.output ?? undefined
-  const totalTokens = message.usage?.totalTokens
-  const ctxPct =
-    totalTokens != null && contextTokens != null && contextTokens > 0
-      ? Math.round((totalTokens / contextTokens) * 100)
-      : undefined
-  const isCtxMax = ctxPct != null && ctxPct >= 100
-  const model = message.model?.trim() || '—'
-
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 mt-1 text-xs text-text-tertiary">
-      <span className="font-medium text-text-secondary">{agentDisplayName}</span>
-      <span>{time}</span>
-      {input !== undefined ? (
-        <span className="inline-flex items-center gap-0.5">
-          <ArrowUp className="w-3 h-3 shrink-0" aria-hidden />
-          {formatTokens(input)}
-        </span>
-      ) : (
-        <span>↑ —</span>
-      )}
-      {output !== undefined ? (
-        <span className="inline-flex items-center gap-0.5">
-          <ArrowDown className="w-3 h-3 shrink-0" aria-hidden />
-          {formatTokens(output)}
-        </span>
-      ) : (
-        <span>↓ —</span>
-      )}
-      {ctxPct !== undefined ? (
-        <span className={isCtxMax ? 'text-accent-red font-medium' : undefined}>
-          {ctxPct}% ctx
-        </span>
-      ) : (
-        <span>— ctx</span>
-      )}
-      <span className="px-1.5 py-0.5 rounded bg-bg-tertiary text-text-secondary">{model}</span>
-    </div>
-  )
-}
 
 
 // ─── Server-backed draft persistence ─────────────────────────────────
@@ -428,27 +196,7 @@ export default function Chat() {
 
 
   // Enrich messages: restore cached image data for omitted/stripped images in user messages
-  const enrichedMessages = (() => {
-    const cache = sentImagesRef.current.get(selectedSession)
-    if (!cache?.length) return messages
-    let cacheIdx = 0
-    return messages.map((msg) => {
-      if (msg.role !== 'user' || !Array.isArray(msg.content)) return msg
-      const hasOmitted = msg.content.some(
-        (b) => b.type === 'image' && !b.data
-      )
-      if (!hasOmitted) return msg
-      const patched = msg.content.map((block) => {
-        if (block.type !== 'image' || block.data) return block
-        if (cacheIdx < cache.length) {
-          const cached = cache[cacheIdx++]
-          return { ...block, data: cached.data, mimeType: cached.mimeType || block.mimeType }
-        }
-        return block
-      })
-      return { ...msg, content: patched }
-    })
-  })()
+  const enrichedMessages = enrichMessagesWithImages(messages, selectedSession, sentImagesRef.current)
   const { data: promptsData, isLoading: promptsLoading, isError: promptsError } = useQuery({
     queryKey: ['prompts'],
     queryFn: getPrompts,
@@ -716,8 +464,6 @@ export default function Chat() {
     models.length > 0 ? models[0].id : undefined
   )
   const effectiveModel = modelOverrideBySession[selectedSession] ?? effectiveModelFromServer
-
-  // formatTokens imported from @/ui/format
 
   const updateUrl = (agent: string, session: string) => {
     const next = new URLSearchParams(searchParams)

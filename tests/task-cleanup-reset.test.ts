@@ -201,13 +201,13 @@ describe('abortChat param fix', () => {
 // ─── CLI Transcript Cleanup ──────────────────────────────────────────────────
 
 describe('CLI transcript cleanup', () => {
-  it('cliEngineService exports deleteTaskTranscripts', async () => {
-    const source = readFileSync(join(ROOT, 'server/services/cliEngineService.js'), 'utf8')
+  it('transcriptService exports deleteTaskTranscripts', async () => {
+    const source = readFileSync(join(ROOT, 'server/services/transcriptService.js'), 'utf8')
     expect(source).toContain('export function deleteTaskTranscripts(taskId)')
   })
 
   it('deleteTaskTranscripts filters files by taskId prefix', () => {
-    const source = readFileSync(join(ROOT, 'server/services/cliEngineService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/transcriptService.js'), 'utf8')
     expect(source).toContain('f.startsWith(`${taskId}-`)')
     expect(source).toContain(".endsWith('.jsonl')")
   })
@@ -227,10 +227,10 @@ describe('runTask cleans stale attempts before execution', () => {
   })
 
   it('pipeline executePipeline cleans stale attempts before each task', () => {
-    const source = readFileSync(join(ROOT, 'server/services/taskRunnerService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/pipelineExecutor.js'), 'utf8')
     const pipelineBlock = source.slice(
       source.indexOf('async function executePipeline('),
-      source.indexOf('export async function cancelTask(') || source.length
+      source.indexOf('export async function cancelPipeline(') || source.length
     )
     expect(pipelineBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
   })
@@ -254,7 +254,7 @@ describe('abortTask cleans attempts', () => {
 
 describe('Pipeline recovery cleans stale attempts', () => {
   it('recovery path cleans task_run_attempts when task returns to queued', () => {
-    const source = readFileSync(join(ROOT, 'server/services/taskRunnerService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/pipelineExecutor.js'), 'utf8')
     const recoveryBlock = source.slice(
       source.indexOf('export async function recoverRunningPipelines(')
     )
@@ -272,7 +272,7 @@ describe('Frontend session button', () => {
   })
 
   it('should guard against missing session key', () => {
-    const source = readFileSync(join(ROOT, 'src/pages/ProjectDetail.tsx'), 'utf8')
+    const source = readFileSync(join(ROOT, 'src/components/project/StageContent.tsx'), 'utf8')
     expect(source).toContain('if (!sessionKey) {')
   })
 })

@@ -16,13 +16,13 @@ import {
   getExecutionSettings, updateExecutionSettings,
   getProjectDetail,
 } from '@/services/ProjectService'
-import { GitHubSection } from '@/components/project/GitHubSection'
-import { createTask } from '@/services/TaskService'
 import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, FileText, RefreshCw, MessageSquare } from 'lucide-react'
+import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, MessageSquare } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { renderModelOptions, getModelsForEngine, resolveAutoHint } from '@/utils/modelOptions'
+import { GitHubDocsTab } from '@/components/project/settings/GitHubDocsTab'
 
 const SETTABLE_STAGES = [
   { key: 'spec', emoji: '📐', label: 'Spec' },
@@ -49,63 +49,6 @@ const TABS = [
 ] as const
 
 type TabKey = typeof TABS[number]['key']
-
-/** Render model options, grouping by `group` field when present. */
-function renderModelOptions(models: EngineModel[]) {
-  const hasGroups = models.some(m => m.group)
-  if (!hasGroups) {
-    return models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)
-  }
-  const groups: { name: string; items: EngineModel[] }[] = []
-  const seen = new Map<string, number>()
-  for (const m of models) {
-    const g = m.group || 'Other'
-    if (seen.has(g)) groups[seen.get(g)!].items.push(m)
-    else { seen.set(g, groups.length); groups.push({ name: g, items: [m] }) }
-  }
-  return groups.map(g => (
-    <optgroup key={g.name} label={g.name}>
-      {g.items.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-    </optgroup>
-  ))
-}
-
-/** Resolve what models to show for a given engine */
-function getModelsForEngine(
-  engine: BuildEngine | null,
-  projectEngine: BuildEngine,
-  gatewayModels: EngineModel[],
-  engineModelsMap: EngineModelsMap,
-): EngineModel[] {
-  const resolved = engine || projectEngine
-  if (resolved === 'openclaw' || resolved === 'auto') return gatewayModels
-  return engineModelsMap[resolved] ?? []
-}
-
-/** Resolve auto engine label for display hint */
-function resolveAutoHint(engine: BuildEngine, stage: string): string {
-  if (engine !== 'auto') return ''
-  return stage === 'build' ? '→ Claude Code' : '→ OpenClaw'
-}
-
-/** GitHub settings panel — fetches project data for GitHubSection */
-function GitHubSettingsPanel({ projectId }: { projectId: string }) {
-  const { data } = useQuery({
-    queryKey: ['project-detail', projectId],
-    queryFn: () => getProjectDetail(projectId),
-    staleTime: 10_000,
-  })
-  const project = data?.project
-  return (
-    <GitHubSection
-      projectId={projectId}
-      githubRepo={project?.github_repo ?? null}
-      githubPushEnabled={!!project?.github_push_enabled}
-      githubPushPending={!!project?.github_push_pending}
-      slug={project?.slug ?? ''}
-    />
-  )
-}
 
 export function StageSettingsDialog({ open, onClose, projectId }: {
   open: boolean; onClose: () => void; projectId: string
@@ -690,34 +633,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
 
             {/* ── Tab 4: GitHub & Docs ── */}
             {activeTab === 'github' && (
-              <div className="space-y-4">
-                <GitHubSettingsPanel projectId={projectId} />
-                <div className="rounded-lg border border-border p-3 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-accent-cyan" />
-                    <span className="text-sm font-semibold text-text-primary">Documentation</span>
-                  </div>
-                  <p className="text-[11px] text-text-tertiary">
-                    Create a task to regenerate the project README based on current architecture, brief, and deliverables.
-                  </p>
-                  <Button variant="ghost" size="sm" onClick={async () => {
-                    try {
-                      await createTask({
-                        project_id: projectId,
-                        department_id: 'engineering',
-                        title: 'Update README',
-                        description: 'Regenerate README.md based on current project state, architecture docs, and brief.',
-                        stage: 'maintain',
-                        priority: 'medium',
-                        task_type: 'readme',
-                      })
-                      alert('README update task created')
-                    } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
-                  }}>
-                    <RefreshCw className="w-3 h-3 mr-1" /> Create README Update Task
-                  </Button>
-                </div>
-              </div>
+              <GitHubDocsTab projectId={projectId} />
             )}
           </>
         )}

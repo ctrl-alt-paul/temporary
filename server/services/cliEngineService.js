@@ -7,10 +7,25 @@
  */
 import { spawn, exec as execCb } from 'node:child_process'
 import { promisify } from 'node:util'
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, readFileSync as readFileSyncFs, appendFileSync, readdirSync } from 'node:fs'
+import { writeFileSync, unlinkSync, existsSync, mkdirSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { VALID_ENGINES } from '../constants/engines.js'
+
+// ─── Re-exports from extracted modules (R33) ──────────────────────────────
+import { ensureCliLogsDir, getTranscriptPath, readTranscript, buildTranscriptSummary, deleteTaskTranscripts, CLI_LOGS_DIR } from './transcriptService.js'
+import { ENGINE_MODELS, fetchCursorModels, CLAUDE_CODE_MODELS, CURSOR_MODELS_FALLBACK } from './modelRegistryService.js'
+import { hasUncommittedChanges, discardChanges, getHeadHash, findBaselineHash, getGitDiffSummary, ensureCursorGitignore } from '../utils/git.js'
+import { runProjectTests, TEST_TIMEOUT_MS } from '../utils/testRunner.js'
+
+// @deprecated — import from transcriptService.js instead
+export { ensureCliLogsDir, getTranscriptPath, readTranscript, buildTranscriptSummary, deleteTaskTranscripts, CLI_LOGS_DIR }
+// @deprecated — import from modelRegistryService.js instead
+export { ENGINE_MODELS, fetchCursorModels, CLAUDE_CODE_MODELS, CURSOR_MODELS_FALLBACK }
+// @deprecated — import from ../utils/git.js instead
+export { hasUncommittedChanges, discardChanges, getHeadHash, findBaselineHash, getGitDiffSummary, ensureCursorGitignore }
+// @deprecated — import from ../utils/testRunner.js instead
+export { runProjectTests, TEST_TIMEOUT_MS }
 
 const execAsync = promisify(execCb)
 
@@ -19,179 +34,6 @@ const execAsync = promisify(execCb)
 const DEFAULT_HARD_TIMEOUT_MS = 600_000  // 10 min
 const STALL_WARN_MS = 90_000             // 90s no output → warn
 const STALL_KILL_MS = 180_000            // 180s no output → kill
-const TEST_TIMEOUT_MS = 60_000           // 60s for test command
-
-// CLI transcript log directory
-const CLI_LOGS_DIR = join(homedir(), '.openclaw/workspace/projects/mission-control/server/data/cli-logs')
-
-/** Ensure the CLI logs directory exists. */
-function ensureCliLogsDir() {
-  if (!existsSync(CLI_LOGS_DIR)) mkdirSync(CLI_LOGS_DIR, { recursive: true })
-}
-
-/** Get transcript file path for a task attempt. */
-export function getTranscriptPath(taskId, attempt = 1) {
-  return join(CLI_LOGS_DIR, `${taskId}-${attempt}.jsonl`)
-}
-
-/** Delete all CLI transcript files for a task (all attempts). */
-export function deleteTaskTranscripts(taskId) {
-  if (!existsSync(CLI_LOGS_DIR)) return 0
-  let deleted = 0
-  try {
-    const files = readdirSync(CLI_LOGS_DIR).filter(f => f.startsWith(`${taskId}-`) && f.endsWith('.jsonl'))
-    for (const file of files) {
-      try { unlinkSync(join(CLI_LOGS_DIR, file)); deleted++ } catch { /* best effort */ }
-    }
-  } catch { /* dir may not exist */ }
-  return deleted
-}
-
-/** Read transcript events from disk. Returns array of parsed events. */
-export function readTranscript(taskId, attempt = 1) {
-  const filePath = getTranscriptPath(taskId, attempt)
-  if (!existsSync(filePath)) return []
-  try {
-    const raw = readFileSyncFs(filePath, 'utf8')
-    return raw.trim().split('\n').filter(Boolean).map(line => {
-      try { return JSON.parse(line) } catch { return null }
-    }).filter(Boolean)
-  } catch { return [] }
-}
-
-/** Build a compact transcript summary (last N meaningful events). */
-function buildTranscriptSummary(events, maxEvents = 25) {
-  const dominated = events.filter(e =>
-    e.type === 'assistant' || e.type === 'tool_use' || e.type === 'tool_result' || e.type === 'result'
-  ).slice(-maxEvents)
-  return JSON.stringify(dominated)
-}
-
-// ─── Model Registry ─────────────────────────────────────────────────────────
-//
-// Claude Code: aliases from `claude --help` + verified via `claude -p --model <alias>`.
-//   No list command — these are the Anthropic model aliases Claude Code accepts.
-//
-// Cursor: populated dynamically via `agent --list-models`.
-//   CURSOR_MODELS below is the static fallback — refreshed via fetchCursorModels().
-
-const CLAUDE_CODE_MODELS = [
-  { id: 'opus', label: 'Opus 4.6' },
-  { id: 'sonnet', label: 'Sonnet 4.6' },
-  { id: 'haiku', label: 'Haiku 4.5' },
-]
-
-// Static fallback — the full live list is fetched on demand by fetchCursorModels()
-const CURSOR_MODELS_FALLBACK = [
-  // ── Cursor native ──
-  { id: 'auto', label: 'Auto', group: 'Cursor' },
-  { id: 'composer-2-fast', label: 'Composer 2 Fast', group: 'Cursor' },
-  { id: 'composer-2', label: 'Composer 2', group: 'Cursor' },
-  { id: 'composer-1.5', label: 'Composer 1.5', group: 'Cursor' },
-  // ── Claude ──
-  { id: 'claude-4.6-opus-high-thinking', label: 'Opus 4.6 1M Thinking', group: 'Claude' },
-  { id: 'claude-4.6-opus-high', label: 'Opus 4.6 1M', group: 'Claude' },
-  { id: 'claude-4.6-opus-max', label: 'Opus 4.6 1M Max', group: 'Claude' },
-  { id: 'claude-4.6-opus-max-thinking', label: 'Opus 4.6 1M Max Thinking', group: 'Claude' },
-  { id: 'claude-4.6-sonnet-medium', label: 'Sonnet 4.6 1M', group: 'Claude' },
-  { id: 'claude-4.6-sonnet-medium-thinking', label: 'Sonnet 4.6 1M Thinking', group: 'Claude' },
-  { id: 'claude-4.5-opus-high', label: 'Opus 4.5', group: 'Claude' },
-  { id: 'claude-4.5-opus-high-thinking', label: 'Opus 4.5 Thinking', group: 'Claude' },
-  { id: 'claude-4.5-sonnet', label: 'Sonnet 4.5 1M', group: 'Claude' },
-  { id: 'claude-4.5-sonnet-thinking', label: 'Sonnet 4.5 1M Thinking', group: 'Claude' },
-  { id: 'claude-4-sonnet', label: 'Sonnet 4', group: 'Claude' },
-  { id: 'claude-4-sonnet-1m', label: 'Sonnet 4 1M', group: 'Claude' },
-  { id: 'claude-4-sonnet-thinking', label: 'Sonnet 4 Thinking', group: 'Claude' },
-  { id: 'claude-4-sonnet-1m-thinking', label: 'Sonnet 4 1M Thinking', group: 'Claude' },
-  // ── GPT ──
-  { id: 'gpt-5.4-medium', label: 'GPT-5.4 1M', group: 'GPT' },
-  { id: 'gpt-5.4-medium-fast', label: 'GPT-5.4 Fast', group: 'GPT' },
-  { id: 'gpt-5.4-high', label: 'GPT-5.4 1M High', group: 'GPT' },
-  { id: 'gpt-5.4-high-fast', label: 'GPT-5.4 High Fast', group: 'GPT' },
-  { id: 'gpt-5.4-xhigh', label: 'GPT-5.4 1M Extra High', group: 'GPT' },
-  { id: 'gpt-5.4-xhigh-fast', label: 'GPT-5.4 Extra High Fast', group: 'GPT' },
-  { id: 'gpt-5.4-low', label: 'GPT-5.4 1M Low', group: 'GPT' },
-  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', group: 'GPT' },
-  { id: 'gpt-5.3-codex-high', label: 'GPT-5.3 Codex High', group: 'GPT' },
-  { id: 'gpt-5.3-codex-fast', label: 'GPT-5.3 Codex Fast', group: 'GPT' },
-  { id: 'gpt-5.2', label: 'GPT-5.2', group: 'GPT' },
-  { id: 'gpt-5.2-high', label: 'GPT-5.2 High', group: 'GPT' },
-  { id: 'gpt-5.2-codex', label: 'GPT-5.2 Codex', group: 'GPT' },
-  { id: 'gpt-5.2-codex-high', label: 'GPT-5.2 Codex High', group: 'GPT' },
-  { id: 'gpt-5.1', label: 'GPT-5.1', group: 'GPT' },
-  { id: 'gpt-5.1-high', label: 'GPT-5.1 High', group: 'GPT' },
-  { id: 'gpt-5-mini', label: 'GPT-5 Mini', group: 'GPT' },
-  // ── GPT Mini/Nano ──
-  { id: 'gpt-5.4-mini-medium', label: 'GPT-5.4 Mini', group: 'GPT Mini' },
-  { id: 'gpt-5.4-mini-high', label: 'GPT-5.4 Mini High', group: 'GPT Mini' },
-  { id: 'gpt-5.4-nano-medium', label: 'GPT-5.4 Nano', group: 'GPT Mini' },
-  { id: 'gpt-5.4-nano-high', label: 'GPT-5.4 Nano High', group: 'GPT Mini' },
-  // ── Other ──
-  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', group: 'Other' },
-  { id: 'gemini-3-flash', label: 'Gemini 3 Flash', group: 'Other' },
-  { id: 'grok-4-20', label: 'Grok 4.20', group: 'Other' },
-  { id: 'grok-4-20-thinking', label: 'Grok 4.20 Thinking', group: 'Other' },
-  { id: 'kimi-k2.5', label: 'Kimi K2.5', group: 'Other' },
-]
-
-// Cached cursor models (populated by fetchCursorModels)
-let _cachedCursorModels = null
-let _cursorModelsFetchedAt = 0
-const CURSOR_CACHE_TTL_MS = 3600_000  // 1 hour
-
-export const ENGINE_MODELS = {
-  'openclaw': [],  // Uses gateway models — fetched separately via models.list
-  get 'claude-code'() { return CLAUDE_CODE_MODELS },
-  get 'cursor'() { return _cachedCursorModels || CURSOR_MODELS_FALLBACK },
-}
-
-/**
- * Fetch live Cursor model list via `agent --list-models`.
- * Returns parsed models array. Caches for 1 hour.
- */
-export async function fetchCursorModels() {
-  if (_cachedCursorModels && Date.now() - _cursorModelsFetchedAt < CURSOR_CACHE_TTL_MS) {
-    return _cachedCursorModels
-  }
-
-  try {
-    const { stdout } = await execAsync('agent --list-models 2>&1', { timeout: 15_000 })
-    const models = []
-    const lines = stdout.split('\n')
-
-    for (const line of lines) {
-      // Format: "model-id - Label  (optional info)"
-      const match = line.match(/^([a-z0-9][\w.-]+)\s+-\s+(.+)$/i)
-      if (!match) continue
-
-      const id = match[1].trim()
-      let label = match[2].trim()
-      // Strip trailing metadata like "(current, default)"
-      label = label.replace(/\s*\(.*?\)\s*$/, '').trim()
-
-      // Assign group based on id prefix
-      let group = 'Other'
-      if (id.startsWith('composer') || id === 'auto') group = 'Cursor'
-      else if (id.startsWith('claude')) group = 'Claude'
-      else if (id.startsWith('gpt-5.4-mini') || id.startsWith('gpt-5.4-nano')) group = 'GPT Mini'
-      else if (id.startsWith('gpt')) group = 'GPT'
-      else if (id.startsWith('gemini')) group = 'Other'
-      else if (id.startsWith('grok')) group = 'Other'
-
-      models.push({ id, label, group })
-    }
-
-    if (models.length > 0) {
-      _cachedCursorModels = models
-      _cursorModelsFetchedAt = Date.now()
-      return models
-    }
-  } catch (err) {
-    console.warn('[CliEngine] Failed to fetch Cursor models:', err.message)
-  }
-
-  return CURSOR_MODELS_FALLBACK
-}
 
 // ─── Engine Availability Check ──────────────────────────────────────────────
 
@@ -997,154 +839,3 @@ export function cleanupCliFiles(engine, taskId, projectPath) {
   }
 }
 
-/**
- * Ensure .cursor/rules/task.mdc is in .gitignore for Cursor projects.
- */
-export function ensureCursorGitignore(projectPath) {
-  if (!projectPath) return
-  const gitignorePath = join(projectPath, '.gitignore')
-  const entry = '.cursor/rules/task.mdc'
-
-  try {
-    if (existsSync(gitignorePath)) {
-      const existing = readFileSyncFs(gitignorePath, 'utf8')
-      if (existing.includes(entry)) return  // Already there
-      appendFileSync(gitignorePath, `\n# PS CLI engine temp files\n${entry}\n`)
-    } else {
-      writeFileSync(gitignorePath, `# PS CLI engine temp files\n${entry}\n`)
-    }
-  } catch { /* best effort */ }
-}
-
-// ─── Project Test Runner ────────────────────────────────────────────────────
-
-/**
- * Run a project's test command and return stdout/stderr.
- * Simple child_process.exec wrapper — not a full CLI engine spawn.
- *
- * @param {string} projectPath - Project directory
- * @param {string} testCommand - Test command to run (e.g., 'npm test')
- * @param {number} timeoutMs - Timeout (default 60s)
- * @returns {Promise<string>} Combined stdout + stderr output
- */
-export async function runProjectTests(projectPath, testCommand, timeoutMs = TEST_TIMEOUT_MS) {
-  try {
-    const { stdout, stderr } = await execAsync(testCommand, {
-      cwd: projectPath,
-      timeout: timeoutMs,
-      env: { ...process.env, CI: '1', NO_COLOR: '1' },
-    })
-    return (stdout || '') + (stderr ? '\nSTDERR:\n' + stderr : '')
-  } catch (err) {
-    // exec throws on non-zero exit — still useful output
-    return (err.stdout || '') + (err.stderr ? '\nSTDERR:\n' + err.stderr : '') + `\nExit code: ${err.code || 'unknown'}`
-  }
-}
-
-// ─── Git Safety ─────────────────────────────────────────────────────────────
-
-/**
- * Check if project has uncommitted changes.
- */
-export async function hasUncommittedChanges(projectPath) {
-  try {
-    const { stdout } = await execAsync('git status --porcelain', { cwd: projectPath })
-    return stdout.trim().length > 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * Discard all uncommitted changes — restore to last commit.
- */
-/**
- * Discard all changes since a baseline commit hash.
- * Falls back to heuristic commit detection if no baseline provided.
- */
-export async function discardChanges(projectPath, baselineHash = null) {
-  try {
-    if (baselineHash) {
-      // Hard reset to baseline — discards all CLI commits + working tree changes
-      console.log(`[CliEngine] Resetting to baseline ${baselineHash.slice(0, 7)}`)
-      await execAsync(`git reset --hard ${baselineHash}`, { cwd: projectPath })
-    }
-
-    // Discard any remaining unstaged/staged changes
-    await execAsync('git checkout -- .', { cwd: projectPath })
-    // Clean untracked files created by CLI
-    await execAsync('git clean -fd', { cwd: projectPath })
-  } catch (err) {
-    console.warn(`[CliEngine] Failed to discard changes: ${err.message}`)
-  }
-}
-
-/**
- * Get git diff summary for partial work detection after timeout/stall.
- */
-/**
- * Get current HEAD commit hash.
- */
-export async function getHeadHash(projectPath) {
-  try {
-    const { stdout } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
-    return stdout.trim()
-  } catch {
-    return ''
-  }
-}
-
-/**
- * Find the most recent PS system/task commit hash as a baseline for reverting CLI work.
- * Walks git log looking for [system] or [task-] prefixed commits.
- */
-export async function findBaselineHash(projectPath) {
-  try {
-    const { stdout } = await execAsync('git log --oneline -20', { cwd: projectPath })
-    for (const line of stdout.trim().split('\n')) {
-      if (!line.trim()) continue
-      const lower = line.toLowerCase()
-      if (lower.includes('[system]') || lower.includes('[task-') || lower.includes('initial scaffolding')) {
-        return line.split(' ')[0]
-      }
-    }
-    return null
-  } catch {
-    return null
-  }
-}
-
-/**
- * Check if the CLI made any changes since a baseline commit.
- * @param {string} projectPath - Project directory
- * @param {string} baselineHash - HEAD hash from before CLI ran (optional)
- * @returns {string} Summary of changes, or empty string if none
- */
-export async function getGitDiffSummary(projectPath, baselineHash = null) {
-  try {
-    // Check unstaged changes
-    const { stdout: unstaged } = await execAsync('git diff --stat', { cwd: projectPath })
-    if (unstaged.trim()) return unstaged.trim()
-
-    // Check staged changes (git add but not committed)
-    const { stdout: staged } = await execAsync('git diff --cached --stat', { cwd: projectPath })
-    if (staged.trim()) return staged.trim()
-
-    // Check for new untracked files
-    const { stdout: untracked } = await execAsync('git ls-files --others --exclude-standard', { cwd: projectPath })
-    if (untracked.trim()) return `Untracked files:\n${untracked.trim()}`
-
-    // Check if HEAD moved since baseline (CLI committed via git/Bash)
-    if (baselineHash) {
-      const { stdout: currentHead } = await execAsync('git rev-parse HEAD', { cwd: projectPath })
-      if (currentHead.trim() !== baselineHash) {
-        const { stdout: diffStat } = await execAsync(`git diff --stat ${baselineHash}..HEAD`, { cwd: projectPath })
-        return diffStat.trim() || `HEAD moved: ${baselineHash.slice(0, 7)} → ${currentHead.trim().slice(0, 7)}`
-      }
-    }
-
-    return ''
-  } catch {
-    return ''
-  }
-}

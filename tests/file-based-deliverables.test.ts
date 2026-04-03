@@ -213,7 +213,7 @@ describe('Deliverable DB schema supports files_json', () => {
 
 describe('Standard prompt includes PROJECT_DIRECTORY', () => {
   it('buildStandardPrompt includes PROJECT_DIRECTORY section', () => {
-    const content = readFileSync(join(ROOT, 'server', 'services', 'orchestratorService.js'), 'utf8')
+    const content = readFileSync(join(ROOT, 'server', 'prompts', 'taskPromptBuilder.js'), 'utf8')
     expect(content).toContain('PROJECT_DIRECTORY')
     expect(content).toContain('Write your deliverable to a file on disk')
     expect(content).toContain('SHORT SUMMARY only')

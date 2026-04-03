@@ -4,6 +4,10 @@
  * Reads playbooks, constructs prompts, manages deliverables, calculates costs.
  * Does NOT directly call the gateway — that's done by the frontend/gateway layer.
  * This service provides prompt construction, deliverable storage, and cost calculation.
+ *
+ * NOTE: Prompt builders (R32) moved to ../prompts/taskPromptBuilder.js
+ * NOTE: Plan/task creation (R32) moved to ./planService.js
+ * NOTE: Cost calculation (R32) moved to ./costCalcService.js
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
@@ -18,6 +22,49 @@ import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirecto
 import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
+
+// ─── Re-exports from extracted modules (backward compatibility) ─────────
+
+import {
+  buildEngineeringPrompt as _buildEngineeringPrompt,
+  buildStandardPrompt as _buildStandardPrompt,
+  buildCliTaskPrompt as _buildCliTaskPrompt,
+} from '../prompts/taskPromptBuilder.js'
+
+import {
+  createTasksFromGeneration as _createTasksFromGeneration,
+  parseProjectMeta as _parseProjectMeta,
+  applyProjectMeta as _applyProjectMeta,
+  parseTaskPlan as _parseTaskPlan,
+  createTasksFromPlan as _createTasksFromPlan,
+} from './planService.js'
+
+import {
+  calculateCost as _calculateCost,
+  getModelPricing as _getModelPricing,
+  getProjectCostSummary as _getProjectCostSummary,
+} from './costCalcService.js'
+
+// @deprecated — import from ../prompts/taskPromptBuilder.js instead
+export const buildCliTaskPrompt = _buildCliTaskPrompt
+
+// @deprecated — import from ./planService.js instead
+export const createTasksFromGeneration = _createTasksFromGeneration
+// @deprecated — import from ./planService.js instead
+export const parseProjectMeta = _parseProjectMeta
+// @deprecated — import from ./planService.js instead
+export const applyProjectMeta = _applyProjectMeta
+// @deprecated — import from ./planService.js instead
+export const parseTaskPlan = _parseTaskPlan
+// @deprecated — import from ./planService.js instead
+export const createTasksFromPlan = _createTasksFromPlan
+
+// @deprecated — import from ./costCalcService.js instead
+export const calculateCost = _calculateCost
+// @deprecated — import from ./costCalcService.js instead
+export const getModelPricing = _getModelPricing
+// @deprecated — import from ./costCalcService.js instead
+export const getProjectCostSummary = _getProjectCostSummary
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -148,286 +195,18 @@ export function buildTaskPrompt(taskId) {
 
   // Engineering tasks get the specialised build system prompt (build + launch stages)
   if (task.department_id === 'engineering') {
-    return buildEngineeringPrompt(task, dept, sessionKey)
+    return _buildEngineeringPrompt(task, dept, sessionKey)
   }
 
   // All other departments get the standard prompt
-  return buildStandardPrompt(task, dept, sessionKey)
+  return _buildStandardPrompt(task, dept, sessionKey)
 }
 
 // ─── Engineering Prompt (Build System) ──────────────────────────────────
-
-function buildEngineeringPrompt(task, dept, sessionKey) {
-  const db = getDb()
-  const sections = []
-
-  const taskType = task.task_type || 'feature'
-  const runtimeType = task.project_runtime_type || 'static'
-  const techStack = safeParseTechStack(task.project_tech_stack)
-
-  // Resolve project path
-  let resolvedPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : null
-  if (taskType === 'scaffolding' && !resolvedPath) {
-    try {
-      const dirResult = createProjectDirectory(task.project_id)
-      resolvedPath = dirResult.path
-    } catch (e) { /* dir may already exist */ }
-  }
-  if (!resolvedPath && task.project_slug) {
-    resolvedPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
-  }
-
-  // Header
-  sections.push(`## Engineering Task Execution\n`)
-  sections.push(`You are the **Engineering** department of Project Studio.`)
-  sections.push(`Project: **${task.project_name}**`)
-  sections.push(`Task type: **${taskType}**\n`)
-
-  // Project directory
-  if (resolvedPath) {
-    sections.push(`**PROJECT_DIRECTORY:** \`${resolvedPath}\``)
-  } else if (task.project_slug) {
-    const defaultPath = join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
-    sections.push(`**PROJECT_DIRECTORY:** \`${defaultPath}\``)
-  }
-  sections.push('')
-
-  // Tech stack
-  if (techStack.length > 0) {
-    sections.push(`**Tech Stack:** ${techStack.join(', ')}`)
-  }
-
-  // Runtime & testing context
-  sections.push(`**RUNTIME_TYPE:** ${runtimeType}`)
-  sections.push(`**PROJECT_ID:** ${task.project_id}`)
-  if (task.project_test_command) sections.push(`**TEST_COMMAND:** \`${task.project_test_command}\``)
-  if (task.project_verify_command) sections.push(`**VERIFY_COMMAND:** \`${task.project_verify_command}\``)
-
-  // Service project details
-  const projectRow = db.prepare('SELECT service_name, port FROM projects WHERE id = ?').get(task.project_id)
-  if (runtimeType === 'service' && projectRow) {
-    if (projectRow.service_name) sections.push(`**SERVICE_NAME:** ${projectRow.service_name}`)
-    if (projectRow.port) sections.push(`**PORT:** ${projectRow.port}`)
-  }
-  sections.push('')
-
-  // Playbook — assembled from task-specific modules
-  const playbook = assemblePlaybook('engineering', taskType, runtimeType)
-  if (playbook) {
-    sections.push(`## Your Playbook\n`)
-    sections.push(playbook)
-    sections.push('')
-  }
-
-  // Project Index (lightweight file map — replaces inlined content)
-  if (resolvedPath) {
-    const indexPath = join(resolvedPath, 'docs', 'INDEX.md')
-    if (existsSync(indexPath)) {
-      try {
-        sections.push(`## Project Index\n`)
-        sections.push(readFileSync(indexPath, 'utf8'))
-        sections.push('')
-      } catch { /* ignore */ }
-    }
-  }
-
-  // Phase summaries (concise prior stage context)
-  if (resolvedPath) {
-    const phaseDir = join(resolvedPath, 'docs', 'phase_docs')
-    if (existsSync(phaseDir)) {
-      try {
-        const phaseDocs = readdirSync(phaseDir).filter(f => f.endsWith('.md')).sort()
-        if (phaseDocs.length > 0) {
-          sections.push(`## Prior Stage Summaries\n`)
-          for (const pd of phaseDocs) {
-            try {
-              sections.push(readFileSync(join(phaseDir, pd), 'utf8'))
-              sections.push('')
-            } catch { /* ignore */ }
-          }
-        }
-      } catch { /* ignore */ }
-    }
-  }
-
-  // Prior completed tasks in this stage (titles only — not full content)
-  const priorTasks = db.prepare(`
-    SELECT t.title, t.status FROM tasks t
-    WHERE t.project_id = ? AND t.stage = ? AND t.status = 'done'
-    ORDER BY t.sort_order ASC
-  `).all(task.project_id, task.stage)
-
-  if (priorTasks.length > 0) {
-    sections.push(`## Completed Tasks in This Stage\n`)
-    for (const pt of priorTasks) {
-      sections.push(`- \u2705 ${pt.title}`)
-    }
-    sections.push('')
-  }
-
-
-  // Testing instructions — concrete service names/ports/preview URLs for this project
-  if (projectRow) {
-    const testingInstr = buildTestingInstructions(projectRow, task)
-    if (testingInstr) {
-      sections.push(testingInstr)
-      sections.push('')
-    }
-  }
-  // Task instruction
-  sections.push(`## Your Task\n`)
-  sections.push(`**Title:** ${task.title}`)
-  if (task.description) sections.push(`\n${task.description}`)
-  sections.push(`\n**Priority:** ${task.priority}`)
-  sections.push(`**Task Type:** ${taskType}\n`)
-
-  // Scope reinforcement — bounds the agent to the task spec
-  sections.push(`## Scope Boundaries\n`)
-  sections.push(`- **Primary files** listed above are your starting point. You MAY touch additional files if your implementation requires it — but note every unexpected file change in your completion summary with a clear reason.`)
-  sections.push(`- **Out of scope** defines features and behaviours you must NOT implement — not file restrictions.`)
-  sections.push(`- Complete THIS task only. Do not implement work belonging to other tasks in the pipeline.\n`)
-
-  // Rules, report format, testing instructions, and TASK_COMPLETE marker
-  // are ALL in the modular playbook files — no hardcoded duplication here.
-
-  return {
-    prompt: sections.join('\n'),
-    sessionKey,
-    task,
-    department: dept,
-    model: resolveStageModel(task.project_id, task.stage, task.model_override),
-    isEngineering: true,
-    taskType,
-    projectPath: resolvedPath || task.project_path,
-  }
-}
+// Moved to ../prompts/taskPromptBuilder.js (R32)
 
 // ─── Standard Prompt (Non-Engineering) ──────────────────────────────────
-
-function buildStandardPrompt(task, dept, sessionKey) {
-  const db = getDb()
-  const sections = []
-
-  const runtimeType = task.project_runtime_type || 'static'
-  let taskType = task.task_type || 'feature'
-  // Wireframe title fallback: if design task has 'wireframe' in title, treat as wireframe
-  if (taskType !== 'wireframe' && task.stage === 'design' && task.title?.toLowerCase().includes('wireframe')) {
-    taskType = 'wireframe'
-  }
-
-  // Resolve project path
-  const resolvedPath = task.project_path ? task.project_path.replace(/^~/, homedir()) : (
-    task.project_slug ? join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug) : null
-  )
-
-  // System context
-  sections.push(`## Department Task Execution\n`)
-  sections.push(`You are the **${task.department_name || 'Unassigned'}** department of Project Studio.`)
-  sections.push(`Project: **${task.project_name}** (currently at ${task.project_stage} stage)\n`)
-
-  // Playbook — assembled from task-specific modules
-  const playbook = task.department_id ? assemblePlaybook(task.department_id, taskType, runtimeType) : null
-  if (playbook) {
-    sections.push(`## Your Playbook\n`)
-    sections.push(playbook)
-    sections.push('')
-  }
-
-  // Project Index (lightweight file map)
-  if (resolvedPath) {
-    const indexPath = join(resolvedPath, 'docs', 'INDEX.md')
-    if (existsSync(indexPath)) {
-      try {
-        sections.push(`## Project Index\n`)
-        sections.push(readFileSync(indexPath, 'utf8'))
-        sections.push('')
-      } catch { /* ignore */ }
-    }
-  }
-
-  // Phase summaries (concise prior stage context)
-  if (resolvedPath) {
-    const phaseDir = join(resolvedPath, 'docs', 'phase_docs')
-    if (existsSync(phaseDir)) {
-      try {
-        const phaseDocs = readdirSync(phaseDir).filter(f => f.endsWith('.md')).sort()
-        if (phaseDocs.length > 0) {
-          sections.push(`## Prior Stage Summaries\n`)
-          for (const pd of phaseDocs) {
-            try {
-              sections.push(readFileSync(join(phaseDir, pd), 'utf8'))
-              sections.push('')
-            } catch { /* ignore */ }
-          }
-        }
-      } catch { /* ignore */ }
-    }
-  }
-
-  // Task instruction
-  sections.push(`## Your Task\n`)
-  sections.push(`**Title:** ${task.title}`)
-  if (task.description) sections.push(`**Details:** ${task.description}`)
-  sections.push(`**Priority:** ${task.priority}`)
-  sections.push(`**Stage:** ${task.stage}\n`)
-
-  // Scope reinforcement
-  sections.push(`## Scope Boundaries\n`)
-  sections.push(`- **Primary files** listed above are your starting point. You MAY touch additional files if needed — but note every unexpected change in your completion summary.`)
-  sections.push(`- **Out of scope** defines deliverables and behaviours you must NOT produce — not file restrictions.`)
-  sections.push(`- Complete THIS task only. Do not implement work belonging to other tasks in the pipeline.\n`)
-
-  // Project directory for file writing
-  if (resolvedPath) {
-    sections.push(`## Project Directory\n`)
-    sections.push(`**PROJECT_DIRECTORY:** \`${resolvedPath}\``)
-    sections.push(`The \`docs/\` directory exists. Create subdirectories as needed (\`docs/qa/\`, \`docs/ops/\`, \`docs/marketing/\`).\n`)
-  }
-
-
-  // Testing instructions for QA and Ops — concrete service/preview info
-  if (task.department_id === 'qa' || task.department_id === 'ops') {
-    // QA round context — helps agent write round-specific report filename
-    if (task.department_id === 'qa' && task.qa_round) {
-      sections.push(`## QA Round\n`)
-      sections.push(`This is **round ${task.qa_round}** of testing.`)
-      if (task.qa_round === 1) {
-        sections.push(`This is the initial full QA pass.`)
-      } else {
-        sections.push(`This is a re-test after engineering fixed bugs found in previous rounds.`)
-        sections.push(`**Reference the previous QA reports** to verify all previously-found bugs are fixed.`)
-        sections.push(`Test any newly fixed areas thoroughly.`)
-      }
-      sections.push(`\n`)
-    }
-
-    const stdProject = db.prepare('SELECT id, runtime_type, runtime_config, service_name, port FROM projects WHERE id = ?').get(task.project_id)
-    if (stdProject) {
-      const testingInstr = buildTestingInstructions(stdProject, task)
-      if (testingInstr) {
-        sections.push(testingInstr)
-        sections.push('')
-      }
-    }
-  }
-  // Output requirements and TASK_COMPLETE marker are in the playbook modules.
-  // Only add minimal reinforcement if no playbook was loaded (safety fallback).
-  if (!playbook) {
-    sections.push(`## Output Requirements\n`)
-    sections.push(`**Write your deliverable to a file on disk.**`)
-    sections.push(`Your response must be a SHORT SUMMARY only (under 500 words) — not the full deliverable.`)
-    sections.push(`\n**CRITICAL: Your response MUST end with \`<!--TASK_COMPLETE-->\` on its own line.**`)
-  }
-
-  return {
-    prompt: sections.join('\n'),
-    sessionKey,
-    task,
-    department: dept,
-    model: resolveStageModel(task.project_id, task.stage, task.model_override),
-    isEngineering: false,
-  }
-}
+// Moved to ../prompts/taskPromptBuilder.js (R32)
 
 // ─── Shared Brief Helpers ───────────────────────────────────────────────
 
@@ -466,20 +245,6 @@ function appendBriefSections(sections, briefContent) {
   }
 
   if (briefContent.successMetrics) sections.push(`**Success Metrics:** ${briefContent.successMetrics}\n`)
-}
-
-function safeParseTechStack(val) {
-  if (!val) return []
-  if (Array.isArray(val)) return val
-  try {
-    const parsed = JSON.parse(val)
-    if (Array.isArray(parsed)) return parsed
-    if (typeof parsed === 'string') return [parsed]
-    return []
-  } catch {
-    // Plain string, not JSON — wrap it
-    return [val]
-  }
 }
 
 // ─── Task Generation ────────────────────────────────────────────────────
@@ -631,6 +396,7 @@ export function createDeliverable(params) {
   }
 
 
+  // TODO: R39 — auto-advance side effect should be event-driven, not inline
   // Auto-approve: wireframe tasks use wireframe_mode (authoritative), all others use stage approval
   const shouldAutoApprove = taskFull && (
     taskFull.task_type === 'wireframe'
@@ -724,6 +490,7 @@ export function reviewDeliverable(id, decision, notes = '') {
     if (decision === 'approved') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
 
+      // TODO: R39 — extract to dedicated handler
       // If this is a spec-stage deliverable, parse and create tasks from the task plan
       const task = db.prepare('SELECT stage, department_id, task_type FROM tasks WHERE id = ?').get(del.task_id)
       if (task && task.stage === 'spec' && task.department_id === 'product') {
@@ -753,6 +520,7 @@ export function reviewDeliverable(id, decision, notes = '') {
         }
       }
 
+      // TODO: R39 — extract to dedicated handler
       // If this is an assessment task, extract PROJECT_META and update project record
       if (task && task.task_type === 'assessment') {
         let meta = null
@@ -830,368 +598,15 @@ export function updateDeliverableValidation(taskId, filesJson, validationJson) {
 }
 
 // ─── Cost Calculation ───────────────────────────────────────────────────
+// Moved to ./costCalcService.js (R32)
 
-export function calculateCost(model, tokensInput, tokensOutput) {
-  const pricing = getModelPricing(model)
-  if (!pricing) return 0
-  return (tokensInput / 1_000_000) * pricing.input + (tokensOutput / 1_000_000) * pricing.output
-}
-
-export function getModelPricing(model) {
-  if (!model) return null
-  try {
-    const configPath = join(process.env.HOME || '', '.openclaw', 'openclaw.json')
-    if (!existsSync(configPath)) return null
-    const config = JSON.parse(readFileSync(configPath, 'utf8'))
-    const providers = config?.models?.providers || {}
-
-    const parts = model.split('/')
-    if (parts.length === 2) {
-      const prov = providers[parts[0]]
-      if (prov) {
-        const m = prov.models?.find(m => m.id === parts[1])
-        if (m?.cost) return { input: m.cost.input || 0, output: m.cost.output || 0 }
-      }
-    }
-
-    for (const prov of Object.values(providers)) {
-      const m = prov.models?.find(m => m.id === model || m.id === parts[parts.length - 1])
-      if (m?.cost) return { input: m.cost.input || 0, output: m.cost.output || 0 }
-    }
-
-    return null
-  } catch {
-    return null
-  }
-}
-
-export function getProjectCostSummary(projectId) {
-  const db = getDb()
-
-  const totals = db.prepare(`
-    SELECT
-      COALESCE(SUM(tokens_input), 0) as total_input,
-      COALESCE(SUM(tokens_output), 0) as total_output,
-      COALESCE(SUM(cost_usd), 0) as total_cost,
-      COUNT(*) as deliverable_count
-    FROM task_deliverables WHERE project_id = ? AND archived_at IS NULL
-  `).get(projectId)
-
-  const byDepartment = db.prepare(`
-    SELECT d.name as department,
-      COALESCE(SUM(td.tokens_input), 0) as tokens_input,
-      COALESCE(SUM(td.tokens_output), 0) as tokens_output,
-      COALESCE(SUM(td.cost_usd), 0) as cost_usd,
-      COUNT(*) as deliverable_count
-    FROM task_deliverables td
-    LEFT JOIN departments d ON d.id = td.department_id
-    WHERE td.project_id = ? AND td.archived_at IS NULL
-    GROUP BY td.department_id
-  `).all(projectId)
-
-  const project = db.prepare('SELECT token_budget FROM projects WHERE id = ?').get(projectId)
-
-  return {
-    ...totals,
-    totalTokens: totals.total_input + totals.total_output,
-    byDepartment,
-    budget: project?.token_budget || null,
-  }
-}
-
-// ─── Task Generation (parse LLM response) ───────────────────────────────
-
-export function createTasksFromGeneration(projectId, llmResponse) {
-  const db = getDb()
-
-  let jsonStr = llmResponse.trim()
-  const jsonMatch = jsonStr.match(/```(?:json)?\s*([\s\S]*?)```/)
-  if (jsonMatch) jsonStr = jsonMatch[1].trim()
-
-  const arrayMatch = jsonStr.match(/\[[\s\S]*\]/)
-  if (arrayMatch) jsonStr = arrayMatch[0]
-
-  let tasks
-  try {
-    tasks = JSON.parse(jsonStr)
-  } catch (e) {
-    throw new Error(`Failed to parse task list from LLM response: ${e.message}`)
-  }
-
-  if (!Array.isArray(tasks)) throw new Error('Expected a JSON array of tasks')
-
-  const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
-  const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
-  const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
-
-  const created = []
-  const warnings = []
-
-  for (const t of tasks) {
-    if (!t.title || typeof t.title !== 'string') {
-      warnings.push(`Skipped task with missing title`)
-      continue
-    }
-    if (!validDepts.has(t.department_id)) {
-      warnings.push(`Skipped "${t.title}": invalid department "${t.department_id}"`)
-      continue
-    }
-    if (!validStages.has(t.stage)) {
-      warnings.push(`Skipped "${t.title}": invalid stage "${t.stage}"`)
-      continue
-    }
-
-    const id = randomUUID()
-    const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
-    const taskType = validTaskTypes.has(t.task_type) ? t.task_type : 'feature'
-
-    db.prepare(`
-      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, datetime('now'), datetime('now'))
-    `).run(id, projectId, t.department_id, t.title.trim(), t.description?.trim() || null, t.stage, priority, taskType)
-
-    created.push({ id, title: t.title, department_id: t.department_id, stage: t.stage, priority, task_type: taskType })
-  }
-
-  logAudit(db, 'TASKS_GENERATED', 'project', projectId, projectId,
-    `Generated ${created.length} tasks from brief (${warnings.length} warnings)`,
-    { created: created.length, warnings }
-  )
-
-  return { created, warnings, total: tasks.length }
-}
-
-// ─── Helpers ────────────────────────────────────────────────────────────
-
-
-// ─── Task Plan Parser (from Spec deliverable) ───────────────────────────
-
-/**
- * Parse the structured task plan from a spec deliverable's content.
- * Looks for the <!--TASK_PLAN ... TASK_PLAN--> block.
- * Returns null if no task plan found.
- */
-/**
- * Parse PROJECT_META block from assessment task deliverable.
- * Updates the project record with extracted metadata.
- */
-export function parseProjectMeta(deliverableContent) {
-  if (!deliverableContent) return null
-  const match = deliverableContent.match(/<!--PROJECT_META\s*([\s\S]*?)\s*PROJECT_META-->/)
-  if (!match) return null
-  try {
-    const parsed = JSON.parse(match[1].trim())
-    return {
-      tech_stack: Array.isArray(parsed.tech_stack) ? parsed.tech_stack : null,
-      runtime_type: parsed.runtime_type || null,
-      description: parsed.description || null,
-      entry_points: Array.isArray(parsed.entry_points) ? parsed.entry_points : null,
-      test_command: parsed.test_command || null,
-    }
-  } catch (e) {
-    console.error('[Orchestrator] Failed to parse PROJECT_META:', e.message)
-    return null
-  }
-}
-
-/**
- * Apply parsed project metadata to the project record.
- */
-export function applyProjectMeta(projectId, meta) {
-  if (!meta) return
-  const db = getDb()
-  const updates = []
-  const params = []
-  if (meta.tech_stack) { updates.push('tech_stack = ?'); params.push(JSON.stringify(meta.tech_stack)) }
-  if (meta.runtime_type) { updates.push('runtime_type = ?'); params.push(meta.runtime_type) }
-  if (meta.description) { updates.push('description = ?'); params.push(meta.description) }
-  if (meta.test_command) {
-    // Store test_command in runtime_config JSON
-    const project = db.prepare('SELECT runtime_config FROM projects WHERE id = ?').get(projectId)
-    let config = {}
-    try { config = JSON.parse(project?.runtime_config || '{}') } catch {}
-    config.test_command = meta.test_command
-    updates.push('runtime_config = ?')
-    params.push(JSON.stringify(config))
-  }
-  if (updates.length > 0) {
-    updates.push("updated_at = datetime('now')")
-    params.push(projectId)
-    db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params)
-    console.log(`[Orchestrator] Applied PROJECT_META to project ${projectId}: ${updates.length - 1} fields updated`)
-  }
-}
-
-export function parseTaskPlan(deliverableContent) {
-  if (!deliverableContent) return null
-
-  const match = deliverableContent.match(/<!--TASK_PLAN\s*([\s\S]*?)\s*TASK_PLAN-->/)
-  if (!match) return null
-
-  try {
-    const parsed = JSON.parse(match[1].trim())
-    if (!parsed.tasks || !Array.isArray(parsed.tasks)) return null
-    return {
-      runtime_type: parsed.runtime_type || 'none',
-      test_approach: parsed.test_approach || null,
-      skipped_stages: parsed.skipped_stages || {},
-      services: Array.isArray(parsed.services) ? parsed.services : [],
-      tasks: parsed.tasks,
-    }
-  } catch (e) {
-    console.error('[Orchestrator] Failed to parse task plan:', e.message)
-    return null
-  }
-}
-
-/**
- * Create tasks from a parsed task plan (called on spec approval).
- * Assigns sort_order from array position.
- * Also updates project runtime_type.
- */
-export function createTasksFromPlan(projectId, taskPlan) {
-  const db = getDb()
-
-
-  // Guard: delete any existing queued tasks that came from a prior task plan
-  // (only delete queued tasks — in_progress/done tasks are preserved)
-  const existingQueued = db.prepare(
-    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status = 'queued'"
-  ).get(projectId)
-  if (existingQueued.count > 0) {
-    db.prepare("DELETE FROM tasks WHERE project_id = ? AND status = 'queued'").run(projectId)
-    logAudit(db, 'TASKS_CLEARED_FOR_REPLAN', 'project', projectId, projectId,
-      `Cleared ${existingQueued.count} queued tasks before creating new task plan`,
-      { cleared: existingQueued.count }
-    )
-  }
-  const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
-  const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
-  const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
-
-  // Update project runtime type
-  if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {
-    db.prepare("UPDATE projects SET runtime_type = ?, updated_at = datetime('now') WHERE id = ?")
-      .run(taskPlan.runtime_type, projectId)
-  }
-
-  // Set recommended build engine from spec (only if project is still on default 'openclaw')
-  const validEngines = ['openclaw', 'claude-code', 'cursor']
-  if (taskPlan.recommended_engine && validEngines.includes(taskPlan.recommended_engine)) {
-    const currentEngine = db.prepare("SELECT build_engine FROM projects WHERE id = ?").get(projectId)
-    if (!currentEngine?.build_engine || currentEngine.build_engine === 'openclaw') {
-      db.prepare("UPDATE projects SET build_engine = ?, updated_at = datetime('now') WHERE id = ?")
-        .run(taskPlan.recommended_engine, projectId)
-    }
-  }
-
-  // Auto-configure services for service projects (systemd units, port allocation)
-  let serviceConfigResult = null
-  if (taskPlan.runtime_type === 'service' || taskPlan.runtime_type === 'node' || taskPlan.runtime_type === 'python') {
-    try {
-      serviceConfigResult = configureProjectServices(projectId, taskPlan)
-      if (serviceConfigResult.configured) {
-        logAudit(db, 'SERVICE_CONFIG_CREATED', 'project', projectId, projectId,
-          `Auto-configured ${serviceConfigResult.runtime_config?.services?.length || 0} service(s)`,
-          { runtime_config: serviceConfigResult.runtime_config, warnings: serviceConfigResult.warnings }
-        )
-      }
-    } catch (e) {
-      console.error('[Orchestrator] Service config failed:', e.message)
-      // Non-fatal — project still works, just no systemd auto-setup
-    }
-  }
-
-  const created = []
-  const warnings = []
-
-  taskPlan.tasks.forEach((t, index) => {
-    if (!t.title || typeof t.title !== 'string') {
-      warnings.push(`Skipped task at index ${index}: missing title`)
-      return
-    }
-    if (t.department_id && !validDepts.has(t.department_id)) {
-      warnings.push(`Skipped "${t.title}": invalid department "${t.department_id}"`)
-      return
-    }
-    if (t.stage && !validStages.has(t.stage)) {
-      warnings.push(`Skipped "${t.title}": invalid stage "${t.stage}"`)
-      return
-    }
-
-    const id = randomUUID()
-    const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
-    const taskType = validTaskTypes.has(t.type) ? t.type : 'feature'
-    const stage = validStages.has(t.stage) ? t.stage : 'build'
-    const deptId = validDepts.has(t.department_id) ? t.department_id : null
-
-    db.prepare(`
-      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, datetime('now'), datetime('now'))
-    `).run(id, projectId, deptId, t.title.trim(), t.description?.trim() || null, stage, priority, taskType, index)
-
-    created.push({ id, title: t.title, department_id: deptId, stage, priority, task_type: taskType, sort_order: index })
-  })
-
-  logAudit(db, 'TASKS_CREATED_FROM_PLAN', 'project', projectId, projectId,
-    `Created ${created.length} tasks from spec task plan (${warnings.length} warnings)`,
-    { created: created.length, warnings, runtime_type: taskPlan.runtime_type }
-  )
-
-
-  // Check stage coverage and warn about missing stages
-  const stagesWithTasks = new Set(created.map(t => t.stage))
-  const expectedStages = ['design', 'build', 'test', 'launch']
-  const skippedStages = taskPlan.skipped_stages || {}
-  for (const stage of expectedStages) {
-    if (!stagesWithTasks.has(stage)) {
-      const reason = skippedStages[stage]
-      if (reason) {
-        warnings.push(`Stage '${stage}' skipped: ${reason}`)
-      } else {
-        warnings.push(`⚠️ No tasks for '${stage}' stage — was this intentional?`)
-      }
-    }
-  }
-  // ── Wireframe task validation ──────────────────────────────────────────
-  // If project has UI (design tasks exist) and wireframe_mode != 'off',
-  // ensure a wireframe task exists. Auto-create if spec agent missed it.
-  const hasDesignTasks = created.some(t => t.stage === 'design')
-  const hasWireframeTask = created.some(t => t.task_type === 'wireframe')
-  if (hasDesignTasks && !hasWireframeTask) {
-    const wireframeMode = getWireframeMode(projectId)
-    if (wireframeMode !== 'off') {
-      // Find the visual system task to set sort_order after it
-      const designTasks = created.filter(t => t.stage === 'design')
-      const lastDesignOrder = Math.max(...designTasks.map(t => t.sort_order ?? 0), 0)
-
-      const wireframeId = randomUUID()
-      db.prepare(`
-        INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, depends_on, created_at, updated_at)
-        VALUES (?, ?, 'design', 'Interactive wireframe', 'Create an interactive HTML wireframe based on the visual system. Cover all screens and key user flows. Use semantic HTML with the design tokens from the visual system.', 'design', 'queued', 'high', 'wireframe', ?, ?, datetime('now'), datetime('now'))
-      `).run(wireframeId, projectId, lastDesignOrder + 1, designTasks[designTasks.length - 1]?.id || null)
-
-      created.push({
-        id: wireframeId, title: 'Interactive wireframe', department_id: 'design',
-        stage: 'design', priority: 'high', task_type: 'wireframe', sort_order: lastDesignOrder + 1,
-      })
-      warnings.push('⚠️ Wireframe task was missing — auto-created (wireframe_mode is active)')
-      logAudit(db, 'WIREFRAME_AUTO_CREATED', 'task', wireframeId, projectId,
-        'Wireframe task auto-created: spec agent did not include one despite UI project with wireframe_mode active',
-        { wireframe_mode: wireframeMode }
-      )
-    }
-  }
-
-  return { created, warnings, total: taskPlan.tasks.length }
-}
+// ─── Task Generation / Plan Creation ────────────────────────────────────
+// Moved to ./planService.js (R32)
 
 
 // ─── Validation Loop & Git Integration ──────────────────────────────────
 
-const MAX_VALIDATION_ATTEMPTS = 3
+import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 
 /**
  * Process a completed engineering task: run validation, commit or retry.
@@ -1375,63 +790,4 @@ export async function setupProjectScaffolding(projectId) {
 }
 
 // ─── CLI Engine Prompt (No Side Effects) ────────────────────────────────
-
-/**
- * Build a prompt for CLI engine execution.
- * Same query + playbook assembly as buildTaskPrompt, but:
- * - NO validation_attempts increment
- * - NO session key generation
- * - Returns raw prompt content for system prompt file
- *
- * @param {string} taskId
- * @returns {{ prompt: string, model: string, projectPath: string, taskType: string, runtimeType: string }}
- */
-export function buildCliTaskPrompt(taskId) {
-  const db = getDb()
-
-  const task = db.prepare(`
-    SELECT t.*, d.name as department_name, p.name as project_name, p.stage as project_stage,
-           p.slug as project_slug, p.path as project_path, p.tech_stack as project_tech_stack,
-           p.runtime_type as project_runtime_type, p.test_command as project_test_command,
-           p.verify_command as project_verify_command
-    FROM tasks t
-    LEFT JOIN departments d ON d.id = t.department_id
-    LEFT JOIN projects p ON p.id = t.project_id
-    WHERE t.id = ?
-  `).get(taskId)
-  if (!task) throw new Error('Task not found')
-
-  const dept = task.department_id
-    ? db.prepare('SELECT * FROM departments WHERE id = ?').get(task.department_id)
-    : null
-
-  let result
-  if (task.department_id === 'engineering') {
-    // Engineering tasks use the specialised build prompt
-    result = buildEngineeringPrompt(task, dept, '__cli_unused__')
-  } else {
-    // All other departments use the standard prompt, stripped of OC-specific markers
-    result = buildStandardPrompt(task, dept, '__cli_unused__')
-  }
-
-  // Strip OC-specific TASK_COMPLETE marker instructions for CLI execution
-  let prompt = result.prompt
-  prompt = prompt.replace(/<!--TASK_COMPLETE-->/g, '')
-  prompt = prompt.replace(/\*\*CRITICAL: Your response MUST end with.*?\n/g, '')
-  prompt = prompt.replace(/Remember:.*?<!--TASK_COMPLETE-->.*?\n/g, '')
-
-  return {
-    prompt,
-    model: result.model,
-    projectPath: result.projectPath || (task.project_slug
-      ? join(homedir(), '.openclaw', 'workspace', 'projects', task.project_slug)
-      : null),
-    taskType: result.taskType || task.task_type || 'feature',
-    runtimeType: task.project_runtime_type || 'static',
-    taskTitle: task.title,
-    taskId: task.id,
-    projectId: task.project_id,
-    department: task.department_id,
-    stage: task.stage,
-  }
-}
+// Moved to ../prompts/taskPromptBuilder.js (R32)

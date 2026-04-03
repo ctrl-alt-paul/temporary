@@ -179,14 +179,14 @@ describe('model resolution priority chain includes project default_model', () =>
 // ─── API shape ──────────────────────────────────────────────────────────
 
 describe('build-engine API returns default_model', () => {
-  it('server/index.js GET build-engine returns default_model field', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route GET build-engine returns default_model field', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('default_model: result.default_model')
   })
 
-  it('server/index.js PUT build-engine accepts default_model', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route PUT build-engine accepts default_model', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('body.default_model')
   })
@@ -243,7 +243,7 @@ describe('edge cases', () => {
   })
 
   it('stageSettingsService setBuildEngine accepts engine-only update', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
+    const path = join(__dirname, '..', 'server', 'services', 'projectService.js')
     const content = readFileSync(path, 'utf8')
     // setBuildEngine destructures { engine, default_model } and builds dynamic UPDATE
     expect(content).toContain('engine !== undefined')
@@ -287,7 +287,7 @@ describe('buildTaskPrompt uses resolveStageModel for model resolution', () => {
   })
 
   it('buildTaskPrompt calls resolveStageModel for engineering and standard prompts', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'orchestratorService.js')
+    const path = join(__dirname, '..', 'server', 'prompts', 'taskPromptBuilder.js')
     const content = readFileSync(path, 'utf8')
     const modelCalls = content.match(/model:\s*resolveStageModel\(/g) || []
     // Both buildEngineeringPrompt and buildStandardPrompt should call resolveStageModel
@@ -390,7 +390,7 @@ describe('OC gateway path includes model logging', () => {
 
 describe('CLI path: task declared before use', () => {
   it('runCliEngineeringTask declares task before resolveStageModel', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
+    const path = join(__dirname, '..', 'server', 'services', 'cliTaskRunner.js')
     const content = readFileSync(path, 'utf8')
     // Find the function body
     const fnStart = content.indexOf('async function runCliEngineeringTask')

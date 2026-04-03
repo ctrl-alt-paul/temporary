@@ -76,11 +76,11 @@ beforeEach(() => {
 
 // ─── Source Code Pattern Verification ─────────────────────────────────────
 
-const pipelineSource = readFileSync(join(ROOT, 'server', 'services', 'taskRunnerService.js'), 'utf8')
+const pipelineSource = readFileSync(join(ROOT, 'server', 'services', 'pipelineExecutor.js'), 'utf8')
 const hookSource = readFileSync(join(ROOT, 'src', 'hooks', 'usePipelineRunner.ts'), 'utf8')
-const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8') + readFileSync(join(ROOT, 'src', 'components', 'project', 'StageContent.tsx'), 'utf8')
 const gateSource = readFileSync(join(ROOT, 'server', 'services', 'gateService.js'), 'utf8')
-const indexSource = readFileSync(join(ROOT, 'server', 'index.js'), 'utf8')
+const taskRunnerRouteSource = readFileSync(join(ROOT, 'server', 'routes', 'taskRunner.js'), 'utf8')
 
 describe('Pipeline post-execution status handling', () => {
   it('detects queued status and stops pipeline (not silently continue)', () => {
@@ -162,24 +162,26 @@ describe('Auto-retry evaluates outcome correctly', () => {
   it('cleans up abort controller after retry', () => {
     const retryBlock = pipelineSource.slice(
       pipelineSource.indexOf('let retrySucceeded = false'),
-      pipelineSource.indexOf('let retrySucceeded = false') + 800
+      pipelineSource.indexOf('let retrySucceeded = false') + 900
     )
     expect(retryBlock).toContain('finally')
-    expect(retryBlock).toContain('activeAbortControllers.delete(task.id)')
+    expect(retryBlock).toContain('_activeAbortControllers.delete(task.id)')
   })
 })
 
 describe('OC gateway task_started event', () => {
+  const taskRunnerSource = readFileSync(join(ROOT, 'server', 'services', 'taskRunnerService.js'), 'utf8')
+
   it('includes message field for OpenClaw path', () => {
-    // Find the OC gateway task_started emit (after "Standard OC Gateway Path" comment)
-    const ocPathStart = pipelineSource.indexOf('Standard OC Gateway Path')
-    const nextEmit = pipelineSource.indexOf("emitProgress(projectId, 'task_started'", ocPathStart)
-    const emitBlock = pipelineSource.slice(nextEmit, nextEmit + 200)
+    // Find the OC gateway task_started emit (after "OC Gateway Path" comment)
+    const ocPathStart = taskRunnerSource.indexOf('OC Gateway Path')
+    const nextEmit = taskRunnerSource.indexOf("emitProgress(projectId, 'task_started'", ocPathStart)
+    const emitBlock = taskRunnerSource.slice(nextEmit, nextEmit + 200)
     expect(emitBlock).toContain("message: 'Running via OpenClaw'")
   })
 
   it('CLI path also includes message', () => {
-    const cliEmit = pipelineSource.indexOf("message: `Running via ${engineLabel}`")
+    const cliEmit = taskRunnerSource.indexOf("message: `Running via ${engineLabel}`")
     expect(cliEmit).toBeGreaterThan(0)
   })
 })
@@ -375,8 +377,8 @@ describe('cancelPipeline graceful handling', () => {
   })
 
   it('cancel endpoint returns result to frontend', () => {
-    expect(indexSource).toContain('const result = await taskRunner.cancelPipeline')
-    expect(indexSource).toContain('{ ok: true, ...result }')
+    expect(taskRunnerRouteSource).toContain('const result = await taskRunner.cancelPipeline')
+    expect(taskRunnerRouteSource).toContain('{ ok: true, ...result }')
   })
 
   it('DB: cancel sees terminal pipeline status', () => {

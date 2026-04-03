@@ -1,96 +1,17 @@
+/**
+ * GatewayClient — WebSocket client for OpenClaw gateway communication.
+ * Utility functions live in @/lib/gatewayUtils; types in @/types/gateway.
+ * @module services/GatewayService
+ */
 import type { GatewayEvent } from '@/types'
 import { signChallenge } from './deviceIdentity'
-import { getAppState, putAppState } from './AppStateService'
+import { putAppState } from './AppStateService'
+import { generateId } from '@/utils/id'
+import { getGatewayConfig, ensureWebSocketUrl, isGatewayLocal, getProxyWsUrl, DEFAULT_GATEWAY_URL, DEFAULT_TOKEN } from '@/lib/gatewayUtils'
+import { GatewayError } from '@/types/gateway'
+import type { ConnectOptions, PendingRequest, ConnectionStatus } from '@/types/gateway'
 
-const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
-const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
-
-// UUID generation with fallback for non-secure contexts (plain HTTP on LAN)
-function generateId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID()
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-    const r = Math.random() * 16 | 0
-    return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16)
-  })
-}
-
-
-/** Resolve gateway URL and token from server app-state; fallback to defaults if API fails. */
-async function getGatewayConfig(): Promise<{ gatewayUrl: string; token: string }> {
-  try {
-    const state = await getAppState()
-    return {
-      gatewayUrl: state.gatewayUrl || DEFAULT_GATEWAY_URL,
-      token: state.token || DEFAULT_TOKEN,
-    }
-  } catch {
-    return { gatewayUrl: DEFAULT_GATEWAY_URL, token: DEFAULT_TOKEN }
-  }
-}
-
-/**
- * Use wss:// for remote hosts so connection works (Tailscale/gateways typically serve WSS on 443).
- * Also upgrade when page is HTTPS to avoid mixed-content blocking. Keep ws:// for localhost only.
- */
-function ensureWebSocketUrl(url: string): string {
-  if (typeof window === 'undefined') return url
-  if (!url.startsWith('ws://')) return url
-  try {
-    const u = new URL(url)
-    const isLocal = u.hostname === 'localhost' || u.hostname === '127.0.0.1'
-    if (isLocal) return url
-    return url.replace(/^ws:\/\//i, 'wss://')
-  } catch {
-    return url
-  }
-}
-
-/** True if gateway is local (direct connect — no proxy needed).
- * Only returns true when ALL of:
- *   1. The browser is on localhost/127.0.0.1 (remote browsers must use proxy)
- *   2. The stored gateway URL uses ws:// or wss:// scheme (http:// URLs must use proxy)
- *   3. The gateway hostname is localhost or 127.0.0.1
- */
-function isGatewayLocal(url: string): boolean {
-  if (typeof window !== 'undefined') {
-    const h = window.location.hostname
-    if (h !== 'localhost' && h !== '127.0.0.1') return false // browser is remote → always use proxy
-  }
-  // Only ws:// or wss:// URLs can be direct — http:// URLs must go via proxy
-  if (!url.startsWith('ws://') && !url.startsWith('wss://')) return false
-  try {
-    const u = new URL(url)
-    return u.hostname === 'localhost' || u.hostname === '127.0.0.1'
-  } catch {
-    return false
-  }
-}
-
-/** WebSocket URL for the local proxy (backend holds OpenClaw connection; no HTTPS required).
- * Use window.location.host (includes port) so all access points work:
- * localhost:9090, LAN 192.168.1.110:9090, and Tailscale HTTPS on port 9090.
- */
-function getProxyWsUrl(): string {
-  if (typeof window === 'undefined') return 'ws://localhost:9091/gateway-ws'
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-  if (import.meta.env.DEV) return `${protocol}//${window.location.host}/gateway-ws`
-  return `${protocol}//${window.location.host}/gateway-ws`
-}
-
-/** Optional overrides when connecting (e.g. from Settings). When provided, values are persisted to server app-state. */
-export interface ConnectOptions {
-  gatewayUrl?: string
-  token?: string
-}
-
-interface PendingRequest {
-  resolve: (value: unknown) => void
-  reject: (reason: unknown) => void
-}
-
-type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+export type { ConnectOptions } from '@/types/gateway'
 
 class GatewayClient {
   private ws: WebSocket | null = null
@@ -102,13 +23,10 @@ class GatewayClient {
   private _status: ConnectionStatus = 'disconnected'
   private _manualDisconnect = false
   private statusListeners = new Set<(status: ConnectionStatus) => void>()
-  /** Resolve/reject for the connect() promise; cleared once we get connect res or timeout/error */
   private connectResolve: (() => void) | null = null
   private connectReject: ((err: unknown) => void) | null = null
-  /** When true, we connected via proxy; first 'res' ok is the connect handshake. */
   private useProxy = false
   private waitingForConnectRes = false
-  /** Token used for this connection (for connect.challenge response). */
   private currentToken = ''
 
   get connected(): boolean {
@@ -222,8 +140,6 @@ class GatewayClient {
           clearTimeoutAndDone()
           console.log('[Gateway] Disconnected:', e.code, e.reason)
           this._connected = false
-          // Use 'error' (not 'disconnected') so scheduleReconnect doesn't bail —
-          // 'disconnected' is reserved for intentional manual disconnects only.
           if (!this._manualDisconnect) {
             this.setStatus('error')
           } else {
@@ -272,7 +188,6 @@ class GatewayClient {
     })
   }
 
-  /** Send connect RPC; if nonce is provided, include device auth (signed challenge). */
   private async sendConnect(token: string, nonce?: string): Promise<void> {
     const params: Record<string, unknown> = {
       minProtocol: 3,
@@ -295,19 +210,15 @@ class GatewayClient {
         console.log('[Gateway] Sending connect with device auth (challenge response)')
       }
     }
-    const payload = await this.request<unknown>('connect', params)
+    await this.request<unknown>('connect', params)
     this._connected = true
     this.setStatus('connected')
     if (this.ws?.url) console.log('[Gateway] Connected to', this.ws.url)
   }
 
   private scheduleReconnect(): void {
-    // Only skip reconnect on intentional manual disconnect
-    if (this._manualDisconnect) {
-      return
-    }
+    if (this._manualDisconnect) return
 
-    // Cap backoff at 30s (infinite retries — tab visibility will also trigger reconnect)
     const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts), 30000)
     this.reconnectAttempts++
 
@@ -321,9 +232,6 @@ class GatewayClient {
     }, delay)
   }
 
-  /** Called by App when tab becomes visible or network comes back online.
-   *  Resets the backoff counter and triggers an immediate reconnect attempt.
-   */
   public reconnectIfNeeded(): void {
     if (this._manualDisconnect) return
     if (this._connected && this.ws?.readyState === WebSocket.OPEN) return
@@ -333,9 +241,6 @@ class GatewayClient {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-    // Reset status and close stale socket — connect() guards on 'connecting' so
-    // we must clear it here, otherwise a Chrome-throttled timer that never fired
-    // leaves status stuck at 'connecting' and connect() silently bails.
     if (this.ws && this.ws.readyState !== WebSocket.OPEN) {
       this.ws.onclose = null
       this.ws.onerror = null
@@ -353,18 +258,14 @@ class GatewayClient {
     console.log('[Gateway] Manual disconnect')
     this._manualDisconnect = true
 
-    // Clear any pending reconnect
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
     }
-
-    // Reset reconnect attempts on manual disconnect
     this.reconnectAttempts = 0
 
-    // Close WebSocket if open
     if (this.ws) {
-      this.ws.onclose = null // Prevent auto-reconnect on manual disconnect
+      this.ws.onclose = null
       this.ws.close()
       this.ws = null
     }
@@ -373,7 +274,6 @@ class GatewayClient {
     this.setStatus('disconnected')
   }
 
-  /** Re-enable auto-reconnect after a manual disconnect (e.g. user clicks reconnect). */
   public enableReconnect(): void {
     this._manualDisconnect = false
   }
@@ -404,7 +304,6 @@ class GatewayClient {
     })
   }
 
-  /** Send a raw JSON message over the WebSocket (for terminal multiplexing etc.). */
   sendRaw(msg: Record<string, unknown>): void {
     if (this.ws?.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(msg))
@@ -475,15 +374,14 @@ class GatewayClient {
         if (message.ok) {
           pending.resolve(message.payload)
         } else {
-          const error = new Error(message.error?.message || 'Request failed')
-          ;(error as any).code = message.error?.code
+          const error = new GatewayError(message.error?.message || 'Request failed', message.error?.code)
           pending.reject(error)
         }
       }
 
       // Pass through terminal.* messages (multiplexed over gateway WS)
       if (typeof message.type === 'string' && message.type.startsWith('terminal.')) {
-        this.eventHandlers.forEach((handler) => handler(message as any))
+        this.eventHandlers.forEach((handler) => handler(message as GatewayEvent))
       }
     } catch (error) {
       console.error('[Gateway] Failed to parse message:', error)

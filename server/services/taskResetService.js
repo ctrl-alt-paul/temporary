@@ -6,7 +6,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
-import { deleteTaskTranscripts } from './cliEngineService.js'
+import { deleteTaskTranscripts } from './transcriptService.js'
 import { resetTaskStatus } from './taskService.js'
 import { existsSync, renameSync, readdirSync } from 'fs'
 import { logAudit } from '../utils/audit.js'

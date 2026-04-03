@@ -21,7 +21,7 @@ const SERVICES_DIR = join(__dirname, '..', 'server', 'services')
 describe('Migration 027', () => {
   it('should have 27 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(27)
+    expect(files).toHaveLength(33)
     expect(files[26]).toBe('027_github_lifecycle.sql')
   })
 
@@ -265,40 +265,40 @@ describe('Gate Service Branch Strategy', () => {
 
 describe('Pipeline Branch Integration', () => {
   it('taskRunnerService should import githubService', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("from './githubService.js'")
   })
 
   it('taskRunnerService should import manualWorkService', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("from './manualWorkService.js'")
   })
 
   it('pipeline should create stage branch before running tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('createStageBranch')
     expect(source).toContain('Created branch')
   })
 
   it('pipeline should ingest manual work file as pre-flight', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('ingestManualWorkFile')
     expect(source).toContain('Ingested manual work log')
   })
 
   it('pipeline should handle manual_in_progress tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("manual_in_progress")
     expect(source).toContain("Waiting for manual task")
   })
 
   it('pipeline should fetch both queued and manual_in_progress tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("IN ('queued', 'manual_in_progress')")
   })
 
   it('pipeline should reuse existing branch if one exists', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('findActiveStageBranch')
     expect(source).toContain('Using existing branch')
   })
@@ -307,87 +307,90 @@ describe('Pipeline Branch Integration', () => {
 // ─── API Routes ─────────────────────────────────────────────────────────
 
 describe('API Routes', () => {
-  const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
+  const githubSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'github.js'), 'utf-8')
+  const importSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'import.js'), 'utf-8')
 
   // GitHub routes
   it('has GitHub create repo route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'create'")
+    expect(githubSrc).toContain("'/api/github/create/:id'")
   })
 
   it('has GitHub link repo route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'link'")
+    expect(githubSrc).toContain("'/api/github/link/:id'")
   })
 
   it('has GitHub disconnect route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'disconnect'")
+    expect(githubSrc).toContain("'/api/github/disconnect/:id'")
   })
 
   it('has GitHub push route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'push'")
+    expect(githubSrc).toContain("'/api/github/push/:id'")
   })
 
   it('has GitHub auto-push toggle route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'auto-push'")
+    expect(githubSrc).toContain("'/api/github/auto-push/:id'")
   })
 
   it('has GitHub branch info route', () => {
-    expect(indexSource).toContain("'github' && pathParts[1] === 'branch'")
+    expect(githubSrc).toContain("'/api/github/branch/:id'")
   })
 
   // Import routes
   it('has import check-duplicate route', () => {
-    expect(indexSource).toContain("'import/check-duplicate'")
+    expect(importSrc).toContain("'/api/import/check-duplicate'")
   })
 
   it('has import scan route', () => {
-    expect(indexSource).toContain("'import/scan'")
+    expect(importSrc).toContain("'/api/import/scan'")
   })
 
   it('has import from GitHub route', () => {
-    expect(indexSource).toContain("'import/github'")
+    expect(importSrc).toContain("'/api/import/github'")
   })
 
   it('has import from local route', () => {
-    expect(indexSource).toContain("'import/local'")
+    expect(importSrc).toContain("'/api/import/local'")
   })
 
   // Manual work routes
+  const manualWorkSrc = readFileSync(join(__dirname, '..', 'server', 'routes', 'manualWork.js'), 'utf-8')
+
   it('has manual work detect route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'detect'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/detect/:id'")
   })
 
   it('has manual work sync route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'sync'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/sync/:id'")
   })
 
   it('has manual work check route', () => {
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'check'")
+    expect(manualWorkSrc).toContain("'/api/manual-work/check/:id'")
   })
 
   // Task claim routes
   it('has task claim route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'claim'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/claim'")
   })
 
   it('has task unclaim route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'unclaim'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/unclaim'")
   })
 
   it('has task complete-manual route', () => {
-    expect(indexSource).toContain("pathParts[2] === 'complete-manual'")
+    expect(manualWorkSrc).toContain("'/api/tasks/:id/complete-manual'")
   })
 
-  // Import service imports
-  it('imports githubService', () => {
-    expect(indexSource).toContain("import * as github from './services/githubService.js'")
+  // Route files import services
+  it('github route imports githubService', () => {
+    expect(githubSrc).toContain("import * as github from '../services/githubService.js'")
   })
 
-  it('imports importService', () => {
-    expect(indexSource).toContain("import * as importService from './services/importService.js'")
+  it('import route imports importService', () => {
+    expect(importSrc).toContain("import * as importService from '../services/importService.js'")
   })
 
-  it('imports manualWorkService', () => {
-    expect(indexSource).toContain("import * as manualWork from './services/manualWorkService.js'")
+  it('manualWork route imports manualWorkService', () => {
+    expect(manualWorkSrc).toContain("import * as manualWork from '../services/manualWorkService.js'")
   })
 })
 
@@ -619,8 +622,8 @@ describe('Gap Fixes', () => {
   })
 
   it('manual-work check API exists for uncommitted changes detection', () => {
-    const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
-    expect(indexSource).toContain("'manual-work' && pathParts[1] === 'check'")
+    const manualWorkRoute = readFileSync(join(__dirname, '..', 'server', 'routes', 'manualWork.js'), 'utf-8')
+    expect(manualWorkRoute).toContain("'/api/manual-work/check/:id'")
   })
 })
 
@@ -647,37 +650,37 @@ describe('Frontend Components', () => {
   })
 
   it('ProjectDetail has manual_in_progress status config', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("manual_in_progress")
-    expect(source).toContain("'Manual'")
+    expect(source).toContain('Manual')
   })
 
   it('ProjectDetail has I\'ll Do This button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("I'll Do This")
     expect(source).toContain('claimTask')
   })
 
   it('ProjectDetail has Mark Complete button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('Mark Complete')
     expect(source).toContain('completeManualTask')
   })
 
   it('ProjectDetail has Cancel Manual button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('unclaimTask')
     expect(source).toContain('Cancel')
   })
 
   it('ProjectDetail shows manual_in_progress with purple glow', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('border-accent-purple/60')
     expect(source).toContain('manual_in_progress')
   })
 
   it('ProjectDetail shows Manual badge on manual_in_progress tasks', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('👤 Manual')
   })
 })
@@ -704,10 +707,11 @@ describe('Frontend Service Layer', () => {
   })
 
   it('has ImportAssessment type', () => {
-    expect(serviceSource).toContain('interface ImportAssessment')
-    expect(serviceSource).toContain('tech_stack')
-    expect(serviceSource).toContain('runtime_type')
-    expect(serviceSource).toContain('issues')
+    const typesSource = readFileSync(join(__dirname, '..', 'src', 'types', 'project.ts'), 'utf-8')
+    expect(typesSource).toContain('interface ImportAssessment')
+    expect(typesSource).toContain('tech_stack')
+    expect(typesSource).toContain('runtime_type')
+    expect(typesSource).toContain('issues')
   })
 
   it('has Manual Work API functions', () => {
@@ -812,8 +816,8 @@ describe('GitHub Section UX', () => {
 
 describe('GitHub Scan Flow', () => {
   it('has scan-github API route (clone + scan)', () => {
-    const indexSource = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf-8')
-    expect(indexSource).toContain("'import/scan-github'")
+    const importRoute = readFileSync(join(__dirname, '..', 'server', 'routes', 'import.js'), 'utf-8')
+    expect(importRoute).toContain("'/api/import/scan-github'")
   })
 
   it('frontend uses scanGithubRepo for GitHub imports (no process.env)', () => {
@@ -897,13 +901,13 @@ describe('Task Types', () => {
 
 describe('Project Meta Extraction', () => {
   it('exports parseProjectMeta', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'orchestratorService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'planService.js'), 'utf-8')
     expect(source).toContain('export function parseProjectMeta')
     expect(source).toContain('PROJECT_META')
   })
 
   it('exports applyProjectMeta', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'orchestratorService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'planService.js'), 'utf-8')
     expect(source).toContain('export function applyProjectMeta')
     expect(source).toContain('tech_stack')
     expect(source).toContain('runtime_type')
@@ -1006,13 +1010,13 @@ describe('Settings GitHub & Docs Tab', () => {
   })
 
   it('GitHub tab renders GitHubSection', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('GitHubSettingsPanel')
     expect(source).toContain('GitHubSection')
   })
 
   it('GitHub tab has README update button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('Create README Update Task')
     expect(source).toContain("task_type: 'readme'")
   })

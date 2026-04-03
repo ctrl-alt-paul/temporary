@@ -224,95 +224,9 @@ export function isAutoApproval(projectId, stage) {
   return setting.approval_mode === 'auto'
 }
 
-/**
- * Get the build engine and default model for a project.
- * Returns { build_engine, default_model }.
- */
-export function getBuildEngine(projectId) {
-  const db = getDb()
-  const row = db.prepare('SELECT build_engine, default_model FROM projects WHERE id = ?').get(projectId)
-  const engine = row?.build_engine || 'openclaw'
-  return {
-    build_engine: VALID_ENGINES.includes(engine) ? engine : 'openclaw',
-    default_model: row?.default_model || null,
-  }
-}
-
-/**
- * Set the build engine and/or default model for a project.
- * Accepts { engine?, default_model? } — updates only provided fields.
- */
-export function setBuildEngine(projectId, { engine, default_model } = {}) {
-  const db = getDb()
-  const updates = []
-  const params = []
-
-  if (engine !== undefined) {
-    if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
-    updates.push('build_engine = ?')
-    params.push(engine)
-  }
-
-  if (default_model !== undefined) {
-    updates.push('default_model = ?')
-    params.push(default_model || null)
-  }
-
-  if (updates.length === 0) throw new Error('No fields to update')
-
-  updates.push("updated_at = datetime('now')")
-  params.push(projectId)
-
-  db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params)
-  return getBuildEngine(projectId)
-}
-
-// ─── Execution Settings ─────────────────────────────────────────────────
-
-/**
- * Get execution settings for a project (timeout + auto-retry).
- */
-export function getExecutionSettings(projectId) {
-  const db = getDb()
-  const row = db.prepare(
-    'SELECT timeout_enabled, timeout_minutes, auto_retry_enabled, auto_retry_max FROM projects WHERE id = ?'
-  ).get(projectId)
-  return {
-    timeout_enabled: !!row?.timeout_enabled,
-    timeout_minutes: row?.timeout_minutes ?? 15,
-    auto_retry_enabled: !!row?.auto_retry_enabled,
-    auto_retry_max: row?.auto_retry_max ?? 2,
-  }
-}
-
-/**
- * Update execution settings for a project.
- */
-export function updateExecutionSettings(projectId, settings) {
-  const db = getDb()
-  const current = getExecutionSettings(projectId)
-
-  const timeoutEnabled = settings.timeout_enabled !== undefined ? (settings.timeout_enabled ? 1 : 0) : (current.timeout_enabled ? 1 : 0)
-  // Enforce minimum 5 minutes
-  let timeoutMinutes = settings.timeout_minutes !== undefined ? settings.timeout_minutes : current.timeout_minutes
-  if (timeoutMinutes < 5) timeoutMinutes = 5
-  if (timeoutMinutes > 120) timeoutMinutes = 120
-
-  const autoRetryEnabled = settings.auto_retry_enabled !== undefined ? (settings.auto_retry_enabled ? 1 : 0) : (current.auto_retry_enabled ? 1 : 0)
-  let autoRetryMax = settings.auto_retry_max !== undefined ? settings.auto_retry_max : current.auto_retry_max
-  if (autoRetryMax < 1) autoRetryMax = 1
-  if (autoRetryMax > 5) autoRetryMax = 5
-
-  db.prepare(`
-    UPDATE projects SET
-      timeout_enabled = ?, timeout_minutes = ?,
-      auto_retry_enabled = ?, auto_retry_max = ?,
-      updated_at = datetime('now')
-    WHERE id = ?
-  `).run(timeoutEnabled, timeoutMinutes, autoRetryEnabled, autoRetryMax, projectId)
-
-  return getExecutionSettings(projectId)
-}
+// ─── Build Engine & Execution Settings (moved to projectService) ────────
+// Re-exported for backward compatibility.
+export { getBuildEngine, setBuildEngine, getExecutionSettings, updateExecutionSettings } from './projectService.js'
 
 // ─── Wireframe / QA Helpers ─────────────────────────────────────────────
 

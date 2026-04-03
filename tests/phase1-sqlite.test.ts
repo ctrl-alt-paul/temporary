@@ -13,7 +13,7 @@ describe('Phase 1: SQLite migrations', () => {
 
   it('has 18 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(27)
+    expect(files).toHaveLength(33)
     expect(files[0]).toBe('001_projects.sql')
     expect(files[1]).toBe('002_ideas.sql')
     expect(files[2]).toBe('003_briefs.sql')
@@ -136,8 +136,9 @@ describe('Phase 1: SQLite module', () => {
 describe('Phase 1: Server DB integration', () => {
   it('server/index.js imports and initialises DB', () => {
     const server = readFileSync(join(ROOT, 'server', 'index.js'), 'utf8')
-    expect(server).toContain("import { initDb, getDb, closeDb }")
-    expect(server).toContain('project-studio.db')
+    const config = readFileSync(join(ROOT, 'server', 'config.js'), 'utf8')
+    expect(server).toContain("import { initDb, closeDb }")
+    expect(config).toContain('project-studio.db')
     expect(server).toContain('initDb(DB_PATH, MIGRATIONS_DIR)')
   })
 

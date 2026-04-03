@@ -29,7 +29,7 @@ beforeAll(async () => {
 describe('Migration files', () => {
   it('has all migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(28)
+    expect(files).toHaveLength(33)
   })
 
   it('024 adds execution settings columns', () => {
@@ -312,9 +312,11 @@ describe('Frontend components exist and are correct', () => {
     expect(content).toContain("key: 'report'")
     expect(content).toContain("emoji: '📊'")
     expect(content).toContain('ProjectReport')
-    expect(content).toContain('ElapsedTimer')
-    expect(content).toContain('LastActivityLabel')
-    expect(content).toContain('isReport')
+    // ElapsedTimer and LastActivityLabel are now in extracted StageContent
+    const stageContentPath = join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx')
+    const stageContent = readFileSync(stageContentPath, 'utf8')
+    expect(stageContent).toContain('ElapsedTimer')
+    expect(stageContent).toContain('LastActivityLabel')
   })
 
   it('usePipelineRunner tracks lastActivity', () => {
@@ -326,6 +328,7 @@ describe('Frontend components exist and are correct', () => {
   it('ProjectService has all new types and functions', () => {
     const path = join(__dirname, '..', 'src', 'services', 'ProjectService.ts')
     const content = readFileSync(path, 'utf8')
+    const typesContent = readFileSync(join(__dirname, '..', 'src', 'types', 'project.ts'), 'utf8')
     expect(content).toContain('ExecutionSettings')
     expect(content).toContain('AnalyticsSummary')
     expect(content).toContain('ProjectAnalytics')
@@ -335,8 +338,8 @@ describe('Frontend components exist and are correct', () => {
     expect(content).toContain('getProjectAnalytics')
     expect(content).toContain('triggerDexReview')
     expect(content).toContain('getProjectReview')
-    expect(content).toContain('engine_override')
-    expect(content).toContain('model_engine_override')
+    expect(typesContent).toContain('engine_override')
+    expect(typesContent).toContain('model_engine_override')
   })
 })
 
@@ -346,6 +349,7 @@ describe('Backend routes all task types to CLI', () => {
   it('taskRunnerService routes non-engineering tasks to CLI', () => {
     const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
     const content = readFileSync(path, 'utf8')
+    const pipelineContent = readFileSync(join(__dirname, '..', 'server', 'services', 'pipelineExecutor.js'), 'utf8')
     // Should NOT have the old isEngineeringBuild guard in executeTaskInner
     expect(content).toContain('runCliGenericTask')
     // Should route based on engine, not department
@@ -360,7 +364,7 @@ describe('Backend routes all task types to CLI', () => {
     expect(content).toContain('onOcActivity')
     expect(content).toContain('OC_PROGRESS_THROTTLE_MS')
     // Pipeline should have auto-retry
-    expect(content).toContain('pipeExecSettings')
+    expect(pipelineContent).toContain('pipeExecSettings')
   })
 
   it('orchestratorService builds CLI prompts for all departments', () => {
@@ -376,28 +380,28 @@ describe('Backend routes all task types to CLI', () => {
   it('stageSettingsService has execution settings', () => {
     const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
     const content = readFileSync(path, 'utf8')
+    const projectContent = readFileSync(join(__dirname, '..', 'server', 'services', 'projectService.js'), 'utf8')
     expect(content).toContain('getExecutionSettings')
     expect(content).toContain('updateExecutionSettings')
     expect(content).toContain('resolveStageEngine')
     expect(content).toContain('resolveStageModel')
     expect(content).toContain('resolveAutoEngine')
-    // Minimum timeout enforcement
-    expect(content).toContain('timeoutMinutes < 5')
-    expect(content).toContain('timeoutMinutes > 120')
-    // Max retry enforcement
-    expect(content).toContain('autoRetryMax < 1')
-    expect(content).toContain('autoRetryMax > 5')
+    // Minimum timeout enforcement (moved to projectService.js)
+    expect(projectContent).toContain('timeoutMinutes < 5')
+    expect(projectContent).toContain('timeoutMinutes > 120')
+    // Max retry enforcement (moved to projectService.js)
+    expect(projectContent).toContain('autoRetryMax < 1')
+    expect(projectContent).toContain('autoRetryMax > 5')
   })
 
-  it('server/index.js has all new API endpoints', () => {
-    const path = join(__dirname, '..', 'server', 'index.js')
+  it('pipeline route has all new API endpoints', () => {
+    const path = join(__dirname, '..', 'server', 'routes', 'pipeline.js')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('execution-settings')
     expect(content).toContain('analytics')
     expect(content).toContain('dex-review')
     expect(content).toContain('review')
-    expect(content).toContain('buildDexReviewPrompt')
-    expect(content).toContain('parseDexReviewResponse')
+    expect(content).toContain('runDexReview')
   })
 })
 
