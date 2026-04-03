@@ -2,15 +2,19 @@
  * CLI Engine Service — unified interface for spawning Claude Code and Cursor CLI
  * as execution engines for engineering tasks.
  *
+ * Orchestrates engine implementations from server/engines/ and shared spawn runner.
  * Uses Node.js child_process.spawn() directly — runs server-side in the PS backend.
  * NOT the OC agent's exec tool; not subject to OpenClaw capability restrictions.
  */
 import { spawn, exec as execCb } from 'node:child_process'
 import { promisify } from 'node:util'
-import { writeFileSync, unlinkSync, existsSync, mkdirSync, appendFileSync } from 'node:fs'
+import { writeFileSync, existsSync, mkdirSync, appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { VALID_ENGINES } from '../constants/engines.js'
+import * as claudeCodeEngine from '../engines/claudeCodeEngine.js'
+import * as cursorEngine from '../engines/cursorEngine.js'
+import { DEFAULT_HARD_TIMEOUT_MS } from '../engines/spawnRunner.js'
 
 // ─── Re-exports from extracted modules (R33) ──────────────────────────────
 import { ensureCliLogsDir, getTranscriptPath, readTranscript, buildTranscriptSummary, deleteTaskTranscripts, CLI_LOGS_DIR } from './transcriptService.js'
@@ -29,11 +33,12 @@ export { runProjectTests, TEST_TIMEOUT_MS }
 
 const execAsync = promisify(execCb)
 
-// ─── Constants ──────────────────────────────────────────────────────────────
+// ─── Engine Registry ────────────────────────────────────────────────────────
 
-const DEFAULT_HARD_TIMEOUT_MS = 600_000  // 10 min
-const STALL_WARN_MS = 90_000             // 90s no output → warn
-const STALL_KILL_MS = 180_000            // 180s no output → kill
+const engines = {
+  'claude-code': claudeCodeEngine,
+  'cursor': cursorEngine,
+}
 
 // ─── Engine Availability Check ──────────────────────────────────────────────
 
@@ -165,9 +170,11 @@ export async function spawnCliEngine(engine, {
   mode = null,
   allowedTools = null,
 }) {
+  const eng = engines[engine]
+  if (!eng) throw new Error(`Unknown CLI engine: ${engine}`)
   const useStreamJson = engine === 'claude-code'
-  const args = buildCliArgs(engine, { prompt, systemPromptFile, model, stream: useStreamJson, resumeSessionId, mode, allowedTools })
-  const cmd = engine === 'claude-code' ? 'claude' : 'agent'
+  const args = eng.buildTaskArgs({ prompt, systemPromptFile, model, resumeSessionId, mode, allowedTools })
+  const cmd = eng.getCommand()
 
   // Set up transcript file for Claude Code
   let transcriptPath = null
@@ -339,20 +346,22 @@ export async function spawnCliEngine(engine, {
         } catch { /* incomplete */ }
       }
 
-      // Parse output — stream-json has a 'result' event at the end
+      // Parse output using engine-specific parser
       let parsed
       if (useStreamJson) {
-        parsed = parseStreamJsonResult(stdout, lastAssistantText)
+        parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
+      } else if (engine === 'cursor') {
+        parsed = cursorEngine.parseResult(stdout)
       } else {
-        parsed = parseCliOutput(engine, stdout)
+        parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       }
       const timedOut = wasTimeout && !parsed.result
 
       // Check for rate limit
-      const isRateLimit = detectRateLimit(parsed)
+      const isRateLimit = eng.detectRateLimit ? eng.detectRateLimit(parsed) : false
 
       // Check for auth errors
-      const authError = detectAuthError(engine, parsed, stderr)
+      const authError = eng.detectAuthError ? eng.detectAuthError(parsed, stderr) : null
 
       // Build transcript summary for DB storage
       const transcriptSummary = transcriptPath ? (() => {
@@ -414,17 +423,16 @@ export function spawnCliChatStream({
   abortController = null,
 }) {
   const isStructured = responseMode === 'structured'
-  const args = buildCliArgs('claude-code', {
+  const args = claudeCodeEngine.buildChatArgs({
     prompt,
     systemPromptFile,
     systemPrompt,
     model,
-    stream: !isStructured,
     resumeSessionId,
-    mode: null,
-    allowedTools: allowedTools || 'Read,Bash(find *),Bash(cat *),Bash(grep *),Bash(ls *)',
-    jsonSchema: isStructured ? jsonSchema : null,
+    allowedTools,
     disallowedTools,
+    jsonSchema,
+    responseMode,
   })
 
   console.log(`[spawnCliChatStream] cwd=${projectPath}, mode=${responseMode}, args=`, args.map((a, i) => a.length > 100 ? `[${i}] (${a.length} chars)` : `[${i}] ${a}`))
@@ -521,7 +529,7 @@ export function spawnCliChatStream({
       // Parse result based on response mode
       if (isStructured) {
         // Structured mode: --output-format json produces a single JSON object
-        const parsed = parseCliJsonResult(stdout)
+        const parsed = claudeCodeEngine.parseJsonResult(stdout)
         const timedOut = hardTimer === null && !parsed.result && !parsed.structuredOutput
         const stderrHint = stderr.trim() ? ` (stderr: ${stderr.trim().slice(0, 200)})` : ''
 
@@ -536,7 +544,7 @@ export function spawnCliChatStream({
         })
       } else {
         // Streaming mode: parse the NDJL stream for the final result event
-        const parsed = parseStreamJsonResult(stdout, lastAssistantText)
+        const parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
         const timedOut = hardTimer === null && !parsed.result
         const stderrHint = stderr.trim() ? ` (stderr: ${stderr.trim().slice(0, 200)})` : ''
 
@@ -554,226 +562,7 @@ export function spawnCliChatStream({
   })
 }
 
-/** Parse --output-format json output (single JSON object with result, structured_output, session_id, etc.) */
-function parseCliJsonResult(stdout) {
-  try {
-    const json = JSON.parse(stdout.trim())
-    return {
-      result: json.result || '',
-      structuredOutput: json.structured_output || null,
-      usage: normalizeClaudeCodeUsage(json.usage || {}),
-      cost: json.total_cost_usd ?? null,
-      sessionId: json.session_id || null,
-      error: json.is_error ? (json.result || 'Unknown error') : null,
-    }
-  } catch {
-    return { result: stdout.trim(), structuredOutput: null, usage: {}, cost: null, sessionId: null, error: null }
-  }
-}
-
-// ─── CLI Argument Building ──────────────────────────────────────────────────
-
-function buildCliArgs(engine, { prompt, systemPromptFile, systemPrompt = null, model, stream = false, resumeSessionId = null, mode = null, allowedTools = null, jsonSchema = null, disallowedTools = null }) {
-  if (engine === 'claude-code') {
-    const format = stream ? 'stream-json' : 'json'
-    const tools = allowedTools || 'Read,Write,Edit,Bash'
-    const args = ['-p', prompt, '--allowedTools', tools, '--output-format', format]
-    if (mode) args.push('--mode', mode)
-    if (stream) args.push('--verbose')
-    if (resumeSessionId) args.push('--resume', resumeSessionId)
-    // Strip mutating tools from Project Chat (comma-separated list per Claude Code CLI)
-    if (disallowedTools) args.push('--disallowedTools', disallowedTools)
-    // Inject system prompt: prefer inline string, fall back to file
-    if (!resumeSessionId) {
-      if (systemPrompt) {
-        args.push('--append-system-prompt', systemPrompt)
-      } else if (systemPromptFile) {
-        args.push('--append-system-prompt-file', systemPromptFile)
-      }
-    }
-    // --json-schema requires inline JSON string AND --output-format json (not stream-json)
-    if (jsonSchema && !stream) args.push('--json-schema', jsonSchema)
-    if (model && model !== 'subscription-default') args.push('--model', model)
-    return args
-  }
-
-  if (engine === 'cursor') {
-    const args = ['-p', '-f', '--output-format', 'json']
-    if (model && model !== 'subscription-default') args.push('--model', model)
-    args.push(prompt)
-    return args
-  }
-
-  throw new Error(`Unknown CLI engine: ${engine}`)
-}
-
-// ─── Output Parsing ─────────────────────────────────────────────────────────
-
-/**
- * Parse stream-json output from Claude Code.
- * Looks for the final 'result' event in the stream.
- */
-function parseStreamJsonResult(stdout, lastAssistantText) {
-  try {
-    // Find the last result event
-    const lines = stdout.split('\n').filter(l => l.trim())
-    for (let i = lines.length - 1; i >= 0; i--) {
-      try {
-        const event = JSON.parse(lines[i])
-        if (event.type === 'result') {
-          return {
-            result: event.result || lastAssistantText || '',
-            usage: normalizeClaudeCodeUsage(event.usage || {}),
-            cost: event.total_cost_usd ?? null,
-            sessionId: event.session_id || null,
-            error: event.is_error ? (event.result || 'Unknown error') : null,
-            durationMs: event.duration_ms || null,
-            modelUsage: event.modelUsage || null,
-          }
-        }
-      } catch { /* not JSON */ }
-    }
-    // No result event found — use last assistant text
-    return { result: lastAssistantText || '', usage: {}, cost: null, sessionId: null, error: null }
-  } catch {
-    return { result: lastAssistantText || stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
-  }
-}
-
-/**
- * Parse CLI JSON output into a normalized result object.
- * Both CLIs output JSON, but with different schemas.
- */
-function parseCliOutput(engine, stdout) {
-  try {
-    // Try to find the last valid JSON object in stdout
-    // (CLIs may output progress text before the final JSON)
-    const jsonMatch = findLastJson(stdout)
-    if (!jsonMatch) {
-      return { result: stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
-    }
-
-    const json = JSON.parse(jsonMatch)
-
-    if (engine === 'claude-code') {
-      return {
-        result: json.result || '',
-        usage: normalizeClaudeCodeUsage(json.usage || {}),
-        cost: json.total_cost_usd ?? null,
-        sessionId: json.session_id || null,
-        error: json.is_error ? (json.result || 'Unknown error') : null,
-        durationMs: json.duration_ms || null,
-        modelUsage: json.modelUsage || null,
-      }
-    }
-
-    if (engine === 'cursor') {
-      return {
-        result: json.result || '',
-        usage: normalizeCursorUsage(json.usage || {}),
-        cost: null,  // Cursor doesn't return cost — must calculate
-        sessionId: json.session_id || null,
-        error: json.is_error ? (json.result || 'Unknown error') : null,
-        durationMs: json.duration_ms || null,
-      }
-    }
-
-    return { result: json.result || stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
-  } catch {
-    return { result: stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
-  }
-}
-
-/**
- * Find the last complete JSON object in a string.
- * Handles cases where CLIs output text before JSON.
- */
-function findLastJson(text) {
-  // Look for the last { ... } block
-  let depth = 0
-  let end = -1
-  let start = -1
-
-  for (let i = text.length - 1; i >= 0; i--) {
-    if (text[i] === '}') {
-      if (end === -1) end = i
-      depth++
-    } else if (text[i] === '{') {
-      depth--
-      if (depth === 0) {
-        start = i
-        break
-      }
-    }
-  }
-
-  if (start !== -1 && end !== -1) {
-    return text.slice(start, end + 1)
-  }
-  return null
-}
-
-/**
- * Normalize Claude Code usage to common format.
- * tokens_input = input_tokens + cache_read_input_tokens (total tokens processed)
- * tokens_output = output_tokens
- */
-function normalizeClaudeCodeUsage(usage) {
-  return {
-    tokens_input: (usage.input_tokens || 0) + (usage.cache_read_input_tokens || 0),
-    tokens_output: usage.output_tokens || 0,
-    cache_creation: usage.cache_creation_input_tokens || 0,
-    cache_read: usage.cache_read_input_tokens || 0,
-    raw_input: usage.input_tokens || 0,
-  }
-}
-
-/**
- * Normalize Cursor usage to common format.
- * tokens_input = inputTokens + cacheReadTokens (total tokens processed)
- * tokens_output = outputTokens
- */
-function normalizeCursorUsage(usage) {
-  return {
-    tokens_input: (usage.inputTokens || 0) + (usage.cacheReadTokens || 0),
-    tokens_output: usage.outputTokens || 0,
-    cache_creation: usage.cacheWriteTokens || 0,
-    cache_read: usage.cacheReadTokens || 0,
-    raw_input: usage.inputTokens || 0,
-  }
-}
-
-// ─── Error Detection ────────────────────────────────────────────────────────
-
-/**
- * Detect rate limit from CLI output.
- */
-function detectRateLimit(parsed) {
-  if (!parsed.error) return false
-  const msg = parsed.error.toLowerCase()
-  return msg.includes('rate limit') || msg.includes('quota') || msg.includes('429')
-}
-
-/**
- * Detect authentication errors.
- */
-function detectAuthError(engine, parsed, stderr) {
-  const combined = ((parsed.error || '') + ' ' + stderr).toLowerCase()
-
-  if (engine === 'claude-code') {
-    if (combined.includes('not logged in') || combined.includes('authentication') || combined.includes('unauthorized')) {
-      return 'Claude Code not authenticated. Re-authenticate with: claude auth login'
-    }
-  }
-
-  if (engine === 'cursor') {
-    if (combined.includes('not logged in') || combined.includes('authentication') || combined.includes('unauthorized')) {
-      return 'Cursor CLI not authenticated. Re-authenticate with: agent login'
-    }
-  }
-
-  return null
-}
+// ─── Engine-delegated parsing and detection are now in server/engines/ ──────
 
 // ─── Prompt File Management ─────────────────────────────────────────────────
 
@@ -826,16 +615,12 @@ export function writeCursorTaskRules(projectPath, content) {
 
 /**
  * Clean up temp files after CLI task execution.
+ * Delegates to engine-specific cleanup.
  */
 export function cleanupCliFiles(engine, taskId, projectPath) {
-  // Clean up system prompt temp file
-  const systemPromptPath = join('/tmp', `ps-system-${taskId}.txt`)
-  try { unlinkSync(systemPromptPath) } catch { /* already gone */ }
-
-  // Clean up Cursor task.mdc
-  if (engine === 'cursor' && projectPath) {
-    const taskMdc = join(projectPath, '.cursor', 'rules', 'task.mdc')
-    try { unlinkSync(taskMdc) } catch { /* already gone */ }
+  const eng = engines[engine]
+  if (eng?.cleanup) {
+    eng.cleanup(taskId, projectPath)
   }
 }
 

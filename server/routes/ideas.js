@@ -4,7 +4,8 @@
  */
 
 import * as ideas from '../services/ideasService.js'
-import { parseCanvasExtractions, buildIdeasLabSystemPrompt } from '../services/canvasExtractor.js'
+import { parseCanvasExtractions } from '../services/canvasExtractor.js'
+import { buildIdeasLabSystemPrompt } from '../prompts/ideasLabPromptBuilder.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
