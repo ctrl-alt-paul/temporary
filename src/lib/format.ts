@@ -1,8 +1,8 @@
 // Shared UI formatting helpers adapted from OpenClaw's Control UI.
 
-import { formatDurationHuman } from "@/infra/format-time/format-duration";
-import { formatRelativeTimestamp } from "@/infra/format-time/format-relative";
-import { stripAssistantInternalScaffolding } from "@/shared/text/assistant-visible-text";
+import { formatDurationHuman } from "@/lib/format-time/format-duration";
+import { formatRelativeTimestamp } from "@/lib/format-time/format-relative";
+import { stripAssistantInternalScaffolding } from "@/lib/text/assistant-visible-text";
 
 export { formatRelativeTimestamp, formatDurationHuman };
 

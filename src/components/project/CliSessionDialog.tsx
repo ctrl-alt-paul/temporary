@@ -7,7 +7,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getTaskAttempts } from '@/services/TaskService'
-import { renderAssistantMarkdown } from '@/ui/markdown'
+import { renderAssistantMarkdown } from '@/lib/markdown'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import { useAutoScroll } from '@/hooks/useAutoScroll'

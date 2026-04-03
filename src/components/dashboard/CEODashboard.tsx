@@ -11,7 +11,7 @@ import {
 import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { formatDate, formatTimeShort } from '@/services/dateTimeFormat'
-import { formatTokens } from '@/ui/format'
+import { formatTokens } from '@/lib/format'
 import { getDashboardStats, getPendingApprovals, getRecentActivity } from '@/services/ProjectService'
 import { getPendingGates, approveGate, rejectGate } from '@/services/TaskService'
 import { approveBrief } from '@/services/IdeasService'

@@ -9,7 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Modal } from '@/components/ui'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, AlertCircle, Clock, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { formatDurationCompact } from '@/infra/format-time/format-duration'
+import { formatDurationCompact } from '@/lib/format-time/format-duration'
 import { formatTime as formatTimeFull, formatDateTimeShort } from '@/services/dateTimeFormat'
 import type { PipelineLogEntry as LogEntry, PipelineRun } from '@/types/pipeline'
 

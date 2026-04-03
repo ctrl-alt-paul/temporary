@@ -6,7 +6,7 @@ import { listSessions, abortSession, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Session } from '@/types'
 import { Play, Square, MessageSquare, Clock, Zap } from 'lucide-react'
-import { formatTokens } from '@/ui/format'
+import { formatTokens } from '@/lib/format'
 
 
 // Session display name: label or displayName when set, otherwise "—"

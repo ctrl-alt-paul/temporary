@@ -1,7 +1,7 @@
 // Shared wrapper for rendering AI-generated markdown with consistent Tailwind styling.
 // Deduplicates the chat-assistant-content class string used across 5+ pages/dialogs.
 
-import { renderAssistantMarkdown } from '@/ui/markdown'
+import { renderAssistantMarkdown } from '@/lib/markdown'
 
 const BASE_CLASSES =
   'chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words ' +

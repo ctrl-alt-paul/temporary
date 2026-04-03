@@ -15,8 +15,8 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectSummary } from '@/types/analytics'
-import { formatTokens } from '@/ui/format'
-import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
+import { formatTokens } from '@/lib/format'
+import { formatDurationFromSecs as formatDuration } from '@/lib/format-time/format-duration'
 
 function formatCost(c: number): string { return c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}` }
 

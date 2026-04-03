@@ -11,7 +11,7 @@ import {
   AlertTriangle, CheckCircle2, Github, Pencil, ChevronDown
 } from 'lucide-react'
 import { getProjectFileContent, updatePipelineProject, createGithubRepo } from '@/services/ProjectService'
-import { renderAssistantMarkdown } from '@/ui/markdown'
+import { renderAssistantMarkdown } from '@/lib/markdown'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/services/dateTimeFormat'
 

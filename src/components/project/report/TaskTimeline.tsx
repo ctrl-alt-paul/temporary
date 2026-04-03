@@ -4,7 +4,7 @@
  * @module
  */
 import { cn } from '@/lib/utils'
-import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
+import { formatDurationFromSecs as formatDuration } from '@/lib/format-time/format-duration'
 import { formatTimeShort } from '@/services/dateTimeFormat'
 
 const STAGE_EMOJIS: Record<string, string> = {

@@ -10,7 +10,7 @@ import {
 import { Card, CardHeader, CardContent, CardTitle, CardSkeleton, StatusBadge } from '@/components/ui'
 import { getAgents, listSessions, listCronJobs, tailLogs } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { formatTokens } from '@/ui/format'
+import { formatTokens } from '@/lib/format'
 import { enrichAgentsWithSessions, formatLogSummary } from '@/utils/dashboardUtils'
 import { StatCard } from './StatCard'
 import { LogEntryRow } from './LogEntryRow'

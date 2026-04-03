@@ -5,7 +5,7 @@
  */
 import { useQuery } from '@tanstack/react-query'
 import { getTaskAttempts } from '@/services/TaskService'
-import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
+import { formatDurationFromSecs as formatDuration } from '@/lib/format-time/format-duration'
 
 function formatCost(cost: number): string {
   return cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`
