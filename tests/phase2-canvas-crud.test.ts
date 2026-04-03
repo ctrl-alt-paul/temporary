@@ -249,9 +249,11 @@ describe('R19: canvas service codebase structure', () => {
     expect(src).toContain('export function buildCanvasStateForPrompt')
   })
 
-  it('projectChatService preserves clearCanvasItems', () => {
-    const src = readSrc('server/services/projectChatService.js')
-    expect(src).toContain('function clearCanvasItems')
+  it('projectChatService preserves clearCanvasItems (via re-export from canvasApplyService)', () => {
+    const svc = readSrc('server/services/projectChatService.js')
+    expect(svc).toContain('clearCanvasItems')
+    const applySvc = readSrc('server/services/canvasApplyService.js')
+    expect(applySvc).toContain('export function clearCanvasItems')
   })
 
   it('projectChatService preserves getAppliedCanvasItems', () => {

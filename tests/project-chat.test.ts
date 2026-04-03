@@ -325,15 +325,21 @@ describe('Project Chat: server-side files exist', () => {
     expect(service).toContain('export function updateCanvasItem')
     expect(service).toContain('export function deleteCanvasItem')
     expect(service).toContain('export function getPromptState')
-    expect(service).toContain('export function applyCanvasItems')
+    expect(service).toContain('applyCanvasItems')
     expect(service).toContain('export function getProjectChatData')
   })
 
-  it('chat service exports Phase B functions', () => {
+  it('chat service exports Phase B functions (via re-export or direct)', () => {
     const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
-    expect(service).toContain('export function getBriefVersions')
-    expect(service).toContain('export function createBriefVersion')
-    expect(service).toContain('export async function analyseProject')
+    expect(service).toContain('getBriefVersions')
+    expect(service).toContain('createBriefVersion')
+    expect(service).toContain('analyseProject')
+    // Actual definitions live in extracted modules
+    const briefSvc = readFileSync(join(__dirname, '..', 'server', 'services', 'briefService.js'), 'utf8')
+    expect(briefSvc).toContain('export function getBriefVersions')
+    expect(briefSvc).toContain('export function createBriefVersion')
+    const analysisSvc = readFileSync(join(__dirname, '..', 'server', 'services', 'codeAnalysisService.js'), 'utf8')
+    expect(analysisSvc).toContain('export async function analyseProject')
   })
 
   it('server routes/projectChat.js includes project-chat endpoints', () => {
@@ -603,7 +609,7 @@ describe('Project Chat Phase C: remove returnToIdeas', () => {
 
 describe('Project Chat Phase C: edge case hardening', () => {
   it('apply flow includes warnings array in result', () => {
-    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'canvasApplyService.js'), 'utf8')
     expect(service).toContain('warnings: []')
     expect(service).toContain('result.warnings.push(')
   })
@@ -626,7 +632,7 @@ describe('Project Chat Phase C: edge case hardening', () => {
   })
 
   it('stageKeys and currentStageIdx are defined before use in apply flow', () => {
-    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'server', 'services', 'canvasApplyService.js'), 'utf8')
     const stageKeysDefIdx = service.indexOf('const stageKeys = PROJECT_STAGES.map')
     const currentStageDefIdx = service.indexOf('const currentStageIdx = stageKeys.indexOf')
     const firstUsageIdx = service.indexOf('stageKeys.indexOf(data.stage)')
@@ -845,43 +851,47 @@ describe('Phase D: cliEngineService dual-mode support', () => {
 
 describe('Phase D: projectChatService prompt builder', () => {
   it('builds task text with IDs, sort_order, and descriptions', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('SELECT id, title, description, status, stage, priority, sort_order FROM tasks')
     expect(src).toContain('| sort | id | title | stage | status | priority | description |')
   })
 
   it('system prompt includes behaviour rules about when to propose operations', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('Do NOT propose operations until the CEO explicitly confirms')
     expect(src).toContain('Prefer edit_task over remove+add')
     expect(src).toContain('If you\'re unsure whether something is confirmed, ask')
   })
 
   it('system prompt includes available stages', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('### Available Stages')
     expect(src).toContain('availableStages')
   })
 
   it('system prompt includes operations schema instructions', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('Valid ops: add_task, remove_task, edit_task, reorder, add_decision, add_question, brief_change')
     expect(src).toContain('Do not invent task IDs')
   })
 
   it('system prompt states cwd, no file writes, and reconcile-before-mutate', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('working directory = this project\'s repository root')
     expect(src).toContain('Do not create, edit, or delete files')
     expect(src).toContain('### Before any task mutation (reconcile)')
   })
 
   it('task prompt includes next_recommended_sort_order and placement rules', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'prompts', 'projectChatPromptBuilder.js'), 'utf8')
     expect(src).toContain('next_recommended_sort_order')
     expect(src).toContain('TASK_SORT_PLACEMENT_RULES')
     expect(src).toContain('export function getNextRecommendedSortOrder(')
     expect(src).toContain('export function normalizeSortOrderForNewTask(')
+    // Re-exports still present in projectChatService for backward compat
+    const svc = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    expect(svc).toContain('getNextRecommendedSortOrder')
+    expect(svc).toContain('normalizeSortOrderForNewTask')
   })
 })
 
@@ -919,7 +929,7 @@ describe('Phase D: operation validation (processCliOperations)', () => {
 
 describe('Phase D: applyCanvasItems task_changes persistence', () => {
   it('applies task_changes via taskService.updateTask for edit and reorder shapes', () => {
-    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatService.js'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'server', 'services', 'canvasApplyService.js'), 'utf8')
     expect(src).toContain("case 'task_changes'")
     expect(src).toContain('taskService.updateTask(tid, filtered)')
     expect(src).toContain("taskService.updateTask(tid, { sort_order: so })")
