@@ -7,7 +7,7 @@
  *
  * Reads gateway URL + token from app_state on every call (stateless, picks up Settings changes).
  */
-import { getAppState } from '../dataLayer.js'
+import { getAppState } from '../configStore.js'
 
 /**
  * Send a prompt and stream the SSE response via /v1/responses.

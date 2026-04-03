@@ -10,7 +10,7 @@ import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
 import { signChallenge } from './deviceIdentity.js'
 import pty from "node-pty"
-import * as data from './dataLayer.js'
+import * as data from './configStore.js'
 import { readFile, writeFile, stat } from 'node:fs/promises'
 import { readFileSync as readFileSync_ } from 'node:fs'
 import { join, resolve, normalize } from 'node:path'

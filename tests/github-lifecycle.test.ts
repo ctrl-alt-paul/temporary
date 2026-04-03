@@ -606,12 +606,12 @@ describe('Gap Fixes', () => {
     expect(source).toContain('pushTag')
   })
 
-  it('gateService tags v1.0 on launch stage in directAdvance', () => {
+  it('gateService tags v1.0 on launch stage via shared helper', () => {
     const source = readFileSync(join(SERVICES_DIR, 'gateService.js'), 'utf-8')
-    // Should have two v1.0 tag blocks (one in each function)
+    // v1.0 tag logic is in shared mergeAndAdvanceStage helper (used by both approve and directAdvance)
     const matches = source.match(/git tag -f v1\.0/g)
     expect(matches).not.toBeNull()
-    expect(matches!.length).toBeGreaterThanOrEqual(2)
+    expect(matches!.length).toBeGreaterThanOrEqual(1)
   })
 
   it('importService uses ESM imports (no require())', () => {

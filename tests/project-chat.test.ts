@@ -309,8 +309,6 @@ describe('Project Chat: server-side files exist', () => {
   it('extractor service exists with expected exports', () => {
     const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
     expect(extractor).toContain('export function parseProjectChatExtractions')
-    expect(extractor).toContain('export function buildProjectChatSystemPrompt')
-    expect(extractor).toContain('@deprecated')
     expect(extractor).toContain('VALID_PROJECT_CHAT_SECTIONS')
     expect(extractor).toContain('SECTION_LABELS')
     expect(extractor).toContain('proposed_tasks')
@@ -384,34 +382,8 @@ describe('Project Chat Phase B: migration 030', () => {
   })
 })
 
-// ─── Phase B: system prompt enhancements ────────────────────────────────────
-
-describe('Project Chat Phase B: enhanced system prompt', () => {
-  it('system prompt includes Phase B behaviour rules', () => {
-    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
-    expect(extractor).toContain('Discuss before extracting')
-    expect(extractor).toContain('Signal brief impact')
-    expect(extractor).toContain('Leverage project context')
-    expect(extractor).toContain("Don't over-extract")
-  })
-
-  it('system prompt handles no-brief projects', () => {
-    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
-    expect(extractor).toContain('This project has no brief yet')
-    expect(extractor).toContain('analyse the codebase and draft a v1.0 brief')
-  })
-
-  it('system prompt includes analysis availability hint', () => {
-    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
-    expect(extractor).toContain('Code analysis available')
-    expect(extractor).toContain('Code analysis unavailable')
-  })
-
-  it('system prompt notes brief versioning on apply', () => {
-    const extractor = readFileSync(join(__dirname, '..', 'server', 'services', 'projectChatExtractor.js'), 'utf8')
-    expect(extractor).toContain('creates new brief version on Apply')
-  })
-})
+// Phase B system prompt tests removed — buildProjectChatSystemPrompt was deprecated
+// and deleted in R12. Active prompt is in projectChatService.buildCliSystemPrompt.
 
 // ─── Routing tests ──────────────────────────────────────────────────────────
 
