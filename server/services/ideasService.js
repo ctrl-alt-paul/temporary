@@ -7,6 +7,7 @@ import { createProjectFromBrief } from './projectService.js'
 import { createAssessment as createImpactAssessment } from './impactService.js'
 import { randomUUID } from 'node:crypto'
 import { VALID_CANVAS_SECTIONS } from '../constants/sections.js'
+import { createCanvasCrud } from './canvasService.js'
 
 // ─── Ideas ─────────────────────────────────────────────────────────────────
 
@@ -133,16 +134,68 @@ export function addMessage(ideaId, role, content, metaJson = null) {
   return db.prepare('SELECT * FROM idea_messages WHERE id = ?').get(id)
 }
 
-// ─── Canvas Items ──────────────────────────────────────────────────────────
+// ─── Canvas Items (via shared factory) ────────────────────────────────────
 
+/** Touch ideas.updated_at for the given idea */
+function touchIdeaUpdatedAt(ideaId) {
+  if (!ideaId) return
+  const db = getDb()
+  db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
+}
+
+/** Sync idea name when canvas 'name' section has exactly 1 item */
+function syncIdeaNameAfterAdd(ideaId, item) {
+  if (item.section === 'name' && item.content?.trim()) {
+    const db = getDb()
+    const nameCount = db.prepare(
+      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
+    ).get(ideaId)
+    if (nameCount.c === 1) {
+      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(item.content.trim(), ideaId)
+    }
+  }
+  touchIdeaUpdatedAt(ideaId)
+}
+
+/** Sync idea name when updating a canvas item */
+function syncIdeaNameAfterUpdate(id, updates) {
+  if (!updates.content?.trim()) return
+  const db = getDb()
+  const item = db.prepare('SELECT idea_id, section FROM canvas_items WHERE id = ?').get(id)
+  if (item?.section === 'name') {
+    const nameCount = db.prepare(
+      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
+    ).get(item.idea_id)
+    if (nameCount.c === 1) {
+      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(updates.content.trim(), item.idea_id)
+    }
+  }
+  if (item) touchIdeaUpdatedAt(item.idea_id)
+}
+
+/** Touch updated_at after canvas item update (when name sync not needed) */
+function touchIdeaAfterUpdate(id) {
+  const db = getDb()
+  const item = db.prepare('SELECT idea_id FROM canvas_items WHERE id = ?').get(id)
+  if (item) touchIdeaUpdatedAt(item.idea_id)
+}
+
+const ideasCanvas = createCanvasCrud({
+  table: 'canvas_items',
+  foreignKey: 'idea_id',
+  validSections: VALID_CANVAS_SECTIONS,
+  extraInsertCols: ['priority', 'severity', 'blocking', 'rationale'],
+  extraUpdateCols: ['priority', 'severity', 'blocking', 'rationale'],
+  booleanCols: ['blocking'],
+  hooks: {
+    afterAdd: (ideaId, item) => syncIdeaNameAfterAdd(ideaId, item),
+    afterUpdate: (id, updates) => syncIdeaNameAfterUpdate(id, updates),
+    afterDelete: (ideaId) => touchIdeaUpdatedAt(ideaId),
+  },
+})
 
 export function getCanvasItems(ideaId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM canvas_items
-    WHERE idea_id = ?
-    ORDER BY section, sort_order ASC
-  `).all(ideaId)
+  return ideasCanvas.getItems(ideaId)
 }
 
 export function getCanvasState(ideaId) {
@@ -151,86 +204,21 @@ export function getCanvasState(ideaId) {
   for (const section of VALID_CANVAS_SECTIONS) {
     sections[section] = items.filter(i => i.section === section)
   }
-  // Calculate completion
   const filledSections = VALID_CANVAS_SECTIONS.filter(s => sections[s].length > 0).length
   const completionPct = Math.round((filledSections / VALID_CANVAS_SECTIONS.length) * 100)
   return { sections, completionPct, filledSections, totalSections: VALID_CANVAS_SECTIONS.length }
 }
 
-export function addCanvasItem(ideaId, { section, content, priority, severity, blocking, rationale, sourceMessageId }) {
-  if (!VALID_CANVAS_SECTIONS.includes(section)) {
-    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_CANVAS_SECTIONS.join(', ')}`)
-  }
-  const db = getDb()
-  const id = randomUUID()
-  // Get next sort order for this section
-  const maxOrder = db.prepare(
-    'SELECT COALESCE(MAX(sort_order), -1) as max_order FROM canvas_items WHERE idea_id = ? AND section = ?'
-  ).get(ideaId, section)
-  const sortOrder = (maxOrder?.max_order ?? -1) + 1
-
-  db.prepare(`
-    INSERT INTO canvas_items (id, idea_id, section, content, sort_order, priority, severity, blocking, rationale, source_message_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
-  `).run(id, ideaId, section, content, sortOrder, priority || null, severity || null, blocking ? 1 : 0, rationale || null, sourceMessageId || null)
-  
-  // Touch idea updated_at
-  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
-  if (section === 'name') {
-    const nameCount = db.prepare(
-      "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
-    ).get(ideaId)
-    if (nameCount.c === 1 && content?.trim()) {
-      db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(content.trim(), ideaId)
-    }
-  }
-  db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(ideaId)
-  return db.prepare('SELECT * FROM canvas_items WHERE id = ?').get(id)
+export function addCanvasItem(ideaId, fields) {
+  return ideasCanvas.addItem(ideaId, fields)
 }
 
 export function updateCanvasItem(id, updates) {
-  const db = getDb()
-  const allowed = ['content', 'section', 'sort_order', 'priority', 'severity', 'blocking', 'rationale']
-  const sets = []
-  const values = []
-  for (const key of allowed) {
-    if (updates[key] !== undefined) {
-      sets.push(`${key} = ?`)
-      values.push(key === 'blocking' ? (updates[key] ? 1 : 0) : updates[key])
-    }
-  }
-  if (sets.length === 0) return db.prepare('SELECT * FROM canvas_items WHERE id = ?').get(id)
-  sets.push("updated_at = datetime('now')")
-  values.push(id)
-  db.prepare(`UPDATE canvas_items SET ${sets.join(', ')} WHERE id = ?`).run(...values)
-  
-  // Touch parent idea updated_at
-  const item = db.prepare('SELECT idea_id FROM canvas_items WHERE id = ?').get(id)
-  if (item) {
-    db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(item.idea_id)
-  }
-  // Sync idea name when canvas 'name' section has exactly 1 item (the decided name)
-  if (item && updates.content?.trim()) {
-    const fullItem = db.prepare('SELECT section, sort_order FROM canvas_items WHERE id = ?').get(id)
-    if (fullItem?.section === 'name') {
-      const nameCount = db.prepare(
-        "SELECT COUNT(*) as c FROM canvas_items WHERE idea_id = ? AND section = 'name'"
-      ).get(item.idea_id)
-      if (nameCount.c === 1) {
-        db.prepare("UPDATE ideas SET name = ?, updated_at = datetime('now') WHERE id = ?").run(updates.content.trim(), item.idea_id)
-      }
-    }
-  }
-  return db.prepare('SELECT * FROM canvas_items WHERE id = ?').get(id)
+  return ideasCanvas.updateItem(id, updates)
 }
 
 export function deleteCanvasItem(id) {
-  const db = getDb()
-  const item = db.prepare('SELECT idea_id FROM canvas_items WHERE id = ?').get(id)
-  db.prepare('DELETE FROM canvas_items WHERE id = ?').run(id)
-  if (item) {
-    db.prepare("UPDATE ideas SET updated_at = datetime('now') WHERE id = ?").run(item.idea_id)
-  }
+  return ideasCanvas.deleteItem(id)
 }
 
 // ─── Canvas State for System Prompt ────────────────────────────────────────
