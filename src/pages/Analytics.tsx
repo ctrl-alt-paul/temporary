@@ -14,20 +14,7 @@ import {
   ChevronDown, ExternalLink, Trophy, TrendingUp,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-interface ProjectSummary {
-  id: string
-  name: string
-  stage: string
-  status: string
-  build_engine: string
-  total_cost: number
-  total_tokens: number
-  total_tasks: number
-  done_tasks: number
-  quality_score: number
-  duration_s: number
-}
+import type { ProjectSummary } from '@/types/analytics'
 
 function formatCost(c: number): string { return c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}` }
 function formatTokens(t: number): string { return t > 1e6 ? `${(t / 1e6).toFixed(1)}M` : t > 1e3 ? `${(t / 1e3).toFixed(0)}K` : `${t}` }

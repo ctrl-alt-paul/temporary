@@ -11,38 +11,7 @@ import { cn } from '@/lib/utils'
 import {
   X, Bot, Wrench, ChevronDown, ChevronUp, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
-
-interface CliEvent {
-  type: string
-  subtype?: string
-  message?: {
-    role?: string
-    content?: Array<{
-      type: string
-      text?: string
-      name?: string
-      input?: Record<string, unknown>
-      id?: string
-    }>
-    model?: string
-    usage?: Record<string, number>
-  }
-  result?: string
-  total_cost_usd?: number
-  duration_ms?: number
-  session_id?: string
-  is_error?: boolean
-  [key: string]: unknown
-}
-
-interface AttemptInfo {
-  attempt: number
-  status: string
-  cost_usd: number
-  tokens_output: number
-  result_text: string | null
-  session_key: string
-}
+import type { CliEvent, AttemptInfo, DisplayItem } from '@/types/cli'
 
 // ─── Tool Call Block ─────────────────────────────────────────────────
 
@@ -83,17 +52,6 @@ function ToolBlock({ name, input }: { name: string; input?: Record<string, unkno
 }
 
 // ─── Format events into displayable items ────────────────────────────
-
-interface DisplayItem {
-  type: 'assistant' | 'tool' | 'result' | 'system'
-  text?: string
-  html?: string
-  toolName?: string
-  toolInput?: Record<string, unknown>
-  model?: string
-  cost?: number
-  duration?: number
-}
 
 function eventsToDisplayItems(events: CliEvent[]): DisplayItem[] {
   const items: DisplayItem[] = []

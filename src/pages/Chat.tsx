@@ -188,19 +188,7 @@ function lastAssistantMessageHasMemorySaved(messages: { role: string; content: C
   return normalized === MEMORY_SAVED_MARKER || normalized.endsWith(MEMORY_SAVED_MARKER)
 }
 
-interface PendingAttachment {
-  id: string
-  mimeType: string
-  data: string
-  name?: string
-}
-
-/** Queued message (sent when current run finishes); supports edit/remove before send. */
-interface QueuedMessage {
-  id: string
-  message: string
-  attachments?: PendingAttachment[]
-}
+import type { PendingAttachment, QueuedMessage } from '@/types'
 
 // Normalise image block to a data URL for display (gateway may return raw base64 or full URL)
 function imageBlockToDataUrl(block: ContentBlock): string | null {

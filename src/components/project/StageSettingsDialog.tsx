@@ -14,7 +14,9 @@ import {
   getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting,
   getBuildEngine, setBuildEngine, getEngineModels,
   getExecutionSettings, updateExecutionSettings,
+  getProjectDetail,
 } from '@/services/ProjectService'
+import { GitHubSection } from '@/components/project/GitHubSection'
 import { createTask } from '@/services/TaskService'
 import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
@@ -93,7 +95,7 @@ function GitHubSettingsPanel({ projectId }: { projectId: string }) {
     queryFn: () => getProjectDetail(projectId),
     staleTime: 10_000,
   })
-  const project = data?.project as any
+  const project = data?.project
   return (
     <GitHubSection
       projectId={projectId}

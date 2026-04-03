@@ -9,55 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Modal } from '@/components/ui'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, AlertCircle, Clock, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-interface LogEntry {
-  time: string
-  event: string
-  message?: string
-  taskId?: string
-  title?: string
-  stage?: string
-  attempt?: number
-  maxAttempts?: number
-  feedback?: string
-  commitHash?: string
-  costUsd?: number
-  tokensInput?: number
-  tokensOutput?: number
-  error?: string
-  reason?: string
-  from?: string
-  to?: string
-  fromStage?: string
-  tasksCompleted?: number
-  totalCost?: number
-  elapsed?: number
-  recommendation?: string
-  bugCount?: number
-  round?: number
-  autoResume?: boolean
-  resumeFromStage?: string
-  fixTaskIds?: string[]
-  qaTaskId?: string
-}
-
-interface PipelineRun {
-  id: string
-  project_id: string
-  status: 'running' | 'paused' | 'complete' | 'error' | 'cancelled'
-  current_stage: string
-  from_stage: string
-  tasks_completed: number
-  stages_completed: number
-  total_cost_usd: number
-  error: string | null
-  log: LogEntry[]
-  started_at: string
-  updated_at: string
-  completed_at: string | null
-}
+import type { PipelineLogEntry as LogEntry, PipelineRun } from '@/types/pipeline'
 
 interface PipelineLogDialogProps {
   open: boolean

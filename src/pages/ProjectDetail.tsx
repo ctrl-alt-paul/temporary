@@ -778,7 +778,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ── Task Expanded Details ─────────────────────────────────────────────────────
 function TaskExpandedDetails({ task, projectId, isCurrent }: {
-  task: { id: string; title: string; description?: string; department_id?: string; department_name?: string; priority: string; task_type?: string; status: string; stage: string; created_at: string; validation_attempts?: number; model_used?: string; token_actual?: number };
+  task: { id: string; title: string; description?: string; department_id?: string; department_name?: string; priority: string; task_type?: string; status: string; stage: string; created_at: string; validation_attempts?: number; model_used?: string; token_actual?: number; status_reason?: string; engine_override?: string | null; model_override?: string | null; started_at?: string; last_session_key?: string; last_attempt?: number; sort_order?: number | null };
   projectId: string; isCurrent: boolean;
 }) {
   const queryClient = useQueryClient()
@@ -854,14 +854,14 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
         </div>
         {/* Status reason banner (blocked/failed tasks) */}
-        {(task as any).status_reason && (task.status === 'blocked' || task.status === 'failed') && (
+        {task.status_reason && (task.status === 'blocked' || task.status === 'failed') && (
           <div className="mt-1 px-2.5 py-1.5 rounded-md bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red leading-relaxed">
-            <span className="font-medium">Reason:</span> {(task as any).status_reason}
+            <span className="font-medium">Reason:</span> {task.status_reason}
           </div>
         )}
         {/* Engine/Model override (queued engineering build tasks only) */}
         {canEdit && isCurrent && task.department_id === 'engineering' && task.stage === 'build' && (
-          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={(task as any).engine_override} currentModel={(task as any).model_override} />
+          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={task.engine_override ?? null} currentModel={task.model_override ?? null} />
         )}
         {/* Edit button (queued tasks only) */}
         {canEdit && isCurrent && (
@@ -1336,7 +1336,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     </span>
                   )}
                   {(task.status === 'in_progress' || task.status === 'validating') && (
-                    <ElapsedTimer startedAt={(task as any).started_at} />
+                    <ElapsedTimer startedAt={task.started_at} />
                   )}
                   {(task.status === 'in_progress') && lastActivity?.[task.id] && (
                     <LastActivityLabel activity={lastActivity[task.id]} />
@@ -1398,7 +1398,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     type="button"
                     onClick={() => {
                       const liveKey = taskSessionKeys?.[task.id]
-                      const dbKey = (task as any).last_session_key
+                      const dbKey = task.last_session_key
                       const sessionKey = liveKey || dbKey
                       if (!sessionKey) {
                         setErrorNotice('Session data not available yet — try again shortly')
@@ -1413,7 +1413,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         taskId: task.id,
                         isCliTask,
                         isRunning: taskRunning,
-                        attempt: (task as any).last_attempt || 1,
+                        attempt: task.last_attempt || 1,
                       })
                     }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
@@ -2124,7 +2124,7 @@ export default function ProjectDetail() {
         {effectiveStage === 'info' ? (
           <ProjectInfoTab
             projectId={project.id}
-            project={project as any}
+            project={project as any} // TODO: type ProjectInfoTab props to match ProjectDetail
             onCreateReadmeTask={async () => {
               try {
                 const { createTask } = await import('@/services/TaskService')
@@ -2170,10 +2170,10 @@ export default function ProjectDetail() {
       {/* GitHub section */}
       <GitHubSection
         projectId={project.id}
-        githubRepo={(project as any).github_repo}
-        githubPushEnabled={!!(project as any).github_push_enabled}
-        githubPushPending={!!(project as any).github_push_pending}
-        slug={(project as any).slug || ''}
+        githubRepo={project.github_repo ?? null}
+        githubPushEnabled={!!project.github_push_enabled}
+        githubPushPending={!!project.github_push_pending}
+        slug={project.slug || ''}
       />
 
       {/* Costs footer */}
