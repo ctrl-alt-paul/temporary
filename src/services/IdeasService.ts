@@ -2,19 +2,7 @@
  * Ideas Lab frontend service — API calls for ideas, canvas, and briefs.
  */
 
-const API_BASE = '/api'
-
-async function fetchJson(path: string, options?: RequestInit) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.error || `HTTP ${res.status}`)
-  }
-  return res.json()
-}
+import { fetchJson } from './apiClient'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 

@@ -10,3 +10,6 @@ export * from './dateTimeFormat'
 export * from './PromptsService'
 export * from './AppStateService'
 export * from './MemoryService'
+// Pipeline services have overlapping export names (updateTask, addMessage, etc.)
+// so consumers import directly from the specific service file.
+export { fetchJson, API_BASE } from './apiClient'
