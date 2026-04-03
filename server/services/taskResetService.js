@@ -7,16 +7,11 @@
 import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
 import { deleteTaskTranscripts } from './cliEngineService.js'
-import { randomUUID } from 'crypto'
+import { resetTaskStatus } from './taskService.js'
 import { existsSync, renameSync, readdirSync } from 'fs'
+import { logAudit } from '../utils/audit.js'
 import { join } from 'path'
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}
 
 const BLOCKED_STATUSES = ['in_progress', 'validating']
 
@@ -105,11 +100,7 @@ export async function resetTask(taskId) {
   try { deleteTaskTranscripts(taskId) } catch { /* best effort */ }
 
   // ── Reset task — full clean slate ────────────────────────────────────
-  db.prepare(`
-    UPDATE tasks
-    SET status = 'queued', completed_at = NULL, status_reason = NULL, validation_attempts = 0, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(taskId)
+  resetTaskStatus(taskId)
 
   logAudit(db, 'TASK_RESET', 'task', taskId, task.project_id,
     `Task reset to queued: ${task.title}`,

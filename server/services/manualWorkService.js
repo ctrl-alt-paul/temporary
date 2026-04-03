@@ -9,6 +9,7 @@ import { promisify } from 'node:util'
 import { existsSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveProjectPath, getProject } from './projectService.js'
+import { createTask as createTaskViaService, claimTask as claimTaskViaService, unclaimTask as unclaimTaskViaService, transitionTask } from './taskService.js'
 
 const execAsync = promisify(execChild)
 const EXEC_TIMEOUT = 15_000
@@ -123,19 +124,20 @@ export function createRetroactiveTasks(projectId, commits, stage = 'build') {
 
   // Group related commits by proximity (simple: one task per commit for now)
   for (const commit of commits) {
-    const id = randomUUID()
-    db.prepare(`
-      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
-        priority, task_type, engine_override, completed_at, created_at, updated_at)
-      VALUES (?, ?, 'engineering', ?, ?, ?, 'done', 'medium', 'feature', 'manual',
-        datetime('now'), datetime('now'), datetime('now'))
-    `).run(
-      id, projectId,
-      `[manual] ${commit.subject}`,
-      `Retroactive task for manual commit ${commit.hash.slice(0, 7)} by ${commit.author} on ${commit.date}`,
+    const now = new Date().toISOString()
+    const task = createTaskViaService({
+      project_id: projectId,
+      department_id: 'engineering',
+      title: `[manual] ${commit.subject}`,
+      description: `Retroactive task for manual commit ${commit.hash.slice(0, 7)} by ${commit.author} on ${commit.date}`,
       stage,
-    )
-    tasks.push({ id, title: commit.subject, hash: commit.hash })
+      priority: 'medium',
+      task_type: 'feature',
+      engine_override: 'manual',
+      status: 'done',
+      completed_at: now,
+    })
+    tasks.push({ id: task.id, title: commit.subject, hash: commit.hash })
   }
 
   return tasks
@@ -234,19 +236,20 @@ export async function ingestManualWorkFile(projectId) {
 
   // Create retrospective tasks
   for (const task of parsed.tasks) {
-    const id = randomUUID()
-    db.prepare(`
-      INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
-        priority, task_type, engine_override, completed_at, created_at, updated_at)
-      VALUES (?, ?, 'engineering', ?, ?, ?, 'done', 'medium', 'feature', 'manual',
-        datetime('now'), datetime('now'), datetime('now'))
-    `).run(
-      id, projectId,
-      `[manual] ${task.title}`,
-      task.description || `Manual work: ${task.title}`,
-      project.stage || 'build',
-    )
-    createdTasks.push({ id, title: task.title })
+    const now = new Date().toISOString()
+    const created = createTaskViaService({
+      project_id: projectId,
+      department_id: 'engineering',
+      title: `[manual] ${task.title}`,
+      description: task.description || `Manual work: ${task.title}`,
+      stage: project.stage || 'build',
+      priority: 'medium',
+      task_type: 'feature',
+      engine_override: 'manual',
+      status: 'done',
+      completed_at: now,
+    })
+    createdTasks.push({ id: created.id, title: task.title })
   }
 
   // Delete file and commit deletion on main
@@ -275,43 +278,14 @@ export async function ingestManualWorkFile(projectId) {
  * Transitions task to manual_in_progress.
  */
 export function claimTask(taskId) {
-  const db = getDb()
-  const task = db.prepare(`
-    SELECT t.*, d.name as department_name
-    FROM tasks t LEFT JOIN departments d ON d.id = t.department_id
-    WHERE t.id = ?
-  `).get(taskId)
-
-  if (!task) throw new Error('Task not found')
-  if (task.status !== 'queued') throw new Error(`Cannot claim task in '${task.status}' status — must be queued`)
-
-  db.prepare(`
-    UPDATE tasks SET status = 'manual_in_progress', engine_override = 'manual',
-      status_reason = NULL, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(taskId)
-
-  return db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  return claimTaskViaService(taskId)
 }
 
 /**
  * Cancel manual claim — return task to queued.
  */
 export function unclaimTask(taskId) {
-  const db = getDb()
-  const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
-  if (!task) throw new Error('Task not found')
-  if (task.status !== 'manual_in_progress') {
-    throw new Error(`Cannot unclaim task in '${task.status}' status`)
-  }
-
-  db.prepare(`
-    UPDATE tasks SET status = 'queued', engine_override = NULL,
-      status_reason = NULL, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(taskId)
-
-  return db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
+  return unclaimTaskViaService(taskId)
 }
 
 /**
@@ -329,11 +303,7 @@ export async function completeManualTask(taskId) {
   const project = getProject(task.project_id)
   if (!project?.path) {
     // No project path — just mark done (no validation possible)
-    db.prepare(`
-      UPDATE tasks SET status = 'done', completed_at = datetime('now'),
-        updated_at = datetime('now')
-      WHERE id = ?
-    `).run(taskId)
+    transitionTask(taskId, 'done')
     return { ok: true, validated: false }
   }
 
@@ -366,11 +336,7 @@ export async function completeManualTask(taskId) {
       `Manual: ${task.title}`,
     )
 
-    db.prepare(`
-      UPDATE tasks SET status = 'done', completed_at = datetime('now'),
-        updated_at = datetime('now')
-      WHERE id = ?
-    `).run(taskId)
+    transitionTask(taskId, 'done')
 
     return { ok: true, validated: true, hasChanges }
   } catch (err) {

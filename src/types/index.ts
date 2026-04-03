@@ -173,6 +173,20 @@ export interface Model {
   [key: string]: unknown
 }
 
+// Chat attachment and queue types
+export interface PendingAttachment {
+  id: string
+  mimeType: string
+  data: string
+  name?: string
+}
+
+export interface QueuedMessage {
+  id: string
+  message: string
+  attachments?: PendingAttachment[]
+}
+
 // App state (settings + chat last; server-backed)
 export interface AppState {
   gatewayUrl: string

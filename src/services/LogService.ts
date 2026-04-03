@@ -100,10 +100,10 @@ export async function tailLogs(lines: number = 50, _filter?: { level?: string })
     const entries = rawLines.map(lineToEntry)
     const trimmed = lines > 0 ? entries.slice(-lines) : entries
     return { entries: trimmed }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to tail logs',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[LogService] Failed to tail logs:', serviceError)
     return { entries: [], error: serviceError }

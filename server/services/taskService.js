@@ -4,17 +4,18 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
+import { logAudit } from '../utils/audit.js'
 
 // Valid status transitions
 const VALID_TRANSITIONS = {
   queued:       ['in_progress', 'manual_in_progress'],
-  in_progress:  ['validating', 'review', 'blocked', 'queued'],
-  validating:   ['in_progress', 'pending_review', 'blocked'],
+  in_progress:  ['validating', 'review', 'blocked', 'queued', 'done'],
+  validating:   ['in_progress', 'pending_review', 'blocked', 'queued'],
   pending_review: ['done', 'in_progress', 'queued'],
-  review:       ['done', 'in_progress'],
+  review:       ['done', 'in_progress', 'queued'],
   blocked:      ['queued', 'in_progress'],
   manual_in_progress: ['done', 'queued'],
-  done:         [],
+  done:         ['queued'],
 }
 
 const VALID_STATUSES = ['queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review', 'review', 'blocked', 'done']
@@ -29,6 +30,8 @@ export function createTask(params) {
   const {
     project_id, department_id, title, description,
     stage, priority, token_estimate, task_type, depends_on, sort_order,
+    // Optional overrides for special cases (retroactive tasks, QA rounds)
+    status: statusOverride, engine_override, completed_at, qa_round,
   } = params
 
   if (!project_id || !title || !stage) {
@@ -37,14 +40,16 @@ export function createTask(params) {
 
   const type = VALID_TASK_TYPES.includes(task_type) ? task_type : 'feature'
   const depsJson = Array.isArray(depends_on) ? JSON.stringify(depends_on) : depends_on || null
+  const status = statusOverride && VALID_STATUSES.includes(statusOverride) ? statusOverride : 'queued'
 
   db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, sort_order, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, sort_order, engine_override, completed_at, qa_round, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(
     id, project_id, department_id || null, title,
-    description || null, stage, priority || 'medium',
+    description || null, stage, status, priority || 'medium',
     token_estimate || null, type, depsJson, sort_order ?? null,
+    engine_override || null, completed_at || null, qa_round ?? null,
   )
 
   logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage, task_type: type })
@@ -283,11 +288,84 @@ export function getKanbanData(filters = {}) {
   }
 }
 
+// ─── Manual Work Transitions ───────────────────────────────────────────
+
+/**
+ * Claim a task for manual work. Sets status to manual_in_progress
+ * and records engine_override='manual'.
+ */
+export function claimTask(taskId) {
+  const db = getDb()
+  const task = transitionTask(taskId, 'manual_in_progress')
+  db.prepare("UPDATE tasks SET engine_override = 'manual', status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(taskId)
+  return getTask(taskId)
+}
+
+/**
+ * Unclaim a manual task. Reverts to queued and clears engine_override.
+ */
+export function unclaimTask(taskId) {
+  const db = getDb()
+  transitionTask(taskId, 'queued')
+  db.prepare("UPDATE tasks SET engine_override = NULL, status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(taskId)
+  return getTask(taskId)
+}
+
+/**
+ * Complete a manual task. Sets status to done.
+ */
+export function completeManualTask(taskId) {
+  return transitionTask(taskId, 'done')
+}
+
+/**
+ * Reset a task to queued status. Clears runtime fields.
+ * Note: callers handle cleanup (deliverables, git revert, etc.) separately.
+ */
+export function resetTaskStatus(taskId) {
+  const db = getDb()
+  const task = getTask(taskId)
+  if (!task) throw new Error('Task not found')
+
+  // Use direct UPDATE to handle done→queued and clear all runtime fields
+  db.prepare(`
+    UPDATE tasks SET status = 'queued', completed_at = NULL, status_reason = NULL,
+      validation_attempts = 0, updated_at = datetime('now')
+    WHERE id = ?
+  `).run(taskId)
+
+  logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
+    `${task.title}: Reset to Queued`,
+    { from: task.status, to: 'queued' }
+  )
+
+  return getTask(taskId)
+}
+
+/**
+ * Send back tasks to queued (used by gate rejection).
+ * Resets status and clears engine_override for manual tasks.
+ * Note: callers handle cleanup (deliverables, transcripts, etc.) separately.
+ * @param {string[]} taskIds
+ */
+export function sendBackTasks(taskIds) {
+  const db = getDb()
+  for (const taskId of taskIds) {
+    const task = getTask(taskId)
+    if (!task) continue
+    db.prepare(`
+      UPDATE tasks SET status = 'queued',
+        engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END,
+        completed_at = NULL, validation_attempts = 0, updated_at = datetime('now')
+      WHERE id = ?
+    `).run(taskId)
+
+    logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
+      `${task.title}: ${task.status} → Queued (send-back)`,
+      { from: task.status, to: 'queued' }
+    )
+  }
+}
+
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}

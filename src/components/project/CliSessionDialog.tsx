@@ -4,96 +4,34 @@
  * Tabbed view: Summary (when complete) | Attempt 1 | Attempt 2 | ... | Live (when running)
  * Polls for new events while task is running, shows full history when complete.
  */
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { getTaskAttempts } from '@/services/TaskService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
+import { useAutoScroll } from '@/hooks/useAutoScroll'
 import {
-  X, Bot, Wrench, ChevronDown, ChevronUp, Loader2, Terminal, FileText, Code2,
+  X, Bot, Wrench, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
+import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
+import type { CliEvent, AttemptInfo, DisplayItem } from '@/types/cli'
 
-interface CliEvent {
-  type: string
-  subtype?: string
-  message?: {
-    role?: string
-    content?: Array<{
-      type: string
-      text?: string
-      name?: string
-      input?: Record<string, unknown>
-      id?: string
-    }>
-    model?: string
-    usage?: Record<string, number>
-  }
-  result?: string
-  total_cost_usd?: number
-  duration_ms?: number
-  session_id?: string
-  is_error?: boolean
-  [key: string]: unknown
+// ─── Tool Call Block (shared component) ─────────────────────────────
+
+function getToolIcon(name: string): React.ReactNode {
+  if (name === 'Read') return <FileText className="w-3 h-3" />
+  if (name === 'Write' || name === 'Edit') return <Code2 className="w-3 h-3" />
+  if (name === 'Bash') return <Terminal className="w-3 h-3" />
+  return <Wrench className="w-3 h-3" />
 }
 
-interface AttemptInfo {
-  attempt: number
-  status: string
-  cost_usd: number
-  tokens_output: number
-  result_text: string | null
-  session_key: string
-}
-
-// ─── Tool Call Block ─────────────────────────────────────────────────
-
-function ToolBlock({ name, input }: { name: string; input?: Record<string, unknown> }) {
-  const [expanded, setExpanded] = useState(false)
-  const summary = input
-    ? (input.command as string) || (input.file_path as string) || (input.path as string) || (input.content ? '(content)' : '')
-    : ''
-
-  const icon = name === 'Read' ? <FileText className="w-3 h-3" />
-    : name === 'Write' || name === 'Edit' ? <Code2 className="w-3 h-3" />
-    : name === 'Bash' ? <Terminal className="w-3 h-3" />
-    : <Wrench className="w-3 h-3" />
-
-  return (
-    <div className="rounded-md border border-border/50 bg-bg-tertiary/30 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11px] hover:bg-bg-tertiary/50 transition-colors"
-      >
-        <span className="text-accent-cyan shrink-0">{icon}</span>
-        <span className="font-medium text-accent-cyan">{name}</span>
-        {summary && <span className="text-text-tertiary truncate flex-1 font-mono text-[10px]">{String(summary).slice(0, 80)}</span>}
-        {input && (
-          <span className="text-text-quaternary shrink-0">
-            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </span>
-        )}
-      </button>
-      {expanded && input && (
-        <div className="px-2.5 py-2 border-t border-border/30 text-[10px] font-mono text-text-secondary bg-bg-primary/50 max-h-40 overflow-y-auto">
-          <pre className="whitespace-pre-wrap break-all">{JSON.stringify(input, null, 2)}</pre>
-        </div>
-      )}
-    </div>
-  )
+function getToolSummary(input?: Record<string, unknown>): string {
+  if (!input) return ''
+  const raw = (input.command as string) || (input.file_path as string) || (input.path as string) || (input.content ? '(content)' : '')
+  return raw ? String(raw).slice(0, 80) : ''
 }
 
 // ─── Format events into displayable items ────────────────────────────
-
-interface DisplayItem {
-  type: 'assistant' | 'tool' | 'result' | 'system'
-  text?: string
-  html?: string
-  toolName?: string
-  toolInput?: Record<string, unknown>
-  model?: string
-  cost?: number
-  duration?: number
-}
 
 function eventsToDisplayItems(events: CliEvent[]): DisplayItem[] {
   const items: DisplayItem[] = []
@@ -132,8 +70,6 @@ function eventsToDisplayItems(events: CliEvent[]): DisplayItem[] {
 // ─── Transcript tab content ──────────────────────────────────────────
 
 function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attempt: number; isLive?: boolean }) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const [autoScroll, setAutoScroll] = useState(true)
 
   const { data, isLoading } = useQuery({
     queryKey: ['cli-transcript', taskId, attempt],
@@ -148,18 +84,7 @@ function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attemp
 
   const events: CliEvent[] = data?.events ?? []
   const items = eventsToDisplayItems(events)
-
-  useEffect(() => {
-    if (autoScroll && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [items.length, autoScroll])
-
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current
-    setAutoScroll(scrollHeight - scrollTop - clientHeight < 80)
-  }, [])
+  const { scrollRef, handleScroll } = useAutoScroll(items.length)
 
   const resultItem = items.find(i => i.type === 'result')
 
@@ -184,7 +109,7 @@ function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attemp
           }
 
           if (item.type === 'tool') {
-            return <ToolBlock key={i} name={item.toolName!} input={item.toolInput} />
+            return <ToolCallBlock key={i} toolName={item.toolName!} input={item.toolInput} icon={getToolIcon(item.toolName!)} summary={getToolSummary(item.toolInput)} compact />
           }
 
           if (item.type === 'assistant') {
@@ -279,6 +204,7 @@ function SummaryContent({ attempts }: { attempts: AttemptInfo[] }) {
               </span>
             </div>
           </div>
+          {/* TODO: migrate to AssistantMarkdown — variant too different (smaller text, font-semibold, cn()) */}
           {att.result_text && (
             <div
               className={cn(
@@ -315,9 +241,7 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-dialog', taskId],
     queryFn: async () => {
-      const res = await fetch(`/api/tasks/${taskId}/attempts`)
-      if (!res.ok) return { attempts: [] }
-      return res.json()
+      try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } }
     },
     staleTime: isRunning ? 5000 : 30_000,
     refetchInterval: isRunning ? 5000 : false,

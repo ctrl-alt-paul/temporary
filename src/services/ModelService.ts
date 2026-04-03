@@ -33,10 +33,10 @@ export async function listModels(): Promise<{
       }
     })
     return { models }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to list models',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[ModelService] Failed to list models:', serviceError)
     return { models: [], error: serviceError }

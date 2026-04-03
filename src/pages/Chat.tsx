@@ -2,15 +2,19 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
+import { Card, CardContent, Button, Badge, Skeleton, Modal, StatusBadge } from '@/components/ui'
 import { EditSessionLabelDialog } from '@/components/EditSessionLabelDialog'
 import { NewSessionDialog } from '@/components/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { saveDraft, loadDraft } from '@/services/ChatService'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { renderAssistantMarkdown } from '@/ui/markdown'
-import { Send, StopCircle, Loader2, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
+import { formatTokens } from '@/ui/format'
+import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
+import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
@@ -63,25 +67,8 @@ function renderMessageBlocks(
     if (textBuffer.length === 0) return
     const text = textBuffer.join('\n\n')
     if (msg.role === 'assistant') {
-      const html = renderAssistantMarkdown(text)
       elements.push(
-        <div
-          key={`msg-text-${keyCounter++}`}
-          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-            [&_strong]:font-bold [&_em]:italic
-            [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-            [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-            [&_code]:font-mono [&_code]:text-[0.78rem]
-            [&_code]:inline-flex [&_code]:items-center
-            [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-            [&_code]:bg-bg-tertiary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-            [&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3
-            [&_pre_code]:text-xs
-            [&_table]:border-collapse [&_table]:mt-2
-            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
-            [&_th]:px-3 [&_td]:px-3 [&_th]:py-1 [&_td]:py-1"
-          dangerouslySetInnerHTML={{ __html: html }}
-        />,
+        <AssistantMarkdown key={`msg-text-${keyCounter++}`} text={text} />,
       )
     } else {
       elements.push(
@@ -109,7 +96,13 @@ function renderMessageBlocks(
 
     if (block.type === 'tool_call') {
       elements.push(
-        <ToolCallBlock key={`tool-${index}`} block={block as ContentBlock} index={index} />,
+        <ToolCallBlock
+          key={`tool-${index}`}
+          toolName={(block as ContentBlock).toolName ?? 'tool'}
+          input={(block as ContentBlock).input}
+          result={(block as ContentBlock).result}
+          copyButton={<CopyMessageButton text={formatToolCallForCopy(block as ContentBlock)} />}
+        />,
       )
       return
     }
@@ -188,19 +181,7 @@ function lastAssistantMessageHasMemorySaved(messages: { role: string; content: C
   return normalized === MEMORY_SAVED_MARKER || normalized.endsWith(MEMORY_SAVED_MARKER)
 }
 
-interface PendingAttachment {
-  id: string
-  mimeType: string
-  data: string
-  name?: string
-}
-
-/** Queued message (sent when current run finishes); supports edit/remove before send. */
-interface QueuedMessage {
-  id: string
-  message: string
-  attachments?: PendingAttachment[]
-}
+import type { PendingAttachment, QueuedMessage } from '@/types'
 
 // Normalise image block to a data URL for display (gateway may return raw base64 or full URL)
 function imageBlockToDataUrl(block: ContentBlock): string | null {
@@ -262,70 +243,6 @@ function formatToolCallForCopy(block: ContentBlock): string {
   return parts.join('\n\n')
 }
 
-// Expandable tool call row: show tool name, expand on click to show input/result
-function ToolCallBlock({ block, index: _index }: { block: ContentBlock; index: number }) {
-  const [expanded, setExpanded] = useState(false)
-  const name = block.toolName ?? 'tool'
-  const hasDetails = block.input !== undefined || block.result !== undefined
-  const formatJson = (v: unknown) => {
-    if (v === undefined || v === null) return '—'
-    try {
-      return typeof v === 'string' ? v : JSON.stringify(v, null, 2)
-    } catch {
-      return String(v)
-    }
-  }
-  return (
-    <div className="mt-2 rounded-md border border-border bg-bg-secondary/50 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-bg-tertiary/50 transition-colors"
-      >
-        <span className="flex items-center gap-2 text-accent-cyan">
-          <Wrench className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="font-medium">{name}</span>
-        </span>
-        {hasDetails && (
-          <span className="text-text-tertiary text-xs flex items-center gap-1">
-            {expanded ? (
-              <>
-                Hide details <ChevronUp className="w-3 h-3" />
-              </>
-            ) : (
-              <>
-                Show details <ChevronDown className="w-3 h-3" />
-              </>
-            )}
-          </span>
-        )}
-      </button>
-      {expanded && hasDetails && (
-        <div className="relative px-3 py-2 border-t border-border space-y-2 text-xs font-mono text-text-secondary bg-bg-primary/50">
-          <div className="absolute top-2 right-2">
-            <CopyMessageButton text={formatToolCallForCopy(block)} />
-          </div>
-          {block.input !== undefined && (
-            <div>
-              <p className="text-text-tertiary mb-0.5">Input</p>
-              <pre className="whitespace-pre-wrap break-all overflow-x-auto max-h-32 overflow-y-auto rounded p-2 bg-bg-tertiary">
-                {formatJson(block.input)}
-              </pre>
-            </div>
-          )}
-          {block.result !== undefined && (
-            <div>
-              <p className="text-text-tertiary mb-0.5">Result</p>
-              <pre className="whitespace-pre-wrap break-all overflow-x-auto max-h-32 overflow-y-auto rounded p-2 bg-bg-tertiary">
-                {formatJson(block.result)}
-              </pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
 
 // Stats row under assistant messages: agent name, time, input/output tokens, ctx %, model (ctx red when ≥100%)
 function AssistantMessageStats({
@@ -393,22 +310,13 @@ function saveDraftToStorage(sessionKey: string, message: string) {
   if (!sessionKey) return
   if (_draftSaveTimer) clearTimeout(_draftSaveTimer)
   _draftSaveTimer = setTimeout(() => {
-    fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draft: message }),
-    }).catch(() => {})
+    saveDraft(sessionKey, message).catch(() => {})
   }, 500)
 }
 
 async function loadDraftFromStorage(sessionKey: string): Promise<string> {
   if (!sessionKey) return ''
-  try {
-    const res = await fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`)
-    if (!res.ok) return ''
-    const data = await res.json()
-    return typeof data.draft === 'string' ? data.draft : ''
-  } catch { return '' }
+  return loadDraft(sessionKey)
 }
 
 function saveQueueToStorage(sessionKey: string, queue: QueuedMessage[]) {
@@ -809,11 +717,7 @@ export default function Chat() {
   )
   const effectiveModel = modelOverrideBySession[selectedSession] ?? effectiveModelFromServer
 
-  function formatTokens(value: number): string {
-    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-    if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-    return String(value)
-  }
+  // formatTokens imported from @/ui/format
 
   const updateUrl = (agent: string, session: string) => {
     const next = new URLSearchParams(searchParams)
@@ -1688,9 +1592,7 @@ export default function Chat() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="truncate">{getSessionDisplayName(session)}</span>
-                        <Badge variant={session.status === 'active' ? 'success' : 'default'}>
-                          {session.status}
-                        </Badge>
+                        <StatusBadge status={session.status} type="session" />
                       </div>
                       <p className="text-xs text-text-tertiary mt-1">
                         {formatDate(session.updatedAt) || '—'}

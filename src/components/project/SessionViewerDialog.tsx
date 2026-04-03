@@ -3,73 +3,26 @@
  * Styled same as Chat page. Auto-scrolls, no timeout — listens for gateway events.
  * Shows: full session ID (click-to-copy), label, and context window counter.
  */
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getChatHistory } from '@/services/ChatService'
 import { listSessions } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { formatTokens } from '@/ui/format'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { cn } from '@/lib/utils'
+import { useAutoScroll } from '@/hooks/useAutoScroll'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
-  X, Bot, User, Wrench, ChevronDown, ChevronUp, Loader2, Copy, Check,
+  X, Bot, User, Loader2, Copy, Check,
 } from 'lucide-react'
+import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
-function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-  return String(value)
-}
 
-// ─── Tool Call Block (simplified from Chat.tsx) ──────────────────────
-
-function ToolCallBlock({ block }: { block: ContentBlock }) {
-  const [expanded, setExpanded] = useState(false)
-  const name = block.toolName ?? 'tool'
-  const hasDetails = block.input !== undefined || block.result !== undefined
-  const fmt = (v: unknown) => {
-    if (v === undefined || v === null) return '—'
-    try { return typeof v === 'string' ? v : JSON.stringify(v, null, 2) } catch { return String(v) }
-  }
-
-  return (
-    <div className="mt-2 rounded-md border border-border bg-bg-secondary/50 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-bg-tertiary/50 transition-colors"
-      >
-        <span className="flex items-center gap-2 text-accent-cyan">
-          <Wrench className="w-3.5 h-3.5 shrink-0" />
-          <span className="font-medium">{name}</span>
-        </span>
-        {hasDetails && (
-          <span className="text-text-tertiary text-xs flex items-center gap-1">
-            {expanded ? <>Hide <ChevronUp className="w-3 h-3" /></> : <>Details <ChevronDown className="w-3 h-3" /></>}
-          </span>
-        )}
-      </button>
-      {expanded && hasDetails && (
-        <div className="px-3 py-2 border-t border-border space-y-2 text-xs font-mono text-text-secondary bg-bg-primary/50">
-          {block.input !== undefined && (
-            <div>
-              <p className="text-text-tertiary mb-0.5">Input</p>
-              <pre className="whitespace-pre-wrap break-all overflow-x-auto max-h-40 overflow-y-auto rounded p-2 bg-bg-tertiary">{fmt(block.input)}</pre>
-            </div>
-          )}
-          {block.result !== undefined && (
-            <div>
-              <p className="text-text-tertiary mb-0.5">Result</p>
-              <pre className="whitespace-pre-wrap break-all overflow-x-auto max-h-40 overflow-y-auto rounded p-2 bg-bg-tertiary">{fmt(block.result)}</pre>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
+// ─── Tool Call Block (shared component) ─────────────────────────────
 
 // ─── Message Rendering (matches Chat page style) ─────────────────────
 
@@ -83,23 +36,7 @@ function renderBlocks(msg: ChatMessage): JSX.Element[] {
     const text = textBuffer.join('\n\n')
     if (msg.role === 'assistant') {
       elements.push(
-        <div
-          key={`t-${key++}`}
-          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-            [&_strong]:font-bold [&_em]:italic
-            [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-            [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-            [&_code]:font-mono [&_code]:text-[0.78rem]
-            [&_code]:inline-flex [&_code]:items-center
-            [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-            [&_code]:bg-bg-tertiary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-            [&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3
-            [&_pre_code]:text-xs
-            [&_table]:border-collapse [&_table]:mt-2
-            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
-            [&_th]:px-3 [&_td]:px-3 [&_th]:py-1 [&_td]:py-1"
-          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(text) }}
-        />
+        <AssistantMarkdown key={`t-${key++}`} text={text} />
       )
     } else {
       elements.push(<p key={`t-${key++}`} className="text-sm whitespace-pre-wrap break-words">{text}</p>)
@@ -112,7 +49,7 @@ function renderBlocks(msg: ChatMessage): JSX.Element[] {
       textBuffer.push(block.text)
     } else if (block.type === 'tool_call') {
       flush()
-      elements.push(<ToolCallBlock key={`tc-${key++}`} block={block} />)
+      elements.push(<ToolCallBlock key={`tc-${key++}`} toolName={block.toolName ?? 'tool'} input={block.input} result={block.result} />)
     } else if (block.type === 'image') {
       flush()
       if (block.data && block.mimeType) {
@@ -220,9 +157,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const scrollRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
-  const [autoScroll, setAutoScroll] = useState(true)
 
   const { data, isLoading } = useQuery({
     queryKey: ['session-viewer', sessionKey],
@@ -247,6 +182,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
     : null
 
   const messages = data?.messages ?? []
+  const { scrollRef, autoScroll, handleScroll } = useAutoScroll(messages.length)
 
   // Listen for gateway events to refresh
   useEffect(() => {
@@ -261,20 +197,6 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
     })
     return unsub
   }, [sessionKey, queryClient])
-
-  // Auto-scroll when messages change
-  useEffect(() => {
-    if (autoScroll && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [messages.length, autoScroll])
-
-  // Detect manual scroll
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current
-    setAutoScroll(scrollHeight - scrollTop - clientHeight < 80)
-  }, [])
 
   // Close on Escape
   useEffect(() => {

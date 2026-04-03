@@ -14,29 +14,11 @@ import {
   ChevronDown, ExternalLink, Trophy, TrendingUp,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-
-interface ProjectSummary {
-  id: string
-  name: string
-  stage: string
-  status: string
-  build_engine: string
-  total_cost: number
-  total_tokens: number
-  total_tasks: number
-  done_tasks: number
-  quality_score: number
-  duration_s: number
-}
+import type { ProjectSummary } from '@/types/analytics'
+import { formatTokens } from '@/ui/format'
+import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
 
 function formatCost(c: number): string { return c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(2)}` }
-function formatTokens(t: number): string { return t > 1e6 ? `${(t / 1e6).toFixed(1)}M` : t > 1e3 ? `${(t / 1e3).toFixed(0)}K` : `${t}` }
-function formatDuration(s: number): string {
-  if (s < 60) return `${s}s`
-  if (s < 3600) return `${Math.round(s / 60)}m`
-  const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60)
-  return m > 0 ? `${h}h ${m}m` : `${h}h`
-}
 
 const STAGE_EMOJIS: Record<string, string> = {
   idea: '💡', brief: '📋', spec: '📐', design: '🎨', build: '🔨',

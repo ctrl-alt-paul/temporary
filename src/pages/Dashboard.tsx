@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
+import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton, StatusBadge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
   Users, Clock, Activity, AlertCircle, Terminal, Zap, WifiOff,
@@ -12,6 +12,7 @@ import {
 import { getAgents, listSessions, listCronJobs, tailLogs, formatTime, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { getDashboardStats, getPendingApprovals, getRecentActivity } from '@/services/ProjectService'
+import { formatTokens } from '@/ui/format'
 import { getPendingGates, approveGate, rejectGate } from '@/services/TaskService'
 import { approveBrief } from '@/services/IdeasService'
 import { useQueryClient } from '@tanstack/react-query'
@@ -47,11 +48,6 @@ function enrichAgentsWithSessions(agents: Agent[], sessions: Session[]): Agent[]
   })
 }
 
-function formatTokens(value: number): string {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-  return value.toString()
-}
 
 function formatLogMessage(message: string): string {
   const trimmed = (message ?? '').trim()
@@ -544,7 +540,7 @@ function SystemDashboard() {
                             <p className="text-xs text-text-tertiary">{agent.sessionCount ?? 0} sessions</p>
                           </div>
                         </div>
-                        <Badge variant={agent.status === 'active' ? 'success' : agent.status === 'idle' ? 'warning' : 'default'}>{agent.status ?? 'offline'}</Badge>
+                        <StatusBadge status={agent.status ?? 'offline'} type="session" />
                       </div>
                     )
                   })}

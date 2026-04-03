@@ -206,7 +206,7 @@ describe('SSE connection waits for open before pipeline start', () => {
 
 describe('Polling fallback for project-detail', () => {
   it('uses refetchInterval when pipeline is active', () => {
-    expect(projectDetailSource).toContain('refetchInterval: pipelineActive ? 5000 : false')
+    expect(projectDetailSource).toContain('refetchInterval: (query) =>')
   })
 
   it('derives pipelineActive from isRunning and currentTaskId', () => {
@@ -214,11 +214,11 @@ describe('Polling fallback for project-detail', () => {
   })
 
   it('pipeline hook is initialized before project-detail query uses it', () => {
-    // The pipelineActive variable must be defined before refetchInterval uses it
-    const pipelineActive = projectDetailSource.indexOf('const pipelineActive = pipeline.isRunning')
-    const refetchUse = projectDetailSource.indexOf('refetchInterval: pipelineActive')
-    expect(pipelineActive).toBeGreaterThan(0)
-    expect(refetchUse).toBeGreaterThan(pipelineActive)
+    // The refetchInterval callback checks pipeline state and active tasks in query data
+    const pipelineHook = projectDetailSource.indexOf('usePipelineRunner(')
+    const refetchUse = projectDetailSource.indexOf('refetchInterval: (query) =>')
+    expect(pipelineHook).toBeGreaterThan(0)
+    expect(refetchUse).toBeGreaterThan(pipelineHook)
   })
 })
 

@@ -14,9 +14,11 @@ import {
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useChatDraft } from '@/hooks/useChatDraft'
 import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
 import { ApplyReviewDialog } from '@/components/project/ApplyReviewDialog'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
+import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import {
   getProjectChatData, addMessage, getPromptState,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
@@ -33,6 +35,7 @@ import type {
 } from '@/services/ProjectChatService'
 import { getProjectDetail } from '@/services/ProjectService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -51,41 +54,7 @@ function formatTokens(usage: Record<string, number> | null | undefined): string 
   return `${inp.toLocaleString()}↑ ${out.toLocaleString()}↓`
 }
 
-// ─── Pin to Canvas context menu ─────────────────────────────────────────────
-
-function PinToCanvasMenu({
-  x, y, onPin, onClose,
-}: {
-  x: number; y: number
-  onPin: (section: ProjectChatSection) => void
-  onClose: () => void
-}) {
-  useEffect(() => {
-    const handler = () => onClose()
-    document.addEventListener('click', handler)
-    return () => document.removeEventListener('click', handler)
-  }, [onClose])
-
-  return (
-    <div
-      className="fixed z-50 bg-bg-secondary border border-border rounded-lg shadow-lg py-1 w-48"
-      style={{ left: x, top: y }}
-    >
-      <div className="px-3 py-1.5 text-[10px] text-text-tertiary font-medium uppercase tracking-wider">
-        Pin to Canvas
-      </div>
-      {CANVAS_SECTIONS.map((section) => (
-        <button
-          key={section}
-          onClick={() => onPin(section)}
-          className="w-full px-3 py-1.5 text-xs text-text-primary hover:bg-bg-hover text-left"
-        >
-          {SECTION_LABELS[section]}
-        </button>
-      ))}
-    </div>
-  )
-}
+// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
 
 // ─── Analysis Progress Card ──────────────────────────────────────────────────
 
@@ -299,20 +268,7 @@ function SessionTranscriptViewer({
                 {isUser ? (
                   <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                 ) : (
-                  <div
-                    className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-                      [&_strong]:font-bold [&_em]:italic
-                      [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-                      [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-                      [&_li]:mt-1
-                      [&_code]:font-mono [&_code]:text-[0.78rem]
-                      [&_code]:inline-flex [&_code]:items-center
-                      [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-                      [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-                      [&_pre]:bg-bg-secondary [&_pre]:rounded-md [&_pre]:p-3
-                      [&_pre_code]:text-xs"
-                    dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(msg.content) }}
-                  />
+                  <AssistantMarkdown text={msg.content} variant="secondary" />
                 )}
               </div>
             </div>
@@ -388,7 +344,7 @@ export default function ProjectChat() {
 
   // ─── State ──────────────────────────────────────────────────────────────
 
-  const [input, setInput] = useState('')
+  const { draft: input, setDraft: setInput } = useChatDraft(projectId ? `project-chat:${projectId}` : '')
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
@@ -483,28 +439,6 @@ export default function ProjectChat() {
     assessmentTriggeredRef.current = true
     handleAnalysis('Full codebase overview — this is a newly imported project. Provide a structured assessment.', undefined, true)
   }, [project, projectId, activeSessionId])
-
-  // ─── Draft persistence ──────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (!projectId) return
-    fetch(`/api/chat-draft/project-chat:${projectId}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d?.draft) setInput(d.draft) })
-      .catch(() => {})
-  }, [projectId])
-
-  useEffect(() => {
-    if (!projectId) return
-    const timer = setTimeout(() => {
-      fetch(`/api/chat-draft/project-chat:${projectId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: input }),
-      }).catch(() => {})
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [input, projectId])
 
   // ─── Analysis elapsed timer ─────────────────────────────────────────────
 
@@ -878,22 +812,7 @@ export default function ProjectChat() {
           {isUser ? (
             <div className="whitespace-pre-wrap break-words">{msg.content}</div>
           ) : (
-            <div
-              className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-                [&_strong]:font-bold [&_em]:italic
-                [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-                [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-                [&_li]:mt-1
-                [&_code]:font-mono [&_code]:text-[0.78rem]
-                [&_code]:inline-flex [&_code]:items-center
-                [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-                [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-                [&_pre]:bg-bg-secondary [&_pre]:rounded-md [&_pre]:p-3
-                [&_pre_code]:text-xs
-                [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold
-                [&_blockquote]:border-l-2 [&_blockquote]:border-accent-cyan/40 [&_blockquote]:pl-3 [&_blockquote]:text-text-secondary"
-              dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(msg.content) }}
-            />
+            <AssistantMarkdown text={msg.content} variant="secondary" />
           )}
           {hasOperations && (
             <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50 text-[10px] text-accent-cyan">
@@ -950,7 +869,7 @@ export default function ProjectChat() {
     <div className="flex flex-col h-full">
       {/* Pin context menu */}
       {pinMenu && (
-        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
+        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
       )}
 
       {/* Apply review dialog */}
@@ -1199,18 +1118,7 @@ export default function ProjectChat() {
                 <div className="flex justify-start">
                   <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 max-w-[85%]">
                     {streamingText ? (
-                      <div
-                        className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-                          [&_strong]:font-bold [&_em]:italic
-                          [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-                          [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-                          [&_li]:mt-1
-                          [&_code]:font-mono [&_code]:text-[0.78rem]
-                          [&_code]:inline-flex [&_code]:items-center
-                          [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-                          [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border"
-                        dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(streamingText) }}
-                      />
+                      <AssistantMarkdown text={streamingText} variant="secondary" />
                     ) : (
                       <div className="flex items-center gap-2">
                         <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
@@ -1286,10 +1194,7 @@ export default function ProjectChat() {
                   <div className="flex justify-start">
                     <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 max-w-[85%]">
                       {streamingText ? (
-                        <div
-                          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words"
-                          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(streamingText) }}
-                        />
+                        <AssistantMarkdown text={streamingText} variant="secondary" />
                       ) : (
                         <div className="flex items-center gap-2">
                           <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />

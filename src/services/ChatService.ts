@@ -1,4 +1,5 @@
 import gateway from './GatewayService'
+import { fetchJson } from './apiClient'
 import type { ChatMessage, ContentBlock, MessageUsage } from '@/types'
 
 /** Gateway may return different shapes; normalize to ContentBlock[] and filter debug noise */
@@ -266,10 +267,10 @@ export async function sendMessage(
       idempotencyKey,
     })
     return { runId: result?.runId ?? '' }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to send message',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[ChatService] Failed to send message:', serviceError)
     return { runId: '', error: serviceError }
@@ -293,9 +294,11 @@ export async function getChatHistory(sessionKey: string, limit: number = 200): P
       }
     }
     return { messages }
-  } catch (error: any) {
-    const friendly = toFriendlyError(error?.message, error?.code)
-    const serviceError = { message: friendly, code: error?.code }
+  } catch (error: unknown) {
+    const errMsg = error instanceof Error ? error.message : String(error)
+    const errCode = error instanceof Error ? (error as { code?: string }).code : undefined
+    const friendly = toFriendlyError(errMsg, errCode)
+    const serviceError = { message: friendly, code: errCode }
     console.error('[ChatService] Failed to get chat history:', serviceError)
     return { messages: [], error: serviceError }
   }
@@ -315,12 +318,32 @@ export async function abortChat(sessionKey: string, runId: string): Promise<{ su
   try {
     await gateway.request('chat.abort', { sessionKey, runId })
     return { success: true }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to abort chat',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[ChatService] Failed to abort chat:', serviceError)
     return { success: false, error: serviceError }
+  }
+}
+
+// ─── Draft persistence ──────────────────────────────────────────────────
+
+/** Save a chat draft to the server. */
+export async function saveDraft(key: string, text: string): Promise<void> {
+  await fetchJson(`/chat-draft/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ draft: text }),
+  })
+}
+
+/** Load a chat draft from the server. Returns empty string if none found. */
+export async function loadDraft(key: string): Promise<string> {
+  try {
+    const data = await fetchJson<{ draft?: string }>(`/chat-draft/${encodeURIComponent(key)}`)
+    return typeof data.draft === 'string' ? data.draft : ''
+  } catch {
+    return ''
   }
 }

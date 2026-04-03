@@ -98,7 +98,7 @@ describe('Session key uses random UUID', () => {
 describe('sendBack full cleanup', () => {
   it('should reset validation_attempts to 0', () => {
     const source = readFileSync(join(ROOT, 'server/services/gateService.js'), 'utf8')
-    expect(source).toContain('validation_attempts = 0')
+    expect(source).toContain('sendBackTasks')
   })
 
   it('should delete task_run_attempts', () => {
@@ -150,7 +150,7 @@ describe('sendBack full cleanup', () => {
 describe('resetTask full cleanup', () => {
   it('should reset validation_attempts to 0', () => {
     const source = readFileSync(join(ROOT, 'server/services/taskResetService.js'), 'utf8')
-    expect(source).toContain('validation_attempts = 0')
+    expect(source).toContain('resetTaskStatus')
   })
 
   it('should delete task_run_attempts', () => {
@@ -273,7 +273,7 @@ describe('Frontend session button', () => {
 
   it('should guard against missing session key', () => {
     const source = readFileSync(join(ROOT, 'src/pages/ProjectDetail.tsx'), 'utf8')
-    expect(source).toContain('if (!sessionKey) return')
+    expect(source).toContain('if (!sessionKey) {')
   })
 })
 

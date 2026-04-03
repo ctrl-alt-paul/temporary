@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Modal, Button, Input } from '@/components/ui'
+import { FormDialog } from '@/components/ui/FormDialog'
+import { Input } from '@/components/ui'
 
 /** Dialog to create a new session with an optional label. */
 interface NewSessionDialogProps {
@@ -27,31 +28,16 @@ export function NewSessionDialog({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="New conversation">
-      <div className="space-y-4">
-        <Input
-          label="Session label"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Give this conversation a name (optional)"
-          disabled={isPending}
-          onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
-          autoFocus
-        />
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={isPending}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleCreate}
-            disabled={isPending}
-          >
-            Create
-          </Button>
-        </div>
-      </div>
-    </Modal>
+    <FormDialog open={open} onClose={onClose} onSubmit={handleCreate} title="New conversation" submitLabel="Create" loading={isPending}>
+      <Input
+        label="Session label"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Give this conversation a name (optional)"
+        disabled={isPending}
+        onKeyDown={(e) => e.key === 'Enter' && handleCreate()}
+        autoFocus
+      />
+    </FormDialog>
   )
 }

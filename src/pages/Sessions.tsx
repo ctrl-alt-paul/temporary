@@ -1,17 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Badge, Button, Skeleton } from '@/components/ui'
+import { Card, CardContent, Badge, Button, Skeleton, StatusBadge } from '@/components/ui'
 import { listSessions, abortSession, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Session } from '@/types'
 import { Play, Square, MessageSquare, Clock, Zap, WifiOff } from 'lucide-react'
+import { formatTokens } from '@/ui/format'
 
-function formatTokens(value: number): string {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-  return value.toString()
-}
 
 // Session display name: label or displayName when set, otherwise "—"
 function getSessionName(session: Session): string {
@@ -42,9 +38,7 @@ function SessionRow({ session, onResume, onAbort }: { session: Session; onResume
         <Badge variant="default">{session.channel ?? '—'}</Badge>
       </td>
       <td className="px-4 py-3">
-        <Badge variant={status === 'active' ? 'success' : status === 'idle' ? 'warning' : 'default'}>
-          {status}
-        </Badge>
+        <StatusBadge status={status} type="session" />
       </td>
       <td className="px-4 py-3 text-sm text-text-secondary">{session.messageCount ?? 0}</td>
       <td className="px-4 py-3">

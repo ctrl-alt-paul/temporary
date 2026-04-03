@@ -14,7 +14,9 @@ import {
   getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting,
   getBuildEngine, setBuildEngine, getEngineModels,
   getExecutionSettings, updateExecutionSettings,
+  getProjectDetail,
 } from '@/services/ProjectService'
+import { GitHubSection } from '@/components/project/GitHubSection'
 import { createTask } from '@/services/TaskService'
 import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
@@ -93,7 +95,7 @@ function GitHubSettingsPanel({ projectId }: { projectId: string }) {
     queryFn: () => getProjectDetail(projectId),
     staleTime: 10_000,
   })
-  const project = data?.project as any
+  const project = data?.project
   return (
     <GitHubSection
       projectId={projectId}
@@ -710,7 +712,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         task_type: 'readme',
                       })
                       alert('README update task created')
-                    } catch (e: any) { alert(e.message) }
+                    } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                   }}>
                     <RefreshCw className="w-3 h-3 mr-1" /> Create README Update Task
                   </Button>

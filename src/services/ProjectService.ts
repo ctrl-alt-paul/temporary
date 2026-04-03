@@ -2,19 +2,7 @@
  * Project Pipeline frontend service — dashboard stats, approvals, projects.
  */
 
-const API_BASE = '/api'
-
-async function fetchJson(path: string, opts?: RequestInit) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...opts,
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Request failed' }))
-    throw new Error(err.error || `HTTP ${res.status}`)
-  }
-  return res.json()
-}
+import { fetchJson } from './apiClient'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -74,6 +62,10 @@ export interface PipelineProject {
   token_budget: number | null
   token_spent: number
   build_engine: BuildEngine
+  slug?: string
+  github_repo?: string
+  github_push_enabled?: boolean
+  github_push_pending?: boolean
 }
 
 export interface ProjectDetail extends PipelineProject {
@@ -99,6 +91,14 @@ export interface ProjectDetail extends PipelineProject {
     sort_order: number | null
     validation_attempts: number
     qa_round: number | null
+    status_reason?: string
+    started_at?: string
+    last_session_key?: string
+    last_attempt?: number
+    model_used?: string
+    token_actual?: number
+    created_at?: string
+    updated_at?: string
   }>
   stageIndex: number
 }

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Modal, Button, Input } from '@/components/ui'
+import { FormDialog } from '@/components/ui/FormDialog'
+import { Button, Input } from '@/components/ui'
 
 /** Dialog to set or clear the human-readable label for a session (sessions.patch label). */
 interface EditSessionLabelDialogProps {
@@ -40,35 +41,22 @@ export function EditSessionLabelDialog({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Edit session label">
-      <div className="space-y-4">
-        <Input
-          label="Session name"
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder="Optional friendly name for this conversation"
-          disabled={isPending}
-          onKeyDown={(e) => e.key === 'Enter' && handleSave()}
-        />
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={isPending}>
-            Cancel
-          </Button>
-          {currentLabel != null && (currentLabel as string) !== '' && (
-            <Button variant="ghost" size="sm" onClick={handleClear} disabled={isPending}>
-              Clear label
-            </Button>
-          )}
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={handleSave}
-            disabled={isPending}
-          >
-            Save
+    <FormDialog open={open} onClose={onClose} onSubmit={handleSave} title="Edit session label" loading={isPending}>
+      <Input
+        label="Session name"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Optional friendly name for this conversation"
+        disabled={isPending}
+        onKeyDown={(e) => e.key === 'Enter' && handleSave()}
+      />
+      {currentLabel != null && (currentLabel as string) !== '' && (
+        <div className="flex justify-start">
+          <Button variant="ghost" size="sm" onClick={handleClear} disabled={isPending}>
+            Clear label
           </Button>
         </div>
-      </div>
-    </Modal>
+      )}
+    </FormDialog>
   )
 }

@@ -25,7 +25,10 @@ import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/serv
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
+import { useChatDraft } from '@/hooks/useChatDraft'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
+import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
@@ -111,47 +114,7 @@ async function applyExtractions(
   return [...new Set(affected)]
 }
 
-// ─── Pin to Canvas context menu ──────────────────────────────────────────
-
-interface PinMenuProps {
-  x: number; y: number
-  onPin: (section: CanvasSection) => void
-  onClose: () => void
-}
-
-function PinToCanvasMenu({ x, y, onPin, onClose }: PinMenuProps) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [onClose])
-
-  return (
-    <div
-      ref={ref}
-      className="fixed z-50 bg-bg-secondary border border-border rounded-lg shadow-xl py-1 min-w-[180px] animate-fade-in"
-      style={{ left: Math.min(x, window.innerWidth - 200), top: Math.min(y, window.innerHeight - 400) }}
-    >
-      <div className="px-3 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-wider">
-        Pin to Canvas
-      </div>
-      {CANVAS_SECTIONS.map(section => (
-        <button
-          key={section}
-          onClick={() => { onPin(section); onClose() }}
-          className="flex items-center gap-2 w-full px-3 py-1.5 text-xs text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors text-left"
-        >
-          <Pin className="w-3 h-3 text-accent-cyan shrink-0" />
-          {SECTION_LABELS[section]}
-        </button>
-      ))}
-    </div>
-  )
-}
+// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
 
 // ─── Main Component ──────────────────────────────────────────────────────
 
@@ -191,33 +154,9 @@ export default function IdeasLab() {
     }
   }, [selectedIdeaId])
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
-  const [input, setInput] = useState('')
+  const { draft: input, setDraft: setInput } = useChatDraft(selectedIdeaId ? `idea:${selectedIdeaId}` : '')
   const [sending, setSending] = useState(false)
 
-  // ─── Server-backed draft persistence ─────────────────────────────────
-  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Load draft from server on idea change
-  useEffect(() => {
-    if (!selectedIdeaId) return
-    fetch(`/api/chat-draft/${encodeURIComponent('idea:' + selectedIdeaId)}`)
-      .then(r => r.ok ? r.json() : { draft: '' })
-      .then(d => { if (d.draft) setInput(d.draft) })
-      .catch(() => {})
-  }, [selectedIdeaId])
-
-  // Save draft to server on input change (debounced)
-  useEffect(() => {
-    if (!selectedIdeaId) return
-    if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
-    draftTimerRef.current = setTimeout(() => {
-      fetch(`/api/chat-draft/${encodeURIComponent('idea:' + selectedIdeaId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: input }),
-      }).catch(() => {})
-    }, 500)
-  }, [input, selectedIdeaId])
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
@@ -557,22 +496,7 @@ export default function IdeasLab() {
           {isUser ? (
             <div className="whitespace-pre-wrap break-words">{msg.content}</div>
           ) : (
-            <div
-              className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-                [&_strong]:font-bold [&_em]:italic
-                [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-                [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-                [&_li]:mt-1
-                [&_code]:font-mono [&_code]:text-[0.78rem]
-                [&_code]:inline-flex [&_code]:items-center
-                [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-                [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-                [&_pre]:bg-bg-secondary [&_pre]:rounded-md [&_pre]:p-3
-                [&_pre_code]:text-xs
-                [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold
-                [&_blockquote]:border-l-2 [&_blockquote]:border-accent-cyan/40 [&_blockquote]:pl-3 [&_blockquote]:text-text-secondary"
-              dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(msg.content) }}
-            />
+            <AssistantMarkdown text={msg.content} variant="secondary" />
           )}
           {hasExtractions && (
             <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50 text-[10px] text-accent-cyan">
@@ -632,7 +556,7 @@ export default function IdeasLab() {
     <div className="flex flex-col h-full">
       {/* Pin context menu */}
       {pinMenu && (
-        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
+        <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
       )}
 
       {/* Top bar */}

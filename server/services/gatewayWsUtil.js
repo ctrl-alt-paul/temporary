@@ -4,7 +4,7 @@
  * NOT a persistent connection — connects, sends one RPC, disconnects.
  */
 import WebSocket from 'ws'
-import { getAppState } from '../dataLayer.js'
+import { getAppState } from '../configStore.js'
 import { signChallenge } from '../deviceIdentity.js'
 
 const SCOPE_LIST = ['operator.admin', 'operator.approvals', 'operator.pairing', 'operator.read']

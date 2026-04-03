@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { VALID_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
+import { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
 
@@ -178,7 +178,7 @@ export function getCanvasState(projectId) {
   const items = getCanvasItems(projectId)
   const appliedItems = getAppliedCanvasItems(projectId)
   const sections = {}
-  for (const section of VALID_SECTIONS) {
+  for (const section of VALID_PROJECT_CHAT_SECTIONS) {
     sections[section] = items.filter(i => i.section === section)
   }
   const actionableCount = (sections.proposed_tasks?.length || 0)
@@ -189,8 +189,8 @@ export function getCanvasState(projectId) {
 }
 
 export function addCanvasItem(projectId, { section, content, sourceMessageId }) {
-  if (!VALID_SECTIONS.includes(section)) {
-    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_SECTIONS.join(', ')}`)
+  if (!VALID_PROJECT_CHAT_SECTIONS.includes(section)) {
+    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_PROJECT_CHAT_SECTIONS.join(', ')}`)
   }
   const db = getDb()
   const id = randomUUID()
@@ -498,7 +498,7 @@ function buildCanvasTextForPrompt(projectId) {
   if (totalItems === 0) return '(empty — no pending changes)'
 
   const lines = [`Pending canvas items: ${totalItems}\n`]
-  for (const section of VALID_SECTIONS) {
+  for (const section of VALID_PROJECT_CHAT_SECTIONS) {
     const items = sections[section]
     if (items.length === 0) continue
     lines.push(`${SECTION_LABELS[section]}:`)
@@ -1077,4 +1077,4 @@ export function getProjectChatData(projectId, sessionId = null) {
   return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }
 
-export { VALID_SECTIONS, SECTION_LABELS }
+export { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS }

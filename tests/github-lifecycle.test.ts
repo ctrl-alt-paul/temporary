@@ -257,7 +257,7 @@ describe('Gate Service Branch Strategy', () => {
 
   it('sendBack should clear manual engine_override on reset', () => {
     const source = readFileSync(join(SERVICES_DIR, 'gateService.js'), 'utf-8')
-    expect(source).toContain("engine_override = 'manual'")
+    expect(source).toContain("sendBackTasks")
   })
 })
 
@@ -503,8 +503,7 @@ describe('Manual Work Logic', () => {
 
   it('claimTask should set manual_in_progress and engine manual', () => {
     const source = readFileSync(join(SERVICES_DIR, 'manualWorkService.js'), 'utf-8')
-    expect(source).toContain("status = 'manual_in_progress'")
-    expect(source).toContain("engine_override = 'manual'")
+    expect(source).toContain("claimTaskViaService")
   })
 
   it('completeManualTask should auto-commit changes', () => {
@@ -606,12 +605,12 @@ describe('Gap Fixes', () => {
     expect(source).toContain('pushTag')
   })
 
-  it('gateService tags v1.0 on launch stage in directAdvance', () => {
+  it('gateService tags v1.0 on launch stage via shared helper', () => {
     const source = readFileSync(join(SERVICES_DIR, 'gateService.js'), 'utf-8')
-    // Should have two v1.0 tag blocks (one in each function)
+    // v1.0 tag logic is in shared mergeAndAdvanceStage helper (used by both approve and directAdvance)
     const matches = source.match(/git tag -f v1\.0/g)
     expect(matches).not.toBeNull()
-    expect(matches!.length).toBeGreaterThanOrEqual(2)
+    expect(matches!.length).toBeGreaterThanOrEqual(1)
   })
 
   it('importService uses ESM imports (no require())', () => {
@@ -926,7 +925,7 @@ describe('Import Auto-Creates Tasks', () => {
   it('importProject creates Codebase Assessment task', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
     expect(source).toContain('Codebase Assessment')
-    expect(source).toContain("task_type, sort_order")
+    expect(source).toContain("createTaskViaService")
     expect(source).toContain("'assessment'")
   })
 
@@ -937,12 +936,14 @@ describe('Import Auto-Creates Tasks', () => {
 
   it('assessment task is sort_order 0 (runs first)', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
-    expect(source).toContain("'assessment', 0")
+    expect(source).toContain("task_type: 'assessment'")
+    expect(source).toContain("sort_order: 0")
   })
 
   it('task plan task is sort_order 1 (runs second)', () => {
     const source = readFileSync(join(SERVICES_DIR, 'importService.js'), 'utf-8')
-    expect(source).toContain("'feature', 1")
+    expect(source).toContain("task_type: 'feature'")
+    expect(source).toContain("sort_order: 1")
   })
 })
 

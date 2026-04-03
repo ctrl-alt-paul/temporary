@@ -8,6 +8,7 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { readFileSync, existsSync, readdirSync } from 'fs'
+import { logAudit } from '../utils/audit.js'
 import { join } from 'path'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
@@ -1187,12 +1188,6 @@ export function createTasksFromPlan(projectId, taskPlan) {
   return { created, warnings, total: taskPlan.tasks.length }
 }
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}
 
 // ─── Validation Loop & Git Integration ──────────────────────────────────
 

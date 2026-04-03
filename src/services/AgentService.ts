@@ -55,10 +55,10 @@ export async function getAgents(): Promise<{ agents: Agent[]; error?: { message:
     const rawList = result?.agents ?? []
     const agents = rawList.map(mapGatewayAgentToAgent)
     return { agents }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to get agents',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[AgentService] Failed to get agents:', serviceError)
     return { agents: [], error: serviceError }
@@ -69,10 +69,10 @@ export async function getAgent(agentId: string): Promise<{ agent: Agent | null; 
   try {
     const agent = await gateway.request<Agent>('agent.identity.get', { agentId })
     return { agent }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to get agent',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[AgentService] Failed to get agent:', serviceError)
     return { agent: null, error: serviceError }

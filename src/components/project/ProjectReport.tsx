@@ -8,19 +8,14 @@ import { motion } from 'framer-motion'
 import {
   getProjectAnalytics, getProjectReview, triggerDexReview,
 } from '@/services/ProjectService'
+import { getTaskAttempts } from '@/services/TaskService'
 import { Loader2, BarChart3, DollarSign, Zap, Clock, Target, Trophy, Bot, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
 
 const STAGE_EMOJIS: Record<string, string> = {
   spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈',
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-  const h = Math.floor(seconds / 3600); const m = Math.round((seconds % 3600) / 60)
-  return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
 function formatCost(cost: number): string {
@@ -386,7 +381,7 @@ function TaskTimeline({ tasks }: { tasks: Array<{ id: string; title: string; sta
 function AttemptRows({ taskId }: { taskId: string }) {
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-report', taskId],
-    queryFn: async () => { const r = await fetch(`/api/tasks/${taskId}/attempts`); return r.ok ? r.json() : { attempts: [] } },
+    queryFn: async () => { try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } } },
     staleTime: 30_000,
   })
   const attempts = attemptsQuery.data?.attempts ?? []

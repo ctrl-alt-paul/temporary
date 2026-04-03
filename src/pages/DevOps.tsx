@@ -8,46 +8,7 @@ import {
   GitPullRequest, Clock, FileWarning, ArrowDownToLine, MonitorOff,
   Power,
 } from 'lucide-react'
-
-// ---- Types ----
-
-interface PR {
-  number: number
-  title: string
-  url: string
-}
-
-interface GitStatus {
-  branch: string | null
-  lastCommitHash: string | null
-  lastCommitMessage: string | null
-  lastCommitAge: string | null
-  uncommitted: number
-  behindBy: number
-  aheadBy: number
-  openPRs: PR[]
-  error: string | null
-}
-
-interface Project {
-  id: string
-  name: string
-  slug: string | null
-  description: string | null
-  path: string | null
-  runtime_type: string | null
-  service_name: string | null
-  port: number | null
-  ports: { label: string; port: number }[]
-  github_repo: string | null
-  published_url: string | null
-  tech_stack: string[]
-  stage: string
-  status: string
-  state: 'running' | 'stopped' | 'failed' | 'not-installed' | 'none' | 'unknown'
-  autoStart: boolean
-  git?: GitStatus
-}
+import type { DevOpsProject as Project } from '@/types/devops'
 
 // ---- API ----
 

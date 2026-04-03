@@ -2,19 +2,7 @@
  * Task + Gate frontend service.
  */
 
-const API_BASE = '/api'
-
-async function fetchJson(path: string, opts?: RequestInit) {
-  const res = await fetch(`${API_BASE}${path}`, {
-    headers: { 'Content-Type': 'application/json' },
-    ...opts,
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Request failed' }))
-    throw new Error(err.error || `HTTP ${res.status}`)
-  }
-  return res.json()
-}
+import { fetchJson } from './apiClient'
 
 // ─── Types ──────────────────────────────────────────────────────────────
 
@@ -89,6 +77,21 @@ export async function resetTask(id: string): Promise<{ ok: boolean; reason?: str
 
 export async function deleteTask(id: string): Promise<void> {
   return fetchJson(`/tasks/${id}`, { method: 'DELETE' })
+}
+
+/** Run a task (trigger execution). */
+export async function runTask(taskId: string): Promise<{ ok: boolean; error?: string }> {
+  return fetchJson(`/tasks/${taskId}/run`, { method: 'POST' })
+}
+
+/** Abort a running task. */
+export async function abortTask(taskId: string): Promise<void> {
+  return fetchJson(`/tasks/${taskId}/abort`, { method: 'POST' })
+}
+
+/** Get attempt history for a task. */
+export async function getTaskAttempts(taskId: string): Promise<{ attempts: Array<{ attempt: number; status: string; cost_usd: number; tokens_output: number; result_text: string | null; session_key: string }> }> {
+  return fetchJson(`/tasks/${taskId}/attempts`)
 }
 
 // ─── Gate operations ────────────────────────────────────────────────────

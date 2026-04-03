@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
-import { Card, CardContent, Badge } from '@/components/ui'
+import { Card, CardContent, Badge, StatusBadge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import {
@@ -14,7 +14,7 @@ import {
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Hand, CheckCircle, XCircle, GitBranch} from 'lucide-react'
-import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask } from '@/services/TaskService'
+import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask, runTask, abortTask, getTaskAttempts } from '@/services/TaskService'
 import {
   getTaskDeliverable,
   getProjectCosts, reviewDeliverable,
@@ -23,6 +23,7 @@ import {
 import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } from '@/services/OrchestratorService'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
+import { getBriefVersions } from '@/services/ProjectChatService'
 
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
 import type { EngineModel } from '@/services/ProjectService'
@@ -290,7 +291,7 @@ function BriefVersionCard({ brief }: { brief: any }) {
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
         <Badge variant="purple" className="text-[10px]">v{brief.version}</Badge>
-        <Badge variant={brief.status === 'approved' ? 'green' : 'warning'} className="text-[10px]">{brief.status}</Badge>
+        <StatusBadge status={brief.status} type="brief" className="text-[10px]" />
         {c.generatedAt && <span className="text-[10px] text-text-tertiary">Generated {new Date(c.generatedAt).toLocaleDateString()}</span>}
       </div>
 
@@ -414,13 +415,13 @@ function BriefStageViewer({ projectId, brief }: { projectId: string; brief: any 
   const briefsQuery = useQuery({
     queryKey: ['brief-versions', projectId],
     queryFn: async () => {
-      const res = await fetch(`/api/project-chat/${projectId}/briefs`)
-      if (!res.ok) return []
-      const data = await res.json()
-      return (data.briefs || []).map((b: any) => ({
-        ...b,
-        content: typeof b.content_json === 'string' ? JSON.parse(b.content_json) : b.content_json,
-      }))
+      try {
+        const briefs = await getBriefVersions(projectId)
+        return briefs.map((b: any) => ({
+          ...b,
+          content: typeof b.content_json === 'string' ? JSON.parse(b.content_json) : b.content_json,
+        }))
+      } catch { return [] }
     },
     enabled: !!projectId,
   })
@@ -619,9 +620,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts', taskId],
     queryFn: async () => {
-      const res = await fetch(`/api/tasks/${taskId}/attempts`)
-      if (!res.ok) return { attempts: [] }
-      return res.json()
+      try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } }
     },
     enabled: !!deliverable,
   })
@@ -721,9 +720,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
           {deliverable.model_used && <span className="font-mono">{deliverable.model_used}</span>}
           {deliverable.tokens_input > 0 && <span>{(deliverable.tokens_input + deliverable.tokens_output).toLocaleString()} tok</span>}
           {deliverable.cost_usd > 0 && <span>${deliverable.cost_usd.toFixed(4)}</span>}
-          <Badge variant={deliverable.status === 'approved' ? 'green' : deliverable.status === 'pending_review' ? 'warning' : 'default'} className="text-[9px]">
-            {deliverable.status.replace(/_/g, ' ')}
-          </Badge>
+          <StatusBadge status={deliverable.status} type="deliverable" label={deliverable.status.replace(/_/g, ' ')} className="text-[9px]" />
           {validationData && (
             <Badge variant={validationData.passed ? 'green' : 'error'} className="text-[9px]">
               {validationData.passed ? 'Validation passed' : 'Validation failed'}
@@ -778,7 +775,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
 
 // ── Task Expanded Details ─────────────────────────────────────────────────────
 function TaskExpandedDetails({ task, projectId, isCurrent }: {
-  task: { id: string; title: string; description?: string; department_id?: string; department_name?: string; priority: string; task_type?: string; status: string; stage: string; created_at: string; validation_attempts?: number; model_used?: string; token_actual?: number };
+  task: { id: string; title: string; description?: string; department_id?: string; department_name?: string; priority: string; task_type?: string; status: string; stage: string; created_at: string; validation_attempts?: number; model_used?: string; token_actual?: number; status_reason?: string; engine_override?: string | null; model_override?: string | null; started_at?: string; last_session_key?: string; last_attempt?: number; sort_order?: number | null };
   projectId: string; isCurrent: boolean;
 }) {
   const queryClient = useQueryClient()
@@ -854,14 +851,14 @@ function TaskExpandedDetails({ task, projectId, isCurrent }: {
           <span>Created: <span className="text-text-secondary">{new Date(task.created_at).toLocaleDateString()}</span></span>
         </div>
         {/* Status reason banner (blocked/failed tasks) */}
-        {(task as any).status_reason && (task.status === 'blocked' || task.status === 'failed') && (
+        {task.status_reason && (task.status === 'blocked' || task.status === 'failed') && (
           <div className="mt-1 px-2.5 py-1.5 rounded-md bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red leading-relaxed">
-            <span className="font-medium">Reason:</span> {(task as any).status_reason}
+            <span className="font-medium">Reason:</span> {task.status_reason}
           </div>
         )}
         {/* Engine/Model override (queued engineering build tasks only) */}
         {canEdit && isCurrent && task.department_id === 'engineering' && task.stage === 'build' && (
-          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={(task as any).engine_override} currentModel={(task as any).model_override} />
+          <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={task.engine_override ?? null} currentModel={task.model_override ?? null} />
         )}
         {/* Edit button (queued tasks only) */}
         {canEdit && isCurrent && (
@@ -1125,9 +1122,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     // Await SSE connection before firing run API so task_started isn't missed (fixes T2)
     await onManualRunStart?.()
     try {
-      const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to start task')
+      await runTask(taskId)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } catch (err) {
       setErrorNotice((err as Error).message)
@@ -1141,7 +1136,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const handleStopTask = async (taskId: string) => {
     setStopping(taskId)
     try {
-      await fetch(`/api/tasks/${taskId}/abort`, { method: 'POST' })
+      await abortTask(taskId)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } catch (err) {
       setErrorNotice((err as Error).message)
@@ -1336,7 +1331,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     </span>
                   )}
                   {(task.status === 'in_progress' || task.status === 'validating') && (
-                    <ElapsedTimer startedAt={(task as any).started_at} />
+                    <ElapsedTimer startedAt={task.started_at} />
                   )}
                   {(task.status === 'in_progress') && lastActivity?.[task.id] && (
                     <LastActivityLabel activity={lastActivity[task.id]} />
@@ -1359,7 +1354,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                 {canRun && task.status !== 'in_progress' && !precedingIncomplete && (
                   <button type="button" onClick={async () => {
                     try { await claimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
-                    catch (e: any) { alert('Cannot claim task: ' + e.message) }
+                    catch (e: unknown) { alert('Cannot claim task: ' + (e instanceof Error ? e.message : String(e))) }
                   }}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 ring-1 ring-accent-purple/20 transition-all">
                     <Hand className="w-3 h-3" /> I'll Do This
@@ -1372,14 +1367,14 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         const result = await completeManualTask(task.id)
                         if (!result.ok) { alert('Completion failed: ' + (result.error || 'Validation failed')) }
                         queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
-                      } catch (e: any) { alert(e.message) }
+                      } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                     }}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-green/20 text-accent-green hover:bg-accent-green/30 ring-1 ring-accent-green/20 transition-all">
                       <CheckCircle className="w-3 h-3" /> Mark Complete
                     </button>
                     <button type="button" onClick={async () => {
                       try { await unclaimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
-                      catch (e: any) { alert(e.message) }
+                      catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                     }}
                       className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-red hover:bg-accent-red/10 transition-all">
                       <XCircle className="w-3 h-3" /> Cancel
@@ -1398,7 +1393,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                     type="button"
                     onClick={() => {
                       const liveKey = taskSessionKeys?.[task.id]
-                      const dbKey = (task as any).last_session_key
+                      const dbKey = task.last_session_key
                       const sessionKey = liveKey || dbKey
                       if (!sessionKey) {
                         setErrorNotice('Session data not available yet — try again shortly')
@@ -1413,7 +1408,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         taskId: task.id,
                         isCliTask,
                         isRunning: taskRunning,
-                        attempt: (task as any).last_attempt || 1,
+                        attempt: task.last_attempt || 1,
                       })
                     }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
@@ -2124,7 +2119,7 @@ export default function ProjectDetail() {
         {effectiveStage === 'info' ? (
           <ProjectInfoTab
             projectId={project.id}
-            project={project as any}
+            project={project as any} // TODO: type ProjectInfoTab props to match ProjectDetail
             onCreateReadmeTask={async () => {
               try {
                 const { createTask } = await import('@/services/TaskService')
@@ -2138,7 +2133,7 @@ export default function ProjectDetail() {
                   task_type: 'readme',
                 })
                 queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] })
-              } catch (e: any) { alert(e.message) }
+              } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
             }}
           />
         ) : effectiveStage === 'report' ? (
@@ -2170,10 +2165,10 @@ export default function ProjectDetail() {
       {/* GitHub section */}
       <GitHubSection
         projectId={project.id}
-        githubRepo={(project as any).github_repo}
-        githubPushEnabled={!!(project as any).github_push_enabled}
-        githubPushPending={!!(project as any).github_push_pending}
-        slug={(project as any).slug || ''}
+        githubRepo={project.github_repo ?? null}
+        githubPushEnabled={!!project.github_push_enabled}
+        githubPushPending={!!project.github_push_pending}
+        slug={project.slug || ''}
       />
 
       {/* Costs footer */}
