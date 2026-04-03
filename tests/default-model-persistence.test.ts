@@ -196,20 +196,20 @@ describe('build-engine API returns default_model', () => {
 
 describe('frontend uses dedicated model state, not _projectModel hack', () => {
   it('StageSettingsDialog has no _projectModel references', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).not.toContain('_projectModel')
   })
 
   it('StageSettingsDialog uses defaultModel state', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('defaultModel')
     expect(content).toContain('setDefaultModel_')
   })
 
   it('StageSettingsDialog has modelMutation for immediate save', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('modelMutation')
   })
@@ -245,29 +245,28 @@ describe('edge cases', () => {
   it('stageSettingsService setBuildEngine accepts engine-only update', () => {
     const path = join(__dirname, '..', 'server', 'services', 'projectService.js')
     const content = readFileSync(path, 'utf8')
-    // setBuildEngine destructures { engine, default_model } and builds dynamic UPDATE
+    // setBuildEngine destructures { engine, default_model } and updates via repo
     expect(content).toContain('engine !== undefined')
     expect(content).toContain('default_model !== undefined')
-    expect(content).toContain("updates.push('build_engine = ?')")
-    expect(content).toContain("updates.push('default_model = ?')")
+    expect(content).toContain('projectRepo.updateFields(projectId, fields)')
   })
 
   it('resolveStageModel source includes project default_model fallback', () => {
     const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
     const content = readFileSync(path, 'utf8')
-    expect(content).toContain("SELECT default_model FROM projects WHERE id")
+    expect(content).toContain("projectRepo.findDefaultModel")
   })
 
   it('resolveTaskModel source includes project default_model before department fallback', () => {
     const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
     const content = readFileSync(path, 'utf8')
-    // The legacy resolveTaskModel should also check default_model
+    // The legacy resolveTaskModel should also check project default model via repo
     const resolveTaskModelSection = content.substring(content.indexOf('export function resolveTaskModel'))
-    expect(resolveTaskModelSection).toContain('default_model')
+    expect(resolveTaskModelSection).toContain('findDefaultModel')
   })
 
   it('engineMutation clears default_model when engine changes', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx')
     const content = readFileSync(path, 'utf8')
     // When engine changes, UI sends default_model: null
     expect(content).toContain('{ engine, default_model: null }')

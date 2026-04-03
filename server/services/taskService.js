@@ -5,6 +5,9 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
+import * as taskRepo from '../repos/taskRepo.js'
+import * as attemptRepo from '../repos/attemptRepo.js'
+import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 // Valid status transitions
 const VALID_TRANSITIONS = {
@@ -35,7 +38,7 @@ export function createTask(params) {
   } = params
 
   if (!project_id || !title || !stage) {
-    throw new Error('project_id, title, and stage are required')
+    throw new ValidationError('project_id, title, and stage are required')
   }
 
   const type = VALID_TASK_TYPES.includes(task_type) ? task_type : 'feature'
@@ -60,13 +63,7 @@ export function createTask(params) {
 // ─── Read ───────────────────────────────────────────────────────────────
 
 export function getTask(id) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT t.*, d.name as department_name
-    FROM tasks t
-    LEFT JOIN departments d ON d.id = t.department_id
-    WHERE t.id = ?
-  `).get(id)
+  return taskRepo.findById(id)
 }
 
 export function listTasks(filters = {}) {
@@ -117,14 +114,7 @@ export function listTasks(filters = {}) {
  * Returns the active task if one exists, null otherwise.
  */
 export function getActiveTask(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT t.*, d.name as department_name
-    FROM tasks t
-    LEFT JOIN departments d ON d.id = t.department_id
-    WHERE t.project_id = ? AND t.status IN ('in_progress', 'validating', 'manual_in_progress')
-    LIMIT 1
-  `).get(projectId) || null
+  return taskRepo.findActiveByProject(projectId) || null
 }
 
 /**
@@ -133,15 +123,7 @@ export function getActiveTask(projectId) {
  * For build stage, only the next task in sequence can be run.
  */
 export function getNextRunnableTask(projectId, stage) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT t.*, d.name as department_name
-    FROM tasks t
-    LEFT JOIN departments d ON d.id = t.department_id
-    WHERE t.project_id = ? AND t.stage = ? AND t.status = 'queued'
-    ORDER BY COALESCE(t.sort_order, 999) ASC
-    LIMIT 1
-  `).get(projectId, stage) || null
+  return taskRepo.findNextRunnable(projectId, stage) || null
 }
 
 /**
@@ -149,14 +131,13 @@ export function getNextRunnableTask(projectId, stage) {
  * Throws if another task is already active on this project.
  */
 export function startTask(taskId) {
-  const db = getDb()
   const task = getTask(taskId)
-  if (!task) throw new Error('Task not found')
-  if (task.status !== 'queued') throw new Error(`Cannot start task in '${task.status}' status`)
+  if (!task) throw new NotFoundError('Task', taskId)
+  if (task.status !== 'queued') throw new ValidationError(`Cannot start task in '${task.status}' status`)
 
   const active = getActiveTask(task.project_id)
   if (active) {
-    throw new Error(`Cannot start task: "${active.title}" is already ${active.status} on this project`)
+    throw new ConflictError(`Cannot start task: "${active.title}" is already ${active.status} on this project`)
   }
 
   return transitionTask(taskId, 'in_progress')
@@ -165,7 +146,6 @@ export function startTask(taskId) {
 // ─── Update ─────────────────────────────────────────────────────────────
 
 export function updateTask(id, updates) {
-  const db = getDb()
   const task = getTask(id)
   if (!task) return null
 
@@ -174,22 +154,17 @@ export function updateTask(id, updates) {
   // These can be updated at any status (set by system during execution)
   const systemFields = ['token_actual', 'model_used', 'validation_attempts']
   const allowed = task.status === 'queued' ? [...editableFields, ...systemFields] : systemFields
-  const sets = []
-  const params = []
+  const filtered = {}
 
   for (const [key, value] of Object.entries(updates)) {
     if (allowed.includes(key)) {
-      sets.push(`${key} = ?`)
-      params.push(key === 'depends_on' && Array.isArray(value) ? JSON.stringify(value) : value)
+      filtered[key] = key === 'depends_on' && Array.isArray(value) ? JSON.stringify(value) : value
     }
   }
 
-  if (sets.length === 0) return getTask(id)
+  if (Object.keys(filtered).length === 0) return getTask(id)
 
-  sets.push("updated_at = datetime('now')")
-  params.push(id)
-
-  db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...params)
+  taskRepo.updateFields(id, filtered)
   return getTask(id)
 }
 
@@ -197,8 +172,7 @@ export function updateTask(id, updates) {
  * Increment validation attempts counter for a task.
  */
 export function incrementValidationAttempts(taskId) {
-  const db = getDb()
-  db.prepare(`UPDATE tasks SET validation_attempts = COALESCE(validation_attempts, 0) + 1, updated_at = datetime('now') WHERE id = ?`).run(taskId)
+  taskRepo.incrementValidationAttempts(taskId)
   return getTask(taskId)
 }
 
@@ -207,23 +181,23 @@ export function incrementValidationAttempts(taskId) {
 export function transitionTask(id, newStatus) {
   const db = getDb()
   const task = getTask(id)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', id)
 
   if (!VALID_STATUSES.includes(newStatus)) {
-    throw new Error(`Invalid status: ${newStatus}`)
+    throw new ValidationError(`Invalid status: ${newStatus}`)
   }
 
   const allowed = VALID_TRANSITIONS[task.status] || []
   if (!allowed.includes(newStatus)) {
-    throw new Error(`Cannot transition from '${task.status}' to '${newStatus}'`)
+    throw new ValidationError(`Cannot transition from '${task.status}' to '${newStatus}'`)
   }
 
   if (newStatus === 'done') {
-    db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
+    taskRepo.markDone(id)
   } else if (newStatus === 'queued') {
-    db.prepare("UPDATE tasks SET status = 'queued', status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(id)
+    taskRepo.updateFields(id, { status: 'queued', status_reason: null })
   } else {
-    db.prepare(`UPDATE tasks SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(newStatus, id)
+    taskRepo.updateStatus(id, newStatus)
   }
 
   const statusLabels = {
@@ -244,12 +218,12 @@ export function transitionTask(id, newStatus) {
 export function deleteTask(id) {
   const db = getDb()
   const task = getTask(id)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', id)
   if (task.status !== 'queued') {
-    throw new Error('Can only delete queued tasks')
+    throw new ValidationError('Can only delete queued tasks')
   }
 
-  db.prepare('DELETE FROM tasks WHERE id = ?').run(id)
+  taskRepo.deleteById(id)
   logAudit(db, 'TASK_DELETED', 'task', id, task.project_id, `Task deleted: ${task.title}`)
 }
 
@@ -295,9 +269,8 @@ export function getKanbanData(filters = {}) {
  * and records engine_override='manual'.
  */
 export function claimTask(taskId) {
-  const db = getDb()
-  const task = transitionTask(taskId, 'manual_in_progress')
-  db.prepare("UPDATE tasks SET engine_override = 'manual', status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(taskId)
+  transitionTask(taskId, 'manual_in_progress')
+  taskRepo.updateFields(taskId, { engine_override: 'manual', status_reason: null })
   return getTask(taskId)
 }
 
@@ -305,9 +278,8 @@ export function claimTask(taskId) {
  * Unclaim a manual task. Reverts to queued and clears engine_override.
  */
 export function unclaimTask(taskId) {
-  const db = getDb()
   transitionTask(taskId, 'queued')
-  db.prepare("UPDATE tasks SET engine_override = NULL, status_reason = NULL, updated_at = datetime('now') WHERE id = ?").run(taskId)
+  taskRepo.updateFields(taskId, { engine_override: null, status_reason: null })
   return getTask(taskId)
 }
 
@@ -325,14 +297,10 @@ export function completeManualTask(taskId) {
 export function resetTaskStatus(taskId) {
   const db = getDb()
   const task = getTask(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Use direct UPDATE to handle done→queued and clear all runtime fields
-  db.prepare(`
-    UPDATE tasks SET status = 'queued', completed_at = NULL, status_reason = NULL,
-      validation_attempts = 0, updated_at = datetime('now')
-    WHERE id = ?
-  `).run(taskId)
+  taskRepo.resetToQueued(taskId)
 
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
     `${task.title}: Reset to Queued`,
@@ -353,12 +321,7 @@ export function sendBackTasks(taskIds) {
   for (const taskId of taskIds) {
     const task = getTask(taskId)
     if (!task) continue
-    db.prepare(`
-      UPDATE tasks SET status = 'queued',
-        engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END,
-        completed_at = NULL, validation_attempts = 0, updated_at = datetime('now')
-      WHERE id = ?
-    `).run(taskId)
+    taskRepo.sendBack(taskId)
 
     logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
       `${task.title}: ${task.status} → Queued (send-back)`,
@@ -371,11 +334,7 @@ export function sendBackTasks(taskIds) {
 
 /** List run attempts for a task */
 export function getTaskAttempts(taskId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT id, attempt, session_key, tokens_input, tokens_output, cost_usd, model_used, status, started_at, completed_at, transcript_summary, result_text
-    FROM task_run_attempts WHERE task_id = ? ORDER BY attempt
-  `).all(taskId)
+  return attemptRepo.findByTaskId(taskId)
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────

@@ -1,17 +1,13 @@
 /** @module server/services/briefService — brief versioning for projects */
 
-import { getDb } from '../db/sqlite.js'
+import * as briefRepo from '../repos/briefRepo.js'
 import { randomUUID } from 'node:crypto'
 import { getProject } from './projectService.js'
+import { NotFoundError } from '../utils/errors.js'
 
 /** Get all brief versions for a project, latest first */
 export function getBriefVersions(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT id, idea_id, project_id, version, status, content_json, created_at, approved_at, approved_by
-    FROM briefs WHERE project_id = ?
-    ORDER BY version DESC
-  `).all(projectId)
+  return briefRepo.findByProjectId(projectId)
 }
 
 /**
@@ -20,15 +16,12 @@ export function getBriefVersions(projectId) {
  */
 export function createBriefVersion(projectId, { contentJson, changesFromPrevious = null }) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
-  const db = getDb()
   const id = randomUUID()
 
   // Get max version for this project's briefs
-  const maxRow = db.prepare(
-    'SELECT COALESCE(MAX(version), 0) as max_version FROM briefs WHERE project_id = ?'
-  ).get(projectId)
+  const maxRow = briefRepo.maxVersionByProjectId(projectId)
   const newVersion = (maxRow?.max_version ?? 0) + 1
 
   // Merge changes_from_previous into content JSON
@@ -37,12 +30,13 @@ export function createBriefVersion(projectId, { contentJson, changesFromPrevious
     content.changes_from_previous = changesFromPrevious
   }
 
-  db.prepare(`
-    INSERT INTO briefs (id, idea_id, project_id, version, status, content_json, created_at, approved_at, approved_by)
-    VALUES (?, NULL, ?, ?, 'approved', ?, datetime('now'), datetime('now'), 'CEO')
-  `).run(id, projectId, newVersion, JSON.stringify(content))
+  briefRepo.create({
+    id, idea_id: null, project_id: projectId, version: newVersion,
+    status: 'approved', content_json: JSON.stringify(content),
+    created_at: new Date().toISOString(), approved_at: new Date().toISOString(), approved_by: 'CEO',
+  })
 
-  return db.prepare('SELECT * FROM briefs WHERE id = ?').get(id)
+  return briefRepo.findById(id)
 }
 
 /**
@@ -51,11 +45,8 @@ export function createBriefVersion(projectId, { contentJson, changesFromPrevious
  * For v1.0 (no prior brief), changes_from_previous is omitted — it's the initial brief.
  */
 export function buildBriefFromChanges(projectId, changeContents) {
-  const db = getDb()
   // Get latest brief as base
-  const latestBrief = db.prepare(
-    'SELECT content_json, version FROM briefs WHERE project_id = ? ORDER BY version DESC LIMIT 1'
-  ).get(projectId)
+  const latestBrief = briefRepo.findLatestByProjectId(projectId)
 
   let base = {}
   if (latestBrief) {

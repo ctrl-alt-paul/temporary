@@ -7,6 +7,8 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 import { VALID_ENGINES } from '../constants/engines.js'
+import * as stageSettingsRepo from '../repos/stageSettingsRepo.js'
+import * as projectRepo from '../repos/projectRepo.js'
 
 const VALID_APPROVAL_MODES = ['manual', 'auto']
 
@@ -33,10 +35,7 @@ function defaultStageSetting() {
  * Returns a map of stage → { model_override, approval_mode, engine_override, model_engine_override, ... }.
  */
 export function getStageSettings(projectId) {
-  const db = getDb()
-  const rows = db.prepare(
-    'SELECT stage, model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ?'
-  ).all(projectId)
+  const rows = stageSettingsRepo.findByProjectId(projectId)
 
   const result = {}
   for (const stage of SETTABLE_STAGES) {
@@ -61,10 +60,7 @@ export function getStageSettings(projectId) {
  * Get setting for a single stage.
  */
 export function getStageSetting(projectId, stage) {
-  const db = getDb()
-  const row = db.prepare(
-    'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ? AND stage = ?'
-  ).get(projectId, stage)
+  const row = stageSettingsRepo.findByProjectAndStage(projectId, stage)
   return {
     model_override: row?.model_override || null,
     approval_mode: row?.approval_mode && VALID_APPROVAL_MODES.includes(row.approval_mode) ? row.approval_mode : 'manual',
@@ -84,18 +80,6 @@ export function getStageSetting(projectId, stage) {
  */
 export function updateStageSettings(projectId, settings) {
   const db = getDb()
-  const upsert = db.prepare(`
-    INSERT INTO project_stage_settings (id, project_id, stage, model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(project_id, stage) DO UPDATE SET
-      model_override = excluded.model_override,
-      approval_mode = excluded.approval_mode,
-      qa_bug_routing = excluded.qa_bug_routing,
-      wireframe_mode = excluded.wireframe_mode,
-      engine_override = excluded.engine_override,
-      model_engine_override = excluded.model_engine_override,
-      updated_at = datetime('now')
-  `)
 
   const txn = db.transaction(() => {
     for (const [stage, values] of Object.entries(settings)) {
@@ -103,9 +87,7 @@ export function updateStageSettings(projectId, settings) {
       if (!values || typeof values !== 'object') continue
 
       // Read current values so partial updates don't clobber unset fields
-      const current = db.prepare(
-        'SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode, engine_override, model_engine_override FROM project_stage_settings WHERE project_id = ? AND stage = ?'
-      ).get(projectId, stage)
+      const current = stageSettingsRepo.findByProjectAndStage(projectId, stage)
 
       const modelOverride = values.model_override !== undefined ? (values.model_override || null) : (current?.model_override || null)
       const approvalMode = values.approval_mode !== undefined && VALID_APPROVAL_MODES.includes(values.approval_mode)
@@ -124,17 +106,17 @@ export function updateStageSettings(projectId, settings) {
         ? (values.model_engine_override || null)
         : (current?.model_engine_override || null)
 
-      upsert.run(
-        randomUUID(),
-        projectId,
+      stageSettingsRepo.upsert({
+        id: randomUUID(),
+        project_id: projectId,
         stage,
-        modelOverride,
-        approvalMode,
-        qaBugRouting,
-        wireframeMode,
-        engineOverride,
-        modelEngineOverride
-      )
+        model_override: modelOverride,
+        approval_mode: approvalMode,
+        qa_bug_routing: qaBugRouting,
+        wireframe_mode: wireframeMode,
+        engine_override: engineOverride,
+        model_engine_override: modelEngineOverride,
+      })
     }
   })
   txn()
@@ -164,9 +146,7 @@ export function resolveStageEngine(projectId, stage, taskEngineOverride = null) 
   }
 
   // Project default
-  const db = getDb()
-  const row = db.prepare('SELECT build_engine FROM projects WHERE id = ?').get(projectId)
-  const projectEngine = row?.build_engine || 'openclaw'
+  const projectEngine = projectRepo.findBuildEngine(projectId) || 'openclaw'
   return resolveAutoEngine(projectEngine, stage)
 }
 
@@ -194,9 +174,7 @@ export function resolveStageModel(projectId, stage, taskModelOverride = null) {
   if (setting.model_override) return setting.model_override
 
   // Fall back to project-level default model
-  const db = getDb()
-  const row = db.prepare('SELECT default_model FROM projects WHERE id = ?').get(projectId)
-  return row?.default_model || null
+  return projectRepo.findDefaultModel(projectId) || null
 }
 
 // ─── Legacy API (kept for backward compat) ──────────────────────────────
@@ -211,9 +189,7 @@ export function resolveTaskModel(projectId, stage, departmentModel, taskModelOve
   if (setting.model_override) return setting.model_override
 
   // Fall back to project-level default model before department default
-  const db = getDb()
-  const row = db.prepare('SELECT default_model FROM projects WHERE id = ?').get(projectId)
-  return row?.default_model || departmentModel || null
+  return projectRepo.findDefaultModel(projectId) || departmentModel || null
 }
 
 /**

@@ -3,27 +3,28 @@
  * CEO dashboard aggregates — stats, pending approvals, activity feed.
  * Extracted from projectService.js (R31).
  */
-import { getDb } from '../db/sqlite.js'
+import * as projectRepo from '../repos/projectRepo.js'
+import * as briefRepo from '../repos/briefRepo.js'
+import * as ideaRepo from '../repos/ideaRepo.js'
+import * as auditRepo from '../repos/auditRepo.js'
 
 /**
  * Get dashboard summary stats — project counts, pending approvals, token spend.
  */
 export function getDashboardStats() {
-  const db = getDb()
-
-  const projects = db.prepare("SELECT COUNT(*) as count FROM projects WHERE status != 'archived'").get()
-  const activeProjects = db.prepare("SELECT COUNT(*) as count FROM projects WHERE status = 'active'").get()
+  const projects = projectRepo.countActive()
+  const activeProjects = projectRepo.countByStatus('active')
 
   // Pending approvals = briefs in draft + pending gate advances
-  const pendingBriefs = db.prepare("SELECT COUNT(*) as count FROM briefs WHERE status = 'draft'").get()
-  const pendingGates = db.prepare('SELECT COUNT(*) as count FROM audit_log WHERE event_type = ? AND metadata_json LIKE ?').get('GATE_ADVANCE_REQUESTED', '%"pending":true%')
+  const pendingBriefs = briefRepo.countDrafts()
+  const pendingGates = auditRepo.countPendingGates()
 
   // Ideas being explored
-  const exploringIdeas = db.prepare("SELECT COUNT(*) as count FROM ideas WHERE status = 'exploring'").get()
+  const exploringIdeas = ideaRepo.countExploring()
 
   // Total spend
-  const totalSpend = db.prepare('SELECT COALESCE(SUM(token_spent), 0) as total FROM projects').get()
-  const totalBudget = db.prepare('SELECT COALESCE(SUM(token_budget), 0) as total FROM projects WHERE token_budget IS NOT NULL').get()
+  const totalSpend = projectRepo.totalSpend()
+  const totalBudget = projectRepo.totalBudget()
 
   return {
     totalProjects: projects.count,
@@ -39,17 +40,7 @@ export function getDashboardStats() {
  * Get pending approvals — draft briefs awaiting CEO review.
  */
 export function getPendingApprovals() {
-  const db = getDb()
-
-  // Draft briefs awaiting CEO approval
-  const briefs = db.prepare(`
-    SELECT b.id, b.idea_id, b.version, b.status, b.created_at, b.content_json,
-           i.name as idea_name
-    FROM briefs b
-    JOIN ideas i ON i.id = b.idea_id
-    WHERE b.status = 'draft'
-    ORDER BY b.created_at ASC
-  `).all()
+  const briefs = briefRepo.listDraftsWithIdea()
 
   return briefs.map(b => ({
     id: b.id,
@@ -66,19 +57,11 @@ export function getPendingApprovals() {
  * Get recent activity — idea messages, brief events combined into a timeline.
  */
 export function getRecentActivity(limit = 20) {
-  const db = getDb()
-
   // Combine idea messages, brief events, and project updates into a timeline
   const activities = []
 
   // Recent idea conversations
-  const recentMessages = db.prepare(`
-    SELECT im.id, im.idea_id, im.role, im.content, im.created_at, i.name as idea_name
-    FROM idea_messages im
-    JOIN ideas i ON i.id = im.idea_id
-    ORDER BY im.created_at DESC
-    LIMIT ?
-  `).all(limit)
+  const recentMessages = ideaRepo.listRecentWithIdea(limit)
 
   for (const msg of recentMessages) {
     activities.push({
@@ -93,13 +76,7 @@ export function getRecentActivity(limit = 20) {
   }
 
   // Recent briefs
-  const recentBriefs = db.prepare(`
-    SELECT b.id, b.idea_id, b.status, b.created_at, b.approved_at, i.name as idea_name
-    FROM briefs b
-    JOIN ideas i ON i.id = b.idea_id
-    ORDER BY b.created_at DESC
-    LIMIT ?
-  `).all(limit)
+  const recentBriefs = briefRepo.listRecentWithIdea(limit)
 
   for (const b of recentBriefs) {
     activities.push({

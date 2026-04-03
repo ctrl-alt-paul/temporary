@@ -4,7 +4,6 @@
  * Mirrors ideasService.js pattern for project-level chat with change canvas.
  */
 
-import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 import { writeFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,6 +11,11 @@ import { tmpdir } from 'node:os'
 import { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS } from './projectChatExtractor.js'
 import { createCanvasCrud } from './canvasService.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
+import * as sessionRepo from '../repos/sessionRepo.js'
+import * as projectRepo from '../repos/projectRepo.js'
+import * as taskRepo from '../repos/taskRepo.js'
+import * as canvasRepo from '../repos/canvasRepo.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Re-exports from extracted modules (backward compat) ───────────────────
 
@@ -40,47 +44,37 @@ export { applyCanvasItems, clearCanvasItems, VALID_CHAT_PRIORITIES }
 
 /** List sessions for a project, newest first */
 export function listSessions(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM project_chat_sessions
-    WHERE project_id = ?
-    ORDER BY created_at DESC
-  `).all(projectId)
+  return sessionRepo.findByProjectId(projectId)
 }
 
 /** Get a single session by ID */
 export function getSession(sessionId) {
-  const db = getDb()
-  return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(sessionId)
+  return sessionRepo.findById(sessionId)
 }
 
 /** Create a new session — returns the created row */
 export function createSession(projectId, { title = null, modelUsed = null, cliSessionId = null } = {}) {
-  const db = getDb()
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO project_chat_sessions (id, project_id, title, status, model_used, cli_session_id, created_at, updated_at)
-    VALUES (?, ?, ?, 'active', ?, ?, datetime('now'), datetime('now'))
-  `).run(id, projectId, title, modelUsed, cliSessionId)
-  return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(id)
+  const now = new Date().toISOString()
+  sessionRepo.createSession({
+    id, project_id: projectId, title, status: 'active',
+    model_used: modelUsed, cli_session_id: cliSessionId,
+    created_at: now, updated_at: now,
+  })
+  return sessionRepo.findById(id)
 }
 
 /** Update session fields (title, summary, status, model_used, cli_session_id) */
 export function updateSession(sessionId, updates) {
-  const db = getDb()
   const allowed = ['title', 'summary', 'status', 'model_used', 'cli_session_id']
-  const sets = []
-  const values = []
+  const filtered = {}
   for (const key of allowed) {
     if (updates[key] !== undefined) {
-      sets.push(`${key} = ?`)
-      values.push(updates[key])
+      filtered[key] = updates[key]
     }
   }
-  if (sets.length === 0) return getSession(sessionId)
-  sets.push("updated_at = datetime('now')")
-  values.push(sessionId)
-  db.prepare(`UPDATE project_chat_sessions SET ${sets.join(', ')} WHERE id = ?`).run(...values)
+  if (Object.keys(filtered).length === 0) return getSession(sessionId)
+  sessionRepo.updateSession(sessionId, filtered)
   return getSession(sessionId)
 }
 
@@ -91,25 +85,18 @@ export function archiveSession(sessionId) {
 
 /** Delete a session and all its messages permanently */
 export function deleteSession(sessionId) {
-  const db = getDb()
   const session = getSession(sessionId)
-  if (!session) throw new Error('Session not found')
+  if (!session) throw new NotFoundError('Session', sessionId)
   // Cannot delete the currently active session
   if (session.status === 'active') {
-    throw new Error('Cannot delete the active session. Start a new session first.')
+    throw new ValidationError('Cannot delete the active session. Start a new session first.')
   }
-  db.prepare('DELETE FROM project_chat_messages WHERE session_id = ?').run(sessionId)
-  db.prepare('DELETE FROM project_chat_sessions WHERE id = ?').run(sessionId)
+  sessionRepo.deleteSession(sessionId)
 }
 
 /** Get the currently active session for a project (if any) */
 export function getActiveSession(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM project_chat_sessions
-    WHERE project_id = ? AND status = 'active'
-    ORDER BY created_at DESC LIMIT 1
-  `).get(projectId)
+  return sessionRepo.findActiveByProjectId(projectId)
 }
 
 /** Ensure a project has an active session — creates one if none exists */
@@ -123,41 +110,27 @@ export function ensureActiveSession(projectId) {
 
 /** Get messages, optionally filtered by session */
 export function getMessages(projectId, sessionId = null) {
-  const db = getDb()
   if (sessionId) {
-    return db.prepare(`
-      SELECT * FROM project_chat_messages
-      WHERE project_id = ? AND session_id = ?
-      ORDER BY created_at ASC
-    `).all(projectId, sessionId)
+    return sessionRepo.findMessagesBySession(projectId, sessionId)
   }
-  return db.prepare(`
-    SELECT * FROM project_chat_messages
-    WHERE project_id = ?
-    ORDER BY created_at ASC
-  `).all(projectId)
+  return sessionRepo.findMessagesByProject(projectId)
 }
 
 /** Get messages for a specific session (read-only history view) */
 export function getSessionHistory(projectId, sessionId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM project_chat_messages
-    WHERE project_id = ? AND session_id = ?
-    ORDER BY created_at ASC
-  `).all(projectId, sessionId)
+  return sessionRepo.findMessagesBySession(projectId, sessionId)
 }
 
 export function addMessage(projectId, role, content, metaJson = null, sessionId = null) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
-  const db = getDb()
   const id = randomUUID()
-  db.prepare(`
-    INSERT INTO project_chat_messages (id, project_id, session_id, role, content, created_at, meta_json)
-    VALUES (?, ?, ?, ?, ?, datetime('now'), ?)
-  `).run(id, projectId, sessionId, role, content, metaJson ? JSON.stringify(metaJson) : null)
+  const now = new Date().toISOString()
+  sessionRepo.addMessage({
+    id, project_id: projectId, session_id: sessionId, role, content,
+    created_at: now, meta_json: metaJson ? JSON.stringify(metaJson) : null,
+  })
 
   // Auto-set session title from first user message
   if (role === 'user' && sessionId) {
@@ -168,7 +141,7 @@ export function addMessage(projectId, role, content, metaJson = null, sessionId 
     }
   }
 
-  return db.prepare('SELECT * FROM project_chat_messages WHERE id = ?').get(id)
+  return sessionRepo.findMessageById(id)
 }
 
 // ─── Canvas Items (via shared factory) ──────────────────────────────────────
@@ -188,12 +161,7 @@ export function getCanvasItems(projectId) {
 
 /** Get applied (historical) canvas items for a project, newest first */
 export function getAppliedCanvasItems(projectId) {
-  const db = getDb()
-  return db.prepare(`
-    SELECT * FROM project_chat_canvas
-    WHERE project_id = ? AND applied_at IS NOT NULL
-    ORDER BY applied_at DESC
-  `).all(projectId)
+  return canvasRepo.findAppliedByProjectId(projectId)
 }
 
 /** Get canvas state grouped by section with counts */
@@ -228,7 +196,7 @@ export function deleteCanvasItem(id) {
 /** Get full prompt state — builds system prompt for Claude CLI (written to temp file) */
 export function getPromptState(projectId) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)
@@ -254,7 +222,7 @@ export function cleanupPromptFile(filePath) {
 /** Build the full project context for manual "Sync project context" button */
 export function getProjectContextRefresh(projectId) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)
@@ -295,8 +263,7 @@ ${tasksText}`
 export function processCliOperations(projectId, operations) {
   if (!Array.isArray(operations) || operations.length === 0) return { valid: [], rejected: [], needsRetry: false }
 
-  const db = getDb()
-  const allTasks = db.prepare('SELECT id, title, status FROM tasks WHERE project_id = ?').all(projectId)
+  const allTasks = taskRepo.listIdsAndStatus(projectId)
   const taskIds = new Set(allTasks.map(t => t.id))
   const validStageKeys = new Set(PROJECT_STAGES.map(s => s.key))
 
@@ -403,14 +370,12 @@ ${tasksText}]`
 // TODO: R37 — move to projectRepo or call projectService.updateProject()
 /** Clear the needs_assessment flag after auto-assessment completes */
 export function clearNeedsAssessment(projectId) {
-  const db = getDb()
-  db.prepare("UPDATE projects SET needs_assessment = 0, updated_at = datetime('now') WHERE id = ?").run(projectId)
+  projectRepo.updateField(projectId, 'needs_assessment', 0)
 }
 
 /** Set the needs_assessment flag on a project */
 export function setNeedsAssessment(projectId) {
-  const db = getDb()
-  db.prepare("UPDATE projects SET needs_assessment = 1, updated_at = datetime('now') WHERE id = ?").run(projectId)
+  projectRepo.updateField(projectId, 'needs_assessment', 1)
 }
 
 // ─── Data for Frontend ──────────────────────────────────────────────────────
@@ -429,16 +394,13 @@ export function getProjectChatData(projectId, sessionId = null) {
 
 /** Get the chat model and default model for a project */
 export function getChatModel(projectId) {
-  const db = getDb()
-  const row = db.prepare('SELECT chat_model, default_model FROM projects WHERE id = ?').get(projectId)
+  const row = projectRepo.findChatModel(projectId)
   return { chat_model: row?.chat_model || null, default_model: row?.default_model || null }
 }
 
 /** Set the chat model for a project */
 export function setChatModel(projectId, model) {
-  const db = getDb()
-  db.prepare("UPDATE projects SET chat_model = ?, updated_at = datetime('now') WHERE id = ?")
-    .run(model || null, projectId)
+  projectRepo.updateField(projectId, 'chat_model', model || null)
   return { chat_model: model || null }
 }
 

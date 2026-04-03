@@ -36,7 +36,7 @@ describe('Phase 1: Rename MC → Project Studio', () => {
   })
 
   it('Settings page references Project Studio not Mission Control', () => {
-    const settings = readSrc('src/pages/Settings.tsx')
+    const settings = readSrc('src/features/settings/SettingsPage.tsx')
     expect(settings).toContain('Project Studio')
     expect(settings).not.toContain('Mission Control')
   })
@@ -68,7 +68,7 @@ describe('Phase 1: New nav items', () => {
   })
 
   it('App.tsx has routes for /ideas and /org', () => {
-    const app = readSrc('src/App.tsx')
+    const app = readSrc('src/app/App.tsx')
     expect(app).toContain('path="/ideas"')
     expect(app).toContain('path="/org"')
     expect(app).toContain('IdeasLab')

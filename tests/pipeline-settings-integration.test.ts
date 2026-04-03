@@ -279,7 +279,7 @@ describe('Analytics service', () => {
 
 describe('Frontend components exist and are correct', () => {
   it('ProjectReport component exists', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'ProjectReport.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'ProjectReport.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain('ProjectReport')
     expect(content).toContain('getProjectAnalytics')
@@ -293,7 +293,7 @@ describe('Frontend components exist and are correct', () => {
   })
 
   it('StageSettingsDialog has 3 tabs', () => {
-    const path = join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain("key: 'engine'")
     expect(content).toContain("key: 'approvals'")
@@ -307,13 +307,13 @@ describe('Frontend components exist and are correct', () => {
   })
 
   it('ProjectDetail has Report stage button', () => {
-    const path = join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx')
+    const path = join(__dirname, '..', 'src', 'features', 'project', 'ProjectDetailPage.tsx')
     const content = readFileSync(path, 'utf8')
     expect(content).toContain("key: 'report'")
     expect(content).toContain("emoji: '📊'")
     expect(content).toContain('ProjectReport')
     // ElapsedTimer and LastActivityLabel are now in extracted StageContent
-    const stageContentPath = join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx')
+    const stageContentPath = join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx')
     const stageContent = readFileSync(stageContentPath, 'utf8')
     expect(stageContent).toContain('ElapsedTimer')
     expect(stageContent).toContain('LastActivityLabel')

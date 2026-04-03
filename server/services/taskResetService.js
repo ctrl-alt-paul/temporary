@@ -4,13 +4,15 @@
  * Resets a task to queued status, archives its deliverable (soft-delete),
  * and reverts git changes for engineering tasks.
  */
-import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
 import { deleteTaskTranscripts } from './transcriptService.js'
 import { resetTaskStatus } from './taskService.js'
 import { existsSync, renameSync, readdirSync } from 'fs'
-import { logAudit } from '../utils/audit.js'
 import { join } from 'path'
+import * as taskRepo from '../repos/taskRepo.js'
+import * as auditRepo from '../repos/auditRepo.js'
+import * as deliverableRepo from '../repos/deliverableRepo.js'
+import * as attemptRepo from '../repos/attemptRepo.js'
 
 
 const BLOCKED_STATUSES = ['in_progress', 'validating']
@@ -25,13 +27,7 @@ const BLOCKED_STATUSES = ['in_progress', 'validating']
  * @returns {{ ok, reason, gitReverted, filesRenamed }}
  */
 export async function resetTask(taskId) {
-  const db = getDb()
-  const task = db.prepare(`
-    SELECT t.*, p.path as project_path
-    FROM tasks t
-    JOIN projects p ON p.id = t.project_id
-    WHERE t.id = ?
-  `).get(taskId)
+  const task = taskRepo.findByIdWithProjectPath(taskId)
 
   if (!task) return { ok: false, reason: 'Task not found' }
 
@@ -41,9 +37,7 @@ export async function resetTask(taskId) {
   }
 
   // Block if another task in this project is running
-  const running = db.prepare(
-    "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating') AND id != ?"
-  ).get(task.project_id, taskId)
+  const running = taskRepo.countRunningExcept(task.project_id, taskId)
   if (running.count > 0) {
     return { ok: false, reason: 'Cannot reset while another task is running in this project' }
   }
@@ -54,11 +48,7 @@ export async function resetTask(taskId) {
 
   // ── Engineering tasks: git revert specific commit ──────────────────────
   if (task.department_id === 'engineering' && task.project_path) {
-    const commitHashRow = db.prepare(`
-      SELECT metadata_json FROM audit_log
-      WHERE event_type = 'TASK_VALIDATION_PASSED' AND entity_id = ?
-      ORDER BY created_at DESC LIMIT 1
-    `).get(taskId)
+    const commitHashRow = auditRepo.findValidationCommitHash(taskId)
 
     if (commitHashRow?.metadata_json) {
       try {
@@ -91,18 +81,16 @@ export async function resetTask(taskId) {
 
   // ── Archive deliverable (soft-delete, not hard-delete) ─────────────────
   const now = new Date().toISOString()
-  db.prepare(
-    "UPDATE task_deliverables SET archived_at = ? WHERE task_id = ? AND archived_at IS NULL"
-  ).run(now, taskId)
+  deliverableRepo.archiveByTaskId(taskId, now)
 
   // ── Delete old task_run_attempts and CLI transcripts ─────────────────────
-  db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(taskId)
+  attemptRepo.deleteByTaskId(taskId)
   try { deleteTaskTranscripts(taskId) } catch { /* best effort */ }
 
   // ── Reset task — full clean slate ────────────────────────────────────
   resetTaskStatus(taskId)
 
-  logAudit(db, 'TASK_RESET', 'task', taskId, task.project_id,
+  auditRepo.logAudit('TASK_RESET', 'task', taskId, task.project_id,
     `Task reset to queued: ${task.title}`,
     { taskId, stage: task.stage, department: task.department_id, gitReverted, filesRenamed, gitSkipReason }
   )

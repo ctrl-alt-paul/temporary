@@ -352,7 +352,7 @@ describe('R29: Router', () => {
 
       expect(matched).toBe(true)
       expect(res.statusCode).toBe(500)
-      expect(res.body).toContain('Boom!')
+      expect(res.body).toContain('Internal server error')
     })
 
     it('catches async handler errors', async () => {
@@ -368,7 +368,7 @@ describe('R29: Router', () => {
 
       expect(matched).toBe(true)
       expect(res.statusCode).toBe(500)
-      expect(res.body).toContain('Async Boom!')
+      expect(res.body).toContain('Internal server error')
     })
   })
 

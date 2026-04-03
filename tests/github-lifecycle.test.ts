@@ -210,8 +210,8 @@ describe('Task Status Transitions', () => {
   it('should include manual_in_progress in active task check', () => {
     const source = readFileSync(join(SERVICES_DIR, 'taskService.js'), 'utf-8')
     expect(source).toContain("'manual_in_progress'")
-    // getActiveTask should check for manual_in_progress
-    expect(source).toContain("'in_progress', 'validating', 'manual_in_progress'")
+    // getActiveTask delegates to taskRepo.findActiveByProject which checks for manual_in_progress
+    expect(source).toContain('taskRepo.findActiveByProject')
   })
 })
 
@@ -294,7 +294,7 @@ describe('Pipeline Branch Integration', () => {
 
   it('pipeline should fetch both queued and manual_in_progress tasks', () => {
     const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
-    expect(source).toContain("IN ('queued', 'manual_in_progress')")
+    expect(source).toContain('taskRepo.findStageTasks(projectId, stage)')
   })
 
   it('pipeline should reuse existing branch if one exists', () => {
@@ -631,56 +631,56 @@ describe('Gap Fixes', () => {
 
 describe('Frontend Components', () => {
   it('ImportProjectModal component exists', () => {
-    expect(existsSync(join(__dirname, '..', 'src', 'components', 'project', 'ImportProjectModal.tsx'))).toBe(true)
+    expect(existsSync(join(__dirname, '..', 'src', 'features', 'project', 'ImportProjectModal.tsx'))).toBe(true)
   })
 
   it('GitHubSection component exists', () => {
-    expect(existsSync(join(__dirname, '..', 'src', 'components', 'project', 'GitHubSection.tsx'))).toBe(true)
+    expect(existsSync(join(__dirname, '..', 'src', 'features', 'project', 'GitHubSection.tsx'))).toBe(true)
   })
 
   it('Projects page imports ImportProjectModal', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'Projects.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectsPage.tsx'), 'utf-8')
     expect(source).toContain('ImportProjectModal')
     expect(source).toContain('Import Project')
   })
 
   it('ProjectDetail imports GitHubSection', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectDetailPage.tsx'), 'utf-8')
     expect(source).toContain('GitHubSection')
   })
 
   it('ProjectDetail has manual_in_progress status config', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("manual_in_progress")
     expect(source).toContain('Manual')
   })
 
   it('ProjectDetail has I\'ll Do This button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("I'll Do This")
     expect(source).toContain('claimTask')
   })
 
   it('ProjectDetail has Mark Complete button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('Mark Complete')
     expect(source).toContain('completeManualTask')
   })
 
   it('ProjectDetail has Cancel Manual button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('unclaimTask')
     expect(source).toContain('Cancel')
   })
 
   it('ProjectDetail shows manual_in_progress with purple glow', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('border-accent-purple/60')
     expect(source).toContain('manual_in_progress')
   })
 
   it('ProjectDetail shows Manual badge on manual_in_progress tasks', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain('👤 Manual')
   })
 })
@@ -730,7 +730,7 @@ describe('Frontend Service Layer', () => {
 // ─── Import Modal UX ───────────────────────────────────────────────────
 
 describe('Import Modal UX', () => {
-  const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ImportProjectModal.tsx'), 'utf-8')
+  const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ImportProjectModal.tsx'), 'utf-8')
 
   it('has GitHub and Local Path source tabs', () => {
     expect(source).toContain('GitHub')
@@ -777,7 +777,7 @@ describe('Import Modal UX', () => {
 // ─── GitHub Section UX ─────────────────────────────────────────────────
 
 describe('GitHub Section UX', () => {
-  const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'GitHubSection.tsx'), 'utf-8')
+  const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'GitHubSection.tsx'), 'utf-8')
 
   it('shows Create Repo and Link Existing when not connected', () => {
     expect(source).toContain('Create Repo')
@@ -821,7 +821,7 @@ describe('GitHub Scan Flow', () => {
   })
 
   it('frontend uses scanGithubRepo for GitHub imports (no process.env)', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ImportProjectModal.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ImportProjectModal.tsx'), 'utf-8')
     expect(source).toContain('scanGithubRepo')
     expect(source).not.toContain('process.env')
   })
@@ -955,46 +955,46 @@ describe('Import Auto-Creates Tasks', () => {
 
 describe('Info Tab', () => {
   it('ProjectInfoTab component exists', () => {
-    expect(existsSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'))).toBe(true)
+    expect(existsSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'))).toBe(true)
   })
 
   it('Info tab added to breadcrumb stages', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectDetailPage.tsx'), 'utf-8')
     expect(source).toContain("{ key: 'info', emoji: '📖', label: 'Info' }")
   })
 
   it('Info tab renders ProjectInfoTab component', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectDetail.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectDetailPage.tsx'), 'utf-8')
     expect(source).toContain('ProjectInfoTab')
     expect(source).toContain("effectiveStage === 'info'")
   })
 
   it('Info tab shows README content', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
     expect(source).toContain('README.md')
     expect(source).toContain('renderAssistantMarkdown')
   })
 
   it('Info tab shows architecture assessment', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
     expect(source).toContain('architecture/CURRENT.md')
     expect(source).toContain('Architecture Assessment')
   })
 
   it('Info tab shows editable description', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
     expect(source).toContain('editingDesc')
     expect(source).toContain('descDraft')
   })
 
   it('Info tab shows tech stack badges', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
     expect(source).toContain('Tech Stack')
     expect(source).toContain('techStack')
   })
 
   it('Info tab has Update README button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'ProjectInfoTab.tsx'), 'utf-8')
     expect(source).toContain('Update README')
     expect(source).toContain('onCreateReadmeTask')
   })
@@ -1004,19 +1004,19 @@ describe('Info Tab', () => {
 
 describe('Settings GitHub & Docs Tab', () => {
   it('StageSettingsDialog has 4 tabs', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
     expect(source).toContain("{ key: 'github'")
     expect(source).toContain('GitHub & Docs')
   })
 
   it('GitHub tab renders GitHubSection', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('GitHubSettingsPanel')
     expect(source).toContain('GitHubSection')
   })
 
   it('GitHub tab has README update button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'features', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('Create README Update Task')
     expect(source).toContain("task_type: 'readme'")
   })
