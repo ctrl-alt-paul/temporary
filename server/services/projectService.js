@@ -19,6 +19,7 @@ import { mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { VALID_ENGINES } from '../constants/engines.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Re-exports from extracted modules (backward compat) ───────────────
 
@@ -104,7 +105,7 @@ export function getProject(id) {
 
 export function createProjectFromBrief(briefId) {
   const brief = briefRepo.findById(briefId)
-  if (!brief) throw new Error('Brief not found')
+  if (!brief) throw new NotFoundError('Brief', briefId)
 
   const content = JSON.parse(brief.content_json)
   const id = randomUUID()
@@ -278,10 +279,10 @@ export function getProjectWithDetails(projectId) {
  */
 export function createProjectDirectory(projectId) {
   const project = projectRepo.findById(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const slug = project.slug
-  if (!slug) throw new Error('Project has no slug')
+  if (!slug) throw new ValidationError('Project has no slug')
 
   const projectPath = join(homedir(), '.openclaw', 'workspace', 'projects', slug)
 
@@ -691,7 +692,7 @@ export function setBuildEngine(projectId, { engine, default_model } = {}) {
   const fields = {}
 
   if (engine !== undefined) {
-    if (!VALID_ENGINES.includes(engine)) throw new Error(`Invalid engine: ${engine}`)
+    if (!VALID_ENGINES.includes(engine)) throw new ValidationError(`Invalid engine: ${engine}`)
     fields.build_engine = engine
   }
 
@@ -699,7 +700,7 @@ export function setBuildEngine(projectId, { engine, default_model } = {}) {
     fields.default_model = default_model || null
   }
 
-  if (Object.keys(fields).length === 0) throw new Error('No fields to update')
+  if (Object.keys(fields).length === 0) throw new ValidationError('No fields to update')
 
   projectRepo.updateFields(projectId, fields)
   return getBuildEngine(projectId)

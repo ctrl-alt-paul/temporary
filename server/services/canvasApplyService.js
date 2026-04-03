@@ -5,6 +5,7 @@ import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
 import { normalizeSortOrderForNewTask } from '../prompts/projectChatPromptBuilder.js'
 import { buildBriefFromChanges, createBriefVersion } from './briefService.js'
+import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 // CLI operation validation — priorities allowed in projectChatSchema / createTask
 export const VALID_CHAT_PRIORITIES = new Set(['low', 'medium', 'high', 'critical'])
@@ -31,12 +32,12 @@ export function clearCanvasItems(ids) {
 export function applyCanvasItems(projectId, selectedItemIds) {
   const db = getDb()
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   // Check pipeline status — block if running
   const activeTask = taskService.getActiveTask(projectId)
   if (activeTask) {
-    throw new Error(`Pipeline is running. Task "${activeTask.title}" is ${activeTask.status}. Stop the pipeline before applying.`)
+    throw new ConflictError(`Pipeline is running. Task "${activeTask.title}" is ${activeTask.status}. Stop the pipeline before applying.`)
   }
 
   // Get all selected canvas items
@@ -46,7 +47,7 @@ export function applyCanvasItems(projectId, selectedItemIds) {
     if (item) items.push(item)
   }
 
-  if (items.length === 0) throw new Error('No valid items selected')
+  if (items.length === 0) throw new ValidationError('No valid items selected')
 
   const stageKeys = PROJECT_STAGES.map(s => s.key)
   const currentStageIdx = stageKeys.indexOf(project.stage)

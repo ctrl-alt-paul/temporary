@@ -12,6 +12,7 @@ import * as ideaRepo from '../repos/ideaRepo.js'
 import * as canvasRepo from '../repos/canvasRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import * as taskRepo from '../repos/taskRepo.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Ideas ─────────────────────────────────────────────────────────────────
 
@@ -50,7 +51,7 @@ export function deleteIdea(id) {
 /** Duplicate an idea: clones the idea row + all canvas items (no messages, no brief). */
 export function duplicateIdea(sourceId) {
   const source = getIdea(sourceId)
-  if (!source) throw new Error('Source idea not found')
+  if (!source) throw new NotFoundError('Idea', sourceId)
 
   // Determine next number suffix for the name
   const baseName = source.name.replace(/\s+\d+$/, '') // strip trailing number if present
@@ -219,20 +220,20 @@ export function buildCanvasStateForPrompt(ideaId) {
 
 export function generateBrief(ideaId) {
   const idea = getIdea(ideaId)
-  if (!idea) throw new Error('Idea not found')
-  
+  if (!idea) throw new NotFoundError('Idea', ideaId)
+
   const { sections, completionPct } = getCanvasState(ideaId)
-  
+
   // Check minimum sections
   const filledSections = VALID_CANVAS_SECTIONS.filter(s => sections[s].length > 0)
   if (filledSections.length < 4) {
-    throw new Error(`Brief requires at least 4 canvas sections filled. Currently: ${filledSections.length}`)
+    throw new ValidationError(`Brief requires at least 4 canvas sections filled. Currently: ${filledSections.length}`)
   }
-  
+
   // Check for blocking questions
   const blockingQuestions = (sections.questions || []).filter(q => q.blocking)
   if (blockingQuestions.length > 0) {
-    throw new Error(`Cannot generate brief: ${blockingQuestions.length} blocking question(s) remain`)
+    throw new ValidationError(`Cannot generate brief: ${blockingQuestions.length} blocking question(s) remain`)
   }
   
   // Build brief content
@@ -311,8 +312,8 @@ export function getLatestBrief(ideaId) {
 
 export function retractBrief(briefId) {
   const brief = briefRepo.findById(briefId)
-  if (!brief) throw new Error('Brief not found')
-  if (brief.status === 'approved') throw new Error('Cannot retract an approved brief')
+  if (!brief) throw new NotFoundError('Brief', briefId)
+  if (brief.status === 'approved') throw new ValidationError('Cannot retract an approved brief')
 
   briefRepo.deleteById(briefId)
 

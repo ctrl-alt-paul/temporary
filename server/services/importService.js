@@ -12,6 +12,7 @@ import { homedir } from 'node:os'
 import { generateSlug, ensureUniqueSlug, resolveProjectPath, updateProjectIndex, PROJECT_STAGES } from './projectService.js'
 import { createTask as createTaskViaService } from './taskService.js'
 import { cloneRepo, detectDefaultBranch } from './githubService.js'
+import { ValidationError } from '../utils/errors.js'
 
 const execAsync = promisify(execChild)
 
@@ -51,7 +52,7 @@ export function checkDuplicate({ path, githubRepo }) {
  */
 export async function scanCodebase(dirPath, { mode = 'claude' } = {}) {
   if (!existsSync(dirPath)) {
-    throw new Error(`Directory not found: ${dirPath}`)
+    throw new ValidationError(`Directory not found: ${dirPath}`)
   }
 
   // Basic mode — fast filesystem scan, no AI
@@ -297,7 +298,7 @@ export function importProject({ name, localPath, githubRepo, assessment, startSt
   // Validate start stage
   const validStages = ['build', 'test', 'launch', 'maintain']
   if (!validStages.includes(startStage)) {
-    throw new Error(`Invalid start stage: ${startStage}. Must be one of: ${validStages.join(', ')}`)
+    throw new ValidationError(`Invalid start stage: ${startStage}. Must be one of: ${validStages.join(', ')}`)
   }
 
   const id = randomUUID()

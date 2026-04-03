@@ -38,6 +38,7 @@ import { getTranscriptPath, readTranscript } from './transcriptService.js'
 import { createSseClientManager } from '../utils/sse.js'
 import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 import { runCliEngineeringTask, runCliGenericTask } from './cliTaskRunner.js'
+import { NotFoundError, ValidationError, PipelineRunningError, ConflictError } from '../utils/errors.js'
 import { executePipeline, cancelPipeline as cancelPipelineImpl, getPipelineStatus as getPipelineStatusImpl, recoverRunningPipelines as recoverRunningPipelinesImpl, getPipelineRuns as getPipelineRunsImpl, initPipelineExecutor, STAGE_ORDER } from './pipelineExecutor.js'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -214,11 +215,11 @@ async function sendWithStallDetection(sessionKey, prompt, model, abortController
 export async function runTask(taskId, options = {}) {
   const db = getDb()
   const task = getTask(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   const projectId = task.project_id
   const runningPipeline = pipelineRepo.findRunningByProjectId(projectId)
-  if (runningPipeline) throw new Error('A pipeline is already running for this project')
+  if (runningPipeline) throw new PipelineRunningError(projectId)
 
   startTask(taskId)
   clearTaskStatusReason(taskId)
@@ -741,13 +742,13 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
 
 export async function runPipeline(projectId, fromStage, options = {}) {
   const existingPipeline = pipelineRepo.findRunningByProjectId(projectId)
-  if (existingPipeline) throw new Error('A pipeline is already running for this project')
+  if (existingPipeline) throw new PipelineRunningError(projectId)
 
   const activeTask = taskRepo.findActiveByProject(projectId)
-  if (activeTask) throw new Error(`Task "${activeTask.title}" is already in progress`)
+  if (activeTask) throw new ConflictError(`Task "${activeTask.title}" is already in progress`)
 
   const startIdx = STAGE_ORDER.indexOf(fromStage)
-  if (startIdx < 0) throw new Error(`Invalid stage: ${fromStage}`)
+  if (startIdx < 0) throw new ValidationError(`Invalid stage: ${fromStage}`)
 
   const pipelineId = randomUUID()
   const db = getDb()

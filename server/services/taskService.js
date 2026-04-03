@@ -7,6 +7,7 @@ import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
+import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 // Valid status transitions
 const VALID_TRANSITIONS = {
@@ -37,7 +38,7 @@ export function createTask(params) {
   } = params
 
   if (!project_id || !title || !stage) {
-    throw new Error('project_id, title, and stage are required')
+    throw new ValidationError('project_id, title, and stage are required')
   }
 
   const type = VALID_TASK_TYPES.includes(task_type) ? task_type : 'feature'
@@ -131,12 +132,12 @@ export function getNextRunnableTask(projectId, stage) {
  */
 export function startTask(taskId) {
   const task = getTask(taskId)
-  if (!task) throw new Error('Task not found')
-  if (task.status !== 'queued') throw new Error(`Cannot start task in '${task.status}' status`)
+  if (!task) throw new NotFoundError('Task', taskId)
+  if (task.status !== 'queued') throw new ValidationError(`Cannot start task in '${task.status}' status`)
 
   const active = getActiveTask(task.project_id)
   if (active) {
-    throw new Error(`Cannot start task: "${active.title}" is already ${active.status} on this project`)
+    throw new ConflictError(`Cannot start task: "${active.title}" is already ${active.status} on this project`)
   }
 
   return transitionTask(taskId, 'in_progress')
@@ -180,15 +181,15 @@ export function incrementValidationAttempts(taskId) {
 export function transitionTask(id, newStatus) {
   const db = getDb()
   const task = getTask(id)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', id)
 
   if (!VALID_STATUSES.includes(newStatus)) {
-    throw new Error(`Invalid status: ${newStatus}`)
+    throw new ValidationError(`Invalid status: ${newStatus}`)
   }
 
   const allowed = VALID_TRANSITIONS[task.status] || []
   if (!allowed.includes(newStatus)) {
-    throw new Error(`Cannot transition from '${task.status}' to '${newStatus}'`)
+    throw new ValidationError(`Cannot transition from '${task.status}' to '${newStatus}'`)
   }
 
   if (newStatus === 'done') {
@@ -217,9 +218,9 @@ export function transitionTask(id, newStatus) {
 export function deleteTask(id) {
   const db = getDb()
   const task = getTask(id)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', id)
   if (task.status !== 'queued') {
-    throw new Error('Can only delete queued tasks')
+    throw new ValidationError('Can only delete queued tasks')
   }
 
   taskRepo.deleteById(id)
@@ -296,7 +297,7 @@ export function completeManualTask(taskId) {
 export function resetTaskStatus(taskId) {
   const db = getDb()
   const task = getTask(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Use direct UPDATE to handle done→queued and clear all runtime fields
   taskRepo.resetToQueued(taskId)

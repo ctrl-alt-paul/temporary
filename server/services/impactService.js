@@ -10,6 +10,7 @@ import * as briefRepo from '../repos/briefRepo.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as ideaRepo from '../repos/ideaRepo.js'
 import * as canvasRepo from '../repos/canvasRepo.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Brief Diff ─────────────────────────────────────────────────────────
 
@@ -91,7 +92,7 @@ export function createAssessment(projectId, fromBriefId, toBriefId) {
   // Get brief contents for diff
   const fromBrief = briefRepo.findContentById(fromBriefId)
   const toBrief = briefRepo.findContentById(toBriefId)
-  if (!fromBrief || !toBrief) throw new Error('Brief not found')
+  if (!fromBrief || !toBrief) throw new NotFoundError('Brief', !fromBrief ? fromBriefId : toBriefId)
 
   const fromContent = JSON.parse(fromBrief.content_json)
   const toContent = JSON.parse(toBrief.content_json)
@@ -179,7 +180,7 @@ export function updateAssessmentItem(itemId, updates) {
 
 export function updateAssessmentStatus(id, status) {
   const validStatuses = ['pending', 'analysing', 'ready', 'reviewed', 'dismissed']
-  if (!validStatuses.includes(status)) throw new Error(`Invalid status: ${status}`)
+  if (!validStatuses.includes(status)) throw new ValidationError(`Invalid status: ${status}`)
 
   // If moving to 'ready' but no items are actually affected, auto-dismiss
   if (status === 'ready') {
@@ -205,7 +206,7 @@ export function updateAssessmentSummary(id, summary) {
 
 export function decideOnItem(itemId, decision, notes = '') {
   const validDecisions = ['approved', 'dismissed', 'modified']
-  if (!validDecisions.includes(decision)) throw new Error(`Invalid decision: ${decision}`)
+  if (!validDecisions.includes(decision)) throw new ValidationError(`Invalid decision: ${decision}`)
 
   impactRepo.recordDecision(itemId, decision, notes || null)
 

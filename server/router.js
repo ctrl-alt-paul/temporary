@@ -9,13 +9,14 @@
  * - CORS preflight (OPTIONS) returns 204 for all /api/ paths
  * - JSON body parsing on POST/PUT/PATCH populates `req.body`
  * - Query string parsed into `req.query`
- * - Global error wrapper returns 500 on unhandled exceptions
+ * - Global error handler maps AppError subclasses to appropriate HTTP status codes
  *
  * SSE routes can set `{ sse: true }` to prevent the router from interfering with
  * the response after the handler returns.
  *
  * @module server/router
  */
+import { errorHandler } from './middleware/errorHandler.js'
 
 /**
  * @typedef {Object} Route
@@ -181,10 +182,7 @@ export function createRouter() {
         try {
           await route.handler(req, res)
         } catch (err) {
-          console.error('[Router]', method, fullPath, err)
-          if (!res.headersSent) {
-            sendCors(res, 500, { error: err.message || 'Internal error' })
-          }
+          errorHandler(err, req, res)
         }
         return true
       }

@@ -22,6 +22,7 @@ import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirecto
 import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
+import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 // ─── Re-exports from extracted modules (backward compatibility) ─────────
 
@@ -182,7 +183,7 @@ export function buildTaskPrompt(taskId) {
     LEFT JOIN projects p ON p.id = t.project_id
     WHERE t.id = ?
   `).get(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Get department config
   const dept = task.department_id
@@ -257,14 +258,14 @@ export function buildTaskGenerationPrompt(projectId) {
   const db = getDb()
 
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const brief = db.prepare(`
     SELECT content_json FROM briefs
     WHERE project_id = ? AND status = 'approved'
     ORDER BY version DESC LIMIT 1
   `).get(projectId)
-  if (!brief) throw new Error('No approved brief found')
+  if (!brief) throw new NotFoundError('Brief', projectId)
 
   const briefContent = JSON.parse(brief.content_json)
 
@@ -353,16 +354,16 @@ export function createDeliverable(params) {
 
   // Check for existing active deliverable
   const existing = db.prepare('SELECT id FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL').get(task_id)
-  if (existing) throw new Error('Task already has a deliverable')
+  if (existing) throw new ConflictError('Task already has a deliverable')
 
   // Remove any archived (soft-deleted) deliverables for this task — task_id has UNIQUE constraint
   db.prepare('DELETE FROM task_deliverables WHERE task_id = ? AND archived_at IS NOT NULL').run(task_id)
 
   // Check task exists and is in a valid state for deliverable creation
   const task = db.prepare('SELECT status FROM tasks WHERE id = ?').get(task_id)
-  if (!task) throw new Error('Task not found')
-  if (task.status === 'done') throw new Error('Task is already done')
-  if (task.status === 'queued') throw new Error('Task has not been started yet')
+  if (!task) throw new NotFoundError('Task', task_id)
+  if (task.status === 'done') throw new ValidationError('Task is already done')
+  if (task.status === 'queued') throw new ValidationError('Task has not been started yet')
 
   const id = randomUUID()
   db.prepare(`
@@ -478,7 +479,7 @@ export function getProjectDeliverables(projectId) {
 export function reviewDeliverable(id, decision, notes = '') {
   const db = getDb()
   const valid = ['approved', 'rejected', 'revision_requested']
-  if (!valid.includes(decision)) throw new Error(`Invalid decision: ${decision}`)
+  if (!valid.includes(decision)) throw new ValidationError(`Invalid decision: ${decision}`)
 
   db.prepare(`
     UPDATE task_deliverables SET status = ?, ceo_notes = ?, reviewed_at = datetime('now')
@@ -623,10 +624,10 @@ export async function processEngineeringCompletion(projectId, taskId) {
   const db = getDb()
 
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   // Update status to validating (validation_attempts synced by the validation loop)
   const attempts = task.validation_attempts || 1
@@ -707,7 +708,7 @@ export async function processEngineeringCompletion(projectId, taskId) {
 export async function approveEngineeringTask(taskId) {
   const db = getDb()
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Git tag
   let tagResult = { ok: true, tag: null }
@@ -734,7 +735,7 @@ export async function approveEngineeringTask(taskId) {
 export async function rejectEngineeringTaskWithRevert(taskId, notes) {
   const db = getDb()
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Git revert
   let revertResult = { ok: true }
@@ -763,7 +764,7 @@ export async function rejectEngineeringTaskWithRevert(taskId, notes) {
 export async function rejectEngineeringTaskWithNotes(taskId, notes) {
   const db = getDb()
   const task = db.prepare('SELECT * FROM tasks WHERE id = ?').get(taskId)
-  if (!task) throw new Error('Task not found')
+  if (!task) throw new NotFoundError('Task', taskId)
 
   // Task goes back to queued so CEO can re-run. Code stays on disk (not reverted).
   db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(taskId)

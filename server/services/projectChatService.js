@@ -15,6 +15,7 @@ import * as sessionRepo from '../repos/sessionRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as canvasRepo from '../repos/canvasRepo.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Re-exports from extracted modules (backward compat) ───────────────────
 
@@ -85,10 +86,10 @@ export function archiveSession(sessionId) {
 /** Delete a session and all its messages permanently */
 export function deleteSession(sessionId) {
   const session = getSession(sessionId)
-  if (!session) throw new Error('Session not found')
+  if (!session) throw new NotFoundError('Session', sessionId)
   // Cannot delete the currently active session
   if (session.status === 'active') {
-    throw new Error('Cannot delete the active session. Start a new session first.')
+    throw new ValidationError('Cannot delete the active session. Start a new session first.')
   }
   sessionRepo.deleteSession(sessionId)
 }
@@ -122,7 +123,7 @@ export function getSessionHistory(projectId, sessionId) {
 
 export function addMessage(projectId, role, content, metaJson = null, sessionId = null) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const id = randomUUID()
   const now = new Date().toISOString()
@@ -195,7 +196,7 @@ export function deleteCanvasItem(id) {
 /** Get full prompt state — builds system prompt for Claude CLI (written to temp file) */
 export function getPromptState(projectId) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)
@@ -221,7 +222,7 @@ export function cleanupPromptFile(filePath) {
 /** Build the full project context for manual "Sync project context" button */
 export function getProjectContextRefresh(projectId) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)

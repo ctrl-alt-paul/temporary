@@ -3,6 +3,7 @@
 import * as briefRepo from '../repos/briefRepo.js'
 import { randomUUID } from 'node:crypto'
 import { getProject } from './projectService.js'
+import { NotFoundError } from '../utils/errors.js'
 
 /** Get all brief versions for a project, latest first */
 export function getBriefVersions(projectId) {
@@ -15,7 +16,7 @@ export function getBriefVersions(projectId) {
  */
 export function createBriefVersion(projectId, { contentJson, changesFromPrevious = null }) {
   const project = getProject(projectId)
-  if (!project) throw new Error('Project not found')
+  if (!project) throw new NotFoundError('Project', projectId)
 
   const id = randomUUID()
 
