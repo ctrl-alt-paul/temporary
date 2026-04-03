@@ -26,95 +26,14 @@ import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useChatDraft } from '@/hooks/useChatDraft'
-import { renderAssistantMarkdown } from '@/ui/markdown'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
+import { extractTextFromEventMessage } from '@/utils/chatUtils'
+import { applyExtractions } from '@/utils/canvasExtractions'
 
-
-
-
-/** Extract assistant text from a gateway chat event's payload.message */
-function extractTextFromEventMessage(message: unknown): string | null {
-  if (!message || typeof message !== 'object') return null
-  const msg = message as any
-  if (Array.isArray(msg.content)) {
-    const parts = msg.content
-      .filter((b: any) => b.type === 'text' && b.text)
-      .map((b: any) => b.text)
-    if (parts.length > 0) return parts.join('\n')
-  }
-  if (typeof msg.text === 'string' && msg.text.trim()) return msg.text
-  if (typeof msg.content === 'string' && msg.content.trim()) return msg.content
-  return null
-}
-
-/** Apply extractions to canvas — handles add, update, and remove */
-async function applyExtractions(
-  ideaId: string,
-  extractions: Extraction[],
-  canvas: CanvasState,
-  msgId: string,
-) {
-  const affected: string[] = []
-
-  for (const ext of extractions) {
-    affected.push(ext.section)
-
-    if (ext.action === 'add') {
-      await addCanvasItem(ideaId, {
-        section: ext.section,
-        content: ext.content,
-        priority: ext.priority || undefined,
-        severity: ext.severity || undefined,
-        blocking: ext.blocking,
-        rationale: ext.rationale || undefined,
-        sourceMessageId: msgId,
-      })
-    } else if (ext.action === 'update') {
-      // Find the best matching item in the section to update
-      const sectionItems = canvas.sections[ext.section] || []
-      const match = sectionItems.find(item =>
-        item.content.toLowerCase().includes(ext.content.toLowerCase().slice(0, 20)) ||
-        ext.content.toLowerCase().includes(item.content.toLowerCase().slice(0, 20))
-      )
-      if (match) {
-        await updateCanvasItemApi(ideaId, match.id, {
-          content: ext.content,
-          ...(ext.priority ? { priority: ext.priority } : {}),
-          ...(ext.severity ? { severity: ext.severity } : {}),
-          ...(ext.rationale ? { rationale: ext.rationale } : {}),
-        })
-      } else {
-        // No match found — treat as add
-        await addCanvasItem(ideaId, {
-          section: ext.section,
-          content: ext.content,
-          priority: ext.priority || undefined,
-          severity: ext.severity || undefined,
-          blocking: ext.blocking,
-          rationale: ext.rationale || undefined,
-          sourceMessageId: msgId,
-        })
-      }
-    } else if (ext.action === 'remove') {
-      const sectionItems = canvas.sections[ext.section] || []
-      const match = sectionItems.find(item =>
-        item.content.toLowerCase().includes(ext.content.toLowerCase().slice(0, 20)) ||
-        ext.content.toLowerCase().includes(item.content.toLowerCase().slice(0, 20))
-      )
-      if (match) {
-        await deleteCanvasItem(ideaId, match.id)
-      }
-    }
-  }
-
-  return [...new Set(affected)]
-}
-
-// PinToCanvasMenu imported from @/components/chat/PinToCanvasMenu
 
 // ─── Main Component ──────────────────────────────────────────────────────
 
