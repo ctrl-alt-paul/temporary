@@ -901,13 +901,13 @@ describe('Task Types', () => {
 
 describe('Project Meta Extraction', () => {
   it('exports parseProjectMeta', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'orchestratorService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'planService.js'), 'utf-8')
     expect(source).toContain('export function parseProjectMeta')
     expect(source).toContain('PROJECT_META')
   })
 
   it('exports applyProjectMeta', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'orchestratorService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'planService.js'), 'utf-8')
     expect(source).toContain('export function applyProjectMeta')
     expect(source).toContain('tech_stack')
     expect(source).toContain('runtime_type')

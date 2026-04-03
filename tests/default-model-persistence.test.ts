@@ -243,7 +243,7 @@ describe('edge cases', () => {
   })
 
   it('stageSettingsService setBuildEngine accepts engine-only update', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
+    const path = join(__dirname, '..', 'server', 'services', 'projectService.js')
     const content = readFileSync(path, 'utf8')
     // setBuildEngine destructures { engine, default_model } and builds dynamic UPDATE
     expect(content).toContain('engine !== undefined')
@@ -287,7 +287,7 @@ describe('buildTaskPrompt uses resolveStageModel for model resolution', () => {
   })
 
   it('buildTaskPrompt calls resolveStageModel for engineering and standard prompts', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'orchestratorService.js')
+    const path = join(__dirname, '..', 'server', 'prompts', 'taskPromptBuilder.js')
     const content = readFileSync(path, 'utf8')
     const modelCalls = content.match(/model:\s*resolveStageModel\(/g) || []
     // Both buildEngineeringPrompt and buildStandardPrompt should call resolveStageModel

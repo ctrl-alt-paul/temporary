@@ -380,17 +380,18 @@ describe('Backend routes all task types to CLI', () => {
   it('stageSettingsService has execution settings', () => {
     const path = join(__dirname, '..', 'server', 'services', 'stageSettingsService.js')
     const content = readFileSync(path, 'utf8')
+    const projectContent = readFileSync(join(__dirname, '..', 'server', 'services', 'projectService.js'), 'utf8')
     expect(content).toContain('getExecutionSettings')
     expect(content).toContain('updateExecutionSettings')
     expect(content).toContain('resolveStageEngine')
     expect(content).toContain('resolveStageModel')
     expect(content).toContain('resolveAutoEngine')
-    // Minimum timeout enforcement
-    expect(content).toContain('timeoutMinutes < 5')
-    expect(content).toContain('timeoutMinutes > 120')
-    // Max retry enforcement
-    expect(content).toContain('autoRetryMax < 1')
-    expect(content).toContain('autoRetryMax > 5')
+    // Minimum timeout enforcement (moved to projectService.js)
+    expect(projectContent).toContain('timeoutMinutes < 5')
+    expect(projectContent).toContain('timeoutMinutes > 120')
+    // Max retry enforcement (moved to projectService.js)
+    expect(projectContent).toContain('autoRetryMax < 1')
+    expect(projectContent).toContain('autoRetryMax > 5')
   })
 
   it('pipeline route has all new API endpoints', () => {
