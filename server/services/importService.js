@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, writeFileSync, symlinkSync, lstatSync, readdirSy
 import { join, resolve as resolvePath } from 'node:path'
 import { homedir } from 'node:os'
 import { generateSlug, ensureUniqueSlug, resolveProjectPath, updateProjectIndex, PROJECT_STAGES } from './projectService.js'
+import { createTask as createTaskViaService } from './taskService.js'
 import { cloneRepo, detectDefaultBranch } from './githubService.js'
 
 const execAsync = promisify(execChild)
@@ -406,24 +407,27 @@ export function importProject({ name, localPath, githubRepo, assessment, startSt
   }
 
   // Auto-create assessment and task plan tasks for the starting stage
-  const assessmentTaskId = randomUUID()
-  const taskPlanTaskId = randomUUID()
-  
-  db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
-      priority, task_type, sort_order, created_at, updated_at)
-    VALUES (?, ?, 'engineering', 'Codebase Assessment', 
-      'Analyse the existing codebase: architecture, patterns, dependencies, issues. Write findings to docs/architecture/CURRENT.md and update README if needed.',
-      ?, 'queued', 'high', 'assessment', 0, datetime('now'), datetime('now'))
-  `).run(assessmentTaskId, id, startStage)
+  createTaskViaService({
+    project_id: id,
+    department_id: 'engineering',
+    title: 'Codebase Assessment',
+    description: 'Analyse the existing codebase: architecture, patterns, dependencies, issues. Write findings to docs/architecture/CURRENT.md and update README if needed.',
+    stage: startStage,
+    priority: 'high',
+    task_type: 'assessment',
+    sort_order: 0,
+  })
 
-  db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
-      priority, task_type, sort_order, created_at, updated_at)
-    VALUES (?, ?, 'product', 'Create Task Plan',
-      'Based on the codebase assessment, create a prioritised task plan for this project. Identify what needs building, fixing, testing, or improving.',
-      ?, 'queued', 'high', 'feature', 1, datetime('now'), datetime('now'))
-  `).run(taskPlanTaskId, id, startStage)
+  createTaskViaService({
+    project_id: id,
+    department_id: 'product',
+    title: 'Create Task Plan',
+    description: 'Based on the codebase assessment, create a prioritised task plan for this project. Identify what needs building, fixing, testing, or improving.',
+    stage: startStage,
+    priority: 'high',
+    task_type: 'feature',
+    sort_order: 1,
+  })
 
   return getDb().prepare('SELECT * FROM projects WHERE id = ?').get(id)
 }

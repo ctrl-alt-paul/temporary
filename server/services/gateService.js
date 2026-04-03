@@ -13,6 +13,7 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
+import { createTask as createTaskViaService, sendBackTasks } from './taskService.js'
 import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -242,15 +243,16 @@ export async function approveAdvancement(projectId, notes = '') {
   // Auto-create README update task at build→test and launch→maintain gates
   if (fromStage === 'build' || fromStage === 'launch') {
     try {
-      const { randomUUID: uuid } = await import('crypto')
-      const readmeTaskId = uuid()
-      db.prepare(`
-        INSERT INTO tasks (id, project_id, department_id, title, description, stage, status,
-          priority, task_type, sort_order, created_at, updated_at)
-        VALUES (?, ?, 'engineering', 'Update README',
-          'Regenerate README.md to reflect current project state after ${fromStage} stage completion.',
-          ?, 'queued', 'low', 'readme', 999, datetime('now'), datetime('now'))
-      `).run(readmeTaskId, projectId, toStage)
+      createTaskViaService({
+        project_id: projectId,
+        department_id: 'engineering',
+        title: 'Update README',
+        description: `Regenerate README.md to reflect current project state after ${fromStage} stage completion.`,
+        stage: toStage,
+        priority: 'low',
+        task_type: 'readme',
+        sort_order: 999,
+      })
       console.log(`[Gate] Auto-created README task for ${toStage} stage`)
     } catch (e) {
       console.warn('[Gate] README task creation failed:', e.message)
@@ -335,15 +337,13 @@ export async function sendBack(projectId, reason = '') {
     'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
   ).all(projectId, currentStage)
 
+  // Cleanup deliverables and transcripts, then reset status via taskService
   for (const task of currentStageTasks) {
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
     try { deleteTaskTranscripts(task.id) } catch { /* best effort */ }
-    // Full reset — session keys now use random UUIDs, so validation_attempts can safely reset
-    db.prepare(
-      "UPDATE tasks SET status = 'queued', engine_override = CASE WHEN engine_override = 'manual' THEN NULL ELSE engine_override END, completed_at = NULL, validation_attempts = 0, updated_at = datetime('now') WHERE id = ?"
-    ).run(task.id)
   }
+  sendBackTasks(currentStageTasks.map(t => t.id))
 
   // ── Branch strategy: delete PS branch if one exists ───────────────────
   let gitResult = null

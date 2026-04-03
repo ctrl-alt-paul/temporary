@@ -29,6 +29,8 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { createTask as createTaskViaService } from './taskService.js'
+import { getStageSetting, updateStageSettings } from './stageSettingsService.js'
 import { homedir } from 'node:os'
 
 const MAX_QA_ROUNDS = 3
@@ -200,28 +202,18 @@ function getCurrentQaRound(db, projectId) {
  * Returns 'pause' | 'auto'. Defaults to 'pause' if not set.
  */
 export function getQaBugRouting(projectId) {
-  const db = getDb()
-  // qa_bug_routing is stored on any stage row — we use 'test' stage as canonical
-  const row = db.prepare(
-    "SELECT qa_bug_routing FROM project_stage_settings WHERE project_id = ? AND stage = 'test'"
-  ).get(projectId)
-  const val = row?.qa_bug_routing
-  return val === 'auto' ? 'auto' : 'pause'
+  // Read through stageSettingsService — single owner of project_stage_settings
+  const settings = getStageSetting(projectId, 'test')
+  return settings.qa_bug_routing
 }
 
 /**
  * Set the qa_bug_routing setting for a project.
  */
 export function setQaBugRouting(projectId, routing) {
-  const db = getDb()
   if (!['pause', 'auto'].includes(routing)) throw new Error(`Invalid qa_bug_routing: ${routing}`)
-  db.prepare(`
-    INSERT INTO project_stage_settings (id, project_id, stage, qa_bug_routing, approval_mode)
-    VALUES (?, ?, 'test', ?, 'manual')
-    ON CONFLICT(project_id, stage) DO UPDATE SET
-      qa_bug_routing = excluded.qa_bug_routing,
-      updated_at = datetime('now')
-  `).run(randomUUID(), projectId, routing)
+  // Write through stageSettingsService — single owner of project_stage_settings
+  updateStageSettings(projectId, { test: { qa_bug_routing: routing } })
 }
 
 /**
@@ -335,32 +327,39 @@ function createBugFixTasksAndRetest(db, projectId, bugFixes, currentRound, qaTas
   let sortOrder = (maxSortRow?.max_sort ?? 0) + 1
 
   const fixTaskIds = []
-  const createTask = db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, qa_round, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?, datetime('now'), datetime('now'))
-  `)
 
   // Create one fix task per bug
   for (const fix of bugFixes) {
-    const id = randomUUID()
-    createTask.run(
-      id, projectId, fix.department_id, fix.title, fix.description,
-      fix.stage, fix.priority, fix.task_type, sortOrder, currentRound
-    )
-    fixTaskIds.push(id)
+    const created = createTaskViaService({
+      project_id: projectId,
+      department_id: fix.department_id,
+      title: fix.title,
+      description: fix.description,
+      stage: fix.stage,
+      priority: fix.priority,
+      task_type: fix.task_type,
+      sort_order: sortOrder,
+      qa_round: currentRound,
+    })
+    fixTaskIds.push(created.id)
     sortOrder++
   }
 
   // Create QA re-test task
-  const qaTaskId = randomUUID()
-  createTask.run(
-    qaTaskId, projectId, 'qa',
-    `Re-test after bug fixes (round ${nextRound})`,
-    `Re-run full QA pass after engineering fixed the bugs found in round ${currentRound}. ` +
-    `Reference the original QA report for the bugs that were fixed. ` +
-    `Previous QA task: "${qaTaskTitle}".`,
-    'test', 'high', 'feature', sortOrder, nextRound
-  )
+  const qaTask = createTaskViaService({
+    project_id: projectId,
+    department_id: 'qa',
+    title: `Re-test after bug fixes (round ${nextRound})`,
+    description: `Re-run full QA pass after engineering fixed the bugs found in round ${currentRound}. ` +
+      `Reference the original QA report for the bugs that were fixed. ` +
+      `Previous QA task: "${qaTaskTitle}".`,
+    stage: 'test',
+    priority: 'high',
+    task_type: 'feature',
+    sort_order: sortOrder,
+    qa_round: nextRound,
+  })
+  const qaTaskId = qaTask.id
 
   return { fixTaskIds, qaTaskId, round: nextRound }
 }
