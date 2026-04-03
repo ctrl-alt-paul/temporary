@@ -6,9 +6,9 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
+import { VALID_ENGINES } from '../constants/engines.js'
 
 const VALID_APPROVAL_MODES = ['manual', 'auto']
-const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto']
 
 // Stages that support settings (post-project creation stages)
 const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']

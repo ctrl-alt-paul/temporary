@@ -4,6 +4,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
+import { logAudit } from '../utils/audit.js'
 
 // ─── Brief Diff ─────────────────────────────────────────────────────────
 
@@ -331,9 +332,3 @@ function buildDiffSummary(diff) {
   return parts.join('. ') || 'No significant changes'
 }
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}

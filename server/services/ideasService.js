@@ -6,6 +6,7 @@ import { getDb } from '../db/sqlite.js'
 import { createProjectFromBrief } from './projectService.js'
 import { createAssessment as createImpactAssessment } from './impactService.js'
 import { randomUUID } from 'node:crypto'
+import { VALID_CANVAS_SECTIONS } from '../constants/sections.js'
 
 // ─── Ideas ─────────────────────────────────────────────────────────────────
 
@@ -134,10 +135,6 @@ export function addMessage(ideaId, role, content, metaJson = null) {
 
 // ─── Canvas Items ──────────────────────────────────────────────────────────
 
-const VALID_SECTIONS = [
-  'name', 'description', 'problem', 'users', 'features', 'tech', 'constraints',
-  'risks', 'metrics', 'decisions', 'questions'
-]
 
 export function getCanvasItems(ideaId) {
   const db = getDb()
@@ -151,18 +148,18 @@ export function getCanvasItems(ideaId) {
 export function getCanvasState(ideaId) {
   const items = getCanvasItems(ideaId)
   const sections = {}
-  for (const section of VALID_SECTIONS) {
+  for (const section of VALID_CANVAS_SECTIONS) {
     sections[section] = items.filter(i => i.section === section)
   }
   // Calculate completion
-  const filledSections = VALID_SECTIONS.filter(s => sections[s].length > 0).length
-  const completionPct = Math.round((filledSections / VALID_SECTIONS.length) * 100)
-  return { sections, completionPct, filledSections, totalSections: VALID_SECTIONS.length }
+  const filledSections = VALID_CANVAS_SECTIONS.filter(s => sections[s].length > 0).length
+  const completionPct = Math.round((filledSections / VALID_CANVAS_SECTIONS.length) * 100)
+  return { sections, completionPct, filledSections, totalSections: VALID_CANVAS_SECTIONS.length }
 }
 
 export function addCanvasItem(ideaId, { section, content, priority, severity, blocking, rationale, sourceMessageId }) {
-  if (!VALID_SECTIONS.includes(section)) {
-    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_SECTIONS.join(', ')}`)
+  if (!VALID_CANVAS_SECTIONS.includes(section)) {
+    throw new Error(`Invalid section: ${section}. Must be one of: ${VALID_CANVAS_SECTIONS.join(', ')}`)
   }
   const db = getDb()
   const id = randomUUID()
@@ -243,7 +240,7 @@ export function buildCanvasStateForPrompt(ideaId) {
   const { sections, completionPct } = getCanvasState(ideaId)
   const lines = [`Canvas completion: ${completionPct}%\n`]
   
-  for (const section of VALID_SECTIONS) {
+  for (const section of VALID_CANVAS_SECTIONS) {
     const items = sections[section]
     if (items.length === 0) {
       lines.push(`${section}: (empty)`)
@@ -259,7 +256,7 @@ export function buildCanvasStateForPrompt(ideaId) {
     }
   }
   
-  const gaps = VALID_SECTIONS.filter(s => sections[s].length === 0)
+  const gaps = VALID_CANVAS_SECTIONS.filter(s => sections[s].length === 0)
   if (gaps.length > 0) {
     lines.push(`\nGaps (sections with no content): ${gaps.join(', ')}`)
   }
@@ -277,7 +274,7 @@ export function generateBrief(ideaId) {
   const { sections, completionPct } = getCanvasState(ideaId)
   
   // Check minimum sections
-  const filledSections = VALID_SECTIONS.filter(s => sections[s].length > 0)
+  const filledSections = VALID_CANVAS_SECTIONS.filter(s => sections[s].length > 0)
   if (filledSections.length < 4) {
     throw new Error(`Brief requires at least 4 canvas sections filled. Currently: ${filledSections.length}`)
   }
@@ -390,4 +387,4 @@ export function retractBrief(briefId) {
   return { deleted: true, ideaId: brief.idea_id }
 }
 
-export { VALID_SECTIONS }
+export { VALID_CANVAS_SECTIONS }

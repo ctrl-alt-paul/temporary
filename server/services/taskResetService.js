@@ -7,16 +7,10 @@
 import { getDb } from '../db/sqlite.js'
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
 import { deleteTaskTranscripts } from './cliEngineService.js'
-import { randomUUID } from 'crypto'
 import { existsSync, renameSync, readdirSync } from 'fs'
+import { logAudit } from '../utils/audit.js'
 import { join } from 'path'
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}
 
 const BLOCKED_STATUSES = ['in_progress', 'validating']
 

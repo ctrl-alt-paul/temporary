@@ -3,10 +3,7 @@
  * Parses <!--ps:extract ... --> tags. Same approach as canvasExtractor.js with project-specific sections.
  */
 
-const VALID_SECTIONS = [
-  'proposed_tasks', 'task_changes', 'removals',
-  'brief_changes', 'decisions', 'questions'
-]
+import { VALID_PROJECT_CHAT_SECTIONS } from '../constants/sections.js'
 
 const SECTION_LABELS = {
   proposed_tasks: 'Proposed Tasks',
@@ -84,7 +81,7 @@ function parseExtractionBlock(block, sourceMessageId) {
 
   // Validate required fields
   if (!fields.section || !fields.content) return null
-  if (!VALID_SECTIONS.includes(fields.section)) return null
+  if (!VALID_PROJECT_CHAT_SECTIONS.includes(fields.section)) return null
   if (!fields.action || !['add', 'update', 'remove'].includes(fields.action)) {
     fields.action = 'add'
   }
@@ -239,4 +236,4 @@ Rules:
 `
 }
 
-export { VALID_SECTIONS, SECTION_LABELS }
+export { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS }

@@ -3,10 +3,7 @@
  * Parses <!--canvas:extract ... --> tags and returns both clean text and extractions.
  */
 
-const VALID_SECTIONS = [
-  'description', 'problem', 'users', 'features', 'tech', 'constraints',
-  'risks', 'metrics', 'decisions', 'questions'
-]
+import { VALID_CANVAS_SECTIONS } from '../constants/sections.js'
 
 /**
  * Parse assistant response to extract canvas items and clean display text.
@@ -58,7 +55,7 @@ function parseExtractionBlock(block, sourceMessageId) {
   
   // Validate required fields
   if (!fields.section || !fields.content) return null
-  if (!VALID_SECTIONS.includes(fields.section)) return null
+  if (!VALID_CANVAS_SECTIONS.includes(fields.section)) return null
   if (!fields.action || !['add', 'update', 'remove'].includes(fields.action)) {
     fields.action = 'add' // default to add
   }
@@ -124,4 +121,4 @@ Rules:
 `
 }
 
-export { VALID_SECTIONS }
+export { VALID_CANVAS_SECTIONS }

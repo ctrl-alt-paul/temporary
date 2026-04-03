@@ -311,7 +311,7 @@ describe('Project Chat: server-side files exist', () => {
     expect(extractor).toContain('export function parseProjectChatExtractions')
     expect(extractor).toContain('export function buildProjectChatSystemPrompt')
     expect(extractor).toContain('@deprecated')
-    expect(extractor).toContain('VALID_SECTIONS')
+    expect(extractor).toContain('VALID_PROJECT_CHAT_SECTIONS')
     expect(extractor).toContain('SECTION_LABELS')
     expect(extractor).toContain('proposed_tasks')
     expect(extractor).toContain('ps:extract')

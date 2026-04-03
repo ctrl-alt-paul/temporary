@@ -12,6 +12,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
+import { logAudit } from '../utils/audit.js'
 import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -397,12 +398,6 @@ export function getGateHistory(projectId) {
 
 // ─── Helpers ────────────────────────────────────────────────────────────
 
-function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
-  db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
-}
 
 // Direct advance — skips request/approve workflow. Used when CEO approves inline.
 export async function directAdvance(projectId, notes = '') {

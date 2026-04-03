@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { writeFileSync, unlinkSync, existsSync, mkdirSync, readFileSync as readFileSyncFs, appendFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
+import { VALID_ENGINES } from '../constants/engines.js'
 
 const execAsync = promisify(execCb)
 
@@ -19,8 +20,6 @@ const DEFAULT_HARD_TIMEOUT_MS = 600_000  // 10 min
 const STALL_WARN_MS = 90_000             // 90s no output → warn
 const STALL_KILL_MS = 180_000            // 180s no output → kill
 const TEST_TIMEOUT_MS = 60_000           // 60s for test command
-
-const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto']
 
 // CLI transcript log directory
 const CLI_LOGS_DIR = join(homedir(), '.openclaw/workspace/projects/mission-control/server/data/cli-logs')
