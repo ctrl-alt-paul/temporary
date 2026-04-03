@@ -950,7 +950,7 @@ describe('Phase D: SSE stream endpoint', () => {
   it('server/index.js has SSE stream route', () => {
     const src = readFileSync(join(__dirname, '..', 'server', 'index.js'), 'utf8')
     expect(src).toContain("pathParts[2] === 'stream'")
-    expect(src).toContain("'text/event-stream'")
+    expect(src).toContain('setupSseResponse(res')
     expect(src).toContain('spawnCliChatStream')
   })
 
