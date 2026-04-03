@@ -13,6 +13,7 @@ import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatTokens } from '@/ui/format'
 import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 
@@ -65,25 +66,8 @@ function renderMessageBlocks(
     if (textBuffer.length === 0) return
     const text = textBuffer.join('\n\n')
     if (msg.role === 'assistant') {
-      const html = renderAssistantMarkdown(text)
       elements.push(
-        <div
-          key={`msg-text-${keyCounter++}`}
-          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-            [&_strong]:font-bold [&_em]:italic
-            [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-            [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-            [&_code]:font-mono [&_code]:text-[0.78rem]
-            [&_code]:inline-flex [&_code]:items-center
-            [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-            [&_code]:bg-bg-tertiary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-            [&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3
-            [&_pre_code]:text-xs
-            [&_table]:border-collapse [&_table]:mt-2
-            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
-            [&_th]:px-3 [&_td]:px-3 [&_th]:py-1 [&_td]:py-1"
-          dangerouslySetInnerHTML={{ __html: html }}
-        />,
+        <AssistantMarkdown key={`msg-text-${keyCounter++}`} text={text} />,
       )
     } else {
       elements.push(

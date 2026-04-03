@@ -26,6 +26,7 @@ import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
@@ -557,22 +558,7 @@ export default function IdeasLab() {
           {isUser ? (
             <div className="whitespace-pre-wrap break-words">{msg.content}</div>
           ) : (
-            <div
-              className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-                [&_strong]:font-bold [&_em]:italic
-                [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-                [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-                [&_li]:mt-1
-                [&_code]:font-mono [&_code]:text-[0.78rem]
-                [&_code]:inline-flex [&_code]:items-center
-                [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-                [&_code]:bg-bg-secondary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-                [&_pre]:bg-bg-secondary [&_pre]:rounded-md [&_pre]:p-3
-                [&_pre_code]:text-xs
-                [&_h1]:text-base [&_h1]:font-bold [&_h2]:text-sm [&_h2]:font-bold [&_h3]:text-sm [&_h3]:font-semibold
-                [&_blockquote]:border-l-2 [&_blockquote]:border-accent-cyan/40 [&_blockquote]:pl-3 [&_blockquote]:text-text-secondary"
-              dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(msg.content) }}
-            />
+            <AssistantMarkdown text={msg.content} variant="secondary" />
           )}
           {hasExtractions && (
             <div className="flex items-center gap-1 mt-2 pt-2 border-t border-border/50 text-[10px] text-accent-cyan">

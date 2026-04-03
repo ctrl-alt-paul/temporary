@@ -10,6 +10,7 @@ import { listSessions } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatTokens } from '@/ui/format'
+import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { cn } from '@/lib/utils'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
@@ -34,23 +35,7 @@ function renderBlocks(msg: ChatMessage): JSX.Element[] {
     const text = textBuffer.join('\n\n')
     if (msg.role === 'assistant') {
       elements.push(
-        <div
-          key={`t-${key++}`}
-          className="chat-assistant-content text-sm leading-[1.35] whitespace-normal break-words
-            [&_strong]:font-bold [&_em]:italic
-            [&_p+ul]:mt-3 [&_p+ol]:mt-3 [&_ul+p]:mt-3 [&_ol+p]:mt-3 [&_p+p]:mt-3
-            [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5
-            [&_code]:font-mono [&_code]:text-[0.78rem]
-            [&_code]:inline-flex [&_code]:items-center
-            [&_code]:px-2 [&_code]:py-0.5 [&_code]:rounded-md
-            [&_code]:bg-bg-tertiary [&_code]:text-text-primary [&_code]:border [&_code]:border-border
-            [&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3
-            [&_pre_code]:text-xs
-            [&_table]:border-collapse [&_table]:mt-2
-            [&_th]:border [&_td]:border [&_th]:border-border [&_td]:border-border
-            [&_th]:px-3 [&_td]:px-3 [&_th]:py-1 [&_td]:py-1"
-          dangerouslySetInnerHTML={{ __html: renderAssistantMarkdown(text) }}
-        />
+        <AssistantMarkdown key={`t-${key++}`} text={text} />
       )
     } else {
       elements.push(<p key={`t-${key++}`} className="text-sm whitespace-pre-wrap break-words">{text}</p>)

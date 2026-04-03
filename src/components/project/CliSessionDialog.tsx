@@ -215,6 +215,7 @@ function SummaryContent({ attempts }: { attempts: AttemptInfo[] }) {
               </span>
             </div>
           </div>
+          {/* TODO: migrate to AssistantMarkdown — variant too different (smaller text, font-semibold, cn()) */}
           {att.result_text && (
             <div
               className={cn(
