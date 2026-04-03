@@ -268,7 +268,7 @@ describe('R16: Token usage in components', () => {
   })
 
   it('OrgChart uses tokens for elevated shadow', () => {
-    const src = readSrc('src/pages/OrgChart.tsx')
+    const src = readSrc('src/components/org/LeaderCard.tsx')
     expect(src).toContain("import { tokens }")
     expect(src).toContain('tokens.shadow.elevated')
   })

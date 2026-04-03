@@ -509,10 +509,13 @@ describe('Project Chat Phase C: mobile layout', () => {
   })
 
   it('has session transcript viewer', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
-    expect(chat).toContain('SessionTranscriptViewer')
-    expect(chat).toContain('viewingSessionId')
-    expect(chat).toContain('Read-only')
+    const viewer = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'SessionTranscriptViewer.tsx'), 'utf8')
+    expect(viewer).toContain('SessionTranscriptViewer')
+    expect(viewer).toContain('sessionId')
+    expect(viewer).toContain('Read-only')
+    // Parent page imports and wires up viewingSessionId
+    const page = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    expect(page).toContain('viewingSessionId')
   })
 })
 
@@ -667,14 +670,14 @@ describe('Project Chat Phase C: session delete', () => {
   })
 
   it('SessionHistoryDropdown has delete confirmation UI', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    const chat = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'SessionHistoryDropdown.tsx'), 'utf8')
     expect(chat).toContain('onDeleteSession')
     expect(chat).toContain('confirmDeleteId')
     expect(chat).toContain('Delete?')
   })
 
   it('SessionTranscriptViewer has delete button', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    const chat = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'SessionTranscriptViewer.tsx'), 'utf8')
     expect(chat).toContain('onDelete')
     expect(chat).toContain('Trash2')
     expect(chat).toContain('Delete session')
@@ -685,7 +688,7 @@ describe('Project Chat Phase C: session delete', () => {
 
 describe('Project Chat Phase C: session title editing', () => {
   it('SessionTranscriptViewer supports title renaming', () => {
-    const chat = readFileSync(join(__dirname, '..', 'src', 'pages', 'ProjectChat.tsx'), 'utf8')
+    const chat = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'SessionTranscriptViewer.tsx'), 'utf8')
     expect(chat).toContain('onRenameSession')
     expect(chat).toContain('editingTitle')
     expect(chat).toContain('handleSaveTitle')

@@ -1009,13 +1009,13 @@ describe('Settings GitHub & Docs Tab', () => {
   })
 
   it('GitHub tab renders GitHubSection', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('GitHubSettingsPanel')
     expect(source).toContain('GitHubSection')
   })
 
   it('GitHub tab has README update button', () => {
-    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageSettingsDialog.tsx'), 'utf-8')
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'settings', 'GitHubDocsTab.tsx'), 'utf-8')
     expect(source).toContain('Create README Update Task')
     expect(source).toContain("task_type: 'readme'")
   })
