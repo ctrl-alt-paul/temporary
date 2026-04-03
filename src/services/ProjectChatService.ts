@@ -1,151 +1,30 @@
 /**
  * Project Chat frontend service — API calls for chat messages, canvas, prompt state, apply.
- * Follows the same pattern as IdeasService.ts.
+ * Type definitions live in @/types/projectChat and are re-exported for backward compatibility.
+ * @module services/ProjectChatService
  */
 
 import { fetchJson, API_BASE } from './apiClient'
 
-// ─── Types ──────────────────────────────────────────────────────────────────
+// Re-export all types and constants for backward compatibility
+export {
+  CANVAS_SECTIONS, SECTION_LABELS, ACTIONABLE_SECTIONS,
+} from '@/types/projectChat'
+export type {
+  ProjectChatSection, ProjectChatSession,
+  CliOperationType, CliOperation,
+  StreamTextEvent, StreamToolEvent, StreamDoneEvent, StreamErrorEvent, StreamEvent,
+  ProjectChatMessage, ProjectCanvasItem, ProjectCanvasState, ProjectChatExtraction,
+  TaskModifiedApplyEntry, ApplyResult, BriefVersion, AnalysisResult,
+  ChatModelInfo, ResponseMode,
+} from '@/types/projectChat'
 
-export type ProjectChatSection =
-  | 'proposed_tasks' | 'task_changes' | 'removals'
-  | 'brief_changes' | 'decisions' | 'questions'
-
-export const CANVAS_SECTIONS: ProjectChatSection[] = [
-  'proposed_tasks', 'task_changes', 'removals',
-  'brief_changes', 'decisions', 'questions',
-]
-
-export const SECTION_LABELS: Record<ProjectChatSection, string> = {
-  proposed_tasks: 'Proposed Tasks',
-  task_changes: 'Task Changes',
-  removals: 'Removals',
-  brief_changes: 'Brief Changes',
-  decisions: 'Decisions',
-  questions: 'Questions',
-}
-
-// Sections that produce actionable changes on Apply
-export const ACTIONABLE_SECTIONS: ProjectChatSection[] = [
-  'proposed_tasks', 'task_changes', 'removals', 'brief_changes',
-]
-
-export interface ProjectChatSession {
-  id: string
-  project_id: string
-  title: string | null
-  summary: string | null
-  status: 'active' | 'archived'
-  model_used: string | null
-  cli_session_id: string | null
-  created_at: string
-  updated_at: string
-}
-
-// ─── CLI Operation Types ─────────────────────────────────────────────────────
-
-export type CliOperationType = 'add_task' | 'remove_task' | 'edit_task' | 'reorder' | 'add_decision' | 'add_question' | 'brief_change'
-
-export interface CliOperation {
-  op: CliOperationType
-  task_id?: string
-  title?: string
-  description?: string
-  stage?: string
-  priority?: string
-  sort_order?: number
-  updates?: Record<string, string>
-  reason?: string
-  content?: string
-}
-
-/** SSE event types from the stream endpoint */
-export interface StreamTextEvent { type: 'text'; text: string }
-export interface StreamToolEvent { type: 'tool'; tool: string; input: string }
-export interface StreamDoneEvent {
-  type: 'done'
-  reply: string
-  operations: CliOperation[]
-  rejected: Array<{ op: CliOperation; reason: string }>
-  needsRetry: boolean
-  usage: Record<string, number>
-  cost: number | null
-  sessionId: string | null
-}
-export interface StreamErrorEvent { type: 'error'; message: string }
-
-export type StreamEvent = StreamTextEvent | StreamToolEvent | StreamDoneEvent | StreamErrorEvent
-
-export interface ProjectChatMessage {
-  id: string
-  project_id: string
-  session_id: string | null
-  role: 'user' | 'assistant'
-  content: string
-  created_at: string
-  meta_json: string | null
-}
-
-export interface ProjectCanvasItem {
-  id: string
-  project_id: string
-  section: ProjectChatSection
-  content: string
-  sort_order: number
-  source_message_id: string | null
-  created_at: string
-  updated_at: string
-  applied_at: string | null
-}
-
-export interface ProjectCanvasState {
-  sections: Record<ProjectChatSection, ProjectCanvasItem[]>
-  actionableCount: number
-  totalItems: number
-  appliedItems: ProjectCanvasItem[]
-}
-
-export interface ProjectChatExtraction {
-  section: ProjectChatSection
-  action: 'add' | 'update' | 'remove'
-  content: string
-  sourceMessageId?: string | null
-}
-
-/** Queued task edits applied from canvas task_changes (edit_task / reorder ops) */
-export type TaskModifiedApplyEntry =
-  | { content: string; id: string; type: 'edit'; updates: Record<string, unknown> }
-  | { content: string; id: string; type: 'reorder'; sort_order: number }
-
-export interface ApplyResult {
-  tasksCreated: Array<{ id: string; title: string; stage: string }>
-  tasksModified: Array<TaskModifiedApplyEntry | { content: string }>
-  tasksRemoved: Array<{ id?: string; title?: string; content?: string; deleted?: boolean; reason?: string }>
-  briefChanges: Array<{ content: string }>
-  briefVersion?: { id: string; version: number }
-  warnings: string[]
-  stageRegressed: boolean
-  newStage: string | null
-}
-
-export interface BriefVersion {
-  id: string
-  idea_id: string | null
-  project_id: string | null
-  version: number
-  status: string
-  content_json: string
-  created_at: string
-  approved_at: string | null
-  approved_by: string | null
-}
-
-export interface AnalysisResult {
-  result: string
-  cached: boolean
-  cost_usd: number | null
-  timedOut: boolean
-}
+import type {
+  ProjectChatSection, ProjectChatSession,
+  ProjectChatMessage, ProjectCanvasItem, ProjectCanvasState, ProjectChatExtraction,
+  ApplyResult, BriefVersion, AnalysisResult, ChatModelInfo, StreamEvent,
+  ResponseMode,
+} from '@/types/projectChat'
 
 // ─── API ────────────────────────────────────────────────────────────────────
 
@@ -273,11 +152,6 @@ export async function triggerAnalysis(
 
 // ─── Chat Model ──────────────────────────────────────────────────────────────
 
-export interface ChatModelInfo {
-  chat_model: string | null
-  default_model: string | null
-}
-
 /** Get the chat model and project default model for a project */
 export async function getChatModelInfo(projectId: string): Promise<ChatModelInfo> {
   return fetchJson(`/project-chat/${projectId}/chat-model`)
@@ -367,9 +241,6 @@ export async function reorderCanvasItems(
 }
 
 // ─── CLI Chat Streaming ──────────────────────────────────────────────────────
-
-/** Response mode — controls streaming vs structured output */
-export type ResponseMode = 'streaming' | 'structured'
 
 /** Send a message via Claude CLI and stream the response as SSE events */
 export function streamChatMessage(

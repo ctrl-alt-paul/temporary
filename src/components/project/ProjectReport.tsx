@@ -8,12 +8,15 @@ import { motion } from 'framer-motion'
 import {
   getProjectAnalytics, getProjectReview, triggerDexReview,
 } from '@/services/ProjectService'
-import { getTaskAttempts } from '@/services/TaskService'
 import { Loader2, BarChart3, DollarSign, Zap, Clock, Target, Trophy, Bot, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
-import { formatTimeShort } from '@/services/dateTimeFormat'
+import type { StageAnalytics, EngineAnalytics } from '@/types/project'
+import { ScoreBar } from '@/components/project/report/ScoreBar'
+import { TaskTimeline } from '@/components/project/report/TaskTimeline'
+import { AttemptRows } from '@/components/project/report/AttemptRows'
+import { MetricCard } from '@/components/project/report/MetricCard'
 
 const STAGE_EMOJIS: Record<string, string> = {
   spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈',
@@ -21,19 +24,6 @@ const STAGE_EMOJIS: Record<string, string> = {
 
 function formatCost(cost: number): string {
   return cost < 0.01 ? `$${cost.toFixed(4)}` : `$${cost.toFixed(2)}`
-}
-
-function ScoreBar({ score, max = 5 }: { score: number; max?: number }) {
-  const pct = Math.min(100, (score / max) * 100)
-  const color = score >= 4 ? 'bg-accent-green' : score >= 3 ? 'bg-accent-yellow' : 'bg-accent-red'
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
-        <div className={cn('h-full rounded-full transition-all', color)} style={{ width: `${pct}%` }} />
-      </div>
-      <span className="text-xs font-mono text-text-secondary w-8 text-right">{score.toFixed(1)}</span>
-    </div>
-  )
 }
 
 export function ProjectReport({ projectId }: { projectId: string }) {
@@ -117,7 +107,7 @@ export function ProjectReport({ projectId }: { projectId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {analytics.stages.map((st: any) => (
+                {analytics.stages.map((st: StageAnalytics) => (
                   <tr key={st.stage} className="border-t border-border/50 hover:bg-bg-hover/30">
                     <td className="px-3 py-1.5 font-medium text-text-primary">{STAGE_EMOJIS[st.stage] || '📋'} {st.stage}</td>
                     <td className="text-center px-2 py-1.5 text-text-secondary">{st.task_count}</td>
@@ -157,7 +147,7 @@ export function ProjectReport({ projectId }: { projectId: string }) {
                 </tr>
               </thead>
               <tbody>
-                {analytics.engines.map((eng: any) => (
+                {analytics.engines.map((eng: EngineAnalytics) => (
                   <tr key={eng.engine} className="border-t border-border/50 hover:bg-bg-hover/30">
                     <td className="px-3 py-1.5 font-medium text-text-primary">{eng.engine}</td>
                     <td className="text-center px-2 py-1.5 text-text-secondary">{eng.task_count}</td>
@@ -314,122 +304,6 @@ export function ProjectReport({ projectId }: { projectId: string }) {
           </motion.div>
         )}
       </div>
-    </div>
-  )
-}
-
-// ── Task Timeline ───────────────────────────────────────────────────────
-
-function TaskTimeline({ tasks }: { tasks: Array<{ id: string; title: string; stage: string; status: string; started_at: string | null; completed_at: string | null; attempt_count: number }> }) {
-  const withTimes = tasks.filter(t => t.started_at)
-  if (withTimes.length === 0) return null
-
-  const allStarts = withTimes.map(t => new Date(t.started_at!).getTime())
-  const allEnds = withTimes.map(t => t.completed_at ? new Date(t.completed_at).getTime() : Date.now())
-  const minTime = Math.min(...allStarts)
-  const maxTime = Math.max(...allEnds)
-  const range = maxTime - minTime || 1
-
-  return (
-    <div className="rounded-lg border border-border overflow-hidden">
-      <div className="px-3 py-2 bg-bg-tertiary/50 border-b border-border">
-        <span className="text-xs font-semibold text-text-primary">Task Timeline</span>
-      </div>
-      <div className="px-3 py-2 space-y-1">
-        {withTimes.map(t => {
-          const start = new Date(t.started_at!).getTime()
-          const end = t.completed_at ? new Date(t.completed_at).getTime() : Date.now()
-          const left = ((start - minTime) / range) * 100
-          const width = Math.max(2, ((end - start) / range) * 100)
-          const color = t.status === 'done' ? 'bg-accent-green' : t.status === 'blocked' ? 'bg-accent-red' : 'bg-accent-amber'
-
-          return (
-            <div key={t.id} className="flex items-center gap-2">
-              <span className="text-[10px] text-text-tertiary w-32 truncate shrink-0" title={t.title}>
-                {STAGE_EMOJIS[t.stage]} {t.title}
-              </span>
-              <div className="flex-1 h-4 bg-bg-tertiary rounded-sm relative overflow-hidden">
-                <div
-                  className={cn('absolute h-full rounded-sm transition-all', color)}
-                  style={{ left: `${left}%`, width: `${width}%` }}
-                  title={`${formatDuration(Math.round((end - start) / 1000))}`}
-                />
-                {/* Attempt dots */}
-                {t.attempt_count > 1 && Array.from({ length: t.attempt_count - 1 }).map((_, i) => (
-                  <div key={i} className="absolute w-1 h-1 rounded-full bg-accent-yellow top-1.5"
-                    style={{ left: `${left + (width / t.attempt_count) * (i + 1)}%` }} />
-                ))}
-              </div>
-            </div>
-          )
-        })}
-        {/* Time axis labels */}
-        <div className="flex items-center gap-2 mt-1">
-          <div className="w-32 shrink-0" />
-          <div className="flex-1 flex justify-between text-[9px] text-text-quaternary font-mono">
-            <span>{formatTimeShort(minTime)}</span>
-            <span>{formatDuration(Math.round(range / 1000))}</span>
-            <span>{formatTimeShort(maxTime)}</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-// ── Attempt Rows ────────────────────────────────────────────────────────
-
-function AttemptRows({ taskId }: { taskId: string }) {
-  const attemptsQuery = useQuery({
-    queryKey: ['task-attempts-report', taskId],
-    queryFn: async () => { try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } } },
-    staleTime: 30_000,
-  })
-  const attempts = attemptsQuery.data?.attempts ?? []
-  if (attemptsQuery.isLoading) return <tr><td colSpan={6} className="px-6 py-1 text-[10px] text-text-quaternary">Loading...</td></tr>
-  if (attempts.length === 0) return null
-  return (
-    <>
-      {attempts.map((a: any) => {
-        const dur = a.started_at && a.completed_at ? Math.round((new Date(a.completed_at).getTime() - new Date(a.started_at).getTime()) / 1000) : 0
-        const eng = a.session_key?.startsWith('cli:') ? (a.session_key.includes('claude-code') ? 'CC' : 'Cursor') : 'OC'
-        return (
-          <tr key={a.id} className="bg-bg-primary/30">
-            <td className="px-6 py-1 text-[10px] text-text-tertiary">
-              Attempt {a.attempt}
-              {a.status === 'completed' && <span className="text-accent-green ml-1">✓</span>}
-              {a.status === 'failed' && <span className="text-accent-red ml-1">✗</span>}
-            </td>
-            <td className="text-center px-2 py-1 text-[10px] text-text-quaternary">{a.status}</td>
-            <td className="text-center px-2 py-1 text-[10px] text-text-quaternary">{a.model_used || '—'}</td>
-            <td className="text-right px-2 py-1 text-[10px] text-text-quaternary font-mono">{a.cost_usd ? formatCost(a.cost_usd) : '—'}</td>
-            <td className="text-right px-2 py-1 text-[10px] text-text-quaternary font-mono">{a.tokens_output ? `${(a.tokens_output / 1000).toFixed(0)}K` : '—'}</td>
-            <td className="text-right px-3 py-1 text-[10px] text-text-quaternary">{eng} {dur > 0 ? formatDuration(dur) : ''}</td>
-          </tr>
-        )
-      })}
-    </>
-  )
-}
-
-// ── Metric Card ─────────────────────────────────────────────────────────
-
-function MetricCard({ icon: Icon, label, value, accent }: {
-  icon: typeof DollarSign; label: string; value: string; accent: string
-}) {
-  const colorMap: Record<string, string> = {
-    amber: 'text-accent-amber border-accent-amber/20 bg-accent-amber/5',
-    cyan: 'text-accent-cyan border-accent-cyan/20 bg-accent-cyan/5',
-    purple: 'text-accent-purple border-accent-purple/20 bg-accent-purple/5',
-    green: 'text-accent-green border-accent-green/20 bg-accent-green/5',
-    yellow: 'text-accent-yellow border-accent-yellow/20 bg-accent-yellow/5',
-  }
-  return (
-    <div className={cn('rounded-lg border p-2.5 space-y-1', colorMap[accent] || colorMap.cyan)}>
-      <div className="flex items-center gap-1">
-        <Icon className="w-3 h-3 opacity-60" /><span className="text-[10px] uppercase tracking-wider opacity-60">{label}</span>
-      </div>
-      <div className="text-lg font-bold font-mono">{value}</div>
     </div>
   )
 }
