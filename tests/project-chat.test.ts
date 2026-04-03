@@ -239,7 +239,7 @@ content: Remove deprecated task
 
 describe('Project Chat: frontend service exports', () => {
   it('ProjectChatService.ts exports expected types', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(service).toContain('export type ProjectChatSection')
     expect(service).toContain('export interface ProjectChatMessage')
     expect(service).toContain('export interface ProjectCanvasItem')
@@ -252,7 +252,7 @@ describe('Project Chat: frontend service exports', () => {
   })
 
   it('ProjectChatService.ts exports Phase B types', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(service).toContain('export interface BriefVersion')
     expect(service).toContain('export interface AnalysisResult')
   })
@@ -280,14 +280,14 @@ describe('Project Chat: frontend service exports', () => {
   })
 
   it('has all 6 project chat canvas sections', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     for (const section of ['proposed_tasks', 'task_changes', 'removals', 'brief_changes', 'decisions', 'questions']) {
       expect(service).toContain(`'${section}'`)
     }
   })
 
   it('defines 4 actionable sections', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     // ACTIONABLE_SECTIONS should have proposed_tasks, task_changes, removals, brief_changes
     expect(service).toContain("'proposed_tasks', 'task_changes', 'removals', 'brief_changes'")
   })
@@ -466,7 +466,7 @@ describe('Project Chat Phase C: session management', () => {
   })
 
   it('frontend service has ProjectChatSession type', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(service).toContain('export interface ProjectChatSession')
     expect(service).toContain("status: 'active' | 'archived'")
     expect(service).toContain('summary: string | null')
@@ -609,7 +609,7 @@ describe('Project Chat Phase C: edge case hardening', () => {
   })
 
   it('ApplyResult type includes warnings field', () => {
-    const service = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const service = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(service).toContain('warnings: string[]')
   })
 
@@ -1111,7 +1111,7 @@ describe('Phase D: ProjectChatService types and API', () => {
   })
 
   it('session type has cli_session_id', () => {
-    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(src).toContain('cli_session_id: string | null')
   })
 })
@@ -1194,7 +1194,7 @@ describe('Phase D: response mode toggle in Project Chat header', () => {
   })
 
   it('ProjectChatService.ts exports ResponseMode type', () => {
-    const src = readFileSync(join(__dirname, '..', 'src', 'services', 'ProjectChatService.ts'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'src', 'types', 'projectChat.ts'), 'utf8')
     expect(src).toContain("export type ResponseMode = 'streaming' | 'structured'")
   })
 

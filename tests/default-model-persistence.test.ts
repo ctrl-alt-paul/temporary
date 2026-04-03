@@ -390,7 +390,7 @@ describe('OC gateway path includes model logging', () => {
 
 describe('CLI path: task declared before use', () => {
   it('runCliEngineeringTask declares task before resolveStageModel', () => {
-    const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
+    const path = join(__dirname, '..', 'server', 'services', 'cliTaskRunner.js')
     const content = readFileSync(path, 'utf8')
     // Find the function body
     const fnStart = content.indexOf('async function runCliEngineeringTask')

@@ -227,10 +227,10 @@ describe('runTask cleans stale attempts before execution', () => {
   })
 
   it('pipeline executePipeline cleans stale attempts before each task', () => {
-    const source = readFileSync(join(ROOT, 'server/services/taskRunnerService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/pipelineExecutor.js'), 'utf8')
     const pipelineBlock = source.slice(
       source.indexOf('async function executePipeline('),
-      source.indexOf('export async function cancelTask(') || source.length
+      source.indexOf('export async function cancelPipeline(') || source.length
     )
     expect(pipelineBlock).toContain("DELETE FROM task_run_attempts WHERE task_id")
   })
@@ -254,7 +254,7 @@ describe('abortTask cleans attempts', () => {
 
 describe('Pipeline recovery cleans stale attempts', () => {
   it('recovery path cleans task_run_attempts when task returns to queued', () => {
-    const source = readFileSync(join(ROOT, 'server/services/taskRunnerService.js'), 'utf8')
+    const source = readFileSync(join(ROOT, 'server/services/pipelineExecutor.js'), 'utf8')
     const recoveryBlock = source.slice(
       source.indexOf('export async function recoverRunningPipelines(')
     )

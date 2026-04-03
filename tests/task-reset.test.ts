@@ -121,7 +121,7 @@ describe('Task Reset Service', () => {
     const fs = require('fs')
     const path = require('path')
     const service = fs.readFileSync(
-      path.join(__dirname, '../server/services/taskRunnerService.js'),
+      path.join(__dirname, '../server/services/pipelineExecutor.js'),
       'utf8'
     )
     // Pipeline runner must advance gate after QA ships (since createDeliverable no longer does for QA)
@@ -156,10 +156,10 @@ describe('Task Reset Service', () => {
     const fs = require('fs')
     const path = require('path')
     const service = fs.readFileSync(
-      path.join(__dirname, '../server/services/taskRunnerService.js'),
+      path.join(__dirname, '../server/services/pipelineExecutor.js'),
       'utf8'
     )
-    expect(service).toContain("status === 'in_progress'")
+    expect(service).toContain("finalStatus === 'in_progress'")
     expect(service).toContain('marking blocked')
   })
 

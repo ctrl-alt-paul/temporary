@@ -265,40 +265,40 @@ describe('Gate Service Branch Strategy', () => {
 
 describe('Pipeline Branch Integration', () => {
   it('taskRunnerService should import githubService', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("from './githubService.js'")
   })
 
   it('taskRunnerService should import manualWorkService', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("from './manualWorkService.js'")
   })
 
   it('pipeline should create stage branch before running tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('createStageBranch')
     expect(source).toContain('Created branch')
   })
 
   it('pipeline should ingest manual work file as pre-flight', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('ingestManualWorkFile')
     expect(source).toContain('Ingested manual work log')
   })
 
   it('pipeline should handle manual_in_progress tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("manual_in_progress")
     expect(source).toContain("Waiting for manual task")
   })
 
   it('pipeline should fetch both queued and manual_in_progress tasks', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain("IN ('queued', 'manual_in_progress')")
   })
 
   it('pipeline should reuse existing branch if one exists', () => {
-    const source = readFileSync(join(SERVICES_DIR, 'taskRunnerService.js'), 'utf-8')
+    const source = readFileSync(join(SERVICES_DIR, 'pipelineExecutor.js'), 'utf-8')
     expect(source).toContain('findActiveStageBranch')
     expect(source).toContain('Using existing branch')
   })
@@ -707,10 +707,11 @@ describe('Frontend Service Layer', () => {
   })
 
   it('has ImportAssessment type', () => {
-    expect(serviceSource).toContain('interface ImportAssessment')
-    expect(serviceSource).toContain('tech_stack')
-    expect(serviceSource).toContain('runtime_type')
-    expect(serviceSource).toContain('issues')
+    const typesSource = readFileSync(join(__dirname, '..', 'src', 'types', 'project.ts'), 'utf-8')
+    expect(typesSource).toContain('interface ImportAssessment')
+    expect(typesSource).toContain('tech_stack')
+    expect(typesSource).toContain('runtime_type')
+    expect(typesSource).toContain('issues')
   })
 
   it('has Manual Work API functions', () => {

@@ -328,6 +328,7 @@ describe('Frontend components exist and are correct', () => {
   it('ProjectService has all new types and functions', () => {
     const path = join(__dirname, '..', 'src', 'services', 'ProjectService.ts')
     const content = readFileSync(path, 'utf8')
+    const typesContent = readFileSync(join(__dirname, '..', 'src', 'types', 'project.ts'), 'utf8')
     expect(content).toContain('ExecutionSettings')
     expect(content).toContain('AnalyticsSummary')
     expect(content).toContain('ProjectAnalytics')
@@ -337,8 +338,8 @@ describe('Frontend components exist and are correct', () => {
     expect(content).toContain('getProjectAnalytics')
     expect(content).toContain('triggerDexReview')
     expect(content).toContain('getProjectReview')
-    expect(content).toContain('engine_override')
-    expect(content).toContain('model_engine_override')
+    expect(typesContent).toContain('engine_override')
+    expect(typesContent).toContain('model_engine_override')
   })
 })
 
@@ -348,6 +349,7 @@ describe('Backend routes all task types to CLI', () => {
   it('taskRunnerService routes non-engineering tasks to CLI', () => {
     const path = join(__dirname, '..', 'server', 'services', 'taskRunnerService.js')
     const content = readFileSync(path, 'utf8')
+    const pipelineContent = readFileSync(join(__dirname, '..', 'server', 'services', 'pipelineExecutor.js'), 'utf8')
     // Should NOT have the old isEngineeringBuild guard in executeTaskInner
     expect(content).toContain('runCliGenericTask')
     // Should route based on engine, not department
@@ -362,7 +364,7 @@ describe('Backend routes all task types to CLI', () => {
     expect(content).toContain('onOcActivity')
     expect(content).toContain('OC_PROGRESS_THROTTLE_MS')
     // Pipeline should have auto-retry
-    expect(content).toContain('pipeExecSettings')
+    expect(pipelineContent).toContain('pipeExecSettings')
   })
 
   it('orchestratorService builds CLI prompts for all departments', () => {
