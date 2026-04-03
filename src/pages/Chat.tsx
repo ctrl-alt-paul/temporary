@@ -10,6 +10,7 @@ import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { formatTokens } from '@/ui/format'
 import { Send, StopCircle, Loader2, User, Bot, Plus, ChevronDown, ChevronUp, Wrench, MessageSquare, Paperclip, X, ImageOff, BookOpen, MoreVertical, Pencil, Check, ArrowUp, ArrowDown, Copy, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
@@ -797,11 +798,7 @@ export default function Chat() {
   )
   const effectiveModel = modelOverrideBySession[selectedSession] ?? effectiveModelFromServer
 
-  function formatTokens(value: number): string {
-    if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-    if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-    return String(value)
-  }
+  // formatTokens imported from @/ui/format
 
   const updateUrl = (agent: string, session: string) => {
     const next = new URLSearchParams(searchParams)

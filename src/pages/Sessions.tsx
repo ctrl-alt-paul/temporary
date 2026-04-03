@@ -6,12 +6,8 @@ import { listSessions, abortSession, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { Session } from '@/types'
 import { Play, Square, MessageSquare, Clock, Zap, WifiOff } from 'lucide-react'
+import { formatTokens } from '@/ui/format'
 
-function formatTokens(value: number): string {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(1)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-  return value.toString()
-}
 
 // Session display name: label or displayName when set, otherwise "—"
 function getSessionName(session: Session): string {

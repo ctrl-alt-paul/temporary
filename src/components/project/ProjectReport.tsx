@@ -11,16 +11,10 @@ import {
 import { Loader2, BarChart3, DollarSign, Zap, Clock, Target, Trophy, Bot, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { formatDurationFromSecs as formatDuration } from '@/infra/format-time/format-duration'
 
 const STAGE_EMOJIS: Record<string, string> = {
   spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈',
-}
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.round(seconds / 60)}m`
-  const h = Math.floor(seconds / 3600); const m = Math.round((seconds % 3600) / 60)
-  return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
 function formatCost(cost: number): string {

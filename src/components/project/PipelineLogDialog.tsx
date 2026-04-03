@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Modal } from '@/components/ui'
 import { Loader2, ChevronDown, ChevronRight, CheckCircle2, AlertCircle, Clock, Pause } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { formatDurationCompact } from '@/infra/format-time/format-duration'
 import type { PipelineLogEntry as LogEntry, PipelineRun } from '@/types/pipeline'
 
 interface PipelineLogDialogProps {
@@ -112,10 +113,7 @@ function formatElapsed(startedAt: string, completedAt: string | null): string {
   try {
     const start = new Date(startedAt).getTime()
     const end = completedAt ? new Date(completedAt).getTime() : Date.now()
-    const secs = Math.round((end - start) / 1000)
-    if (secs < 60) return `${secs}s`
-    const mins = Math.floor(secs / 60)
-    return `${mins}m ${secs % 60}s`
+    return formatDurationCompact(end - start, { spaced: true }) ?? '0s'
   } catch {
     return '—'
   }

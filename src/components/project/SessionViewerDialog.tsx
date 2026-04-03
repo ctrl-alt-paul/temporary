@@ -9,6 +9,7 @@ import { getChatHistory } from '@/services/ChatService'
 import { listSessions } from '@/services/SessionService'
 import { gateway } from '@/services'
 import { renderAssistantMarkdown } from '@/ui/markdown'
+import { formatTokens } from '@/ui/format'
 import { cn } from '@/lib/utils'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
@@ -17,11 +18,6 @@ import {
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
-function formatTokens(value: number): string {
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-  return String(value)
-}
 
 // ─── Tool Call Block (simplified from Chat.tsx) ──────────────────────
 

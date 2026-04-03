@@ -79,6 +79,14 @@ export function formatDurationCompact(
 }
 
 /**
+ * Compact duration from seconds: "45s", "3m", "1h 30m".
+ * Convenience wrapper over formatDurationCompact for APIs that return seconds.
+ */
+export function formatDurationFromSecs(seconds: number): string {
+  return formatDurationCompact(seconds * 1000, { spaced: true }) ?? '0s'
+}
+
+/**
  * Rounded single-unit duration for display: "500ms", "5s", "3m", "2h", "5d".
  * Returns fallback string for null/undefined/non-finite input.
  */
