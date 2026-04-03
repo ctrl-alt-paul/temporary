@@ -13,6 +13,7 @@ import {
   FolderKanban, AlertCircle, X, CheckSquare, Square,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { tokens } from '@/theme/tokens'
 import { listDepartments, getDepartment, updateDepartment } from '@/services/DepartmentService'
 import type { Department, DepartmentUpdates } from '@/services/DepartmentService'
 
@@ -127,6 +128,7 @@ function ModelSelector({ value, onChange, models, loading, label, placeholder }:
 function VLine({ h = 40 }: { h?: number }) {
   return (
     <div className="flex justify-center" style={{ height: h }}>
+      {/* TODO: derive from tokens.colors.accent.cyan */}
       <div className="w-px h-full" style={{ borderLeft: '2px dashed rgba(0, 229, 255, 0.2)' }} />
     </div>
   )
@@ -157,7 +159,7 @@ function LeaderCard({ name, role, subtitle, icon: Icon, badgeColour, iconBg, mod
         </div>
 
         {/* Card */}
-        <div className="rounded-xl border border-border bg-bg-secondary px-6 py-5 pt-6" style={{ boxShadow: '0 8px 40px rgba(0,0,0,0.3)' }}>
+        <div className="rounded-xl border border-border bg-bg-secondary px-6 py-5 pt-6" style={{ boxShadow: tokens.shadow.elevated }}>
           <div className="flex items-center gap-5">
             <div className={cn('w-14 h-14 rounded-xl flex items-center justify-center shrink-0', iconBg)}>
               <Icon className="w-7 h-7 text-bg-primary" />

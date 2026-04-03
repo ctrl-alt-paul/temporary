@@ -118,7 +118,7 @@ export default function Analytics() {
             </Card>
             <Card className="p-4 bg-bg-tertiary/60">
               <p className="text-sm font-semibold text-text-primary mb-2">Quality Distribution</p>
-              <div className="flex items-end gap-1.5" style={{ height: 48 }}>
+              <div className="flex items-end gap-1.5" style={{ height: 48 }}> {/* tokens.spacing['2xl'] is '48px' — numeric here for inline style */}
                 {[5, 4, 3, 2, 1].map(score => {
                   const count = scoredProjects.filter(p => Math.round(p.quality_score) === score).length
                   const maxCount = Math.max(1, ...([5,4,3,2,1].map(s => scoredProjects.filter(p => Math.round(p.quality_score) === s).length)))

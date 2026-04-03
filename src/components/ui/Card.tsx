@@ -1,6 +1,7 @@
 import { type HTMLAttributes, forwardRef } from 'react'
 import { motion, type HTMLMotionProps } from 'framer-motion'
 import { cn } from '@/lib/utils'
+import { tokens } from '@/theme/tokens'
 
 /** Accent border colour for status indication on cards */
 export type CardAccent = 'cyan' | 'green' | 'amber' | 'red' | 'purple' | 'magenta' | 'blue' | 'none'
@@ -58,9 +59,9 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(
           transition: { duration: 0.15 },
         })}
         style={{
-          boxShadow: glow ? undefined : '0 4px 24px rgba(0, 0, 0, 0.2)',
+          boxShadow: glow ? undefined : tokens.shadow.card,
           ...(hoverable && !glow && {
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+            boxShadow: tokens.shadow.cardHover,
           }),
         }}
         {...(props as HTMLMotionProps<'div'>)}
