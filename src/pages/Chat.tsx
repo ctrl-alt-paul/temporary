@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Badge, Skeleton, Modal } from '@/components/ui'
+import { Card, CardContent, Button, Badge, Skeleton, Modal, StatusBadge } from '@/components/ui'
 import { EditSessionLabelDialog } from '@/components/EditSessionLabelDialog'
 import { NewSessionDialog } from '@/components/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
@@ -1600,9 +1600,7 @@ export default function Chat() {
                     >
                       <div className="flex items-center justify-between">
                         <span className="truncate">{getSessionDisplayName(session)}</span>
-                        <Badge variant={session.status === 'active' ? 'success' : 'default'}>
-                          {session.status}
-                        </Badge>
+                        <StatusBadge status={session.status} type="session" />
                       </div>
                       <p className="text-xs text-text-tertiary mt-1">
                         {formatDate(session.updatedAt) || '—'}

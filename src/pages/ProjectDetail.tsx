@@ -6,7 +6,7 @@ import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
-import { Card, CardContent, Badge } from '@/components/ui'
+import { Card, CardContent, Badge, StatusBadge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import {
@@ -290,7 +290,7 @@ function BriefVersionCard({ brief }: { brief: any }) {
     <div className="space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
         <Badge variant="purple" className="text-[10px]">v{brief.version}</Badge>
-        <Badge variant={brief.status === 'approved' ? 'green' : 'warning'} className="text-[10px]">{brief.status}</Badge>
+        <StatusBadge status={brief.status} type="brief" className="text-[10px]" />
         {c.generatedAt && <span className="text-[10px] text-text-tertiary">Generated {new Date(c.generatedAt).toLocaleDateString()}</span>}
       </div>
 
@@ -721,9 +721,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
           {deliverable.model_used && <span className="font-mono">{deliverable.model_used}</span>}
           {deliverable.tokens_input > 0 && <span>{(deliverable.tokens_input + deliverable.tokens_output).toLocaleString()} tok</span>}
           {deliverable.cost_usd > 0 && <span>${deliverable.cost_usd.toFixed(4)}</span>}
-          <Badge variant={deliverable.status === 'approved' ? 'green' : deliverable.status === 'pending_review' ? 'warning' : 'default'} className="text-[9px]">
-            {deliverable.status.replace(/_/g, ' ')}
-          </Badge>
+          <StatusBadge status={deliverable.status} type="deliverable" label={deliverable.status.replace(/_/g, ' ')} className="text-[9px]" />
           {validationData && (
             <Badge variant={validationData.passed ? 'green' : 'error'} className="text-[9px]">
               {validationData.passed ? 'Validation passed' : 'Validation failed'}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
+import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton, StatusBadge } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
   Users, Clock, Activity, AlertCircle, Terminal, Zap, WifiOff,
@@ -540,7 +540,7 @@ function SystemDashboard() {
                             <p className="text-xs text-text-tertiary">{agent.sessionCount ?? 0} sessions</p>
                           </div>
                         </div>
-                        <Badge variant={agent.status === 'active' ? 'success' : agent.status === 'idle' ? 'warning' : 'default'}>{agent.status ?? 'offline'}</Badge>
+                        <StatusBadge status={agent.status ?? 'offline'} type="session" />
                       </div>
                     )
                   })}
