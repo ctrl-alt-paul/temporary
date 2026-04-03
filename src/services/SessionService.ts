@@ -72,10 +72,10 @@ export async function listSessions(
     const rawList = result?.sessions ?? []
     const sessions = rawList.map(mapGatewaySessionToSession)
     return { sessions }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to list sessions',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[SessionService] Failed to list sessions:', serviceError)
     return { sessions: [], error: serviceError }
@@ -91,10 +91,10 @@ export async function getSession(sessionKey: string): Promise<{ session: Session
     const { sessions } = await listSessions()
     const session = sessions.find((s) => s.key === sessionKey) ?? null
     return { session }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to get session',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[SessionService] Failed to get session:', serviceError)
     return { session: null, error: serviceError }
@@ -105,10 +105,10 @@ export async function abortSession(sessionKey: string, runId?: string): Promise<
   try {
     await gateway.request('chat.abort', { sessionKey, runId })
     return { success: true }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to abort session',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[SessionService] Failed to abort session:', serviceError)
     return { success: false, error: serviceError }
@@ -126,10 +126,10 @@ export async function patchSession(
   try {
     await gateway.request('sessions.patch', { key: sessionKey.trim(), ...params })
     return { success: true }
-  } catch (error: any) {
+  } catch (error: unknown) {
     const serviceError = {
-      message: error?.message || 'Failed to update session',
-      code: error?.code,
+      message: error instanceof Error ? error.message : String(error),
+      code: error instanceof Error ? (error as { code?: string }).code : undefined,
     }
     console.error('[SessionService] Failed to patch session:', serviceError)
     return { success: false, error: serviceError }

@@ -117,8 +117,8 @@ export function ApplyReviewDialog({
     try {
       const applyResult = await onApply(Array.from(selected))
       setResult(applyResult)
-    } catch (err: any) {
-      setError(err.message || 'Apply failed')
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Apply failed')
     } finally {
       setApplying(false)
     }

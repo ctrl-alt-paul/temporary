@@ -712,7 +712,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         task_type: 'readme',
                       })
                       alert('README update task created')
-                    } catch (e: any) { alert(e.message) }
+                    } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                   }}>
                     <RefreshCw className="w-3 h-3 mr-1" /> Create README Update Task
                   </Button>

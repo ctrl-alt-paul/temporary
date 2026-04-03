@@ -63,8 +63,8 @@ export function ImportProjectModal({ open, onClose, onImported }: Props) {
         setDuplicateWarning(`This project is already managed by PS as "${dup.existingProject?.name}"`)
         return
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
       return
     }
 
@@ -90,8 +90,8 @@ export function ImportProjectModal({ open, onClose, onImported }: Props) {
         const derived = input.split('/').filter(Boolean).pop()?.replace(/\.git$/, '') || 'Imported Project'
         setName(derived)
       }
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setScanning(false)
     }
@@ -124,8 +124,8 @@ export function ImportProjectModal({ open, onClose, onImported }: Props) {
       onImported(project.id)
       reset()
       onClose()
-    } catch (err: any) {
-      setError(err.message)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setImporting(false)
     }

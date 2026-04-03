@@ -1359,7 +1359,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                 {canRun && task.status !== 'in_progress' && !precedingIncomplete && (
                   <button type="button" onClick={async () => {
                     try { await claimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
-                    catch (e: any) { alert('Cannot claim task: ' + e.message) }
+                    catch (e: unknown) { alert('Cannot claim task: ' + (e instanceof Error ? e.message : String(e))) }
                   }}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-purple/20 text-accent-purple hover:bg-accent-purple/30 ring-1 ring-accent-purple/20 transition-all">
                     <Hand className="w-3 h-3" /> I'll Do This
@@ -1372,14 +1372,14 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
                         const result = await completeManualTask(task.id)
                         if (!result.ok) { alert('Completion failed: ' + (result.error || 'Validation failed')) }
                         queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
-                      } catch (e: any) { alert(e.message) }
+                      } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                     }}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-green/20 text-accent-green hover:bg-accent-green/30 ring-1 ring-accent-green/20 transition-all">
                       <CheckCircle className="w-3 h-3" /> Mark Complete
                     </button>
                     <button type="button" onClick={async () => {
                       try { await unclaimTask(task.id); queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] }) }
-                      catch (e: any) { alert(e.message) }
+                      catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
                     }}
                       className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-red hover:bg-accent-red/10 transition-all">
                       <XCircle className="w-3 h-3" /> Cancel
@@ -2138,7 +2138,7 @@ export default function ProjectDetail() {
                   task_type: 'readme',
                 })
                 queryClient.invalidateQueries({ queryKey: ['project-detail', project.id] })
-              } catch (e: any) { alert(e.message) }
+              } catch (e: unknown) { alert(e instanceof Error ? e.message : String(e)) }
             }}
           />
         ) : effectiveStage === 'report' ? (
