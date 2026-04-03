@@ -1737,15 +1737,16 @@ export default function ProjectDetail() {
 
   // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
   // Also poll when any task is active in DB — safety net if SSE missed task_started (fixes T3)
-  const hasActiveTaskInData = data?.project?.tasks?.some(
-    (t: { status: string }) => t.status === 'in_progress' || t.status === 'validating'
-  )
-  const pipelineActive = pipeline.isRunning || pipeline.currentTaskId !== null || hasActiveTaskInData
   const { data, isLoading, error } = useQuery({
     queryKey: ['project-detail', id],
     queryFn: () => getProjectDetail(id!),
     enabled: !!id,
-    refetchInterval: pipelineActive ? 5000 : false,
+    refetchInterval: (query) => {
+      const hasActiveTask = query.state.data?.project?.tasks?.some(
+        (t: { status: string }) => t.status === 'in_progress' || t.status === 'validating'
+      )
+      return (pipeline.isRunning || pipeline.currentTaskId !== null || hasActiveTask) ? 5000 : false
+    },
   })
 
   const stalenessQuery = useQuery({
