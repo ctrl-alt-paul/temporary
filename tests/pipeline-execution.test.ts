@@ -78,7 +78,7 @@ beforeEach(() => {
 
 const pipelineSource = readFileSync(join(ROOT, 'server', 'services', 'taskRunnerService.js'), 'utf8')
 const hookSource = readFileSync(join(ROOT, 'src', 'hooks', 'usePipelineRunner.ts'), 'utf8')
-const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8')
+const projectDetailSource = readFileSync(join(ROOT, 'src', 'pages', 'ProjectDetail.tsx'), 'utf8') + readFileSync(join(ROOT, 'src', 'components', 'project', 'StageContent.tsx'), 'utf8')
 const gateSource = readFileSync(join(ROOT, 'server', 'services', 'gateService.js'), 'utf8')
 const taskRunnerRouteSource = readFileSync(join(ROOT, 'server', 'routes', 'taskRunner.js'), 'utf8')
 

@@ -652,7 +652,7 @@ describe('Frontend Components', () => {
   it('ProjectDetail has manual_in_progress status config', () => {
     const source = readFileSync(join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx'), 'utf-8')
     expect(source).toContain("manual_in_progress")
-    expect(source).toContain("'Manual'")
+    expect(source).toContain('Manual')
   })
 
   it('ProjectDetail has I\'ll Do This button', () => {

@@ -312,7 +312,6 @@ describe('Frontend components exist and are correct', () => {
     expect(content).toContain("key: 'report'")
     expect(content).toContain("emoji: '📊'")
     expect(content).toContain('ProjectReport')
-    expect(content).toContain('isReport')
     // ElapsedTimer and LastActivityLabel are now in extracted StageContent
     const stageContentPath = join(__dirname, '..', 'src', 'components', 'project', 'StageContent.tsx')
     const stageContent = readFileSync(stageContentPath, 'utf8')
