@@ -1,17 +1,40 @@
-import { type ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+/** Size presets for the Modal component. */
+type ModalSize = 'sm' | 'md' | 'lg' | 'xl' | 'fullscreen'
+
+const sizeClasses: Record<ModalSize, string> = {
+  sm: 'max-w-sm',
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-6xl w-full h-[90dvh]',
+  fullscreen: 'max-w-none w-full h-[100dvh] sm:h-[95dvh]',
+}
 
 interface ModalProps {
   open: boolean
   onClose: () => void
   title?: string
+  /** Size variant — defaults to 'md'. */
+  size?: ModalSize
   children: ReactNode
   className?: string
 }
 
-export function Modal({ open, onClose, title, children, className }: ModalProps) {
+export function Modal({ open, onClose, title, size = 'md', children, className }: ModalProps) {
+  // Close on Escape key
+  useEffect(() => {
+    if (!open) return
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [open, onClose])
+
+  const isLarge = size === 'xl' || size === 'fullscreen'
+
   return (
     <AnimatePresence>
       {open && (
@@ -23,14 +46,19 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
             exit={{ opacity: 0 }}
             onClick={onClose}
           />
-          <div className="fixed inset-0 flex items-end sm:items-center justify-center z-50 pointer-events-none p-0 sm:p-4">
+          <div className={cn(
+            'fixed inset-0 flex justify-center z-50 pointer-events-none p-0 sm:p-4',
+            size === 'fullscreen' ? 'items-stretch sm:items-center' : 'items-end sm:items-center',
+          )}>
             <motion.div
               className={cn(
-                'w-full max-w-lg bg-bg-secondary border border-border shadow-2xl pointer-events-auto',
+                'w-full bg-bg-secondary border border-border shadow-2xl pointer-events-auto',
+                sizeClasses[size],
                 // Mobile: slide up from bottom, full width, rounded top only
                 'rounded-t-xl sm:rounded-lg',
                 // Constrain height so content can scroll
-                'max-h-[95dvh] sm:max-h-[90dvh] flex flex-col',
+                !isLarge && 'max-h-[95dvh] sm:max-h-[90dvh]',
+                'flex flex-col',
                 className
               )}
               initial={{ opacity: 0, y: 20 }}
@@ -49,7 +77,10 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
                   </button>
                 </div>
               )}
-              <div className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
+              <div className={cn(
+                'p-4 flex-1 min-h-0 flex flex-col',
+                isLarge ? 'overflow-auto' : 'overflow-hidden',
+              )}>{children}</div>
             </motion.div>
           </div>
         </>

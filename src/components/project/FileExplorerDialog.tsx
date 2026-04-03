@@ -2,13 +2,14 @@
  * FileExplorerDialog — XL modal showing project file tree + file content viewer.
  * Left panel: collapsible tree. Right panel: file content with syntax highlighting.
  */
-import { useState, useEffect, useRef } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getProjectFileTree, getProjectFileContent } from '@/services/ProjectService'
 import type { FileTreeNode } from '@/services/ProjectService'
+import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import {
-  X, ChevronRight, ChevronDown, FileText, Folder, FolderOpen,
+  ChevronRight, ChevronDown, FileText, Folder, FolderOpen,
   FileCode, FileJson, Image, File, AlertCircle,
 } from 'lucide-react'
 
@@ -215,7 +216,6 @@ function renderMarkdownBasic(md: string): string {
 
 export function FileExplorerDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
-  const backdropRef = useRef<HTMLDivElement>(null)
 
   const { data: tree, isLoading } = useQuery({
     queryKey: ['file-tree', projectId],
@@ -223,63 +223,39 @@ export function FileExplorerDialog({ projectId, onClose }: { projectId: string; 
     staleTime: 10_000,
   })
 
-  // Close on Escape
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
-
   return (
-    <div
-      ref={backdropRef}
-      onClick={(e) => e.target === backdropRef.current && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
-    >
-      <div className="w-full max-w-6xl h-[80vh] bg-bg-primary rounded-xl border border-accent-cyan/30 shadow-[0_0_40px_rgba(0,255,255,0.1)] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-bg-secondary/80">
-          <div className="flex items-center gap-2">
-            <Folder className="w-4 h-4 text-accent-cyan" />
-            <h2 className="text-sm font-semibold text-text-primary">Project Files</h2>
-          </div>
-          <button onClick={onClose} className="p-1 rounded-md hover:bg-bg-tertiary transition-colors">
-            <X className="w-4 h-4 text-text-tertiary" />
-          </button>
+    <Modal open onClose={onClose} title="Project Files" size="xl" className="bg-bg-primary border-accent-cyan/30 shadow-[0_0_40px_rgba(0,255,255,0.1)]">
+      {/* Body — split panels */}
+      <div className="flex-1 flex overflow-hidden -m-4">
+        {/* Left: Tree */}
+        <div className="w-64 border-r border-border/50 bg-bg-secondary/40 overflow-y-auto p-2 shrink-0">
+          {isLoading ? (
+            <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
+              Loading tree...
+            </div>
+          ) : tree ? (
+            <TreeNode node={tree} depth={0} selectedPath={selectedFile} onSelect={setSelectedFile} />
+          ) : (
+            <div className="flex items-center justify-center h-32 text-text-tertiary text-xs">
+              No project directory found
+            </div>
+          )}
         </div>
 
-        {/* Body — split panels */}
-        <div className="flex-1 flex overflow-hidden">
-          {/* Left: Tree */}
-          <div className="w-64 border-r border-border/50 bg-bg-secondary/40 overflow-y-auto p-2 shrink-0">
-            {isLoading ? (
-              <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
-                Loading tree...
+        {/* Right: File content */}
+        <div className="flex-1 overflow-hidden bg-bg-primary">
+          {selectedFile ? (
+            <FileContentViewer projectId={projectId} filePath={selectedFile} />
+          ) : (
+            <div className="flex items-center justify-center h-full text-text-tertiary">
+              <div className="text-center">
+                <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                <p className="text-xs">Select a file to view</p>
               </div>
-            ) : tree ? (
-              <TreeNode node={tree} depth={0} selectedPath={selectedFile} onSelect={setSelectedFile} />
-            ) : (
-              <div className="flex items-center justify-center h-32 text-text-tertiary text-xs">
-                No project directory found
-              </div>
-            )}
-          </div>
-
-          {/* Right: File content */}
-          <div className="flex-1 overflow-hidden bg-bg-primary">
-            {selectedFile ? (
-              <FileContentViewer projectId={projectId} filePath={selectedFile} />
-            ) : (
-              <div className="flex items-center justify-center h-full text-text-tertiary">
-                <div className="text-center">
-                  <FileText className="w-8 h-8 mx-auto mb-2 opacity-30" />
-                  <p className="text-xs">Select a file to view</p>
-                </div>
-              </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </div>
-    </div>
+    </Modal>
   )
 }
