@@ -317,26 +317,50 @@ export function usePipelineRunner(projectId: string) {
       try {
         const status = await fetchJson(`${API_BASE}/projects/${projectId}/pipeline/status`)
 
-        // Check for any in_progress task (manual run or pipeline)
-        let hasActiveTask = false
+        // Check for any in_progress/validating task (manual run or pipeline)
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let activeTask: any = null
         try {
           const detail = await fetchJson(`${API_BASE}/pipeline/projects/${projectId}`)
-          hasActiveTask = detail?.tasks?.some((t: { status: string }) => t.status === 'in_progress') ?? false
+          activeTask = detail?.tasks?.find((t: { status: string }) =>
+            t.status === 'in_progress' || t.status === 'validating'
+          ) ?? null
         } catch { /* non-critical */ }
 
         if (!status || status.status === 'none') {
           // No pipeline — but might have a manual task running
-          if (hasActiveTask) {
+          if (activeTask) {
+            // Populate state from DB so UI is correct before SSE events arrive (fixes T1)
+            setState(prev => ({
+              ...prev,
+              isRunning: true,
+              currentTaskId: activeTask.id,
+              currentTaskTitle: activeTask.title,
+              currentStage: activeTask.stage,
+              taskSessionKeys: activeTask.last_session_key
+                ? { ...prev.taskSessionKeys, [activeTask.id]: activeTask.last_session_key }
+                : prev.taskSessionKeys,
+            }))
             connectSse()
           }
           return
         }
 
-        // Restore state from backend
+        // Restore state from backend pipeline status
+        // Also merge active task session key from DB (fixes T1 for pipeline runs)
+        const pipelineSessionKeys = (status.status === 'running' || status.status === 'paused')
+          ? (status.taskSessionKeys || {}) : {}
+        // If active task has a session key in DB, ensure it's in the map
+        if (activeTask?.last_session_key && activeTask?.id) {
+          pipelineSessionKeys[activeTask.id] = pipelineSessionKeys[activeTask.id] || activeTask.last_session_key
+        }
+
         setState(prev => ({
           ...prev,
           isRunning: status.status === 'running',
-          currentTaskId: status.status === 'running' ? (status.current_task_id || null) : null,
+          currentTaskId: (status.status === 'running' && status.current_task_id)
+            ? status.current_task_id
+            : activeTask?.id ?? null,
           currentStage: (status.status === 'running' || status.status === 'paused') ? (status.current_stage || null) : null,
           tasksCompleted: status.tasks_completed || 0,
           stagesCompleted: status.stages_completed || 0,
@@ -350,12 +374,12 @@ export function usePipelineRunner(projectId: string) {
                 )
                 .filter((e: { time: string; message: string } | null): e is { time: string; message: string } => e !== null)
             : prev.log,
-          taskSessionKeys: (status.status === 'running' || status.status === 'paused') ? (status.taskSessionKeys || {}) : {},
+          taskSessionKeys: pipelineSessionKeys,
           lastActivity: {},
         }))
 
         // Connect SSE if pipeline running OR any task is active
-        if (status.status === 'running' || hasActiveTask) {
+        if (status.status === 'running' || activeTask) {
           connectSse()
         }
       } catch {
@@ -404,8 +428,8 @@ export function usePipelineRunner(projectId: string) {
 
   // ─── Connect for manual task run ──────────────────────────────────────
 
-  const connectForManualRun = useCallback(() => {
-    connectSse()
+  const connectForManualRun = useCallback((): Promise<void> => {
+    return connectSse()
   }, [connectSse])
 
   // ─── Start pipeline ───────────────────────────────────────────────────

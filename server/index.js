@@ -625,6 +625,11 @@ const server = http.createServer(async (req, res) => {
         ideas.deleteIdea(pathParts[1])
         return sendCors(res, 200, { ok: true })
       }
+      // ── Ideas Lab: duplicate idea ─────────────────────────────────────────
+      if (pathParts[0] === 'ideas' && pathParts[2] === 'duplicate' && pathParts.length === 3 && method === 'POST') {
+        const newIdea = ideas.duplicateIdea(pathParts[1])
+        return sendCors(res, 201, { idea: newIdea })
+      }
       // ── Ideas Lab: get messages ───────────────────────────────────────────
       if (pathParts[0] === 'ideas' && pathParts[2] === 'messages' && pathParts.length === 3 && method === 'GET') {
         return sendCors(res, 200, { messages: ideas.getMessages(pathParts[1]) })

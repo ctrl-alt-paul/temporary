@@ -213,9 +213,10 @@ function CopyableSessionId({ sessionKey }: { sessionKey: string }) {
 
 // ─── Main Dialog ─────────────────────────────────────────────────────
 
-export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
+export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunningProp, onClose }: {
   sessionKey: string
   taskTitle: string
+  isRunning?: boolean
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
@@ -227,6 +228,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
     queryKey: ['session-viewer', sessionKey],
     queryFn: () => getChatHistory(sessionKey, 200),
     staleTime: 5_000,
+    refetchInterval: isRunningProp ? 3000 : false, // Poll while task is running (fixes S1)
   })
 
   // Fetch session metadata for label and context tokens
@@ -281,8 +283,8 @@ export function SessionViewerDialog({ sessionKey, taskTitle, onClose }: {
     return () => window.removeEventListener('keydown', handler)
   }, [onClose])
 
-  // Check if task is still running (last message is from user or there's streaming)
-  const isRunning = messages.length > 0 && messages[messages.length - 1].role === 'user'
+  // Use prop from parent (DB status) instead of heuristic (fixes S2)
+  const isRunning = isRunningProp ?? (messages.length > 0 && messages[messages.length - 1].role === 'user')
 
   return (
     <div

@@ -58,7 +58,55 @@ export function updateIdea(id, updates) {
 
 export function deleteIdea(id) {
   const db = getDb()
-  db.prepare("UPDATE ideas SET archived_at = datetime('now') WHERE id = ?").run(id)
+  db.prepare("DELETE FROM ideas WHERE id = ?").run(id)
+}
+
+/** Duplicate an idea: clones the idea row + all canvas items (no messages, no brief). */
+export function duplicateIdea(sourceId) {
+  const db = getDb()
+  const source = getIdea(sourceId)
+  if (!source) throw new Error('Source idea not found')
+
+  // Determine next number suffix for the name
+  const baseName = source.name.replace(/\s+\d+$/, '') // strip trailing number if present
+  const existing = db.prepare(
+    "SELECT name FROM ideas WHERE archived_at IS NULL AND (name = ? OR name LIKE ? || ' %')"
+  ).all(baseName, baseName)
+
+  let maxNum = 1
+  for (const row of existing) {
+    if (row.name === baseName) continue
+    const match = row.name.match(new RegExp(`^${baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(\\d+)$`))
+    if (match) maxNum = Math.max(maxNum, parseInt(match[1], 10))
+  }
+  const newName = `${baseName} ${maxNum + 1}`
+
+  // Create the new idea
+  const newId = randomUUID()
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO ideas (id, name, status, created_at, updated_at)
+    VALUES (?, ?, 'exploring', ?, ?)
+  `).run(newId, newName, now, now)
+
+  // Clone all canvas items
+  const canvasItems = getCanvasItems(sourceId)
+  const insertCanvas = db.prepare(`
+    INSERT INTO canvas_items (id, idea_id, section, content, sort_order, priority, severity, blocking, rationale, source_message_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, datetime('now'), datetime('now'))
+  `)
+
+  const cloneAll = db.transaction(() => {
+    for (const item of canvasItems) {
+      insertCanvas.run(
+        randomUUID(), newId, item.section, item.content, item.sort_order,
+        item.priority, item.severity, item.blocking, item.rationale
+      )
+    }
+  })
+  cloneAll()
+
+  return getIdea(newId)
 }
 
 // ─── Messages ──────────────────────────────────────────────────────────────

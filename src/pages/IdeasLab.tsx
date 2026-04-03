@@ -16,7 +16,7 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/components/ideas/IdeasList'
 import { CanvasPanel } from '@/components/ideas/CanvasPanel'
 import {
-  listIdeas, createIdea, getIdea, updateIdea, deleteIdea,
+  listIdeas, createIdea, getIdea, updateIdea, deleteIdea, duplicateIdea,
   addMessage, addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
   getPromptState, parseExtractions, generateBrief, retractBrief,
   STATUS_LABELS, SECTION_LABELS, CANVAS_SECTIONS,
@@ -299,6 +299,14 @@ export default function IdeasLab() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
   })
 
+  const duplicateMutation = useMutation({
+    mutationFn: duplicateIdea,
+    onSuccess: (newIdea) => {
+      queryClient.invalidateQueries({ queryKey: ['ideas'] })
+      setSelectedIdeaId(newIdea.id)
+    },
+  })
+
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => updateIdea(id, { name }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ideas'] }),
@@ -519,6 +527,7 @@ export default function IdeasLab() {
           onDelete={(id) => deleteMutation.mutate(id)}
           onUpdateStatus={(id, status) => updateStatusMutation.mutate({ id, status })}
           onRename={(id, name) => renameMutation.mutate({ id, name })}
+          onDuplicate={(id) => duplicateMutation.mutate(id)}
         />
       </PageContainer>
     )
