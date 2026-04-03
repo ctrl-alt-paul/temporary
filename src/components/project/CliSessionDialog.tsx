@@ -9,46 +9,24 @@ import { useQuery } from '@tanstack/react-query'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
 import {
-  X, Bot, Wrench, ChevronDown, ChevronUp, Loader2, Terminal, FileText, Code2,
+  X, Bot, Wrench, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
+import { ToolCallBlock } from '@/components/chat/ToolCallBlock'
 import type { CliEvent, AttemptInfo, DisplayItem } from '@/types/cli'
 
-// ─── Tool Call Block ─────────────────────────────────────────────────
+// ─── Tool Call Block (shared component) ─────────────────────────────
 
-function ToolBlock({ name, input }: { name: string; input?: Record<string, unknown> }) {
-  const [expanded, setExpanded] = useState(false)
-  const summary = input
-    ? (input.command as string) || (input.file_path as string) || (input.path as string) || (input.content ? '(content)' : '')
-    : ''
+function getToolIcon(name: string): React.ReactNode {
+  if (name === 'Read') return <FileText className="w-3 h-3" />
+  if (name === 'Write' || name === 'Edit') return <Code2 className="w-3 h-3" />
+  if (name === 'Bash') return <Terminal className="w-3 h-3" />
+  return <Wrench className="w-3 h-3" />
+}
 
-  const icon = name === 'Read' ? <FileText className="w-3 h-3" />
-    : name === 'Write' || name === 'Edit' ? <Code2 className="w-3 h-3" />
-    : name === 'Bash' ? <Terminal className="w-3 h-3" />
-    : <Wrench className="w-3 h-3" />
-
-  return (
-    <div className="rounded-md border border-border/50 bg-bg-tertiary/30 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11px] hover:bg-bg-tertiary/50 transition-colors"
-      >
-        <span className="text-accent-cyan shrink-0">{icon}</span>
-        <span className="font-medium text-accent-cyan">{name}</span>
-        {summary && <span className="text-text-tertiary truncate flex-1 font-mono text-[10px]">{String(summary).slice(0, 80)}</span>}
-        {input && (
-          <span className="text-text-quaternary shrink-0">
-            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </span>
-        )}
-      </button>
-      {expanded && input && (
-        <div className="px-2.5 py-2 border-t border-border/30 text-[10px] font-mono text-text-secondary bg-bg-primary/50 max-h-40 overflow-y-auto">
-          <pre className="whitespace-pre-wrap break-all">{JSON.stringify(input, null, 2)}</pre>
-        </div>
-      )}
-    </div>
-  )
+function getToolSummary(input?: Record<string, unknown>): string {
+  if (!input) return ''
+  const raw = (input.command as string) || (input.file_path as string) || (input.path as string) || (input.content ? '(content)' : '')
+  return raw ? String(raw).slice(0, 80) : ''
 }
 
 // ─── Format events into displayable items ────────────────────────────
@@ -142,7 +120,7 @@ function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attemp
           }
 
           if (item.type === 'tool') {
-            return <ToolBlock key={i} name={item.toolName!} input={item.toolInput} />
+            return <ToolCallBlock key={i} toolName={item.toolName!} input={item.toolInput} icon={getToolIcon(item.toolName!)} summary={getToolSummary(item.toolInput)} compact />
           }
 
           if (item.type === 'assistant') {
