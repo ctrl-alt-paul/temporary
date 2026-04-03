@@ -2,7 +2,7 @@
  * Ideas list — grid of idea cards with status, canvas fill, and actions.
  */
 import { useState } from 'react'
-import { Plus, Archive, Trash2, Pencil, Check, X } from 'lucide-react'
+import { Plus, Archive, Trash2, Pencil, Check, X, Copy, FlaskConical } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -10,6 +10,9 @@ import type { Idea } from '@/services/IdeasService'
 import { STATUS_LABELS } from '@/services/IdeasService'
 import type { BadgeVariant } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
+
+/** Hardcoded template idea ID for quick test duplication */
+const TEMPLATE_IDEA_ID = '16629f7e-324e-479b-9f16-698c8fc56b15'
 
 const statusToVariant: Record<string, BadgeVariant> = {
   exploring: 'cyan',
@@ -36,6 +39,7 @@ interface IdeasListProps {
   onDelete: (id: string) => void
   onUpdateStatus: (id: string, status: string) => void
   onRename?: (id: string, name: string) => void
+  onDuplicate?: (id: string) => void
 }
 
 function formatRelativeTime(dateStr: string): string {
@@ -69,7 +73,7 @@ function FillBar({ filled, total }: { filled: number; total: number }) {
   )
 }
 
-export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus, onRename }: IdeasListProps) {
+export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus, onRename, onDuplicate }: IdeasListProps) {
   const [newName, setNewName] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editName, setEditName] = useState('')
@@ -83,6 +87,9 @@ export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus,
     }
   }
 
+  // Check if template idea exists in the list
+  const hasTemplate = ideas.some(i => i.id === TEMPLATE_IDEA_ID)
+
   return (
     <div>
       {/* Header */}
@@ -91,10 +98,23 @@ export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus,
           <h2 className="text-lg font-semibold text-text-primary">Your Ideas</h2>
           <p className="text-xs text-text-tertiary mt-1">{ideas.length} idea{ideas.length !== 1 ? 's' : ''}</p>
         </div>
-        <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>
-          <Plus className="w-4 h-4 mr-1" />
-          New Idea
-        </Button>
+        <div className="flex items-center gap-2">
+          {hasTemplate && onDuplicate && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => onDuplicate(TEMPLATE_IDEA_ID)}
+              title="Create a new test idea from the Gloworm template"
+            >
+              <FlaskConical className="w-4 h-4 mr-1" />
+              New from Template
+            </Button>
+          )}
+          <Button variant="primary" size="sm" onClick={() => setShowCreate(true)}>
+            <Plus className="w-4 h-4 mr-1" />
+            New Idea
+          </Button>
+        </div>
       </div>
 
       {/* Create dialog */}
@@ -189,6 +209,15 @@ export function IdeasList({ ideas, onSelect, onCreate, onDelete, onUpdateStatus,
                       {formatRelativeTime(idea.updated_at)}
                     </span>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      {onDuplicate && (
+                        <button
+                          onClick={(e) => { e.stopPropagation(); onDuplicate(idea.id) }}
+                          className="text-text-tertiary hover:text-accent-cyan p-1"
+                          title="Duplicate"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                       {onRename && (
                         <button
                           onClick={(e) => { e.stopPropagation(); setEditingId(idea.id); setEditName(idea.name) }}

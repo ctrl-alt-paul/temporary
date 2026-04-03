@@ -147,6 +147,11 @@ export async function deleteIdea(id: string): Promise<void> {
   await fetchJson(`/ideas/${id}`, { method: 'DELETE' })
 }
 
+export async function duplicateIdea(id: string): Promise<Idea> {
+  const data = await fetchJson(`/ideas/${id}/duplicate`, { method: 'POST' })
+  return data.idea
+}
+
 export async function getMessages(ideaId: string): Promise<IdeaMessage[]> {
   const data = await fetchJson(`/ideas/${ideaId}/messages`)
   return data.messages
