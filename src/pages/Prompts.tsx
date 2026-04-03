@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Input, Modal } from '@/components/ui'
+import { Card, CardContent, Button, Input, FormDialog } from '@/components/ui'
 import { getPrompts, updatePrompt, addPrompt, deletePrompt } from '@/services'
 import type { Prompt } from '@/types'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
@@ -140,85 +140,56 @@ export default function PromptsPage() {
       </Card>
 
       {/* Edit dialog */}
-      <Modal
-        open={!!editPrompt}
-        onClose={() => setEditPrompt(null)}
-        title="Edit prompt"
-      >
-        <div className="space-y-4">
-          <Input
-            label="Title"
-            value={formTitle}
-            onChange={(e) => setFormTitle(e.target.value)}
-            placeholder="e.g. Save to Memory"
+      <FormDialog open={!!editPrompt} onClose={() => setEditPrompt(null)} onSubmit={handleEditSave} title="Edit prompt" loading={updateMutation.isPending}>
+        <Input
+          label="Title"
+          value={formTitle}
+          onChange={(e) => setFormTitle(e.target.value)}
+          placeholder="e.g. Save to Memory"
+        />
+        <Input
+          label="Brief description"
+          value={formDescription}
+          onChange={(e) => setFormDescription(e.target.value)}
+          placeholder="Short description for dropdown"
+        />
+        <div className="space-y-1.5">
+          <label className="block text-sm text-text-secondary">Body (text sent to agent)</label>
+          <textarea
+            value={formBody}
+            onChange={(e) => setFormBody(e.target.value)}
+            placeholder="Prompt text..."
+            rows={6}
+            className="w-full px-3 py-2 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan resize-y min-h-[120px]"
           />
-          <Input
-            label="Brief description"
-            value={formDescription}
-            onChange={(e) => setFormDescription(e.target.value)}
-            placeholder="Short description for dropdown"
-          />
-          <div className="space-y-1.5">
-            <label className="block text-sm text-text-secondary">Body (text sent to agent)</label>
-            <textarea
-              value={formBody}
-              onChange={(e) => setFormBody(e.target.value)}
-              placeholder="Prompt text..."
-              rows={6}
-              className="w-full px-3 py-2 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan resize-y min-h-[120px]"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" size="sm" onClick={() => setEditPrompt(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" size="sm" onClick={handleEditSave} disabled={updateMutation.isPending}>
-              Save
-            </Button>
-          </div>
         </div>
-      </Modal>
+      </FormDialog>
 
       {/* Add dialog */}
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add prompt">
-        <div className="space-y-4">
-          <Input
-            label="Title"
-            value={formTitle}
-            onChange={(e) => setFormTitle(e.target.value)}
-            placeholder="e.g. My prompt"
+      <FormDialog open={addOpen} onClose={() => setAddOpen(false)} onSubmit={handleAdd} title="Add prompt" submitLabel="Add" loading={addMutation.isPending} disabled={!formTitle.trim() || !formBody.trim()}>
+        <Input
+          label="Title"
+          value={formTitle}
+          onChange={(e) => setFormTitle(e.target.value)}
+          placeholder="e.g. My prompt"
+        />
+        <Input
+          label="Brief description"
+          value={formDescription}
+          onChange={(e) => setFormDescription(e.target.value)}
+          placeholder="Short description for dropdown"
+        />
+        <div className="space-y-1.5">
+          <label className="block text-sm text-text-secondary">Body (text sent to agent)</label>
+          <textarea
+            value={formBody}
+            onChange={(e) => setFormBody(e.target.value)}
+            placeholder="Prompt text..."
+            rows={6}
+            className="w-full px-3 py-2 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan resize-y min-h-[120px]"
           />
-          <Input
-            label="Brief description"
-            value={formDescription}
-            onChange={(e) => setFormDescription(e.target.value)}
-            placeholder="Short description for dropdown"
-          />
-          <div className="space-y-1.5">
-            <label className="block text-sm text-text-secondary">Body (text sent to agent)</label>
-            <textarea
-              value={formBody}
-              onChange={(e) => setFormBody(e.target.value)}
-              placeholder="Prompt text..."
-              rows={6}
-              className="w-full px-3 py-2 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan resize-y min-h-[120px]"
-            />
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" size="sm" onClick={() => setAddOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={handleAdd}
-              disabled={addMutation.isPending || !formTitle.trim() || !formBody.trim()}
-            >
-              Add
-            </Button>
-          </div>
         </div>
-      </Modal>
+      </FormDialog>
     </PageContainer>
   )
 }

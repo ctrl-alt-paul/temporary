@@ -4,11 +4,12 @@
  * Tabbed view: Summary (when complete) | Attempt 1 | Attempt 2 | ... | Live (when running)
  * Polls for new events while task is running, shows full history when complete.
  */
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getTaskAttempts } from '@/services/TaskService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
+import { useAutoScroll } from '@/hooks/useAutoScroll'
 import {
   X, Bot, Wrench, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
@@ -69,8 +70,6 @@ function eventsToDisplayItems(events: CliEvent[]): DisplayItem[] {
 // ─── Transcript tab content ──────────────────────────────────────────
 
 function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attempt: number; isLive?: boolean }) {
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const [autoScroll, setAutoScroll] = useState(true)
 
   const { data, isLoading } = useQuery({
     queryKey: ['cli-transcript', taskId, attempt],
@@ -85,18 +84,7 @@ function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attemp
 
   const events: CliEvent[] = data?.events ?? []
   const items = eventsToDisplayItems(events)
-
-  useEffect(() => {
-    if (autoScroll && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [items.length, autoScroll])
-
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current
-    setAutoScroll(scrollHeight - scrollTop - clientHeight < 80)
-  }, [])
+  const { scrollRef, handleScroll } = useAutoScroll(items.length)
 
   const resultItem = items.find(i => i.type === 'result')
 

@@ -3,7 +3,7 @@
  * Styled same as Chat page. Auto-scrolls, no timeout — listens for gateway events.
  * Shows: full session ID (click-to-copy), label, and context window counter.
  */
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getChatHistory } from '@/services/ChatService'
 import { listSessions } from '@/services/SessionService'
@@ -12,6 +12,7 @@ import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatTokens } from '@/ui/format'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { cn } from '@/lib/utils'
+import { useAutoScroll } from '@/hooks/useAutoScroll'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
   X, Bot, User, Loader2, Copy, Check,
@@ -156,9 +157,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
   onClose: () => void
 }) {
   const queryClient = useQueryClient()
-  const scrollRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
-  const [autoScroll, setAutoScroll] = useState(true)
 
   const { data, isLoading } = useQuery({
     queryKey: ['session-viewer', sessionKey],
@@ -183,6 +182,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
     : null
 
   const messages = data?.messages ?? []
+  const { scrollRef, autoScroll, handleScroll } = useAutoScroll(messages.length)
 
   // Listen for gateway events to refresh
   useEffect(() => {
@@ -197,20 +197,6 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
     })
     return unsub
   }, [sessionKey, queryClient])
-
-  // Auto-scroll when messages change
-  useEffect(() => {
-    if (autoScroll && scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight
-    }
-  }, [messages.length, autoScroll])
-
-  // Detect manual scroll
-  const handleScroll = useCallback(() => {
-    if (!scrollRef.current) return
-    const { scrollTop, scrollHeight, clientHeight } = scrollRef.current
-    setAutoScroll(scrollHeight - scrollTop - clientHeight < 80)
-  }, [])
 
   // Close on Escape
   useEffect(() => {
