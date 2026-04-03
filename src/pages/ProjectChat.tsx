@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useChatDraft } from '@/hooks/useChatDraft'
 import { ProjectChatCanvas } from '@/components/project/ProjectChatCanvas'
 import { ApplyReviewDialog } from '@/components/project/ApplyReviewDialog'
 import { ChatInputBar } from '@/components/chat/ChatInputBar'
@@ -343,7 +344,7 @@ export default function ProjectChat() {
 
   // ─── State ──────────────────────────────────────────────────────────────
 
-  const [input, setInput] = useState('')
+  const { draft: input, setDraft: setInput } = useChatDraft(projectId ? `project-chat:${projectId}` : '')
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
@@ -438,28 +439,6 @@ export default function ProjectChat() {
     assessmentTriggeredRef.current = true
     handleAnalysis('Full codebase overview — this is a newly imported project. Provide a structured assessment.', undefined, true)
   }, [project, projectId, activeSessionId])
-
-  // ─── Draft persistence ──────────────────────────────────────────────────
-
-  useEffect(() => {
-    if (!projectId) return
-    fetch(`/api/chat-draft/project-chat:${projectId}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d?.draft) setInput(d.draft) })
-      .catch(() => {})
-  }, [projectId])
-
-  useEffect(() => {
-    if (!projectId) return
-    const timer = setTimeout(() => {
-      fetch(`/api/chat-draft/project-chat:${projectId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: input }),
-      }).catch(() => {})
-    }, 500)
-    return () => clearTimeout(timer)
-  }, [input, projectId])
 
   // ─── Analysis elapsed timer ─────────────────────────────────────────────
 

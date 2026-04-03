@@ -6,6 +6,7 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { getTaskAttempts } from '@/services/TaskService'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { cn } from '@/lib/utils'
 import {
@@ -252,9 +253,7 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-dialog', taskId],
     queryFn: async () => {
-      const res = await fetch(`/api/tasks/${taskId}/attempts`)
-      if (!res.ok) return { attempts: [] }
-      return res.json()
+      try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } }
     },
     staleTime: isRunning ? 5000 : 30_000,
     refetchInterval: isRunning ? 5000 : false,

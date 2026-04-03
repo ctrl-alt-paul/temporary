@@ -14,7 +14,7 @@ import {
   Play, Eye, Loader2, ThumbsUp, ThumbsDown, RotateCcw,
   CheckCircle2, AlertTriangle, Target, Users, Cpu, FolderOpen,
   ShieldAlert, Trophy, BookOpen, MessageSquare, Plus, Lock, ChevronDown, ChevronUp, Trash2, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Hand, CheckCircle, XCircle, GitBranch} from 'lucide-react'
-import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask } from '@/services/TaskService'
+import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, resetTask, runTask, abortTask, getTaskAttempts } from '@/services/TaskService'
 import {
   getTaskDeliverable,
   getProjectCosts, reviewDeliverable,
@@ -23,6 +23,7 @@ import {
 import type { Deliverable, CostSummary, ValidationCheck, FileManifestEntry } from '@/services/OrchestratorService'
 import { checkBriefStaleness, getActiveAssessment, decideOnItem, updateAssessmentStatus } from '@/services/ImpactService'
 import type { ImpactAssessment, BriefStaleness } from '@/services/ImpactService'
+import { getBriefVersions } from '@/services/ProjectChatService'
 
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject, updateTask, getEngineModels, claimTask, unclaimTask, completeManualTask, syncManualWork } from '@/services/ProjectService'
 import type { EngineModel } from '@/services/ProjectService'
@@ -414,13 +415,13 @@ function BriefStageViewer({ projectId, brief }: { projectId: string; brief: any 
   const briefsQuery = useQuery({
     queryKey: ['brief-versions', projectId],
     queryFn: async () => {
-      const res = await fetch(`/api/project-chat/${projectId}/briefs`)
-      if (!res.ok) return []
-      const data = await res.json()
-      return (data.briefs || []).map((b: any) => ({
-        ...b,
-        content: typeof b.content_json === 'string' ? JSON.parse(b.content_json) : b.content_json,
-      }))
+      try {
+        const briefs = await getBriefVersions(projectId)
+        return briefs.map((b: any) => ({
+          ...b,
+          content: typeof b.content_json === 'string' ? JSON.parse(b.content_json) : b.content_json,
+        }))
+      } catch { return [] }
     },
     enabled: !!projectId,
   })
@@ -619,9 +620,7 @@ function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onRejec
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts', taskId],
     queryFn: async () => {
-      const res = await fetch(`/api/tasks/${taskId}/attempts`)
-      if (!res.ok) return { attempts: [] }
-      return res.json()
+      try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } }
     },
     enabled: !!deliverable,
   })
@@ -1123,9 +1122,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
     // Await SSE connection before firing run API so task_started isn't missed (fixes T2)
     await onManualRunStart?.()
     try {
-      const res = await fetch(`/api/tasks/${taskId}/run`, { method: 'POST' })
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Failed to start task')
+      await runTask(taskId)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } catch (err) {
       setErrorNotice((err as Error).message)
@@ -1139,7 +1136,7 @@ function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStag
   const handleStopTask = async (taskId: string) => {
     setStopping(taskId)
     try {
-      await fetch(`/api/tasks/${taskId}/abort`, { method: 'POST' })
+      await abortTask(taskId)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
     } catch (err) {
       setErrorNotice((err as Error).message)

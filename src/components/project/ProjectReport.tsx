@@ -8,6 +8,7 @@ import { motion } from 'framer-motion'
 import {
   getProjectAnalytics, getProjectReview, triggerDexReview,
 } from '@/services/ProjectService'
+import { getTaskAttempts } from '@/services/TaskService'
 import { Loader2, BarChart3, DollarSign, Zap, Clock, Target, Trophy, Bot, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { renderAssistantMarkdown } from '@/ui/markdown'
@@ -380,7 +381,7 @@ function TaskTimeline({ tasks }: { tasks: Array<{ id: string; title: string; sta
 function AttemptRows({ taskId }: { taskId: string }) {
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-report', taskId],
-    queryFn: async () => { const r = await fetch(`/api/tasks/${taskId}/attempts`); return r.ok ? r.json() : { attempts: [] } },
+    queryFn: async () => { try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } } },
     staleTime: 30_000,
   })
   const attempts = attemptsQuery.data?.attempts ?? []

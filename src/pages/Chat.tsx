@@ -8,6 +8,7 @@ import { NewSessionDialog } from '@/components/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { saveDraft, loadDraft } from '@/services/ChatService'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { formatTokens } from '@/ui/format'
@@ -309,22 +310,13 @@ function saveDraftToStorage(sessionKey: string, message: string) {
   if (!sessionKey) return
   if (_draftSaveTimer) clearTimeout(_draftSaveTimer)
   _draftSaveTimer = setTimeout(() => {
-    fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ draft: message }),
-    }).catch(() => {})
+    saveDraft(sessionKey, message).catch(() => {})
   }, 500)
 }
 
 async function loadDraftFromStorage(sessionKey: string): Promise<string> {
   if (!sessionKey) return ''
-  try {
-    const res = await fetch(`/api/chat-draft/${encodeURIComponent(sessionKey)}`)
-    if (!res.ok) return ''
-    const data = await res.json()
-    return typeof data.draft === 'string' ? data.draft : ''
-  } catch { return '' }
+  return loadDraft(sessionKey)
 }
 
 function saveQueueToStorage(sessionKey: string, queue: QueuedMessage[]) {

@@ -1,4 +1,5 @@
 import gateway from './GatewayService'
+import { fetchJson } from './apiClient'
 import type { ChatMessage, ContentBlock, MessageUsage } from '@/types'
 
 /** Gateway may return different shapes; normalize to ContentBlock[] and filter debug noise */
@@ -324,5 +325,25 @@ export async function abortChat(sessionKey: string, runId: string): Promise<{ su
     }
     console.error('[ChatService] Failed to abort chat:', serviceError)
     return { success: false, error: serviceError }
+  }
+}
+
+// ─── Draft persistence ──────────────────────────────────────────────────
+
+/** Save a chat draft to the server. */
+export async function saveDraft(key: string, text: string): Promise<void> {
+  await fetchJson(`/chat-draft/${encodeURIComponent(key)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ draft: text }),
+  })
+}
+
+/** Load a chat draft from the server. Returns empty string if none found. */
+export async function loadDraft(key: string): Promise<string> {
+  try {
+    const data = await fetchJson<{ draft?: string }>(`/chat-draft/${encodeURIComponent(key)}`)
+    return typeof data.draft === 'string' ? data.draft : ''
+  } catch {
+    return ''
   }
 }

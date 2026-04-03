@@ -25,6 +25,7 @@ import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/serv
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
+import { useChatDraft } from '@/hooks/useChatDraft'
 import { renderAssistantMarkdown } from '@/ui/markdown'
 import { AssistantMarkdown } from '@/components/chat/AssistantMarkdown'
 import { PinToCanvasMenu } from '@/components/chat/PinToCanvasMenu'
@@ -153,33 +154,9 @@ export default function IdeasLab() {
     }
   }, [selectedIdeaId])
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
-  const [input, setInput] = useState('')
+  const { draft: input, setDraft: setInput } = useChatDraft(selectedIdeaId ? `idea:${selectedIdeaId}` : '')
   const [sending, setSending] = useState(false)
 
-  // ─── Server-backed draft persistence ─────────────────────────────────
-  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  // Load draft from server on idea change
-  useEffect(() => {
-    if (!selectedIdeaId) return
-    fetch(`/api/chat-draft/${encodeURIComponent('idea:' + selectedIdeaId)}`)
-      .then(r => r.ok ? r.json() : { draft: '' })
-      .then(d => { if (d.draft) setInput(d.draft) })
-      .catch(() => {})
-  }, [selectedIdeaId])
-
-  // Save draft to server on input change (debounced)
-  useEffect(() => {
-    if (!selectedIdeaId) return
-    if (draftTimerRef.current) clearTimeout(draftTimerRef.current)
-    draftTimerRef.current = setTimeout(() => {
-      fetch(`/api/chat-draft/${encodeURIComponent('idea:' + selectedIdeaId)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: input }),
-      }).catch(() => {})
-    }, 500)
-  }, [input, selectedIdeaId])
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
