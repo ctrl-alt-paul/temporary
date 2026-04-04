@@ -1,18 +1,22 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AnimatePresence } from 'framer-motion'
-import { Inbox } from 'lucide-react'
+import { Inbox, Radar } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
 import { ListSkeleton } from '@/components/ui/ListSkeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { cn } from '@/lib/utils'
 import * as ProposalService from '@/services/ProposalService'
+import * as ScanService from '@/services/ScanService'
 import type { Proposal } from '@/services/ProposalService'
+import type { ScanMode, ScanDepth } from '@/services/ScanService'
 import { MetricsBar } from './MetricsBar'
 import { ProposalCard } from './ProposalCard'
 import { ProposalDetail } from './ProposalDetail'
 import { ScanActivityBar } from './ScanActivityBar'
+import { RunScanModal } from './RunScanModal'
+import { ScanProgress } from './ScanProgress'
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
@@ -31,6 +35,8 @@ export default function ProposalsPage() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<TabFilter>('pending')
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null)
+  const [showScanModal, setShowScanModal] = useState(false)
+  const [activeScanId, setActiveScanId] = useState<string | null>(null)
 
   // ── Data fetching ──────────────────────────────────────────────────────
 
@@ -83,6 +89,16 @@ export default function ProposalsPage() {
     },
   })
 
+  const runScanMut = useMutation({
+    mutationFn: ({ mode, depth, config }: { mode: ScanMode; depth: ScanDepth; config: Record<string, unknown> }) =>
+      ScanService.runScan(mode, depth, config),
+    onSuccess: (scan) => {
+      setShowScanModal(false)
+      setActiveScanId(scan.id)
+      queryClient.invalidateQueries({ queryKey: ['scans'] })
+    },
+  })
+
   const isActioning = approveMut.isPending || rejectMut.isPending || shelveMut.isPending
 
   // ── Derived data ───────────────────────────────────────────────────────
@@ -116,7 +132,28 @@ export default function ProposalsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Proposals" description="Discovery proposals from Dex scans" />
+      <PageHeader
+        title="Proposals"
+        description="Discovery proposals from Dex scans"
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowScanModal(true)}
+            className="flex items-center gap-1.5 rounded-lg bg-accent-cyan px-3.5 py-2 text-sm font-medium text-bg-primary hover:bg-accent-cyan/90 transition-colors"
+          >
+            <Radar size={15} />
+            Run Scan
+          </button>
+        }
+      />
+
+      {activeScanId && (
+        <ScanProgress
+          scanId={activeScanId}
+          onComplete={() => setActiveScanId(null)}
+          onCancel={() => setActiveScanId(null)}
+        />
+      )}
 
       <MetricsBar stats={stats} weekCount={weekCount} totalSpend={totalSpend} />
 
@@ -169,6 +206,13 @@ export default function ProposalsPage() {
           />
         )}
       </AnimatePresence>
+
+      <RunScanModal
+        open={showScanModal}
+        onClose={() => setShowScanModal(false)}
+        onSubmit={(mode, depth, config) => runScanMut.mutate({ mode, depth, config })}
+        isSubmitting={runScanMut.isPending}
+      />
     </PageContainer>
   )
 }

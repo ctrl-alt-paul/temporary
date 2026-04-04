@@ -1,9 +1,21 @@
 /**
- * Scan routes — discovery scan run management (stub).
+ * Scan routes — discovery scan run management.
  * @module server/routes/scans
  */
 
 import * as scanRunService from '../services/scanRunService.js'
+
+/**
+ * Map DB row field names to frontend-expected names.
+ */
+function mapScanForClient(run) {
+  if (!run) return run
+  return {
+    ...run,
+    proposals_found: run.proposals_created ?? 0,
+    finished_at: run.completed_at ?? null,
+  }
+}
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -12,13 +24,14 @@ export default function register(router) {
     const filters = {}
     if (req.query.mode) filters.mode = req.query.mode
     if (req.query.status) filters.status = req.query.status
-    res.json(200, { scans: scanRunService.listScanRuns(filters) })
+    const scans = scanRunService.listScanRuns(filters).map(mapScanForClient)
+    res.json(200, { scans })
   })
 
   // Get scan run
   router.get('/api/scans/:id', (req, res) => {
     try {
-      const scan = scanRunService.getScanRun(req.params.id)
+      const scan = mapScanForClient(scanRunService.getScanRun(req.params.id))
       res.json(200, { scan })
     } catch (err) {
       if (err.statusCode === 404) return res.json(404, { error: err.message })
@@ -26,15 +39,24 @@ export default function register(router) {
     }
   })
 
-  // Trigger scan run (stub — not implemented yet)
+  // Trigger a new scan run
   router.post('/api/scans/run', (req, res) => {
-    res.json(501, { error: 'Not implemented — scan execution is Phase 2' })
+    try {
+      const { mode, depth, config } = req.body
+      const scan = mapScanForClient(
+        scanRunService.createAndExecuteScan(mode, depth, config)
+      )
+      res.json(202, { scan })
+    } catch (err) {
+      if (err.statusCode === 400) return res.json(400, { error: err.message })
+      throw err
+    }
   })
 
   // Cancel scan run
   router.post('/api/scans/:id/cancel', (req, res) => {
     try {
-      const scan = scanRunService.cancelScanRun(req.params.id)
+      const scan = mapScanForClient(scanRunService.cancelScanRun(req.params.id))
       res.json(200, { scan })
     } catch (err) {
       if (err.statusCode === 404) return res.json(404, { error: err.message })

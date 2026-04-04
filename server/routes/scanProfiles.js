@@ -1,5 +1,5 @@
 /**
- * Scan profile routes — scan configuration management (stub).
+ * Scan profile routes — scan configuration management.
  * @module server/routes/scanProfiles
  */
 
@@ -41,6 +41,18 @@ export default function register(router) {
       res.json(200, { ok: true })
     } catch (err) {
       if (err.statusCode === 404) return res.json(404, { error: err.message })
+      throw err
+    }
+  })
+
+  // Run a profile now
+  router.post('/api/scan-profiles/:id/run', (req, res) => {
+    try {
+      const scanRun = scanProfileService.runProfile(req.params.id)
+      res.json(202, { scan: scanRun })
+    } catch (err) {
+      if (err.statusCode === 404) return res.json(404, { error: err.message })
+      if (err.statusCode === 400) return res.json(400, { error: err.message })
       throw err
     }
   })

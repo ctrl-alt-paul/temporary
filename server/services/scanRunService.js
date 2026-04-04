@@ -1,9 +1,10 @@
 /**
- * Scan run service — manage discovery scan runs (stub for Phase 2).
+ * Scan run service — manage discovery scan runs.
  */
 
 import { randomUUID } from 'node:crypto'
 import * as scanRunRepo from '../repos/scanRunRepo.js'
+import { executeScan } from './scanExecutionService.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 export function listScanRuns(filters = {}) {
@@ -16,21 +17,31 @@ export function getScanRun(id) {
   return run
 }
 
-export function createScanRun(data) {
-  if (!data.mode) throw new ValidationError('mode is required')
-  if (!data.config_json) throw new ValidationError('config_json is required')
+/**
+ * Create a scan run record and fire off execution asynchronously.
+ * Returns the scan run immediately (status='queued').
+ */
+export function createAndExecuteScan(mode, depth, config, triggerType = 'manual') {
+  if (!mode) throw new ValidationError('mode is required')
+  if (!config) throw new ValidationError('config is required')
 
   const id = randomUUID()
   const now = new Date().toISOString()
   scanRunRepo.create({
     id,
-    mode: data.mode,
-    depth: data.depth || 'quick',
-    config_json: typeof data.config_json === 'string' ? data.config_json : JSON.stringify(data.config_json),
+    mode,
+    depth: depth || 'quick',
+    config_json: typeof config === 'string' ? config : JSON.stringify(config),
     status: 'queued',
-    trigger_type: data.trigger_type || 'manual',
+    trigger_type: triggerType,
     created_at: now,
   })
+
+  // Fire-and-forget
+  executeScan(id).catch(err => {
+    console.error(`[scanRunService] Background scan ${id} error:`, err)
+  })
+
   return scanRunRepo.findById(id)
 }
 

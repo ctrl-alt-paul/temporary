@@ -1,9 +1,10 @@
 /**
- * Scan profile service — manage scan configurations (stub for Phase 2).
+ * Scan profile service — manage scan configurations.
  */
 
 import { randomUUID } from 'node:crypto'
 import * as scanProfileRepo from '../repos/scanProfileRepo.js'
+import { createAndExecuteScan } from './scanRunService.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 export function listProfiles() {
@@ -55,4 +56,22 @@ export function updateProfile(id, data) {
 export function deleteProfile(id) {
   getProfile(id) // throws if missing
   scanProfileRepo.deleteById(id)
+}
+
+/**
+ * Run a scan using a saved profile's configuration.
+ * Creates a new scan run and fires execution asynchronously.
+ */
+export function runProfile(profileId) {
+  const profile = getProfile(profileId)
+  const config = typeof profile.config_json === 'string'
+    ? profile.config_json
+    : JSON.stringify(profile.config_json)
+
+  const scanRun = createAndExecuteScan(profile.mode, profile.depth, config, 'manual')
+
+  // Update last_run_at on profile
+  scanProfileRepo.updateFields(profileId, { last_run_at: new Date().toISOString() })
+
+  return scanRun
 }
