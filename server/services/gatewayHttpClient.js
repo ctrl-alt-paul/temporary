@@ -12,14 +12,14 @@ import { getAppState } from '../configStore.js'
 /**
  * Send a prompt and stream the SSE response via /v1/responses.
  * @param {string} sessionKey - OC session key
- * @param {string} prompt - Message content
+ * @param {string|Array<{type: string, role: string, content: string}>} promptOrMessages - String prompt (backward compat) or messages array
  * @param {object} options
  * @param {string} [options.model] - Model override (x-openclaw-model header)
  * @param {AbortSignal} [options.signal] - AbortController signal for cancellation
  * @param {function} [options.onDelta] - Called with each text delta: (text: string) => void
  * @returns {Promise<{ text: string, usage: { prompt_tokens: number, completion_tokens: number }, error: string|null }>}
  */
-export async function sendAndStream(sessionKey, prompt, options = {}) {
+export async function sendAndStream(sessionKey, promptOrMessages, options = {}) {
   const { model, signal, onDelta } = options
   const config = getGatewayConfig()
   if (!config.gatewayUrl || !config.token) {
@@ -34,10 +34,18 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
   }
   if (model) headers['x-openclaw-model'] = model
 
+  // Support both string (backward compat) and array (multi-turn)
+  const input = promptOrMessages
+
+  const inputPreview = typeof input === 'string'
+    ? input.slice(0, 100)
+    : `[${input.length} messages, last: ${input[input.length - 1]?.content?.slice(0, 80)}...]`
+  console.log(`[gateway] sendAndStream session=${sessionKey} model=${model || 'default'} input=${inputPreview}`)
+
   const body = JSON.stringify({
     model: 'openclaw/main',
     stream: true,
-    input: prompt,
+    input,
     max_output_tokens: 8192,
   })
 
@@ -103,6 +111,8 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
     if (err.name === 'AbortError') return { text: accumulated, usage, error: 'Aborted' }
     return { text: accumulated, usage, error: `Stream error: ${err.message}` }
   }
+
+  console.log(`[gateway] Response session=${sessionKey} tokens_in=${usage.prompt_tokens} tokens_out=${usage.completion_tokens} text_len=${accumulated.length}`)
 
   return { text: accumulated, usage, error: null }
 }

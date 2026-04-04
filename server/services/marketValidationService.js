@@ -15,7 +15,7 @@ import * as canvasRepo from '../repos/canvasRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import { braveBatchSearch } from './braveSearchService.js'
-import { sendAndValidate } from './llmConversation.js'
+import { createConversation } from './llmConversation.js'
 import { NotFoundError } from '../utils/errors.js'
 import { createTask } from './taskService.js'
 import { VALIDATION_SECTIONS, CHALLENGE_SCHEMA } from './validationSchemas.js'
@@ -110,8 +110,9 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
     return
   }
 
-  // Use ONE session key for all passes — model has conversation context
+  // Create conversation — maintains full message history across all passes
   const sessionKey = `validation:${reportId}`
+  const conversation = createConversation(sessionKey, model)
 
   // Build preamble (sent in pass 1 only)
   const preamble = buildValidationPreamble(entryType, context, searchResults)
@@ -124,16 +125,16 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
 
     const prompt = i === 0
       ? `${preamble}\n\nNow analyse the data above. Return a JSON object with ONLY these sections: ${section.keys.join(', ')}\n\nHere is an example of the expected format:\n\`\`\`json\n${JSON.stringify(section.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON. No markdown fences, no commentary.`
-      : `Good. Now continue your analysis. Return a JSON object with ONLY these sections: ${section.keys.join(', ')}\n\nExpected format:\n\`\`\`json\n${JSON.stringify(section.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON.`
+      : `Good, that section is complete. Now continue your analysis. Return a JSON object with ONLY these sections: ${section.keys.join(', ')}\n\nExpected format:\n\`\`\`json\n${JSON.stringify(section.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON.`
 
-    const result = await sendAndValidate(sessionKey, prompt, {
-      model,
+    const result = await conversation.send(prompt, {
       validate: (data) => section.validate(data, entryType),
       label: `Validation: ${subjectName} — ${section.name}`,
       expectedSchema: section.example,
     })
 
-    trackLlmCost(reportId, result.usage)
+    const usage = conversation.getUsage()
+    trackLlmCostFromUsage(reportId, usage)
 
     if (result.data) {
       Object.assign(fullReport, result.data)
@@ -144,17 +145,17 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
     }
   }
 
-  // Step 5: Challenge pass
-  const challengeResult = await sendAndValidate(sessionKey,
+  // Step 5: Challenge pass — same conversation, model has all context
+  const challengeResult = await conversation.send(
     `Now be the devil's advocate. Challenge your own analysis above. Be sceptical.\n\nReturn a JSON object in this format:\n\`\`\`json\n${JSON.stringify(CHALLENGE_SCHEMA.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON.`,
     {
-      model,
       validate: CHALLENGE_SCHEMA.validate,
       label: `Validation Challenge: ${subjectName}`,
       expectedSchema: CHALLENGE_SCHEMA.example,
     },
   )
-  trackLlmCost(reportId, challengeResult.usage)
+  const finalUsage = conversation.getUsage()
+  trackLlmCostFromUsage(reportId, finalUsage)
   if (challengeResult.data) fullReport.challenges = challengeResult.data
 
   // Step 6: Validate and save
@@ -294,18 +295,18 @@ function trackSearchCost(reportId, queryCount) {
   })
 }
 
-function trackLlmCost(reportId, usage) {
+/** Set LLM cost from cumulative conversation usage (absolute totals, not deltas). */
+function trackLlmCostFromUsage(reportId, usage) {
   const report = validationReportRepo.findById(reportId)
   if (!report) return
-  const inputTokens = (report.tokens_input || 0) + (usage?.prompt_tokens || 0)
-  const outputTokens = (report.tokens_output || 0) + (usage?.completion_tokens || 0)
-  const tokenCost = (usage?.prompt_tokens || 0) * 3 / 1_000_000
-    + (usage?.completion_tokens || 0) * 15 / 1_000_000
-  const newCost = (report.cost_usd || 0) + tokenCost
+  const inputTokens = usage?.prompt_tokens || 0
+  const outputTokens = usage?.completion_tokens || 0
+  const tokenCost = inputTokens * 3 / 1_000_000 + outputTokens * 15 / 1_000_000
+  const searchCost = (report.search_queries_used || 0) * BRAVE_COST_PER_QUERY
   validationReportRepo.updateFields(reportId, {
     tokens_input: inputTokens,
     tokens_output: outputTokens,
-    cost_usd: newCost,
+    cost_usd: searchCost + tokenCost,
   })
 }
 

@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
 // ─── LLM Conversation Engine ───────────────────────────────────────────────
 
 describe('LLM Conversation Engine', () => {
-  let sendAndValidate: (...args: any[]) => Promise<any>
+  let createConversation: (...args: any[]) => any
   let buildCorrectionPrompt: (errors: string[], schema?: any) => string
   let parseJsonSafe: (text: string) => any
 
@@ -19,7 +19,7 @@ describe('LLM Conversation Engine', () => {
     }))
 
     const mod = await import('../server/services/llmConversation.js')
-    sendAndValidate = mod.sendAndValidate
+    createConversation = mod.createConversation
     buildCorrectionPrompt = mod.buildCorrectionPrompt
     parseJsonSafe = mod.parseJsonSafe
   })
@@ -91,7 +91,7 @@ describe('LLM Conversation Engine', () => {
     })
   })
 
-  describe('sendAndValidate', () => {
+  describe('conversation.send', () => {
     it('returns parsed data on first valid response', async () => {
       mockSendAndStream.mockResolvedValueOnce({
         text: '{"title": "Test"}',
@@ -99,7 +99,8 @@ describe('LLM Conversation Engine', () => {
         error: null,
       })
 
-      const result = await sendAndValidate('session-1', 'prompt', {
+      const conversation = createConversation('session-1')
+      const result = await conversation.send('prompt', {
         validate: (data: any) => ({
           valid: !!data.title,
           errors: data.title ? [] : ['Missing title'],
@@ -111,6 +112,48 @@ describe('LLM Conversation Engine', () => {
       expect(result.errors).toEqual([])
       expect(result.usage.prompt_tokens).toBe(100)
       expect(result.usage.completion_tokens).toBe(50)
+    })
+
+    it('sends messages array (not string) to sendAndStream', async () => {
+      mockSendAndStream.mockResolvedValueOnce({
+        text: '{"ok": true}',
+        usage: { prompt_tokens: 100, completion_tokens: 50 },
+        error: null,
+      })
+
+      const conversation = createConversation('session-arr')
+      await conversation.send('hello world', {})
+
+      const sentMessages = mockSendAndStream.mock.calls[0][1]
+      expect(Array.isArray(sentMessages)).toBe(true)
+      expect(sentMessages).toEqual([
+        { type: 'message', role: 'user', content: 'hello world' },
+      ])
+    })
+
+    it('builds up message history across multiple send() calls', async () => {
+      mockSendAndStream
+        .mockResolvedValueOnce({
+          text: '{"step": 1}',
+          usage: { prompt_tokens: 100, completion_tokens: 50 },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          text: '{"step": 2}',
+          usage: { prompt_tokens: 200, completion_tokens: 60 },
+          error: null,
+        })
+
+      const conversation = createConversation('session-multi')
+      await conversation.send('first prompt', {})
+      await conversation.send('second prompt', {})
+
+      // Second call should include full history (4 messages: user, assistant, user)
+      const secondCallMessages = mockSendAndStream.mock.calls[1][1]
+      expect(secondCallMessages).toHaveLength(3)
+      expect(secondCallMessages[0]).toEqual({ type: 'message', role: 'user', content: 'first prompt' })
+      expect(secondCallMessages[1]).toEqual({ type: 'message', role: 'assistant', content: '{"step": 1}' })
+      expect(secondCallMessages[2]).toEqual({ type: 'message', role: 'user', content: 'second prompt' })
     })
 
     it('retries on invalid response and succeeds', async () => {
@@ -127,7 +170,8 @@ describe('LLM Conversation Engine', () => {
         error: null,
       })
 
-      const result = await sendAndValidate('session-2', 'prompt', {
+      const conversation = createConversation('session-2')
+      const result = await conversation.send('prompt', {
         validate: (data: any) => ({
           valid: !!data.title,
           errors: data.title ? [] : ['Missing title'],
@@ -142,6 +186,36 @@ describe('LLM Conversation Engine', () => {
       expect(mockSendAndStream).toHaveBeenCalledTimes(2)
     })
 
+    it('retry adds correction to message history', async () => {
+      mockSendAndStream
+        .mockResolvedValueOnce({
+          text: '{"name": "wrong"}',
+          usage: { prompt_tokens: 100, completion_tokens: 50 },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          text: '{"title": "Fixed"}',
+          usage: { prompt_tokens: 80, completion_tokens: 40 },
+          error: null,
+        })
+
+      const conversation = createConversation('session-retry-hist')
+      await conversation.send('prompt', {
+        validate: (data: any) => ({
+          valid: !!data.title,
+          errors: data.title ? [] : ['Missing title'],
+        }),
+      })
+
+      // The retry call should have 3 messages: user, assistant (bad), user (correction)
+      const retryCallMessages = mockSendAndStream.mock.calls[1][1]
+      expect(retryCallMessages).toHaveLength(3)
+      expect(retryCallMessages[0]).toEqual({ type: 'message', role: 'user', content: 'prompt' })
+      expect(retryCallMessages[1]).toEqual({ type: 'message', role: 'assistant', content: '{"name": "wrong"}' })
+      expect(retryCallMessages[2].role).toBe('user')
+      expect(retryCallMessages[2].content).toContain('Missing title')
+    })
+
     it('exhausts retries and returns partial data with errors', async () => {
       const badResponse = {
         text: '{"wrong": true}',
@@ -151,7 +225,8 @@ describe('LLM Conversation Engine', () => {
       // Initial + 3 retries = 4 calls
       mockSendAndStream.mockResolvedValue(badResponse)
 
-      const result = await sendAndValidate('session-3', 'prompt', {
+      const conversation = createConversation('session-3')
+      const result = await conversation.send('prompt', {
         validate: (data: any) => ({
           valid: !!data.title,
           errors: ['Missing title'],
@@ -171,7 +246,8 @@ describe('LLM Conversation Engine', () => {
         error: 'Rate limited',
       })
 
-      const result = await sendAndValidate('session-4', 'prompt', {})
+      const conversation = createConversation('session-4')
+      const result = await conversation.send('prompt', {})
 
       expect(result.data).toBeNull()
       expect(result.errors).toEqual(['LLM error: Rate limited'])
@@ -185,7 +261,8 @@ describe('LLM Conversation Engine', () => {
         error: null,
       })
 
-      const result = await sendAndValidate('session-5', 'prompt', {})
+      const conversation = createConversation('session-5')
+      const result = await conversation.send('prompt', {})
 
       expect(result.data).toEqual({ any: 'json' })
       expect(result.retries).toBe(0)
@@ -206,7 +283,8 @@ describe('LLM Conversation Engine', () => {
         error: null,
       })
 
-      const result = await sendAndValidate('session-6', 'prompt', {})
+      const conversation = createConversation('session-6')
+      const result = await conversation.send('prompt', {})
 
       expect(result.data).toEqual({ result: true })
       expect(result.retries).toBe(1)
@@ -219,7 +297,8 @@ describe('LLM Conversation Engine', () => {
         error: null,
       })
 
-      await sendAndValidate('session-7', 'prompt', { label: 'Test Label' })
+      const conversation = createConversation('session-7')
+      await conversation.send('prompt', { label: 'Test Label' })
 
       expect(mockSetSessionLabel).toHaveBeenCalledWith('session-7', 'Test Label')
     })
@@ -242,10 +321,50 @@ describe('LLM Conversation Engine', () => {
           error: null,
         })
 
-      const result = await sendAndValidate('session-8', 'prompt', {})
+      const conversation = createConversation('session-8')
+      const result = await conversation.send('prompt', {})
 
       expect(result.usage.prompt_tokens).toBe(270)
       expect(result.usage.completion_tokens).toBe(120)
+    })
+
+    it('getHistory() returns full conversation', async () => {
+      mockSendAndStream.mockResolvedValueOnce({
+        text: '{"step": 1}',
+        usage: { prompt_tokens: 100, completion_tokens: 50 },
+        error: null,
+      })
+
+      const conversation = createConversation('session-hist')
+      await conversation.send('first prompt', {})
+
+      const history = conversation.getHistory()
+      expect(history).toEqual([
+        { type: 'message', role: 'user', content: 'first prompt' },
+        { type: 'message', role: 'assistant', content: '{"step": 1}' },
+      ])
+    })
+
+    it('getUsage() accumulates across multiple send() calls', async () => {
+      mockSendAndStream
+        .mockResolvedValueOnce({
+          text: '{"a": 1}',
+          usage: { prompt_tokens: 100, completion_tokens: 50 },
+          error: null,
+        })
+        .mockResolvedValueOnce({
+          text: '{"b": 2}',
+          usage: { prompt_tokens: 200, completion_tokens: 60 },
+          error: null,
+        })
+
+      const conversation = createConversation('session-usage')
+      await conversation.send('first', {})
+      await conversation.send('second', {})
+
+      const usage = conversation.getUsage()
+      expect(usage.prompt_tokens).toBe(300)
+      expect(usage.completion_tokens).toBe(110)
     })
   })
 })

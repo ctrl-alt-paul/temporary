@@ -1,9 +1,14 @@
 /**
- * LLM Conversation Engine — sends prompts, validates responses, retries with corrections.
- * Standard pattern for all Discovery & Validation LLM interactions.
+ * LLM Conversation Engine — multi-turn conversations with validation gates.
  *
- * Every interaction follows: prompt -> parse -> validate -> retry if invalid.
- * All passes reuse the same session key so the model has full conversation context.
+ * Maintains message history across turns. Each send() call:
+ * 1. Appends the user prompt to history
+ * 2. Sends FULL history to the LLM
+ * 3. Appends the assistant response to history
+ * 4. Validates the response
+ * 5. If invalid: appends correction as new user message, sends full history again
+ *
+ * This means the model has full context of all previous turns.
  */
 
 import { sendAndStream } from './gatewayHttpClient.js'
@@ -12,84 +17,125 @@ import { setSessionLabel } from './gatewayWsUtil.js'
 const MAX_RETRIES = 3
 
 /**
- * Send a prompt and validate the response. Retry with corrections if invalid.
- *
- * @param {string} sessionKey - OC session key (reuse for multi-turn)
- * @param {string} prompt - The prompt to send
- * @param {object} options
- * @param {string} options.model - Model override
- * @param {function} options.validate - (parsedJson) => { valid: boolean, errors: string[] }
- * @param {string} options.label - Session label for OC
- * @param {object} options.expectedSchema - Description of expected JSON structure for correction prompts
- * @returns {{ data: object|null, raw: string, usage: { prompt_tokens, completion_tokens }, retries: number, errors: string[] }}
+ * Create a conversation instance that maintains history across multiple calls.
+ * @param {string} sessionKey - OC session key
+ * @param {string|null} model - Model override
  */
-export async function sendAndValidate(sessionKey, prompt, options = {}) {
-  const { model, validate, label, expectedSchema } = options
-  const totalUsage = { prompt_tokens: 0, completion_tokens: 0 }
-  let lastErrors = []
-  let retries = 0
-  let parsed = null
+export function createConversation(sessionKey, model = null) {
+  const messages = []  // Array of { type: "message", role: "user"|"assistant", content: "..." }
+  let totalUsage = { prompt_tokens: 0, completion_tokens: 0 }
 
-  // Send initial prompt
-  const result = await sendAndStream(sessionKey, prompt, { model })
-  accumulateUsage(totalUsage, result.usage)
+  return {
+    /** Get the current message history */
+    getHistory() { return [...messages] },
 
-  if (label) {
-    await setSessionLabel(sessionKey, label).catch(() => {})
-  }
+    /** Get accumulated token usage */
+    getUsage() { return { ...totalUsage } },
 
-  if (result.error) {
-    return { data: null, raw: result.text, usage: totalUsage, retries: 0, errors: [`LLM error: ${result.error}`] }
-  }
+    /**
+     * Send a prompt, validate the response, retry with corrections if invalid.
+     * @param {string} prompt — The user message
+     * @param {object} options
+     * @param {function} options.validate — (parsedJson) => { valid: boolean, errors: string[] }
+     * @param {string} options.label — Session label for OC
+     * @param {object} options.expectedSchema — JSON example for correction prompts
+     * @returns {{ data: object|null, raw: string, usage: { prompt_tokens, completion_tokens }, retries: number, errors: string[] }}
+     */
+    async send(prompt, options = {}) {
+      const { validate, label, expectedSchema } = options
 
-  // Parse + validate
-  parsed = parseJsonSafe(result.text)
+      // Add user message to history
+      messages.push({ type: 'message', role: 'user', content: prompt })
 
-  if (parsed && validate) {
-    const validation = validate(parsed)
-    if (validation.valid) {
-      return { data: parsed, raw: result.text, usage: totalUsage, retries: 0, errors: [] }
-    }
-    lastErrors = validation.errors
-  } else if (parsed && !validate) {
-    return { data: parsed, raw: result.text, usage: totalUsage, retries: 0, errors: [] }
-  } else {
-    lastErrors = ['Response was not valid JSON']
-  }
+      console.log(`[llmConversation] Turn ${messages.length} session=${sessionKey} prompt=${prompt.slice(0, 100)}...`)
 
-  // Retry loop
-  while (retries < MAX_RETRIES) {
-    retries++
-    const correction = buildCorrectionPrompt(lastErrors, expectedSchema)
+      // Send full history (copy to avoid mutation after response is appended)
+      const result = await sendAndStream(sessionKey, [...messages], { model })
+      totalUsage.prompt_tokens += result.usage.prompt_tokens
+      totalUsage.completion_tokens += result.usage.completion_tokens
 
-    const retryResult = await sendAndStream(sessionKey, correction, { model })
-    accumulateUsage(totalUsage, retryResult.usage)
-
-    if (retryResult.error) {
-      lastErrors = [`LLM error on retry ${retries}: ${retryResult.error}`]
-      continue
-    }
-
-    parsed = parseJsonSafe(retryResult.text)
-
-    if (!parsed) {
-      lastErrors = [`Retry ${retries}: still not valid JSON`]
-      continue
-    }
-
-    if (validate) {
-      const validation = validate(parsed)
-      if (validation.valid) {
-        return { data: parsed, raw: retryResult.text, usage: totalUsage, retries, errors: [] }
+      if (label) {
+        await setSessionLabel(sessionKey, label).catch(() => {})
       }
-      lastErrors = validation.errors
-    } else {
-      return { data: parsed, raw: retryResult.text, usage: totalUsage, retries, errors: [] }
-    }
-  }
 
-  // Max retries exhausted — return whatever we have
-  return { data: parsed, raw: result.text, usage: totalUsage, retries, errors: lastErrors }
+      if (result.error) {
+        console.error(`[llmConversation] LLM error session=${sessionKey}: ${result.error}`)
+        messages.push({ type: 'message', role: 'assistant', content: result.text || '' })
+        return { data: null, raw: result.text, usage: { ...totalUsage }, retries: 0, errors: [`LLM error: ${result.error}`] }
+      }
+
+      // Add assistant response to history
+      messages.push({ type: 'message', role: 'assistant', content: result.text })
+
+      console.log(`[llmConversation] Response session=${sessionKey} tokens_out=${result.usage.completion_tokens} text_len=${result.text.length}`)
+
+      // Parse JSON
+      let parsed = parseJsonSafe(result.text)
+      let lastErrors = []
+
+      if (parsed && validate) {
+        const validation = validate(parsed)
+        if (validation.valid) {
+          console.log(`[llmConversation] Validated OK session=${sessionKey}`)
+          return { data: parsed, raw: result.text, usage: { ...totalUsage }, retries: 0, errors: [] }
+        }
+        lastErrors = validation.errors
+        console.warn(`[llmConversation] Validation failed session=${sessionKey}: ${lastErrors.join('; ')}`)
+      } else if (parsed && !validate) {
+        return { data: parsed, raw: result.text, usage: { ...totalUsage }, retries: 0, errors: [] }
+      } else {
+        lastErrors = ['Response was not valid JSON']
+        console.warn(`[llmConversation] JSON parse failed session=${sessionKey}`)
+      }
+
+      // Retry loop — each retry is a new turn in the conversation
+      let retries = 0
+      while (retries < MAX_RETRIES) {
+        retries++
+        const correction = buildCorrectionPrompt(lastErrors, expectedSchema)
+
+        // Add correction as user message
+        messages.push({ type: 'message', role: 'user', content: correction })
+
+        console.log(`[llmConversation] Retry ${retries}/${MAX_RETRIES} session=${sessionKey}: ${lastErrors.join('; ')}`)
+
+        const retryResult = await sendAndStream(sessionKey, [...messages], { model })
+        totalUsage.prompt_tokens += retryResult.usage.prompt_tokens
+        totalUsage.completion_tokens += retryResult.usage.completion_tokens
+
+        if (retryResult.error) {
+          messages.push({ type: 'message', role: 'assistant', content: retryResult.text || '' })
+          lastErrors = [`LLM error on retry ${retries}: ${retryResult.error}`]
+          continue
+        }
+
+        // Add response to history
+        messages.push({ type: 'message', role: 'assistant', content: retryResult.text })
+
+        parsed = parseJsonSafe(retryResult.text)
+
+        if (!parsed) {
+          lastErrors = [`Retry ${retries}: still not valid JSON`]
+          continue
+        }
+
+        if (validate) {
+          const validation = validate(parsed)
+          if (validation.valid) {
+            console.log(`[llmConversation] Retry ${retries} validated OK session=${sessionKey}`)
+            return { data: parsed, raw: retryResult.text, usage: { ...totalUsage }, retries, errors: [] }
+          }
+          lastErrors = validation.errors
+        } else {
+          return { data: parsed, raw: retryResult.text, usage: { ...totalUsage }, retries, errors: [] }
+        }
+      }
+
+      // Max retries exhausted
+      console.error(`[llmConversation] Max retries exhausted session=${sessionKey}: ${lastErrors.join('; ')}`)
+      return { data: parsed, raw: '', usage: { ...totalUsage }, retries, errors: lastErrors }
+    },
+  }
 }
 
 /**
@@ -134,9 +180,4 @@ export function parseJsonSafe(text) {
     }
     return null
   }
-}
-
-function accumulateUsage(total, usage) {
-  total.prompt_tokens += usage?.prompt_tokens || 0
-  total.completion_tokens += usage?.completion_tokens || 0
 }

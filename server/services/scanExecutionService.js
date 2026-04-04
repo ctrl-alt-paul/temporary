@@ -12,7 +12,7 @@ import * as scanRunRepo from '../repos/scanRunRepo.js'
 import * as proposalRepo from '../repos/proposalRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
-import { sendAndValidate } from './llmConversation.js'
+import { createConversation } from './llmConversation.js'
 import {
   buildOpenScanPrompt,
   buildOpenScanDeepPrompt,
@@ -112,13 +112,13 @@ async function runOpenScan(config, scanRunId, depth, model) {
   // Step 2: LLM analysis with validation gate
   const prompt = buildOpenScanPrompt(sectors, allResults, config)
   const sessionKey = `scan:open:${scanRunId}`
-  const llmResult = await sendAndValidate(sessionKey, prompt, {
-    model,
+  const conversation = createConversation(sessionKey, model)
+  const llmResult = await conversation.send(prompt, {
     validate: validateProposalArray,
     label: `Discovery: Open Scan — ${sectors.join(', ')}`,
     expectedSchema: PROPOSAL_EXAMPLE,
   })
-  trackLlmCost(scanRunId, llmResult.usage)
+  trackLlmCost(scanRunId, conversation.getUsage())
 
   // Step 3: Parse and merge
   let proposals = llmResult.data || []
@@ -160,13 +160,13 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId, model) {
   const prompt = buildOpenScanDeepPrompt(sectors, initialProposals, deepResults)
   const sessionKey = `scan:open-deep:${scanRunId}`
   const topTopic = topSignals[0]?.title || 'signals'
-  const llmResult = await sendAndValidate(sessionKey, prompt, {
-    model,
+  const conversation = createConversation(sessionKey, model)
+  const llmResult = await conversation.send(prompt, {
     validate: validateProposalArray,
     label: `Discovery: Deep Analysis — ${topTopic}`,
     expectedSchema: PROPOSAL_EXAMPLE,
   })
-  trackLlmCost(scanRunId, llmResult.usage)
+  trackLlmCost(scanRunId, conversation.getUsage())
 
   if (llmResult.errors.length > 0) {
     console.warn(`[scanExecution] Deep pass: ${llmResult.errors.join('; ')} (retries: ${llmResult.retries})`)
@@ -194,13 +194,13 @@ async function runCompetitiveScan(config, scanRunId, model) {
   const compNames = competitors.map(c => typeof c === 'string' ? c : c.name)
   const prompt = buildCompetitiveScanPrompt(compNames, config.category, allResults)
   const sessionKey = `scan:competitive:${scanRunId}`
-  const llmResult = await sendAndValidate(sessionKey, prompt, {
-    model,
+  const conversation = createConversation(sessionKey, model)
+  const llmResult = await conversation.send(prompt, {
     validate: validateProposalArray,
     label: `Discovery: Competitive — ${compNames.join(', ')}`,
     expectedSchema: PROPOSAL_EXAMPLE,
   })
-  trackLlmCost(scanRunId, llmResult.usage)
+  trackLlmCost(scanRunId, conversation.getUsage())
 
   // Step 3: Parse and save
   let proposals = llmResult.data || []
@@ -262,13 +262,13 @@ async function runFeatureScan(config, scanRunId, model) {
   // LLM analysis with validation gate
   const prompt = buildFeatureScanPrompt(projectContext, allResults)
   const sessionKey = `scan:feature:${scanRunId}`
-  const llmResult = await sendAndValidate(sessionKey, prompt, {
-    model,
+  const conversation = createConversation(sessionKey, model)
+  const llmResult = await conversation.send(prompt, {
     validate: validateProposalArray,
     label: `Discovery: Feature Scan — ${project.name}`,
     expectedSchema: PROPOSAL_EXAMPLE,
   })
-  trackLlmCost(scanRunId, llmResult.usage)
+  trackLlmCost(scanRunId, conversation.getUsage())
 
   // Parse and save — always tagged to project
   let proposals = llmResult.data || []
@@ -415,18 +415,18 @@ function trackSearchCost(scanRunId, queryCount) {
   scanRunRepo.updateFields(scanRunId, { cost_usd: newCost })
 }
 
+/** Set LLM cost from cumulative conversation usage (absolute totals). */
 function trackLlmCost(scanRunId, usage) {
   const run = scanRunRepo.findById(scanRunId)
   if (!run) return
-  const inputTokens = (run.tokens_input || 0) + (usage?.prompt_tokens || 0)
-  const outputTokens = (run.tokens_output || 0) + (usage?.completion_tokens || 0)
-  const tokenCost = (usage?.prompt_tokens || 0) * 3 / 1_000_000
-    + (usage?.completion_tokens || 0) * 15 / 1_000_000
-  const newCost = (run.cost_usd || 0) + tokenCost
+  const inputTokens = usage?.prompt_tokens || 0
+  const outputTokens = usage?.completion_tokens || 0
+  const tokenCost = inputTokens * 3 / 1_000_000 + outputTokens * 15 / 1_000_000
+  const searchCost = (run.cost_usd || 0) - ((run.tokens_input || 0) * 3 / 1_000_000 + (run.tokens_output || 0) * 15 / 1_000_000)
   scanRunRepo.updateFields(scanRunId, {
     tokens_input: inputTokens,
     tokens_output: outputTokens,
-    cost_usd: newCost,
+    cost_usd: Math.max(0, searchCost) + tokenCost,
   })
 }
 
