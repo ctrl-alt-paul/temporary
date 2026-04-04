@@ -33,7 +33,7 @@ import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/features/chat/ChatInputBar'
 import { extractTextFromEventMessage } from '@/utils/chatUtils'
 import { applyExtractions } from '@/utils/canvasExtractions'
-import { IdeaValidationPanel } from './IdeaValidationPanel'
+import { IdeaValidateButton, IdeaValidationReport } from './IdeaValidationPanel'
 
 
 // ─── Main Component ──────────────────────────────────────────────────────
@@ -446,12 +446,15 @@ export default function IdeasLab() {
 
   const renderFooter = () => (
     <div className="border-t border-border bg-bg-secondary shrink-0">
-      <IdeaValidationPanel ideaId={selectedIdeaId} />
-      <div className="flex items-center justify-between px-4 py-2">
-        <Button variant="secondary" size="sm"
-          onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
-          Shelve
-        </Button>
+      <IdeaValidationReport ideaId={selectedIdeaId} />
+      <div className="flex items-center justify-between px-4 py-2 gap-2">
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm"
+            onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
+            Shelve
+          </Button>
+          <IdeaValidateButton ideaId={selectedIdeaId} />
+        </div>
         <div className="flex items-center gap-2">
           {isBriefed && (
             <Button variant="secondary" size="sm" onClick={handleRetractBrief}
