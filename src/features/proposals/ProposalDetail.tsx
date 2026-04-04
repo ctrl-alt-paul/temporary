@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   X,
@@ -13,6 +13,7 @@ import {
   Globe,
   Calendar,
   Ruler,
+  Loader2,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -26,6 +27,13 @@ import {
   parseEvidence,
   parseAnalysis,
 } from '@/services/ProposalService'
+import { ValidationReport } from './ValidationReport'
+import {
+  getReport,
+  triggerForProposal,
+  parseReportData,
+} from '@/services/MarketValidationService'
+import type { ValidationReport as ValidationReportType } from '@/services/MarketValidationService'
 
 // ─── Sub-components ────────────────────────────────────────────────────────
 
@@ -186,6 +194,42 @@ export function ProposalDetail({
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
 
+  // ─── Validation State ──────────────────────────────────────────────────
+  const [validationReport, setValidationReport] = useState<ValidationReportType | null>(null)
+  const [validating, setValidating] = useState(false)
+  const [validationError, setValidationError] = useState<string | null>(null)
+
+  const loadReport = useCallback(async (reportId: string) => {
+    try {
+      const report = await getReport(reportId)
+      setValidationReport(report)
+      if (report.status === 'running') {
+        setTimeout(() => loadReport(reportId), 3000)
+      }
+    } catch { /* report may not exist yet */ }
+  }, [])
+
+  useEffect(() => {
+    if (proposal.validation_id) {
+      loadReport(proposal.validation_id)
+    }
+  }, [proposal.validation_id, loadReport])
+
+  const handleValidate = async () => {
+    setValidating(true)
+    setValidationError(null)
+    try {
+      const { report_id } = await triggerForProposal(proposal.id)
+      loadReport(report_id)
+    } catch (err) {
+      setValidationError(err instanceof Error ? err.message : 'Validation failed')
+    } finally {
+      setValidating(false)
+    }
+  }
+
+  const reportData = validationReport ? parseReportData(validationReport) : null
+
   const signalVariant = proposal.signal_strength === 'strong' ? 'green' as const
     : proposal.signal_strength === 'moderate' ? 'amber' as const
     : 'default' as const
@@ -314,18 +358,46 @@ export function ProposalDetail({
             </section>
           )}
 
-          {/* Validation Report stub */}
-          {proposal.validation_id && (
-            <section>
-              <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">
-                Validation Report
+          {/* Validation Report */}
+          <section>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider">
+                Market Validation
               </h3>
-              <div className="rounded-lg bg-bg-secondary border border-border p-4 text-sm text-text-tertiary">
-                <Search size={14} className="inline mr-1" />
-                Validation report available — view in Market Validation
+              {isPending && !validationReport && (
+                <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating}>
+                  {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
+                  Validate
+                </Button>
+              )}
+            </div>
+            {validationError && (
+              <p className="text-xs text-accent-red mb-2">{validationError}</p>
+            )}
+            {validationReport?.status === 'running' && (
+              <div className="rounded-lg bg-bg-secondary border border-border p-4 flex items-center gap-2 text-sm text-text-tertiary">
+                <Loader2 size={14} className="animate-spin text-accent-cyan" />
+                Validation running — analysing market data...
               </div>
-            </section>
-          )}
+            )}
+            {validationReport?.status === 'failed' && (
+              <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-4 text-sm text-text-secondary">
+                Validation failed. You can try again.
+                <Button size="sm" variant="secondary" className="ml-2" onClick={handleValidate} disabled={validating}>
+                  Retry
+                </Button>
+              </div>
+            )}
+            {reportData && validationReport?.status === 'completed' && validationReport.recommendation && validationReport.confidence && (
+              <ValidationReport
+                report={reportData}
+                recommendation={validationReport.recommendation}
+                confidence={validationReport.confidence}
+                costUsd={validationReport.cost_usd}
+                completedAt={validationReport.completed_at}
+              />
+            )}
+          </section>
 
           {/* CEO Notes */}
           {proposal.ceo_notes && (

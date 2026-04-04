@@ -1,13 +1,15 @@
 /**
- * Market validation routes — validation report management (stub).
+ * Market validation routes — trigger and retrieve validation reports.
  * @module server/routes/marketValidation
  */
 
 import * as mvService from '../services/marketValidationService.js'
+import { ValidationError } from '../utils/errors.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
-  // Get report by ID
+  // ─── Get Reports ────────────────────────────────────────────────────────
+
   router.get('/api/market-validations/:id', (req, res) => {
     try {
       const report = mvService.getReport(req.params.id)
@@ -18,27 +20,69 @@ export default function register(router) {
     }
   })
 
-  // Latest report for project
   router.get('/api/market-validations/project/:projectId', (req, res) => {
     const report = mvService.getReportForProject(req.params.projectId)
     res.json(200, { report })
   })
 
-  // Trigger validation for proposal (stub)
+  router.get('/api/market-validations/proposal/:proposalId', (req, res) => {
+    const report = mvService.getReportForProposal(req.params.proposalId)
+    res.json(200, { report })
+  })
+
+  router.get('/api/market-validations/idea/:ideaId', (req, res) => {
+    const report = mvService.getReportForIdea(req.params.ideaId)
+    res.json(200, { report })
+  })
+
+  // ─── Trigger Validation ─────────────────────────────────────────────────
+
   router.post('/api/market-validations/proposal/:proposalId', (req, res) => {
-    const result = mvService.triggerForProposal(req.params.proposalId)
-    res.json(501, result)
+    const depth = req.body?.depth || 'standard'
+    validateDepth(depth)
+    const reportId = mvService.runValidation('proposal', req.params.proposalId, depth)
+    res.json(202, { report_id: reportId, status: 'running' })
   })
 
-  // Trigger validation for project (stub)
   router.post('/api/market-validations/project/:projectId', (req, res) => {
-    const result = mvService.triggerForProject(req.params.projectId)
-    res.json(501, result)
+    const depth = req.body?.depth || 'standard'
+    validateDepth(depth)
+    const reportId = mvService.runValidation('project', req.params.projectId, depth)
+    res.json(202, { report_id: reportId, status: 'running' })
   })
 
-  // Trigger validation for idea (stub)
   router.post('/api/market-validations/idea/:ideaId', (req, res) => {
-    const result = mvService.triggerForIdea(req.params.ideaId)
-    res.json(501, result)
+    const depth = req.body?.depth || 'standard'
+    validateDepth(depth)
+    const reportId = mvService.runValidation('idea', req.params.ideaId, depth)
+    res.json(202, { report_id: reportId, status: 'running' })
   })
+
+  router.post('/api/market-validations/standalone', (req, res) => {
+    const { description, depth = 'standard' } = req.body || {}
+    if (!description || typeof description !== 'string' || description.trim().length < 10) {
+      return res.json(400, { error: 'description is required (min 10 characters)' })
+    }
+    validateDepth(depth)
+    const reportId = mvService.runValidation('standalone', description.trim(), depth)
+    res.json(202, { report_id: reportId, status: 'running' })
+  })
+
+  // ─── Create Tasks from Report ─────────────────────────────────────────
+
+  router.post('/api/market-validations/:id/create-tasks', (req, res) => {
+    try {
+      const result = mvService.createTasksFromReport(req.params.id)
+      res.json(200, result)
+    } catch (err) {
+      if (err.statusCode === 404) return res.json(404, { error: err.message })
+      res.json(400, { error: err.message })
+    }
+  })
+}
+
+function validateDepth(depth) {
+  if (depth !== 'standard' && depth !== 'deep') {
+    throw new ValidationError('depth must be "standard" or "deep"')
+  }
 }
