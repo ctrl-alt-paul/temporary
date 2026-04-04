@@ -31,6 +31,7 @@ import {
 import { ValidationReport } from './ValidationReport'
 import {
   getReport,
+  getReportForProposal,
   triggerForProposal,
   parseReportData,
 } from '@/services/MarketValidationService'
@@ -214,11 +215,20 @@ export function ProposalDetail({
     } catch { /* report may not exist yet */ }
   }, [])
 
+  // Load validation report: check proposal.validation_id first, then query by proposal ID
   useEffect(() => {
     if (proposal.validation_id) {
       loadReport(proposal.validation_id)
+    } else {
+      // validation_id may not be set yet (stale cache) — query directly by proposal ID
+      getReportForProposal(proposal.id).then(report => {
+        if (report) {
+          setValidationReport(report)
+          if (report.status === 'running') loadReport(report.id)
+        }
+      }).catch(() => {})
     }
-  }, [proposal.validation_id, loadReport])
+  }, [proposal.id, proposal.validation_id, loadReport])
 
   const handleValidate = async () => {
     setValidating(true)
