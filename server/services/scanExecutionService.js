@@ -254,17 +254,48 @@ async function runFeatureScan(config, scanRunId) {
       : '',
   }
 
-  // Step 2: Generate search queries
-  const domain = projectContext.name
-  const queries = [
-    `${domain} new features 2026`,
-    `${domain} feature requests reddit`,
-    `${domain} trends 2026`,
-  ]
+  // Step 2: Generate search queries based on domain, category, and competitors — NOT the project name
+  // Private/unreleased apps won't have web results, so we search by what the app does and who it competes with
+  const queries = []
 
-  // Add competitor-based queries if we have them
-  if (briefContent.features?.must) {
-    queries.push(`${domain} must have features`)
+  // Extract meaningful search terms from the brief
+  const domainKeywords = extractDomainKeywords(projectContext)
+  const competitorNames = extractCompetitors(briefContent)
+
+  // Domain-based queries (what the app does)
+  if (domainKeywords) {
+    queries.push(
+      `${domainKeywords} app features 2026`,
+      `${domainKeywords} feature requests reddit`,
+      `${domainKeywords} software trends 2026`,
+      `${domainKeywords} user complaints`,
+    )
+  }
+
+  // Competitor-based queries (what rivals offer)
+  for (const comp of competitorNames.slice(0, 3)) {
+    queries.push(
+      `${comp} new features 2026`,
+      `${comp} missing features`,
+      `${comp} vs alternatives`,
+    )
+  }
+
+  // Category-level queries if we have the problem domain
+  if (projectContext.domain) {
+    const category = projectContext.domain.split(/[.,;]/).slice(0, 2).join(' ').trim()
+    if (category && category.length > 5) {
+      queries.push(`${category} best practices 2026`)
+    }
+  }
+
+  // Fallback: if nothing useful extracted, use the project name
+  if (queries.length === 0) {
+    queries.push(
+      `${projectContext.name} features`,
+      `${projectContext.name} alternatives`,
+      `${projectContext.name} review`,
+    )
   }
 
   const searchResults = await braveBatchSearch(queries)
@@ -300,6 +331,60 @@ async function runFeatureScan(config, scanRunId) {
     proposalsCreated: created,
     summary: `Found ${created} feature opportunities for ${project.name}. Top signal: ${proposals[0]?.title || 'N/A'}`,
   }
+}
+
+
+// ─── Feature Scan Helpers ────────────────────────────────────────────────────
+
+/**
+ * Extract domain keywords from project context for search queries.
+ * Prefers brief description/problem over the project name.
+ */
+function extractDomainKeywords(ctx) {
+  // Try description first — usually the most concise category descriptor
+  if (ctx.description) {
+    // Take first sentence or first 60 chars, strip fluff words
+    const desc = ctx.description.split(/[.!?]/)[0].trim()
+    if (desc.length >= 10 && desc.length <= 80) return desc
+    if (desc.length > 80) return desc.slice(0, 80).replace(/\s+\S*$/, '')
+  }
+  // Fall back to domain/problem statement keywords
+  if (ctx.domain) {
+    const domain = ctx.domain.split(/[.!?]/)[0].trim()
+    if (domain.length >= 5 && domain.length <= 80) return domain
+  }
+  // Last resort: project name (works for public projects)
+  return ctx.name || ''
+}
+
+/**
+ * Extract competitor names from brief content.
+ * Looks in constraints, existing_solutions, and competitive notes.
+ */
+function extractCompetitors(briefContent) {
+  const competitors = new Set()
+
+  // From constraints (often has "competitors: X, Y, Z" or similar)
+  if (Array.isArray(briefContent.constraints)) {
+    for (const c of briefContent.constraints) {
+      const text = typeof c === 'string' ? c : c?.text || ''
+      // If it looks like a product name (capitalised, short), add it
+      const names = text.match(/[A-Z][a-z]+(?:\s[A-Z][a-z]+)*/g) || []
+      for (const n of names) {
+        if (n.length >= 3 && n.length <= 30) competitors.add(n)
+      }
+    }
+  }
+
+  // From explicit competitors field if present
+  if (briefContent.competitors) {
+    const list = Array.isArray(briefContent.competitors) ? briefContent.competitors : [briefContent.competitors]
+    for (const c of list) {
+      if (typeof c === 'string' && c.trim()) competitors.add(c.trim())
+    }
+  }
+
+  return [...competitors]
 }
 
 // ─── Smart Merge ─────────────────────────────────────────────────────────────
