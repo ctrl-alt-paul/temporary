@@ -1,11 +1,11 @@
 /**
  * ModelSelector — reusable dropdown for selecting LLM models from the gateway.
- * Fetches models from /api/engines/models and groups by `group` field.
+ * Fetches ONLY the models configured in OpenClaw via gateway models.list RPC.
  * Uses the custom Select component for dark-themed rendering.
  */
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getEngineModels } from '@/services/ProjectService'
-import type { EngineModel } from '@/types/project'
+import { listModels } from '@/services/ModelService'
 import { Select, type SelectOption } from './Select'
 
 interface ModelSelectorProps {
@@ -16,22 +16,23 @@ interface ModelSelectorProps {
 }
 
 export function ModelSelector({ value, onChange, label, className }: ModelSelectorProps) {
-  const { data: modelsMap } = useQuery({
-    queryKey: ['engine-models'],
-    queryFn: getEngineModels,
-    staleTime: 120_000,
+  const { data } = useQuery({
+    queryKey: ['models'],
+    queryFn: listModels,
+    staleTime: 60_000,
   })
 
-  const models: EngineModel[] = modelsMap?.cursor ?? []
-
-  const options: SelectOption[] = [
-    { value: '', label: '(Gateway default)' },
-    ...models.map(m => ({
-      value: m.id,
-      label: m.label,
-      group: m.group || 'Other',
-    })),
-  ]
+  const options: SelectOption[] = useMemo(() => {
+    const models = data?.models ?? []
+    return [
+      { value: '', label: '(Gateway default)' },
+      ...models.map(m => ({
+        value: m.id,
+        label: m.name ?? m.id,
+        group: m.provider ?? undefined,
+      })),
+    ]
+  }, [data])
 
   return (
     <Select
