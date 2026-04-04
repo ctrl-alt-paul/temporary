@@ -139,7 +139,7 @@ export default function DiscoverPage() {
             placeholder={String(scheduler?.monthlyBudget ?? 10)}
             value={budgetInput}
             onChange={(e) => setBudgetInput(e.target.value)}
-            className="w-20 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1.5 border border-border focus:outline-none focus:border-accent-cyan"
+            className="w-20 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1.5 border border-border focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors"
           />
           <Button variant="secondary" size="sm" onClick={handleBudgetSave}>Set Budget</Button>
         </div>

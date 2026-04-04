@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Radar, Swords, Layers } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
+import { Textarea } from '@/components/ui/Textarea'
+import { Select } from '@/components/ui/Select'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import * as ProjectService from '@/services/ProjectService'
@@ -75,6 +77,11 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
     (mode === 'competitive' && competitors.trim().length > 0) ||
     (mode === 'feature' && projectId.length > 0)
 
+  const projectOptions = [
+    { value: '', label: 'Select a project...' },
+    ...projects.map(p => ({ value: p.id, label: p.name })),
+  ]
+
   return (
     <Modal open={open} onClose={onClose} title="Run Discovery Scan" size="md">
       <div className="space-y-5 p-1">
@@ -136,54 +143,33 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
 
         {/* Mode-specific config */}
         {mode === 'open' && (
-          <div>
-            <label className="text-xs font-medium text-text-secondary mb-1.5 block">
-              Sectors <span className="text-text-tertiary">(comma-separated)</span>
-            </label>
-            <textarea
-              value={sectors}
-              onChange={e => setSectors(e.target.value)}
-              placeholder="e.g. developer tools, AI productivity, fintech"
-              rows={3}
-              className="w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 transition-colors resize-none"
-            />
-          </div>
+          <Textarea
+            label="Sectors (comma-separated)"
+            value={sectors}
+            onChange={e => setSectors(e.target.value)}
+            placeholder="e.g. developer tools, AI productivity, fintech"
+            rows={3}
+          />
         )}
 
         {mode === 'competitive' && (
-          <div>
-            <label className="text-xs font-medium text-text-secondary mb-1.5 block">
-              Competitors <span className="text-text-tertiary">(comma-separated)</span>
-            </label>
-            <textarea
-              value={competitors}
-              onChange={e => setCompetitors(e.target.value)}
-              placeholder="e.g. Linear, Notion, Jira"
-              rows={3}
-              className="w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 transition-colors resize-none"
-            />
-          </div>
+          <Textarea
+            label="Competitors (comma-separated)"
+            value={competitors}
+            onChange={e => setCompetitors(e.target.value)}
+            placeholder="e.g. Linear, Notion, Jira"
+            rows={3}
+          />
         )}
 
         {mode === 'feature' && (
-          <div>
-            <label className="text-xs font-medium text-text-secondary mb-1.5 block">Project</label>
-            <select
-              value={projectId}
-              onChange={e => setProjectId(e.target.value)}
-              className={cn(
-                'w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary',
-                'focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50',
-                'appearance-none cursor-pointer transition-colors',
-                'pr-8 bg-[url(\'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E\')] bg-no-repeat bg-[right_8px_center]',
-              )}
-            >
-              <option value="" className="bg-bg-secondary text-text-primary">Select a project...</option>
-              {projects.map(p => (
-                <option key={p.id} value={p.id} className="bg-bg-secondary text-text-primary">{p.name}</option>
-              ))}
-            </select>
-          </div>
+          <Select
+            label="Project"
+            value={projectId}
+            onChange={setProjectId}
+            options={projectOptions}
+            placeholder="Select a project..."
+          />
         )}
 
         {/* Model selector */}
