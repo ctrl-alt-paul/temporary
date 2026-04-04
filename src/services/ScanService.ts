@@ -9,6 +9,8 @@ import { fetchJson } from './apiClient'
 export type ScanMode = 'open' | 'competitive' | 'feature'
 export type ScanDepth = 'quick' | 'deep'
 export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type ScanSchedule = 'hourly' | 'daily' | 'weekly' | 'monthly' | string | null
+export type TriggerType = 'manual' | 'scheduled' | 'auto_escalation'
 
 export interface ScanRun {
   id: string

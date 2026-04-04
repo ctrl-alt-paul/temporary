@@ -18,6 +18,7 @@ import {
   buildCompetitiveScanPrompt,
   buildFeatureScanPrompt,
 } from '../prompts/scanPrompts.js'
+import { getStatus as getSchedulerStatus } from './scanScheduler.js'
 
 const BRAVE_COST_PER_QUERY = 0.005 // estimated $/query
 
@@ -75,6 +76,9 @@ export async function executeScan(scanRunId) {
       proposals_created: result.proposalsCreated,
       result_summary: result.summary,
     })
+
+    // Auto-escalation: if this was a quick scan with strong signals, trigger a deep scan
+    maybeAutoEscalate(run, config, scanRunId)
   } catch (err) {
     console.error(`[scanExecution] Scan ${scanRunId} failed:`, err)
     failRun(scanRunId, err.message || 'Unknown error')
@@ -531,6 +535,42 @@ function trackLlmCost(scanRunId, usage) {
     tokens_output: outputTokens,
     cost_usd: newCost,
   })
+}
+
+// ─── Auto-Escalation ────────────────────────────────────────────────────────
+
+/**
+ * After a quick scan completes, check if any proposals have signal_strength='strong'.
+ * If yes and budget allows, automatically trigger a deep scan on the same config.
+ */
+async function maybeAutoEscalate(run, config, scanRunId) {
+  try {
+    // Only escalate quick scans
+    if (run.depth === 'deep') return
+
+    // Check budget
+    const schedulerStatus = getSchedulerStatus()
+    if (schedulerStatus.monthlySpend >= schedulerStatus.monthlyBudget) {
+      console.log('[scanExecution] Auto-escalation skipped — monthly budget exceeded')
+      return
+    }
+
+    // Check for strong signals in proposals from this scan
+    const proposals = proposalRepo.listAll({ status: 'pending' })
+    const strongFromThisScan = proposals.filter(
+      p => p.scan_run_id === scanRunId && p.signal_strength === 'strong'
+    )
+
+    if (strongFromThisScan.length === 0) return
+
+    console.log(`[scanExecution] Auto-escalation: ${strongFromThisScan.length} strong signal(s) found, triggering deep scan`)
+
+    // Dynamic import to avoid circular dependency at module level
+    const { createAndExecuteScan } = await import('./scanRunService.js')
+    createAndExecuteScan(run.mode, 'deep', config, 'auto_escalation')
+  } catch (err) {
+    console.error('[scanExecution] Auto-escalation error:', err.message)
+  }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

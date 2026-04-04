@@ -21,6 +21,7 @@ import {
   Inbox,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { ProposalsBadge } from './ProposalsBadge'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -86,7 +87,10 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               )
             }
           >
-            <item.icon size={20} className="flex-shrink-0" />
+            <span className="relative flex-shrink-0">
+              <item.icon size={20} />
+              {item.path === '/proposals' && <ProposalsBadge />}
+            </span>
             {!collapsed && (
               <motion.span
                 className="text-sm font-medium"

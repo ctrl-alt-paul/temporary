@@ -9,6 +9,7 @@ import { createRouter } from './router.js'
 import { handleUpgrade } from './ws/gateway.js'
 import { DB_PATH, MIGRATIONS_DIR, PORT } from './config.js'
 import * as taskRunner from './services/taskRunnerService.js'
+import { startScheduler } from './services/scanScheduler.js'
 
 // Route registrations
 import registerHealth from './routes/health.js'
@@ -41,6 +42,7 @@ import registerPreview from './routes/preview.js'
 import registerProposals from './routes/proposals.js'
 import registerScanProfiles from './routes/scanProfiles.js'
 import registerScans from './routes/scans.js'
+import registerScanScheduler from './routes/scanScheduler.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -85,6 +87,7 @@ registerPreview(router)
 registerProposals(router)
 registerScanProfiles(router)
 registerScans(router)
+registerScanScheduler(router)
 
 // ─── HTTP Server ─────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {
@@ -97,6 +100,9 @@ const server = http.createServer(async (req, res) => {
 
 // ─── WebSocket ───────────────────────────────────────────────────────────────
 handleUpgrade(server)
+
+// ─── Scan Scheduler ─────────────────────────────────────────────────────────
+startScheduler()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Project Studio] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)

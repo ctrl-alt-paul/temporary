@@ -20,6 +20,7 @@ import {
   Inbox,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { ProposalsBadge } from './ProposalsBadge'
 
 // Dashboard uses /dashboard on mobile so nav can open it; / redirects to /chat on mobile
 const navItems = [
@@ -106,7 +107,10 @@ export function MobileAppBar() {
                 onClick={() => setOpen(false)}
                 role="menuitem"
               >
-                <item.icon size={20} className="flex-shrink-0" />
+                <span className="relative flex-shrink-0">
+                  <item.icon size={20} />
+                  {item.path === '/proposals' && <ProposalsBadge />}
+                </span>
                 {item.label}
               </NavLink>
             ))}
