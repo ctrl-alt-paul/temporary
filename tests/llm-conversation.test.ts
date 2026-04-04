@@ -7,12 +7,12 @@ describe('LLM Conversation Engine', () => {
   let buildCorrectionPrompt: (errors: string[], schema?: any) => string
   let parseJsonSafe: (text: string) => any
 
-  const mockSendAndStream = vi.fn()
+  const mockChatCompletion = vi.fn()
   const mockSetSessionLabel = vi.fn()
 
   beforeAll(async () => {
     vi.doMock('../server/services/gatewayHttpClient.js', () => ({
-      sendAndStream: mockSendAndStream,
+      chatCompletion: mockChatCompletion,
     }))
     vi.doMock('../server/services/gatewayWsUtil.js', () => ({
       setSessionLabel: mockSetSessionLabel,
@@ -25,7 +25,7 @@ describe('LLM Conversation Engine', () => {
   })
 
   beforeEach(() => {
-    mockSendAndStream.mockReset()
+    mockChatCompletion.mockReset()
     mockSetSessionLabel.mockReset()
     mockSetSessionLabel.mockResolvedValue(undefined)
   })
@@ -93,7 +93,7 @@ describe('LLM Conversation Engine', () => {
 
   describe('conversation.send', () => {
     it('returns parsed data on first valid response', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"title": "Test"}',
         usage: { prompt_tokens: 100, completion_tokens: 50 },
         error: null,
@@ -114,8 +114,8 @@ describe('LLM Conversation Engine', () => {
       expect(result.usage.completion_tokens).toBe(50)
     })
 
-    it('sends messages array (not string) to sendAndStream', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+    it('sends messages array to chatCompletion', async () => {
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"ok": true}',
         usage: { prompt_tokens: 100, completion_tokens: 50 },
         error: null,
@@ -124,15 +124,15 @@ describe('LLM Conversation Engine', () => {
       const conversation = createConversation('session-arr')
       await conversation.send('hello world', {})
 
-      const sentMessages = mockSendAndStream.mock.calls[0][1]
+      const sentMessages = mockChatCompletion.mock.calls[0][1]
       expect(Array.isArray(sentMessages)).toBe(true)
       expect(sentMessages).toEqual([
-        { type: 'message', role: 'user', content: 'hello world' },
+        { role: 'user', content: 'hello world' },
       ])
     })
 
     it('builds up message history across multiple send() calls', async () => {
-      mockSendAndStream
+      mockChatCompletion
         .mockResolvedValueOnce({
           text: '{"step": 1}',
           usage: { prompt_tokens: 100, completion_tokens: 50 },
@@ -149,22 +149,22 @@ describe('LLM Conversation Engine', () => {
       await conversation.send('second prompt', {})
 
       // Second call should include full history (4 messages: user, assistant, user)
-      const secondCallMessages = mockSendAndStream.mock.calls[1][1]
+      const secondCallMessages = mockChatCompletion.mock.calls[1][1]
       expect(secondCallMessages).toHaveLength(3)
-      expect(secondCallMessages[0]).toEqual({ type: 'message', role: 'user', content: 'first prompt' })
-      expect(secondCallMessages[1]).toEqual({ type: 'message', role: 'assistant', content: '{"step": 1}' })
-      expect(secondCallMessages[2]).toEqual({ type: 'message', role: 'user', content: 'second prompt' })
+      expect(secondCallMessages[0]).toEqual({ role: 'user', content: 'first prompt' })
+      expect(secondCallMessages[1]).toEqual({ role: 'assistant', content: '{"step": 1}' })
+      expect(secondCallMessages[2]).toEqual({ role: 'user', content: 'second prompt' })
     })
 
     it('retries on invalid response and succeeds', async () => {
       // First call: invalid (missing title)
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"name": "wrong key"}',
         usage: { prompt_tokens: 100, completion_tokens: 50 },
         error: null,
       })
       // Retry: valid
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"title": "Fixed"}',
         usage: { prompt_tokens: 80, completion_tokens: 40 },
         error: null,
@@ -183,11 +183,11 @@ describe('LLM Conversation Engine', () => {
       expect(result.errors).toEqual([])
       expect(result.usage.prompt_tokens).toBe(180)
       expect(result.usage.completion_tokens).toBe(90)
-      expect(mockSendAndStream).toHaveBeenCalledTimes(2)
+      expect(mockChatCompletion).toHaveBeenCalledTimes(2)
     })
 
     it('retry adds correction to message history', async () => {
-      mockSendAndStream
+      mockChatCompletion
         .mockResolvedValueOnce({
           text: '{"name": "wrong"}',
           usage: { prompt_tokens: 100, completion_tokens: 50 },
@@ -208,10 +208,10 @@ describe('LLM Conversation Engine', () => {
       })
 
       // The retry call should have 3 messages: user, assistant (bad), user (correction)
-      const retryCallMessages = mockSendAndStream.mock.calls[1][1]
+      const retryCallMessages = mockChatCompletion.mock.calls[1][1]
       expect(retryCallMessages).toHaveLength(3)
-      expect(retryCallMessages[0]).toEqual({ type: 'message', role: 'user', content: 'prompt' })
-      expect(retryCallMessages[1]).toEqual({ type: 'message', role: 'assistant', content: '{"name": "wrong"}' })
+      expect(retryCallMessages[0]).toEqual({ role: 'user', content: 'prompt' })
+      expect(retryCallMessages[1]).toEqual({ role: 'assistant', content: '{"name": "wrong"}' })
       expect(retryCallMessages[2].role).toBe('user')
       expect(retryCallMessages[2].content).toContain('Missing title')
     })
@@ -223,7 +223,7 @@ describe('LLM Conversation Engine', () => {
         error: null,
       }
       // Initial + 3 retries = 4 calls
-      mockSendAndStream.mockResolvedValue(badResponse)
+      mockChatCompletion.mockResolvedValue(badResponse)
 
       const conversation = createConversation('session-3')
       const result = await conversation.send('prompt', {
@@ -236,11 +236,11 @@ describe('LLM Conversation Engine', () => {
       expect(result.data).toEqual({ wrong: true })
       expect(result.retries).toBe(3)
       expect(result.errors).toEqual(['Missing title'])
-      expect(mockSendAndStream).toHaveBeenCalledTimes(4) // initial + 3 retries
+      expect(mockChatCompletion).toHaveBeenCalledTimes(4) // initial + 3 retries
     })
 
     it('handles LLM error on initial call', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '',
         usage: { prompt_tokens: 50, completion_tokens: 0 },
         error: 'Rate limited',
@@ -255,7 +255,7 @@ describe('LLM Conversation Engine', () => {
     })
 
     it('returns parsed data without validator', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"any": "json"}',
         usage: { prompt_tokens: 50, completion_tokens: 20 },
         error: null,
@@ -271,13 +271,13 @@ describe('LLM Conversation Engine', () => {
 
     it('retries on non-JSON response', async () => {
       // First: not JSON
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: 'Here is my analysis of the market...',
         usage: { prompt_tokens: 100, completion_tokens: 200 },
         error: null,
       })
       // Retry: valid JSON
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"result": true}',
         usage: { prompt_tokens: 80, completion_tokens: 30 },
         error: null,
@@ -291,7 +291,7 @@ describe('LLM Conversation Engine', () => {
     })
 
     it('sets session label when provided', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"ok": true}',
         usage: { prompt_tokens: 50, completion_tokens: 20 },
         error: null,
@@ -304,7 +304,7 @@ describe('LLM Conversation Engine', () => {
     })
 
     it('accumulates usage across retries', async () => {
-      mockSendAndStream
+      mockChatCompletion
         .mockResolvedValueOnce({
           text: 'bad',
           usage: { prompt_tokens: 100, completion_tokens: 50 },
@@ -329,7 +329,7 @@ describe('LLM Conversation Engine', () => {
     })
 
     it('getHistory() returns full conversation', async () => {
-      mockSendAndStream.mockResolvedValueOnce({
+      mockChatCompletion.mockResolvedValueOnce({
         text: '{"step": 1}',
         usage: { prompt_tokens: 100, completion_tokens: 50 },
         error: null,
@@ -340,13 +340,13 @@ describe('LLM Conversation Engine', () => {
 
       const history = conversation.getHistory()
       expect(history).toEqual([
-        { type: 'message', role: 'user', content: 'first prompt' },
-        { type: 'message', role: 'assistant', content: '{"step": 1}' },
+        { role: 'user', content: 'first prompt' },
+        { role: 'assistant', content: '{"step": 1}' },
       ])
     })
 
     it('getUsage() accumulates across multiple send() calls', async () => {
-      mockSendAndStream
+      mockChatCompletion
         .mockResolvedValueOnce({
           text: '{"a": 1}',
           usage: { prompt_tokens: 100, completion_tokens: 50 },

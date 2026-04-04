@@ -1,28 +1,29 @@
 /**
  * LLM Conversation Engine — multi-turn conversations with validation gates.
  *
- * Maintains message history across turns. Each send() call:
+ * Uses /v1/chat/completions (not /v1/responses) for real multi-turn support.
+ * The gateway passes the messages array directly to the provider — no history collapsing.
+ *
+ * Each send() call:
  * 1. Appends the user prompt to history
- * 2. Sends FULL history to the LLM
+ * 2. Sends FULL message history via chatCompletion
  * 3. Appends the assistant response to history
  * 4. Validates the response
- * 5. If invalid: appends correction as new user message, sends full history again
- *
- * This means the model has full context of all previous turns.
+ * 5. If invalid: appends correction as new user message, sends again (model sees its mistake)
  */
 
-import { sendAndStream } from './gatewayHttpClient.js'
+import { chatCompletion } from './gatewayHttpClient.js'
 import { setSessionLabel } from './gatewayWsUtil.js'
 
 const MAX_RETRIES = 3
 
 /**
  * Create a conversation instance that maintains history across multiple calls.
- * @param {string} sessionKey - OC session key
+ * @param {string} sessionKey - OC session key (for tracking/labelling)
  * @param {string|null} model - Model override
  */
 export function createConversation(sessionKey, model = null) {
-  const messages = []  // Array of { type: "message", role: "user"|"assistant", content: "..." }
+  const messages = []  // Array of { role: "user"|"assistant"|"system", content: "..." }
   let totalUsage = { prompt_tokens: 0, completion_tokens: 0 }
 
   return {
@@ -39,18 +40,19 @@ export function createConversation(sessionKey, model = null) {
      * @param {function} options.validate — (parsedJson) => { valid: boolean, errors: string[] }
      * @param {string} options.label — Session label for OC
      * @param {object} options.expectedSchema — JSON example for correction prompts
-     * @returns {{ data: object|null, raw: string, usage: { prompt_tokens, completion_tokens }, retries: number, errors: string[] }}
+     * @returns {Promise<{ data: object|null, raw: string, usage: object, retries: number, errors: string[] }>}
      */
     async send(prompt, options = {}) {
       const { validate, label, expectedSchema } = options
 
       // Add user message to history
-      messages.push({ type: 'message', role: 'user', content: prompt })
+      messages.push({ role: 'user', content: prompt })
 
-      console.log(`[llmConversation] Turn ${messages.length} session=${sessionKey} prompt=${prompt.slice(0, 100)}...`)
+      const turnNum = messages.filter(m => m.role === 'user').length
+      console.log(`[llmConversation] Turn ${turnNum} session=${sessionKey} messages=${messages.length} prompt=${prompt.slice(0, 100)}...`)
 
-      // Send full history (copy to avoid mutation after response is appended)
-      const result = await sendAndStream(sessionKey, [...messages], { model })
+      // Send full history via /v1/chat/completions
+      const result = await chatCompletion(sessionKey, [...messages], { model })
       totalUsage.prompt_tokens += result.usage.prompt_tokens
       totalUsage.completion_tokens += result.usage.completion_tokens
 
@@ -60,12 +62,12 @@ export function createConversation(sessionKey, model = null) {
 
       if (result.error) {
         console.error(`[llmConversation] LLM error session=${sessionKey}: ${result.error}`)
-        messages.push({ type: 'message', role: 'assistant', content: result.text || '' })
+        messages.push({ role: 'assistant', content: result.text || '' })
         return { data: null, raw: result.text, usage: { ...totalUsage }, retries: 0, errors: [`LLM error: ${result.error}`] }
       }
 
       // Add assistant response to history
-      messages.push({ type: 'message', role: 'assistant', content: result.text })
+      messages.push({ role: 'assistant', content: result.text })
 
       console.log(`[llmConversation] Response session=${sessionKey} tokens_out=${result.usage.completion_tokens} text_len=${result.text.length}`)
 
@@ -94,23 +96,22 @@ export function createConversation(sessionKey, model = null) {
         retries++
         const correction = buildCorrectionPrompt(lastErrors, expectedSchema)
 
-        // Add correction as user message
-        messages.push({ type: 'message', role: 'user', content: correction })
+        // Add correction as user message — model sees what went wrong
+        messages.push({ role: 'user', content: correction })
 
         console.log(`[llmConversation] Retry ${retries}/${MAX_RETRIES} session=${sessionKey}: ${lastErrors.join('; ')}`)
 
-        const retryResult = await sendAndStream(sessionKey, [...messages], { model })
+        const retryResult = await chatCompletion(sessionKey, [...messages], { model })
         totalUsage.prompt_tokens += retryResult.usage.prompt_tokens
         totalUsage.completion_tokens += retryResult.usage.completion_tokens
 
         if (retryResult.error) {
-          messages.push({ type: 'message', role: 'assistant', content: retryResult.text || '' })
+          messages.push({ role: 'assistant', content: retryResult.text || '' })
           lastErrors = [`LLM error on retry ${retries}: ${retryResult.error}`]
           continue
         }
 
-        // Add response to history
-        messages.push({ type: 'message', role: 'assistant', content: retryResult.text })
+        messages.push({ role: 'assistant', content: retryResult.text })
 
         parsed = parseJsonSafe(retryResult.text)
 

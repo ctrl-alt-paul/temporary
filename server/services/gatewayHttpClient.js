@@ -1,25 +1,27 @@
 /**
- * Gateway HTTP Client — sends prompts via OC 3.24 /v1/responses SSE (OpenAI Responses API).
+ * Gateway HTTP Client — two endpoints:
  *
- * Uses /v1/responses instead of /v1/chat/completions because the Responses API
- * returns real token usage in the `response.completed` event. The chat completions
- * endpoint doesn't surface usage through the gateway's OpenAI shim.
+ * 1. sendAndStream() — /v1/responses SSE (single-turn, used by task runner, scans)
+ * 2. chatCompletion() — /v1/chat/completions (multi-turn conversations, used by validation)
  *
  * Reads gateway URL + token from app_state on every call (stateless, picks up Settings changes).
  */
 import { getAppState } from '../configStore.js'
 
+// ─── /v1/responses (single-turn, SSE, real token usage) ─────────────────────
+
 /**
  * Send a prompt and stream the SSE response via /v1/responses.
+ * Best for single-turn calls where token tracking matters.
  * @param {string} sessionKey - OC session key
- * @param {string|Array<{type: string, role: string, content: string}>} promptOrMessages - String prompt (backward compat) or messages array
+ * @param {string} prompt - String prompt
  * @param {object} options
  * @param {string} [options.model] - Model override (x-openclaw-model header)
  * @param {AbortSignal} [options.signal] - AbortController signal for cancellation
  * @param {function} [options.onDelta] - Called with each text delta: (text: string) => void
  * @returns {Promise<{ text: string, usage: { prompt_tokens: number, completion_tokens: number }, error: string|null }>}
  */
-export async function sendAndStream(sessionKey, promptOrMessages, options = {}) {
+export async function sendAndStream(sessionKey, prompt, options = {}) {
   const { model, signal, onDelta } = options
   const config = getGatewayConfig()
   if (!config.gatewayUrl || !config.token) {
@@ -34,18 +36,12 @@ export async function sendAndStream(sessionKey, promptOrMessages, options = {}) 
   }
   if (model) headers['x-openclaw-model'] = model
 
-  // Support both string (backward compat) and array (multi-turn)
-  const input = promptOrMessages
-
-  const inputPreview = typeof input === 'string'
-    ? input.slice(0, 100)
-    : `[${input.length} messages, last: ${input[input.length - 1]?.content?.slice(0, 80)}...]`
-  console.log(`[gateway] sendAndStream session=${sessionKey} model=${model || 'default'} input=${inputPreview}`)
+  console.log(`[gateway] sendAndStream session=${sessionKey} model=${model || 'default'} prompt=${(typeof prompt === 'string' ? prompt : '').slice(0, 100)}...`)
 
   const body = JSON.stringify({
     model: 'openclaw/main',
     stream: true,
-    input,
+    input: prompt,
     max_output_tokens: 8192,
   })
 
@@ -115,6 +111,80 @@ export async function sendAndStream(sessionKey, promptOrMessages, options = {}) 
   console.log(`[gateway] Response session=${sessionKey} tokens_in=${usage.prompt_tokens} tokens_out=${usage.completion_tokens} text_len=${accumulated.length}`)
 
   return { text: accumulated, usage, error: null }
+}
+
+// ─── /v1/chat/completions (multi-turn, real conversation history) ───────────
+
+/**
+ * Send a multi-turn conversation via /v1/chat/completions.
+ * Messages array is passed directly to the provider — no gateway history collapsing.
+ * Use this for programmatic multi-turn workflows (validation, analysis).
+ *
+ * @param {string} sessionKey - OC session key (for session tracking/labelling)
+ * @param {Array<{role: string, content: string}>} messages - Standard chat messages array
+ * @param {object} options
+ * @param {string} [options.model] - Model override (x-openclaw-model header)
+ * @param {number} [options.maxTokens] - Max output tokens (default 8192)
+ * @returns {Promise<{ text: string, usage: { prompt_tokens: number, completion_tokens: number }, error: string|null }>}
+ */
+export async function chatCompletion(sessionKey, messages, options = {}) {
+  const { model, maxTokens = 8192 } = options
+  const config = getGatewayConfig()
+  if (!config.gatewayUrl || !config.token) {
+    return { text: '', usage: { prompt_tokens: 0, completion_tokens: 0 }, error: 'Gateway URL or token not configured. Check Settings.' }
+  }
+
+  const url = `${config.gatewayUrl}/v1/chat/completions`
+  const headers = {
+    'Authorization': `Bearer ${config.token}`,
+    'Content-Type': 'application/json',
+    'x-openclaw-session-key': sessionKey,
+  }
+  if (model) headers['x-openclaw-model'] = model
+
+  const lastMsg = messages[messages.length - 1]
+  console.log(`[gateway] chatCompletion session=${sessionKey} model=${model || 'default'} messages=${messages.length} last=${lastMsg?.content?.slice(0, 80)}...`)
+
+  const body = JSON.stringify({
+    model: 'openclaw/main',
+    messages,
+    max_tokens: maxTokens,
+  })
+
+  let response
+  try {
+    response = await fetch(url, { method: 'POST', headers, body })
+  } catch (err) {
+    return { text: '', usage: { prompt_tokens: 0, completion_tokens: 0 }, error: `Gateway connection failed: ${err.message}` }
+  }
+
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '')
+    return { text: '', usage: { prompt_tokens: 0, completion_tokens: 0 }, error: `Gateway HTTP ${response.status}: ${errBody.slice(0, 200)}` }
+  }
+
+  try {
+    const data = await response.json()
+    const text = data.choices?.[0]?.message?.content || ''
+    const usage = {
+      prompt_tokens: data.usage?.prompt_tokens || 0,
+      completion_tokens: data.usage?.completion_tokens || 0,
+    }
+
+    // Estimate tokens if gateway returns zeros (known limitation)
+    if (usage.prompt_tokens === 0) {
+      usage.prompt_tokens = Math.ceil(messages.reduce((sum, m) => sum + (m.content?.length || 0), 0) / 4)
+    }
+    if (usage.completion_tokens === 0) {
+      usage.completion_tokens = Math.ceil(text.length / 4)
+    }
+
+    console.log(`[gateway] chatCompletion response session=${sessionKey} tokens_in=${usage.prompt_tokens} tokens_out=${usage.completion_tokens} text_len=${text.length}`)
+
+    return { text, usage, error: null }
+  } catch (err) {
+    return { text: '', usage: { prompt_tokens: 0, completion_tokens: 0 }, error: `Response parse error: ${err.message}` }
+  }
 }
 
 /**
