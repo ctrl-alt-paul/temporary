@@ -40,17 +40,17 @@ export function ModelSelector({ value, onChange, label, className }: ModelSelect
         value={value ?? ''}
         onChange={(e) => onChange(e.target.value || null)}
         className={cn(
-          'w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary',
-          'focus:border-accent-cyan focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
-          'appearance-none cursor-pointer',
+          'w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary',
+          'focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50',
+          'appearance-none cursor-pointer transition-colors',
           'pr-8 bg-[url(\'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E\')] bg-no-repeat bg-[right_8px_center]',
         )}
       >
-        <option value="">(Gateway default)</option>
+        <option value="" className="bg-bg-secondary text-text-primary">(Gateway default)</option>
         {[...groups.entries()].map(([groupName, groupModels]) => (
-          <optgroup key={groupName} label={groupName}>
+          <optgroup key={groupName} label={groupName} className="bg-bg-secondary text-text-secondary">
             {groupModels.map((m) => (
-              <option key={m.id} value={m.id}>
+              <option key={m.id} value={m.id} className="bg-bg-secondary text-text-primary">
                 {m.label}
               </option>
             ))}

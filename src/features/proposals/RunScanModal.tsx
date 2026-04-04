@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Radar, Swords, Layers } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
+import { Button } from '@/components/ui/Button'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import * as ProjectService from '@/services/ProjectService'
@@ -144,7 +145,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
               onChange={e => setSectors(e.target.value)}
               placeholder="e.g. developer tools, AI productivity, fintech"
               rows={3}
-              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none resize-none"
+              className="w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 transition-colors resize-none"
             />
           </div>
         )}
@@ -159,7 +160,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
               onChange={e => setCompetitors(e.target.value)}
               placeholder="e.g. Linear, Notion, Jira"
               rows={3}
-              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none resize-none"
+              className="w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 transition-colors resize-none"
             />
           </div>
         )}
@@ -170,11 +171,16 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
             <select
               value={projectId}
               onChange={e => setProjectId(e.target.value)}
-              className="w-full rounded-lg border border-border bg-bg-primary px-3 py-2 text-sm text-text-primary focus:border-accent-cyan focus:outline-none"
+              className={cn(
+                'w-full rounded-lg border border-border bg-bg-tertiary px-3 py-2 text-sm text-text-primary',
+                'focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/50',
+                'appearance-none cursor-pointer transition-colors',
+                'pr-8 bg-[url(\'data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E\')] bg-no-repeat bg-[right_8px_center]',
+              )}
             >
-              <option value="">Select a project...</option>
+              <option value="" className="bg-bg-secondary text-text-primary">Select a project...</option>
               {projects.map(p => (
-                <option key={p.id} value={p.id}>{p.name}</option>
+                <option key={p.id} value={p.id} className="bg-bg-secondary text-text-primary">{p.name}</option>
               ))}
             </select>
           </div>
@@ -185,19 +191,13 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
 
         {/* Submit */}
         <div className="flex justify-end pt-2">
-          <button
-            type="button"
+          <Button
             onClick={handleSubmit}
             disabled={!isValid || isSubmitting}
-            className={cn(
-              'rounded-lg px-5 py-2 text-sm font-medium transition-colors',
-              isValid && !isSubmitting
-                ? 'bg-accent-cyan text-bg-primary hover:bg-accent-cyan/90'
-                : 'bg-border text-text-tertiary cursor-not-allowed'
-            )}
+            isLoading={isSubmitting}
           >
             {isSubmitting ? 'Starting...' : 'Run Scan'}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>
