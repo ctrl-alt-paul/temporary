@@ -1,9 +1,10 @@
 /**
  * Market Validation Engine — stress-tests proposals, ideas, and projects
- * with real market data via search + section-by-section LLM analysis.
+ * with real market data via search + conversational LLM analysis.
  *
- * Section-by-section approach prevents truncation on smaller models by
- * splitting the validation into sequential passes within ONE session.
+ * Uses the LLM Conversation Engine (llmConversation.js) for all LLM calls:
+ * prompt → parse → validate → retry with corrections if invalid.
+ * All passes share ONE session key so the model has full conversation context.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -14,15 +15,12 @@ import * as canvasRepo from '../repos/canvasRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import { braveBatchSearch } from './braveSearchService.js'
-import { sendAndStream } from './gatewayHttpClient.js'
-import { setSessionLabel } from './gatewayWsUtil.js'
+import { sendAndValidate } from './llmConversation.js'
 import { NotFoundError } from '../utils/errors.js'
 import { createTask } from './taskService.js'
+import { VALIDATION_SECTIONS, CHALLENGE_SCHEMA } from './validationSchemas.js'
 import {
-  VALIDATION_SECTIONS,
   buildValidationPreamble,
-  buildSectionPrompt,
-  buildChallengePrompt,
   buildContextFromProposal,
   buildContextFromIdea,
   buildContextFromProject,
@@ -93,7 +91,7 @@ export function runValidation(entryType, entityId, depth = 'standard', model = n
   return id
 }
 
-// ─── Async Execution (Section-by-Section) ──────────────────────────────────
+// ─── Async Execution (Conversational LLM with Validation Gates) ───────────
 
 async function executeValidation(reportId, entryType, entityId, depth, model = null) {
   // Step 1: Gather context
@@ -118,54 +116,46 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
   // Build preamble (sent in pass 1 only)
   const preamble = buildValidationPreamble(entryType, context, searchResults)
 
-  // Step 4: Section-by-section LLM analysis
+  // Step 4: Section-by-section LLM analysis with validation gates
   const fullReport = {}
 
   for (let i = 0; i < VALIDATION_SECTIONS.length; i++) {
     const section = VALIDATION_SECTIONS[i]
-    const prompt = buildSectionPrompt(
-      i === 0 ? preamble : null,
-      section,
-      i === 0,
-    )
 
-    const result = await sendAndStream(sessionKey, prompt, { model })
+    const prompt = i === 0
+      ? `${preamble}\n\nNow analyse the data above. Return a JSON object with ONLY these sections: ${section.keys.join(', ')}\n\nHere is an example of the expected format:\n\`\`\`json\n${JSON.stringify(section.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON. No markdown fences, no commentary.`
+      : `Good. Now continue your analysis. Return a JSON object with ONLY these sections: ${section.keys.join(', ')}\n\nExpected format:\n\`\`\`json\n${JSON.stringify(section.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON.`
+
+    const result = await sendAndValidate(sessionKey, prompt, {
+      model,
+      validate: (data) => section.validate(data, entryType),
+      label: `Validation: ${subjectName} — ${section.name}`,
+      expectedSchema: section.example,
+    })
+
     trackLlmCost(reportId, result.usage)
-    await setSessionLabel(sessionKey, `Validation: ${subjectName} — ${section.name}`)
-      .catch(() => {})
 
-    if (result.error) {
-      failReport(reportId, `LLM error on ${section.name}: ${result.error}`)
-      return
+    if (result.data) {
+      Object.assign(fullReport, result.data)
     }
-
-    // Parse this section's JSON
-    const parsed = parseJsonResponse(result.text)
-    if (parsed) {
-      Object.assign(fullReport, parsed)
-    } else {
-      // Retry once for this section
-      const retryResult = await sendAndStream(sessionKey,
-        `Your previous response was not valid JSON. Please return ONLY the JSON object for: ${section.keys.join(', ')}. No markdown, no explanation.`,
-        { model })
-      trackLlmCost(reportId, retryResult.usage)
-      const retryParsed = parseJsonResponse(retryResult.text)
-      if (retryParsed) Object.assign(fullReport, retryParsed)
-      // If still fails, continue — partial report is better than none
+    // Log any issues but continue — partial report > no report
+    if (result.errors.length > 0) {
+      console.warn(`[validation] Section ${section.name}: ${result.errors.join('; ')} (retries: ${result.retries})`)
     }
   }
 
   // Step 5: Challenge pass
-  const challengePrompt = buildChallengePrompt(fullReport)
-  const challengeResult = await sendAndStream(sessionKey, challengePrompt, { model })
+  const challengeResult = await sendAndValidate(sessionKey,
+    `Now be the devil's advocate. Challenge your own analysis above. Be sceptical.\n\nReturn a JSON object in this format:\n\`\`\`json\n${JSON.stringify(CHALLENGE_SCHEMA.example, null, 2)}\n\`\`\`\n\nReturn ONLY valid JSON.`,
+    {
+      model,
+      validate: CHALLENGE_SCHEMA.validate,
+      label: `Validation Challenge: ${subjectName}`,
+      expectedSchema: CHALLENGE_SCHEMA.example,
+    },
+  )
   trackLlmCost(reportId, challengeResult.usage)
-  await setSessionLabel(sessionKey, `Validation Challenge: ${subjectName}`)
-    .catch(() => {})
-
-  if (!challengeResult.error) {
-    const challenges = parseJsonResponse(challengeResult.text)
-    if (challenges) fullReport.challenges = challenges
-  }
+  if (challengeResult.data) fullReport.challenges = challengeResult.data
 
   // Step 6: Validate and save
   const recommendation = validateRecommendation(fullReport.recommendation, entryType)
@@ -271,27 +261,9 @@ function extractSubject(context) {
   return first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') : first
 }
 
-// ─── JSON Parsing ───────────────────────────────────────────────────────────
+// ─── JSON Parsing (legacy export — kept for backward compatibility) ────────
 
-export function parseJsonResponse(text) {
-  if (!text) return null
-
-  let cleaned = text.trim()
-  if (cleaned.startsWith('```')) {
-    cleaned = cleaned.replace(/^```(?:json)?\s*\n?/, '').replace(/\n?```\s*$/, '')
-  }
-
-  try {
-    return JSON.parse(cleaned)
-  } catch {
-    const match = cleaned.match(/\{[\s\S]*\}/)
-    if (match) {
-      try { return JSON.parse(match[0]) } catch { /* fall through */ }
-    }
-    console.error('[marketValidation] Failed to parse LLM response as JSON')
-    return null
-  }
-}
+export { parseJsonSafe as parseJsonResponse } from './llmConversation.js'
 
 // ─── Validation Helpers ─────────────────────────────────────────────────────
 

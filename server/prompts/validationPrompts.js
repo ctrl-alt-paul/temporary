@@ -1,92 +1,9 @@
 /**
  * LLM prompts for market validation engine.
- * Section-by-section approach: splits validation into sequential passes within one session,
- * preventing truncation on smaller models.
  *
- * Pass 1: Competitors + Demand (includes preamble + search results)
- * Pass 2: Users + Monetisation
- * Pass 3: Go-to-Market + Effort
- * Pass 4: Risks + Recommendation
- * Pass 5: Challenge (devil's advocate)
+ * Section definitions (schemas, examples, validators) are now in validationSchemas.js.
+ * This file provides: preamble builder, context builders, challenge prompt, helpers.
  */
-
-// ─── Section Definitions ───────────────────────────────────────────────────
-
-export const VALIDATION_SECTIONS = [
-  {
-    name: 'competitors_demand',
-    keys: ['competitors', 'demand'],
-    schema: `{
-  "competitors": {
-    "entries": [{ "name": "str", "url": "str", "pricing": "str", "strengths": "str", "weaknesses": "str" }],
-    "your_position": "str — how the subject differentiates or could differentiate",
-    "gap_summary": "str — key gaps in the competitive landscape"
-  },
-  "demand": {
-    "signals": [{ "source": "str", "url": "str", "detail": "str", "sentiment": "positive|negative|mixed" }],
-    "signal_quality": "str — how reliable these signals are",
-    "sustained_demand": true/false
-  }
-}`,
-  },
-  {
-    name: 'users_monetisation',
-    keys: ['target_users', 'monetisation'],
-    schema: `{
-  "target_users": {
-    "primary": "str — primary user persona",
-    "secondary": "str — secondary user persona",
-    "current_solution": "str — what they use today",
-    "willingness_to_pay": "str — evidence of willingness to pay",
-    "gap_for_projects": "str — unmet needs"
-  },
-  "monetisation": {
-    "models": ["str — viable business models"],
-    "pricing_benchmarks": "str — what competitors charge",
-    "recommended_strategy": "str",
-    "pricing_rationale": "str",
-    "free_vs_paid_split": "str — what to give free vs. charge for",
-    "revenue_estimate": "str — rough estimate with assumptions"
-  }
-}`,
-  },
-  {
-    name: 'gtm_effort',
-    keys: ['go_to_market', 'effort_vs_opportunity'],
-    schema: `{
-  "go_to_market": {
-    "channels": ["str — distribution channels"],
-    "communities": ["str — relevant communities to engage"],
-    "launch_sequence": "str — phased launch plan",
-    "minimum_viable_launch": "str — smallest useful launch",
-    "pre_launch_requirements": "str — what must be ready before launch"
-  },
-  "effort_vs_opportunity": {
-    "build_effort": "small|medium|large",
-    "key_challenges": ["str"],
-    "maintenance_burden": "str — ongoing effort after launch",
-    "market_size_proxy": "str — rough market sizing with sources",
-    "roi_estimate": "str — effort-to-reward ratio"
-  }
-}`,
-  },
-  {
-    name: 'risks_recommendation',
-    keys: ['risks', 'recommendation', 'confidence', 'rationale', 'next_steps'],
-    schema: `{
-  "risks": {
-    "technical": ["str"],
-    "market": ["str"],
-    "execution": ["str"],
-    "regulatory": ["str"]
-  },
-  "recommendation": "str — see rules for valid values",
-  "confidence": "high|medium|low",
-  "rationale": "3-5 sentence recommendation rationale citing evidence",
-  "next_steps": ["str — concrete next actions"]
-}`,
-  },
-]
 
 // ─── Preamble (sent in pass 1 only) ────────────────────────────────────────
 
@@ -120,40 +37,9 @@ ${context}
 ${formatSearchResults(searchResults)}`
 }
 
-// ─── Section Prompt Builder ────────────────────────────────────────────────
-
-/**
- * Build a prompt for a specific validation section.
- * @param {string|null} preamble — included only for the first pass
- * @param {object} section — section definition from VALIDATION_SECTIONS
- * @param {boolean} isFirst — whether this is the first pass
- */
-export function buildSectionPrompt(preamble, section, isFirst) {
-  const intro = isFirst
-    ? `${preamble}\n\nAnalyse the search results. Return JSON for these sections only:`
-    : `Continue your analysis. Now return JSON for these sections only: ${section.keys.join(', ')}.`
-
-  return `${intro}
-
-${section.schema}
-
-Return ONLY valid JSON. No markdown fences, no explanation.`
-}
-
-// ─── Challenge Prompt ──────────────────────────────────────────────────────
+// ─── Challenge System Prompt (kept for reference/testing) ─────────────────
 
 export const VALIDATION_CHALLENGE_SYSTEM_PROMPT = `You are a sceptical analyst performing a devil's advocate review. Your job is to poke holes in the validation report below. Be constructively critical — find what the analysis overestimated, missed, or got wrong.
-
-Return a single JSON object (no markdown fences, no commentary):
-{
-  "competitor_challenges": "str — what the analysis overestimated or missed about competition",
-  "demand_challenges": "str — why demand signals might be misleading",
-  "monetisation_challenges": "str — why the pricing strategy might not work",
-  "go_to_market_challenges": "str — distribution risks and blind spots",
-  "overlooked_risks": ["str — risks the original analysis missed"],
-  "confidence_adjustment": "raise|maintain|lower",
-  "adjusted_recommendation": "str — same or different recommendation with reasoning"
-}
 
 Rules:
 - Reference specific claims from the report and explain why they might be wrong
@@ -161,17 +47,6 @@ Rules:
 - If the analysis is solid, say so and maintain confidence
 
 Return ONLY the JSON object. No markdown fences, no commentary.`
-
-/**
- * Build the challenge prompt with the draft report.
- * @param {object} draftReport — merged JSON from all analysis passes
- */
-export function buildChallengePrompt(draftReport) {
-  return `${VALIDATION_CHALLENGE_SYSTEM_PROMPT}
-
-## Draft Validation Report
-${JSON.stringify(draftReport, null, 2)}`
-}
 
 // ─── Context Builders ──────────────────────────────────────────────────────
 

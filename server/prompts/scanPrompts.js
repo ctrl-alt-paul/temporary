@@ -6,6 +6,31 @@
  * formatted with clear source labels so the LLM can weight each source appropriately.
  */
 
+// ─── Proposal Example (concrete, for validation gates) ─────────────────────
+
+export const PROPOSAL_EXAMPLE = [
+  {
+    title: 'CDR-Powered Bill Forecaster',
+    type: 'new_product',
+    signal_strength: 'strong',
+    summary: 'Australian consumers need automated bill tracking using CDR banking data. Current solutions don\'t leverage real-time CDR for bill forecasting.',
+    evidence: [
+      { title: 'r/AusFinance thread', url: 'https://reddit.com/r/AusFinance/...', relevance: '47 upvotes asking for CDR bill tracker' },
+    ],
+    analysis: {
+      target_users: 'Australian consumers managing 5+ recurring bills',
+      existing_solutions: ['Pocketsmith', 'Frollo'],
+      gap: 'No AU app combines CDR + bill-specific forecasting',
+      suggested_features: ['Auto-detect bills from CDR', 'Forecast next 3 months'],
+      monetisation_angle: 'Freemium, $4.99/mo for forecasting',
+      risks: ['CDR accreditation cost'],
+    },
+    recommendation: 'explore',
+    recommendation_rationale: 'Strong demand, clear gap, regulatory hurdle is manageable via intermediaries',
+    estimated_effort: 'medium',
+  },
+]
+
 // ─── Open Scan ───────────────────────────────────────────────────────────────
 
 export const OPEN_SCAN_SYSTEM_PROMPT = `You are a market research analyst. Analyse the search results below and identify genuine market opportunities — problems that aren't well-solved, gaps in existing solutions, or emerging needs.

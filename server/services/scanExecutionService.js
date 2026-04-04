@@ -12,13 +12,13 @@ import * as scanRunRepo from '../repos/scanRunRepo.js'
 import * as proposalRepo from '../repos/proposalRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
-import { sendAndStream } from './gatewayHttpClient.js'
-import { setSessionLabel } from './gatewayWsUtil.js'
+import { sendAndValidate } from './llmConversation.js'
 import {
   buildOpenScanPrompt,
   buildOpenScanDeepPrompt,
   buildCompetitiveScanPrompt,
   buildFeatureScanPrompt,
+  PROPOSAL_EXAMPLE,
 } from '../prompts/scanPrompts.js'
 import {
   buildOpenScanResults,
@@ -109,23 +109,26 @@ async function runOpenScan(config, scanRunId, depth, model) {
     return { proposalsCreated: 0, summary: 'No search results found' }
   }
 
-  // Step 2: LLM analysis with structured multi-source data
+  // Step 2: LLM analysis with validation gate
   const prompt = buildOpenScanPrompt(sectors, allResults, config)
   const sessionKey = `scan:open:${scanRunId}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model })
+  const llmResult = await sendAndValidate(sessionKey, prompt, {
+    model,
+    validate: validateProposalArray,
+    label: `Discovery: Open Scan — ${sectors.join(', ')}`,
+    expectedSchema: PROPOSAL_EXAMPLE,
+  })
   trackLlmCost(scanRunId, llmResult.usage)
-  await setSessionLabel(sessionKey, `Discovery: Open Scan — ${sectors.join(', ')}`)
-    .catch(() => {}) // non-fatal
 
-  if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
-
-  // Step 3: Parse and merge (with retry on parse failure)
-  let proposals = parseProposalsJson(llmResult.text)
-  if (proposals.length === 0) {
-    proposals = await retryJsonParse(sessionKey, model, scanRunId)
-  }
+  // Step 3: Parse and merge
+  let proposals = llmResult.data || []
+  // Wrap single object in array
+  if (proposals && !Array.isArray(proposals)) proposals = [proposals]
   if (proposals.length === 0) {
     return { proposalsCreated: 0, summary: 'LLM returned no valid proposals' }
+  }
+  if (llmResult.errors.length > 0) {
+    console.warn(`[scanExecution] Open scan: ${llmResult.errors.join('; ')} (retries: ${llmResult.retries})`)
   }
   proposals = smartMerge(proposals)
 
@@ -156,21 +159,20 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId, model) {
 
   const prompt = buildOpenScanDeepPrompt(sectors, initialProposals, deepResults)
   const sessionKey = `scan:open-deep:${scanRunId}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model })
-  trackLlmCost(scanRunId, llmResult.usage)
   const topTopic = topSignals[0]?.title || 'signals'
-  await setSessionLabel(sessionKey, `Discovery: Deep Analysis — ${topTopic}`)
-    .catch(() => {}) // non-fatal
+  const llmResult = await sendAndValidate(sessionKey, prompt, {
+    model,
+    validate: validateProposalArray,
+    label: `Discovery: Deep Analysis — ${topTopic}`,
+    expectedSchema: PROPOSAL_EXAMPLE,
+  })
+  trackLlmCost(scanRunId, llmResult.usage)
 
-  if (llmResult.error) {
-    console.error(`[scanExecution] Deep pass LLM error: ${llmResult.error}`)
-    return initialProposals
+  if (llmResult.errors.length > 0) {
+    console.warn(`[scanExecution] Deep pass: ${llmResult.errors.join('; ')} (retries: ${llmResult.retries})`)
   }
 
-  let enriched = parseProposalsJson(llmResult.text)
-  if (enriched.length === 0) {
-    enriched = await retryJsonParse(sessionKey, model, scanRunId)
-  }
+  const enriched = llmResult.data || []
   return enriched.length > 0 ? enriched : initialProposals
 }
 
@@ -188,21 +190,23 @@ async function runCompetitiveScan(config, scanRunId, model) {
     return { proposalsCreated: 0, summary: 'No search results found' }
   }
 
-  // Step 2: LLM analysis
+  // Step 2: LLM analysis with validation gate
   const compNames = competitors.map(c => typeof c === 'string' ? c : c.name)
   const prompt = buildCompetitiveScanPrompt(compNames, config.category, allResults)
   const sessionKey = `scan:competitive:${scanRunId}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model })
+  const llmResult = await sendAndValidate(sessionKey, prompt, {
+    model,
+    validate: validateProposalArray,
+    label: `Discovery: Competitive — ${compNames.join(', ')}`,
+    expectedSchema: PROPOSAL_EXAMPLE,
+  })
   trackLlmCost(scanRunId, llmResult.usage)
-  await setSessionLabel(sessionKey, `Discovery: Competitive — ${compNames.join(', ')}`)
-    .catch(() => {}) // non-fatal
 
-  if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
-
-  // Step 3: Parse and save (with retry on parse failure)
-  let proposals = parseProposalsJson(llmResult.text)
-  if (proposals.length === 0) {
-    proposals = await retryJsonParse(sessionKey, model, scanRunId)
+  // Step 3: Parse and save
+  let proposals = llmResult.data || []
+  if (proposals && !Array.isArray(proposals)) proposals = [proposals]
+  if (llmResult.errors.length > 0) {
+    console.warn(`[scanExecution] Competitive scan: ${llmResult.errors.join('; ')} (retries: ${llmResult.retries})`)
   }
   proposals = smartMerge(proposals)
 
@@ -255,20 +259,22 @@ async function runFeatureScan(config, scanRunId, model) {
     return { proposalsCreated: 0, summary: 'No search results found' }
   }
 
-  // LLM analysis
+  // LLM analysis with validation gate
   const prompt = buildFeatureScanPrompt(projectContext, allResults)
   const sessionKey = `scan:feature:${scanRunId}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model })
+  const llmResult = await sendAndValidate(sessionKey, prompt, {
+    model,
+    validate: validateProposalArray,
+    label: `Discovery: Feature Scan — ${project.name}`,
+    expectedSchema: PROPOSAL_EXAMPLE,
+  })
   trackLlmCost(scanRunId, llmResult.usage)
-  await setSessionLabel(sessionKey, `Discovery: Feature Scan — ${project.name}`)
-    .catch(() => {}) // non-fatal
 
-  if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
-
-  // Parse and save — always tagged to project (with retry on parse failure)
-  let proposals = parseProposalsJson(llmResult.text)
-  if (proposals.length === 0) {
-    proposals = await retryJsonParse(sessionKey, model, scanRunId)
+  // Parse and save — always tagged to project
+  let proposals = llmResult.data || []
+  if (proposals && !Array.isArray(proposals)) proposals = [proposals]
+  if (llmResult.errors.length > 0) {
+    console.warn(`[scanExecution] Feature scan: ${llmResult.errors.join('; ')} (retries: ${llmResult.retries})`)
   }
   proposals = smartMerge(proposals)
 
@@ -452,15 +458,25 @@ async function maybeAutoEscalate(run, config, scanRunId) {
   }
 }
 
-// ─── JSON Retry ─────────────────────────────────────────────────────────────
+// ─── Proposal Validator ─────────────────────────────────────────────────────
 
-/** Retry once: ask the model to re-emit valid JSON. */
-async function retryJsonParse(sessionKey, model, scanRunId) {
-  const retryResult = await sendAndStream(sessionKey,
-    'Your previous response was not valid JSON. Return ONLY the JSON array of proposals. No markdown, no explanation.',
-    { model })
-  trackLlmCost(scanRunId, retryResult.usage)
-  return retryResult.error ? [] : parseProposalsJson(retryResult.text)
+/** Validate that LLM returned a non-empty array of proposals with required fields. */
+export function validateProposalArray(data) {
+  const errors = []
+  if (!Array.isArray(data)) {
+    errors.push('Response must be a JSON array of proposals')
+    return { valid: false, errors }
+  }
+  if (data.length === 0) {
+    errors.push('Array is empty — expected at least 1 proposal')
+    return { valid: false, errors }
+  }
+  for (let i = 0; i < data.length; i++) {
+    if (!data[i].title) errors.push(`Proposal ${i}: missing "title"`)
+    if (!data[i].summary) errors.push(`Proposal ${i}: missing "summary"`)
+    if (!data[i].type) errors.push(`Proposal ${i}: missing "type"`)
+  }
+  return { valid: errors.length === 0, errors }
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
