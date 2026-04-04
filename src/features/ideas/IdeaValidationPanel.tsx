@@ -113,10 +113,10 @@ export function IdeaValidationPanel({ ideaId }: IdeaValidationPanelProps) {
       )}
 
       {/* Controls row */}
-      <div className="flex items-center gap-1.5 px-4 py-2">
-        <ModelSelector value={model} onChange={setModel} className="w-36" />
+      <div className="flex flex-wrap items-center gap-1.5 px-4 py-2">
+        <ModelSelector value={model} onChange={setModel} className="w-full sm:w-36" />
         <Button variant="secondary" size="sm" onClick={handleValidate} disabled={validating || !ideaId}
-          title="Run market validation on this idea">
+          title="Run market validation on this idea" className="w-full sm:w-auto min-h-[44px]">
           {validating ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Search className="w-4 h-4 mr-1" />}
           {hasReport ? 'Re-validate' : 'Validate'}
         </Button>

@@ -98,14 +98,14 @@ export default function DiscoverPage() {
       <PageHeader title="Discovery" description="Manage scan profiles and discovery settings" />
 
       {/* ─── Quick Actions Bar ──────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center gap-3 mb-6">
-        <Button onClick={() => setScanModalOpen(true)} className="gap-1.5">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 mb-6">
+        <Button onClick={() => setScanModalOpen(true)} className="gap-1.5 w-full sm:w-auto min-h-[44px]">
           <Radar size={16} />
           Run Scan
         </Button>
 
         {/* Scheduler toggle */}
-        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-bg-secondary border border-border">
+        <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-bg-secondary border border-border min-h-[44px]">
           <div className={`w-2 h-2 rounded-full ${scheduler?.running ? 'bg-accent-cyan animate-pulse' : 'bg-text-tertiary'}`} />
           <span className="text-xs text-text-secondary">
             Scheduler {scheduler?.running ? 'Running' : 'Stopped'}
@@ -133,15 +133,15 @@ export default function DiscoverPage() {
         )}
 
         {/* Budget input */}
-        <div className="flex items-center gap-1.5 ml-auto">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto">
           <input
             type="number" min={0} step={0.5}
             placeholder={String(scheduler?.monthlyBudget ?? 10)}
             value={budgetInput}
             onChange={(e) => setBudgetInput(e.target.value)}
-            className="w-20 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1.5 border border-border focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors"
+            className="flex-1 sm:w-20 sm:flex-none bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1.5 min-h-[44px] sm:min-h-0 border border-border focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors"
           />
-          <Button variant="secondary" size="sm" onClick={handleBudgetSave}>Set Budget</Button>
+          <Button variant="secondary" size="sm" onClick={handleBudgetSave} className="min-h-[44px] sm:min-h-0">Set Budget</Button>
         </div>
       </div>
 

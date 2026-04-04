@@ -257,7 +257,7 @@ export function ProposalDetail({
 
       {/* Panel */}
       <motion.div
-        className="fixed inset-y-0 right-0 z-50 w-full max-w-xl bg-bg-primary border-l border-border flex flex-col overflow-hidden"
+        className="fixed inset-0 sm:inset-y-0 sm:left-auto sm:right-0 z-50 w-full sm:max-w-xl bg-bg-primary sm:border-l border-border flex flex-col overflow-hidden"
         initial={{ x: '100%' }}
         animate={{ x: 0 }}
         exit={{ x: '100%' }}
@@ -370,9 +370,9 @@ export function ProposalDetail({
                 Market Validation
               </h3>
               {isPending && !validationReport && (
-                <div className="flex items-center gap-2">
-                  <ModelSelector value={validationModel} onChange={setValidationModel} className="w-40" />
-                  <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ModelSelector value={validationModel} onChange={setValidationModel} className="w-full sm:w-40" />
+                  <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
                     {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
                     Validate
                   </Button>
@@ -420,15 +420,15 @@ export function ProposalDetail({
 
         {/* Sticky action bar */}
         {isPending && (
-          <div className="flex-shrink-0 px-6 py-4 border-t border-border bg-bg-secondary/80 backdrop-blur-sm">
-            <div className="flex items-center gap-2">
+          <div className="flex-shrink-0 px-4 sm:px-6 py-4 border-t border-border bg-bg-secondary/80 backdrop-blur-sm pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <div className="flex flex-wrap items-center gap-2">
               {isNewOrGap ? (
                 <>
                   <Button
                     size="sm"
                     disabled={isActioning}
                     onClick={() => onApprove(proposal.id, 'ideas_lab')}
-                    className="gap-1"
+                    className="gap-1 min-h-[44px] flex-1 sm:flex-none"
                   >
                     <Check size={14} />
                     → Ideas Lab
@@ -438,7 +438,7 @@ export function ProposalDetail({
                     variant="secondary"
                     disabled={isActioning}
                     onClick={() => onApprove(proposal.id, 'project_chat')}
-                    className="gap-1"
+                    className="gap-1 min-h-[44px] flex-1 sm:flex-none"
                   >
                     <Check size={14} />
                     → Project Chat
@@ -449,13 +449,13 @@ export function ProposalDetail({
                   size="sm"
                   disabled={isActioning}
                   onClick={() => onApprove(proposal.id, 'project_chat')}
-                  className="gap-1"
+                  className="gap-1 min-h-[44px] flex-1 sm:flex-none"
                 >
                   <Check size={14} />
                   → Project Chat
                 </Button>
               )}
-              <Button size="sm" variant="ghost" disabled={isActioning} onClick={() => onShelve(proposal.id)}>
+              <Button size="sm" variant="ghost" disabled={isActioning} onClick={() => onShelve(proposal.id)} className="min-h-[44px]">
                 <Archive size={14} />
                 Shelve
               </Button>
@@ -464,7 +464,7 @@ export function ProposalDetail({
                 variant="ghost"
                 disabled={isActioning}
                 onClick={() => onReject(proposal.id)}
-                className={cn('ml-auto text-accent-red hover:text-accent-red')}
+                className={cn('sm:ml-auto min-h-[44px] text-accent-red hover:text-accent-red')}
               >
                 <X size={14} />
                 Reject

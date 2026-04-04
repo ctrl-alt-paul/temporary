@@ -84,11 +84,11 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
 
   return (
     <Modal open={open} onClose={onClose} title="Run Discovery Scan" size="md">
-      <div className="space-y-5 p-1">
+      <div className="space-y-5 p-1 overflow-y-auto">
         {/* Mode selector */}
         <div>
           <label className="text-xs font-medium text-text-secondary mb-2 block">Scan Mode</label>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {MODES.map(m => {
               const Icon = m.icon
               return (
@@ -97,7 +97,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
                   type="button"
                   onClick={() => setMode(m.value)}
                   className={cn(
-                    'flex flex-col items-center gap-1.5 rounded-lg border px-3 py-3 text-xs transition-colors',
+                    'flex flex-col items-center gap-1.5 rounded-lg border px-3 py-3 min-h-[44px] text-xs transition-colors',
                     mode === m.value
                       ? 'border-accent-cyan bg-accent-cyan/10 text-accent-cyan'
                       : 'border-border text-text-tertiary hover:border-text-secondary'
@@ -115,12 +115,12 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
         {/* Depth selector */}
         <div>
           <label className="text-xs font-medium text-text-secondary mb-2 block">Depth</label>
-          <div className="flex gap-3">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:gap-3">
             {DEPTHS.map(d => (
               <label
                 key={d.value}
                 className={cn(
-                  'flex items-center gap-2 rounded-lg border px-4 py-2 text-xs cursor-pointer transition-colors',
+                  'flex items-center justify-center gap-2 rounded-lg border px-4 py-2 min-h-[44px] text-xs cursor-pointer transition-colors',
                   depth === d.value
                     ? 'border-accent-cyan bg-accent-cyan/10 text-text-primary'
                     : 'border-border text-text-tertiary hover:border-text-secondary'
@@ -181,6 +181,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
             onClick={handleSubmit}
             disabled={!isValid || isSubmitting}
             isLoading={isSubmitting}
+            className="w-full sm:w-auto"
           >
             {isSubmitting ? 'Starting...' : 'Run Scan'}
           </Button>

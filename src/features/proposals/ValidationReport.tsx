@@ -55,10 +55,10 @@ function VerdictBar({
     : 'red' as const
 
   return (
-    <div className={`rounded-xl border px-6 py-5 ${style}`}>
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-4">
-          <span className={`text-2xl font-extrabold uppercase tracking-widest drop-shadow-lg ${textColor}`}>
+    <div className={`rounded-xl border px-4 py-4 sm:px-6 sm:py-5 ${style}`}>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-4">
+          <span className={`text-xl sm:text-2xl font-extrabold uppercase tracking-widest drop-shadow-lg ${textColor}`}>
             {RECOMMENDATION_LABELS[recommendation] || recommendation}
           </span>
           <Badge variant={confVariant} className="px-3 py-1 rounded-full text-xs font-semibold">
@@ -401,7 +401,7 @@ export function ValidationReport({
 
       {/* Tabbed Sections */}
       <Tabs defaultValue="competitors">
-        <TabsList className="flex-wrap">
+        <TabsList className="overflow-x-auto whitespace-nowrap flex-nowrap sm:flex-wrap -mx-1 px-1">
           <TabsTrigger value="competitors"><span className="flex items-center gap-1"><TrendingUp size={12} /> Competitors</span></TabsTrigger>
           <TabsTrigger value="demand"><span className="flex items-center gap-1"><TrendingUp size={12} /> Demand</span></TabsTrigger>
           <TabsTrigger value="users"><span className="flex items-center gap-1"><Users size={12} /> Users</span></TabsTrigger>

@@ -123,10 +123,10 @@ export function ProfileEditModal({ open, onClose, onSave, profile, isSaving }: P
 
   return (
     <Modal open={open} onClose={onClose} title={profile ? 'Edit Profile' : 'New Profile'} size="md">
-      <div className="space-y-4 p-1">
+      <div className="space-y-4 p-1 overflow-y-auto">
         <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Weekly SaaS Scan" />
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Mode"
             value={mode}
@@ -141,7 +141,7 @@ export function ProfileEditModal({ open, onClose, onSave, profile, isSaving }: P
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select
             label="Schedule"
             value={schedule}
@@ -182,9 +182,9 @@ export function ProfileEditModal({ open, onClose, onSave, profile, isSaving }: P
           />
         )}
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!name.trim() || isSaving} isLoading={isSaving}>
+        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
+          <Button variant="secondary" size="sm" onClick={onClose} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">Cancel</Button>
+          <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!name.trim() || isSaving} isLoading={isSaving} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
             {profile ? 'Update' : 'Create'}
           </Button>
         </div>

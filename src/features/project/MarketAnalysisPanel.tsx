@@ -101,10 +101,10 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
           </ul>
           <p className="text-[11px] text-text-tertiary">Estimated cost: $0.08 – $0.30 depending on depth</p>
 
-          <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="grid grid-cols-2 gap-2 max-w-xs mx-auto sm:flex sm:items-center sm:justify-center sm:gap-2 pt-1">
             <button
               onClick={() => setDepth('standard')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-4 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-all ${
                 depth === 'standard'
                   ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/40 shadow-[0_0_10px_rgba(0,240,255,0.1)]'
                   : 'bg-bg-tertiary text-text-tertiary hover:text-text-secondary border border-border'
@@ -114,7 +114,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
             </button>
             <button
               onClick={() => setDepth('deep')}
-              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
+              className={`px-4 py-2 min-h-[44px] rounded-lg text-xs font-semibold transition-all ${
                 depth === 'deep'
                   ? 'bg-accent-purple/15 text-accent-purple border border-accent-purple/40 shadow-[0_0_10px_rgba(170,85,255,0.1)]'
                   : 'bg-bg-tertiary text-text-tertiary hover:text-text-secondary border border-border'
@@ -124,7 +124,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
             </button>
           </div>
 
-          <div className="max-w-xs mx-auto">
+          <div className="w-full sm:max-w-xs mx-auto">
             <ModelSelector label="Model" value={model} onChange={setModel} />
           </div>
 
@@ -133,7 +133,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
             <p className="text-xs text-accent-red">Previous analysis failed. Try again.</p>
           )}
 
-          <Button onClick={handleRun} disabled={triggering} className="gap-1.5">
+          <Button onClick={handleRun} disabled={triggering} className="w-full sm:w-auto gap-1.5">
             {triggering ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
             Run Analysis
           </Button>
@@ -165,16 +165,16 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
           completedAt={report.completed_at}
         />
 
-        <div className="flex items-center gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${projectId}/chat`)} className="gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 pt-2">
+          <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${projectId}/chat`)} className="gap-1.5 w-full sm:w-auto min-h-[44px] sm:min-h-0">
             <MessageSquare size={14} />
             Discuss with Dex
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleRun} disabled={triggering} className="gap-1.5">
+          <Button variant="ghost" size="sm" onClick={handleRun} disabled={triggering} className="gap-1.5 w-full sm:w-auto min-h-[44px] sm:min-h-0">
             {triggering ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
             Re-run Analysis
           </Button>
-          <Badge variant="default" className="ml-auto text-[10px]">
+          <Badge variant="default" className="sm:ml-auto text-[10px]">
             {report.depth === 'deep' ? 'Deep' : 'Standard'}
           </Badge>
         </div>

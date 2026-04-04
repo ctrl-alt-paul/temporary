@@ -40,8 +40,8 @@ export function ProfileCard({ profile, onRun, onEdit, onDelete, onToggle, isRunn
   return (
     <div className={`p-4 rounded-xl border border-border border-l-4 ${BORDER_COLORS[profile.mode] ?? 'border-l-border'} bg-bg-secondary space-y-3`}>
       {/* Header */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-start sm:items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span className="text-sm font-medium text-text-primary truncate">{profile.name}</span>
           <Badge variant={mode.variant}>{mode.label}</Badge>
           <Badge variant={depth.variant}>{depth.label}</Badge>
@@ -72,16 +72,16 @@ export function ProfileCard({ profile, onRun, onEdit, onDelete, onToggle, isRunn
       )}
 
       {/* Actions */}
-      <div className="flex items-center gap-2 pt-1">
-        <Button variant="primary" size="sm" onClick={onRun} isLoading={isRunning}>
+      <div className="flex flex-wrap items-center gap-2 pt-1">
+        <Button variant="primary" size="sm" onClick={onRun} isLoading={isRunning} className="min-h-[44px] sm:min-h-0">
           <Play className="w-3.5 h-3.5" />
           Run Now
         </Button>
-        <Button variant="secondary" size="sm" onClick={onEdit}>
+        <Button variant="secondary" size="sm" onClick={onEdit} className="min-h-[44px] sm:min-h-0">
           <Pencil className="w-3.5 h-3.5" />
           Edit
         </Button>
-        <Button variant="ghost" size="sm" onClick={onDelete}>
+        <Button variant="ghost" size="sm" onClick={onDelete} className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0">
           <Trash2 className="w-3.5 h-3.5" />
         </Button>
       </div>
