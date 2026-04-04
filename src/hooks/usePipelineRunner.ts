@@ -134,12 +134,16 @@ export function usePipelineRunner(projectId: string) {
 
     es.addEventListener('task_complete', (e) => {
       const data = JSON.parse(e.data)
-      setState(prev => ({
-        ...prev,
-        tasksCompleted: prev.tasksCompleted + 1,
-        currentTaskId: null,
-        currentTaskTitle: null,
-      }))
+      setState(prev => {
+        const { [data.taskId]: _, ...restActivity } = prev.lastActivity
+        return {
+          ...prev,
+          tasksCompleted: prev.tasksCompleted + 1,
+          currentTaskId: null,
+          currentTaskTitle: null,
+          lastActivity: data.taskId ? restActivity : prev.lastActivity,
+        }
+      })
       const cost = data.costUsd ? ` ($${data.costUsd.toFixed(4)})` : ''
       const engineMsg = data.engine && data.engine !== 'openclaw' ? ` [${data.engine}]` : ''
       addLog(`✅ Task complete${cost}${engineMsg}`)

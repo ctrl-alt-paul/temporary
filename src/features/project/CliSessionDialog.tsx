@@ -235,7 +235,7 @@ function GatewayContent({ sessionKey, isLive }: { sessionKey: string; isLive?: b
 
 // ─── Summary tab content ─────────────────────────────────────────────
 
-function SummaryContent({ attempts }: { attempts: AttemptInfo[] }) {
+function SummaryContent({ attempts, departmentId }: { attempts: AttemptInfo[]; departmentId?: string }) {
   const totalCost = attempts.reduce((s, a) => s + (a.cost_usd || 0), 0)
   const totalTokens = attempts.reduce((s, a) => s + (a.tokens_output || 0), 0)
 
@@ -257,7 +257,9 @@ function SummaryContent({ attempts }: { attempts: AttemptInfo[] }) {
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-text-primary">
               Attempt {att.attempt}
-              {att.attempt === 1 ? ' — Initial Build' : ' — Validation Fix'}
+              {departmentId === 'engineering'
+                ? (att.attempt === 1 ? ' — Initial Build' : ' — Validation Fix')
+                : (att.attempt === 1 ? '' : ` — Retry ${att.attempt - 1}`)}
             </span>
             <div className="flex items-center gap-2 text-[10px] text-text-tertiary">
               <span>${att.cost_usd?.toFixed(4)}</span>
@@ -290,12 +292,13 @@ function SummaryContent({ attempts }: { attempts: AttemptInfo[] }) {
 
 // ─── Main Dialog ─────────────────────────────────────────────────────
 
-export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClose }: {
+export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClose, departmentId }: {
   taskId: string
   taskTitle: string
   attempt?: number
   isRunning?: boolean
   onClose: () => void
+  departmentId?: string
 }) {
   // Fetch attempt history
   const attemptsQuery = useQuery({
@@ -384,7 +387,7 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
 
       {/* Content */}
       {activeTab === 'summary' ? (
-        <SummaryContent attempts={attempts} />
+        <SummaryContent attempts={attempts} departmentId={departmentId} />
       ) : (() => {
         const currentAttempt = attempts.find(a => a.attempt === activeTab)
         const sessionKey = currentAttempt?.session_key

@@ -288,6 +288,25 @@ export default function ProjectDetail() {
             <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Stop Pipeline
           </Button>
+        ) : pipeline.resumeFromStage ? (
+          <div className="flex gap-1.5 shrink-0">
+            <Button variant="primary" size="sm"
+              onClick={() => {
+                setShowPipelineLog(true)
+                const stageKeys = PROJECT_STAGES.map(s => s.key)
+                const projectIdx = stageKeys.indexOf(project.stage)
+                const resumeIdx = pipeline.resumeFromStage ? stageKeys.indexOf(pipeline.resumeFromStage) : -1
+                const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
+                pipeline.start(project.tasks || [], fromStage)
+              }}>
+              <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
+              Resume Pipeline
+            </Button>
+            <Button variant="danger" size="sm" onClick={pipeline.cancel}>
+              <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+              Cancel
+            </Button>
+          </div>
         ) : (
           <Button variant="primary" size="sm"
             onClick={() => {
@@ -298,7 +317,13 @@ export default function ProjectDetail() {
               const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
               pipeline.start(project.tasks || [], fromStage)
             }}
-            disabled={!project.tasks?.some((t: any) => t.status === 'queued') && !pipeline.resumeFromStage} className="shrink-0">
+            disabled={!project.tasks?.some((t: any) => {
+              if (t.status !== 'queued') return false
+              const stageKeys = PROJECT_STAGES.map(s => s.key)
+              const taskStageIdx = stageKeys.indexOf(t.stage)
+              const projectStageIdx = stageKeys.indexOf(project.stage)
+              return taskStageIdx >= projectStageIdx
+            }) && !pipeline.resumeFromStage} className="shrink-0">
             <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
             Run Pipeline
           </Button>
@@ -314,7 +339,7 @@ export default function ProjectDetail() {
               selectedStage={effectiveStage}
               stages={stages}
               onSelect={setSelectedStage}
-              stagesWithQueuedTasks={new Set((project.tasks ?? []).filter((t: any) => t.status === 'queued').map((t: any) => t.stage))}
+              stagesWithQueuedTasks={new Set((project.tasks ?? []).filter((t: any) => t.status !== 'done' && t.status !== 'skipped').map((t: any) => t.stage))}
             />
           </div>
           <button
