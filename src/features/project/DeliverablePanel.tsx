@@ -101,7 +101,7 @@ export function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, 
       )}
 
       <div className="px-4 py-3 max-h-[70vh] overflow-y-auto space-y-3">
-        {activeTab === 'summary' && validationData?.checks && <ValidationResults checks={validationData.checks} />}
+        {validationData?.checks && <ValidationResults checks={validationData.checks} />}
         {activeTab === 'summary' && filesData.length > 0 && <FileManifest files={filesData} />}
 
         {!tabContent || tabContent.trim() === '' ? (

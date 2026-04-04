@@ -193,9 +193,9 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
       const finalStatus = completedTask?.status
 
       if (finalStatus === 'queued') {
-        console.error(`[Pipeline] Task ${task.id} reverted to queued after execution — stopping pipeline`)
-        pipelineRepo.setError(pipelineId, `Task failed: ${task.title}`)
-        emitProgress(projectId, 'pipeline_error', { error: `Task "${task.title}" failed (reverted to queued)`, taskId: task.id })
+        console.warn(`[Pipeline] Task ${task.id} reverted to queued after execution — pausing pipeline for review`)
+        pipelineRepo.setError(pipelineId, `Task reverted to queued unexpectedly — paused for review: ${task.title}`)
+        emitProgress(projectId, 'pipeline_paused', { reason: `Task "${task.title}" reverted to queued unexpectedly — paused for review`, taskId: task.id })
         return
       }
 
@@ -342,7 +342,8 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
       FROM task_run_attempts tra
       JOIN tasks t ON t.id = tra.task_id
       WHERE t.project_id = ?
-    `).get(projectId)
+        AND tra.started_at >= (SELECT started_at FROM pipeline_runs WHERE id = ?)
+    `).get(projectId, pipelineId)
 
     pipelineRepo.complete(pipelineId, costResult?.total_cost || 0)
 

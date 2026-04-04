@@ -7,15 +7,18 @@
 import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getTaskAttempts } from '@/services/TaskService'
+import { getChatHistory } from '@/services/ChatService'
 import { renderAssistantMarkdown } from '@/lib/markdown'
+import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import { useAutoScroll } from '@/hooks/useAutoScroll'
 import {
-  Bot, Wrench, Loader2, Terminal, FileText, Code2,
+  Bot, User, Wrench, Loader2, Terminal, FileText, Code2,
 } from 'lucide-react'
 import { ToolCallBlock } from '@/features/chat/ToolCallBlock'
 import type { CliEvent, AttemptInfo, DisplayItem } from '@/types/cli'
+import type { ChatMessage } from '@/types'
 
 // ─── Tool Call Block (shared component) ─────────────────────────────
 
@@ -167,6 +170,64 @@ function TranscriptContent({ taskId, attempt, isLive }: { taskId: string; attemp
             </div>
           </div>
         </div>
+      )}
+    </div>
+  )
+}
+
+// ─── Gateway (OC) session content ────────────────────────────────────
+
+function GatewayContent({ sessionKey, isLive }: { sessionKey: string; isLive?: boolean }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['gateway-session', sessionKey],
+    queryFn: () => getChatHistory(sessionKey, 200),
+    refetchInterval: isLive ? 3000 : false,
+    staleTime: isLive ? 2000 : 30_000,
+  })
+
+  const messages: ChatMessage[] = data?.messages ?? []
+  const { scrollRef, handleScroll } = useAutoScroll(messages.length)
+
+  return (
+    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-3">
+      {isLoading ? (
+        <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
+          Loading session history...
+        </div>
+      ) : messages.length === 0 ? (
+        <div className="flex items-center justify-center h-32 text-text-tertiary text-xs">
+          {isLive ? 'Waiting for gateway output...' : 'No session history available'}
+        </div>
+      ) : (
+        messages.map((msg, i) => {
+          const isAssistant = msg.role === 'assistant'
+          return (
+            <div key={i} className={cn('flex gap-2.5 items-start', !isAssistant && 'flex-row-reverse')}>
+              <div className={cn(
+                'w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5',
+                isAssistant ? 'bg-accent-cyan/15 ring-1 ring-accent-cyan/30' : 'bg-accent-magenta/15 ring-1 ring-accent-magenta/30',
+              )}>
+                {isAssistant ? <Bot className="w-3 h-3 text-accent-cyan" /> : <User className="w-3 h-3 text-accent-magenta" />}
+              </div>
+              <div className={cn(
+                'rounded-xl px-3 py-2 border border-border/50 max-w-[90%]',
+                isAssistant ? 'bg-bg-secondary rounded-tl-sm' : 'bg-accent-magenta/5 rounded-tr-sm',
+              )}>
+                {msg.content?.map((block, j) => {
+                  if (block.type === 'text' && block.text) {
+                    return isAssistant
+                      ? <AssistantMarkdown key={j} text={block.text} />
+                      : <p key={j} className="text-sm whitespace-pre-wrap break-words">{block.text}</p>
+                  }
+                  if (block.type === 'tool_call') {
+                    return <ToolCallBlock key={j} toolName={block.toolName ?? 'tool'} input={block.input} result={block.result} />
+                  }
+                  return null
+                })}
+              </div>
+            </div>
+          )
+        })
       )}
     </div>
   )
@@ -324,13 +385,21 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
       {/* Content */}
       {activeTab === 'summary' ? (
         <SummaryContent attempts={attempts} />
-      ) : (
-        <TranscriptContent
-          taskId={taskId}
-          attempt={typeof activeTab === 'number' ? activeTab : (attempt || 1)}
-          isLive={isRunning && activeTab === latestAttempt}
-        />
-      )}
+      ) : (() => {
+        const currentAttempt = attempts.find(a => a.attempt === activeTab)
+        const sessionKey = currentAttempt?.session_key
+        const isGateway = sessionKey && !sessionKey.startsWith('cli:')
+        const isLive = isRunning && activeTab === latestAttempt
+        return isGateway ? (
+          <GatewayContent sessionKey={sessionKey} isLive={isLive} />
+        ) : (
+          <TranscriptContent
+            taskId={taskId}
+            attempt={typeof activeTab === 'number' ? activeTab : (attempt || 1)}
+            isLive={isLive}
+          />
+        )
+      })()}
 
       {/* Footer */}
       <div className="px-4 py-2 -mx-4 -mb-4 border-t border-border/50 bg-bg-secondary/50 flex items-center justify-between shrink-0 mt-2">

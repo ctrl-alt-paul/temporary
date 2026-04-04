@@ -31,6 +31,8 @@ interface TaskProps {
   engine_override?: string | null
   model_override?: string | null
   started_at?: string
+  updated_at?: string
+  completed_at?: string
   last_session_key?: string
   last_attempt?: number
   sort_order?: number | null
@@ -113,6 +115,31 @@ export function TaskExpandedDetails({ task, projectId, isCurrent }: {
           {task.validation_attempts ? <span>Attempts: <span className="text-text-secondary">{task.validation_attempts}</span></span> : null}
           <span>Created: <span className="text-text-secondary">{formatDate(task.created_at)}</span></span>
         </div>
+        {(task.status === 'done' || task.status === 'blocked' || task.status === 'failed') && (task.started_at || task.token_actual || task.engine_override || task.model_used) && (
+          <div className="mt-1 px-2.5 py-1.5 rounded-md bg-bg-tertiary border border-border/50 text-[10px] text-text-tertiary space-y-0.5">
+            <div className="font-medium text-text-secondary mb-1">Execution Summary</div>
+            <div className="flex flex-wrap gap-x-4 gap-y-0.5">
+              {task.engine_override && <span>Engine: <span className="text-text-secondary">{task.engine_override}</span></span>}
+              {task.model_used && <span>Model: <span className="text-text-secondary">{task.model_used}</span></span>}
+              {task.token_actual ? <span>Tokens: <span className="text-text-secondary">{task.token_actual.toLocaleString()}</span></span> : null}
+              {task.started_at && (task.updated_at || task.completed_at) && (
+                <span>Duration: <span className="text-text-secondary">
+                  {(() => {
+                    const end = new Date(task.completed_at || task.updated_at || task.started_at)
+                    const start = new Date(task.started_at)
+                    const secs = Math.round((end.getTime() - start.getTime()) / 1000)
+                    if (secs < 60) return `${secs}s`
+                    if (secs < 3600) return `${Math.floor(secs / 60)}m ${secs % 60}s`
+                    return `${Math.floor(secs / 3600)}h ${Math.floor((secs % 3600) / 60)}m`
+                  })()}
+                </span></span>
+              )}
+              {(task.completed_at || (task.status === 'done' && task.updated_at)) && (
+                <span>Completed: <span className="text-text-secondary">{formatDate(task.completed_at || task.updated_at!)}</span></span>
+              )}
+            </div>
+          </div>
+        )}
         {task.status_reason && (task.status === 'blocked' || task.status === 'failed') && (
           <div className="mt-1 px-2.5 py-1.5 rounded-md bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red leading-relaxed">
             <span className="font-medium">Reason:</span> {task.status_reason}

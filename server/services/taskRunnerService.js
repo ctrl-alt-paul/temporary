@@ -242,9 +242,9 @@ export async function runTask(taskId, options = {}) {
       const updatedTask = getTask(taskId)
       if (updatedTask?.status === 'blocked') {
         const currentAttempts = db.prepare(
-          'SELECT COUNT(DISTINCT CASE WHEN session_key NOT LIKE ? THEN 1 END) as fresh_cycles FROM task_run_attempts WHERE task_id = ?'
-        ).get('%resume%', taskId)
-        const freshCycles = Math.ceil((currentAttempts?.fresh_cycles || 1))
+          'SELECT COUNT(*) as fresh_cycles FROM task_run_attempts WHERE task_id = ? AND session_key NOT LIKE ?'
+        ).get(taskId, '%resume%')
+        const freshCycles = currentAttempts?.fresh_cycles || 1
 
         if (freshCycles <= execSettings.auto_retry_max) {
           console.log(`[TaskRunner] Auto-retry: task ${taskId} blocked, retry ${freshCycles}/${execSettings.auto_retry_max}`)

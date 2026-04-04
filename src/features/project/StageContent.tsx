@@ -448,7 +448,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                     </button>
                   </>
                 )}
-                {(task.status === 'in_progress' || running === task.id) && (
+                {(task.status === 'in_progress' || task.status === 'validating' || running === task.id) && (
                   <button type="button" onClick={() => handleStopTask(task.id)} disabled={stopping === task.id}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-red/20 text-accent-red hover:bg-accent-red/30 ring-1 ring-accent-red/30 transition-all disabled:opacity-50">
                     {stopping === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
@@ -466,6 +466,8 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                         setErrorNotice('Session data not available yet — try again shortly')
                         return
                       }
+                      // Close any existing dialog before opening a new one (prevent stacking)
+                      if (sessionViewer) setSessionViewer(null)
                       const isCliTask = sessionKey.startsWith('cli:')
                       const taskRunning = task.status === 'in_progress' || task.status === 'validating'
                       setSessionViewer({

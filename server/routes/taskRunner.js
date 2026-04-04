@@ -33,6 +33,8 @@ export default function register(router) {
   router.post('/api/projects/:id/pipeline/start', (req, res) => {
     const fromStage = req.body.fromStage
     if (!fromStage) return res.json(400, { error: 'fromStage is required' })
+    const validStages = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
+    if (!validStages.includes(fromStage)) return res.json(400, { error: `Invalid fromStage: "${fromStage}". Must be one of: ${validStages.join(', ')}` })
     const v = taskRunner.validatePipelineStart(req.params.id)
     if (!v.ok) return res.json(v.status, { error: v.error })
     res.json(202, { ok: true, message: 'Pipeline started' })
