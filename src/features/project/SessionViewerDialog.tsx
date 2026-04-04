@@ -17,7 +17,7 @@ import { formatTimeShort } from '@/services/dateTimeFormat'
 import { useAutoScroll } from '@/hooks/useAutoScroll'
 import type { ChatMessage, ContentBlock } from '@/types'
 import {
-  Bot, User, Loader2, Copy, Check,
+  Bot, User, Loader2, Copy, Check, AlertCircle,
 } from 'lucide-react'
 import { ToolCallBlock } from '@/features/chat/ToolCallBlock'
 
@@ -160,7 +160,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
 }) {
   const queryClient = useQueryClient()
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['session-viewer', sessionKey],
     queryFn: () => getChatHistory(sessionKey, 200),
     staleTime: 5_000,
@@ -236,7 +236,13 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
 
       {/* Messages */}
       <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto space-y-4">
-        {isLoading ? (
+        {isError ? (
+          <div className="flex flex-col items-center justify-center h-32 gap-2">
+            <AlertCircle className="w-6 h-6 text-accent-red" />
+            <p className="text-xs text-accent-red">{(error as Error)?.message || 'Failed to load session'}</p>
+            <button onClick={() => refetch()} className="text-[10px] text-accent-cyan hover:underline">Retry</button>
+          </div>
+        ) : isLoading ? (
           <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
             Loading session...
           </div>

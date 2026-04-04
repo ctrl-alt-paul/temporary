@@ -48,7 +48,7 @@ export function TaskExpandedDetails({ task, projectId, isCurrent }: {
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState({ title: task.title, description: task.description || '', priority: task.priority })
-  const canEdit = task.status === 'queued'
+  const canEdit = task.status === 'queued' && isCurrent
 
   const editMut = useMutation({
     mutationFn: (updates: Record<string, unknown>) => updateTask(task.id, updates),
@@ -140,15 +140,20 @@ export function TaskExpandedDetails({ task, projectId, isCurrent }: {
             </div>
           </div>
         )}
-        {task.status_reason && (task.status === 'blocked' || task.status === 'failed') && (
-          <div className="mt-1 px-2.5 py-1.5 rounded-md bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red leading-relaxed">
+        {task.status_reason && (
+          <div className={cn(
+            "mt-1 px-2.5 py-1.5 rounded-md text-[11px] leading-relaxed",
+            (task.status === 'blocked' || task.status === 'failed')
+              ? 'bg-accent-red/10 border border-accent-red/20 text-accent-red'
+              : 'bg-bg-tertiary border border-border/50 text-text-secondary'
+          )}>
             <span className="font-medium">Reason:</span> {task.status_reason}
           </div>
         )}
-        {canEdit && isCurrent && task.department_id === 'engineering' && task.stage === 'build' && (
+        {canEdit && task.department_id === 'engineering' && task.stage === 'build' && (
           <EngineOverrideChips taskId={task.id} projectId={projectId} currentEngine={task.engine_override ?? null} currentModel={task.model_override ?? null} />
         )}
-        {canEdit && isCurrent && (
+        {canEdit && (
           <button
             onClick={() => { setEditForm({ title: task.title, description: task.description || '', priority: task.priority }); setEditing(true) }}
             className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors"

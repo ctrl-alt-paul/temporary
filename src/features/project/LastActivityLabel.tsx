@@ -30,7 +30,12 @@ export function ElapsedTimer({ startedAt }: { startedAt?: string }) {
   useEffect(() => {
     if (!startedAt) return
     const start = new Date(startedAt).getTime()
-    const update = () => setElapsed(Math.floor((Date.now() - start) / 1000))
+    const MAX_ELAPSED = 86400 // 24h sanity cap
+    const update = () => {
+      const secs = Math.floor((Date.now() - start) / 1000)
+      setElapsed(secs)
+      if (secs >= MAX_ELAPSED) clearInterval(id)
+    }
     update()
     const id = setInterval(update, 1000)
     return () => clearInterval(id)

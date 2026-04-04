@@ -79,7 +79,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
   const [sendBackDialog, setSendBackDialog] = useState(false)
   const [sendBackReason, setSendBackReason] = useState('')
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
-  const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number } | null>(null)
+  const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number; departmentId?: string } | null>(null)
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -209,6 +209,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
     try {
       await abortTask(taskId)
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      setErrorNotice('Task stopped')
     } catch (err) {
       setErrorNotice((err as Error).message)
     } finally {
@@ -477,6 +478,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                         isCliTask,
                         isRunning: taskRunning,
                         attempt: task.last_attempt || 1,
+                        departmentId: task.department_id,
                       })
                     }}
                     className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-magenta/10 text-accent-magenta hover:bg-accent-magenta/20 ring-1 ring-accent-magenta/20 transition-all"
@@ -660,6 +662,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
           attempt={sessionViewer.attempt}
           isRunning={sessionViewer.isRunning}
           onClose={() => setSessionViewer(null)}
+          departmentId={sessionViewer.departmentId}
         />
       ) : (
         <SessionViewerDialog

@@ -229,8 +229,12 @@ export function PipelineLogDialog({ open, onClose, projectId, projectName }: Pip
       return res.json() as Promise<{ runs: PipelineRun[] }>
     },
     enabled: open && !!projectId,
-    staleTime: 10_000,
-    refetchInterval: open ? 10_000 : false,
+    staleTime: 3_000,
+    refetchInterval: (query) => {
+      if (!open) return false
+      const hasRunning = query.state.data?.runs?.some((r: PipelineRun) => r.status === 'running')
+      return hasRunning ? 3_000 : 10_000
+    },
   })
 
   const runs = runsQuery.data?.runs ?? []
