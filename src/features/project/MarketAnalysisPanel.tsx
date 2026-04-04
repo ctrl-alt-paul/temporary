@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { Search, Loader2, MessageSquare, RefreshCw, BarChart3 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
+import { ModelSelector } from '@/components/ui/ModelSelector'
 import { ValidationReport } from '@/features/proposals/ValidationReport'
 import {
   getReportForProject,
@@ -26,6 +27,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
   const [loading, setLoading] = useState(true)
   const [triggering, setTriggering] = useState(false)
   const [depth, setDepth] = useState<ValidationDepth>('standard')
+  const [model, setModel] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
   const pollReport = useCallback(async (reportId: string) => {
@@ -59,7 +61,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
     setTriggering(true)
     setError(null)
     try {
-      const { report_id } = await triggerForProject(projectId, depth)
+      const { report_id } = await triggerForProject(projectId, depth, model)
       setReport({ id: report_id, status: 'running' } as ValidationReportType)
       pollReport(report_id)
     } catch (err) {
@@ -120,6 +122,10 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
             >
               Deep <span className="text-text-tertiary ml-1">~$0.25</span>
             </button>
+          </div>
+
+          <div className="max-w-xs mx-auto">
+            <ModelSelector label="Model" value={model} onChange={setModel} />
           </div>
 
           {error && <p className="text-xs text-accent-red">{error}</p>}

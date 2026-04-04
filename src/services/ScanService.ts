@@ -69,11 +69,12 @@ export async function getScan(id: string): Promise<ScanRun> {
 export async function runScan(
   mode: ScanMode,
   depth: ScanDepth,
-  config: Record<string, unknown>
+  config: Record<string, unknown>,
+  model?: string | null
 ): Promise<ScanRun> {
   const data = await fetchJson<{ scan: ScanRun }>('/scans/run', {
     method: 'POST',
-    body: JSON.stringify({ mode, depth, config }),
+    body: JSON.stringify({ mode, depth, config, model: model || undefined }),
   })
   return data.scan
 }

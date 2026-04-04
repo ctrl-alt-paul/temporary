@@ -39,32 +39,35 @@ export default function register(router) {
 
   router.post('/api/market-validations/proposal/:proposalId', (req, res) => {
     const depth = req.body?.depth || 'standard'
+    const model = req.body?.model || null
     validateDepth(depth)
-    const reportId = mvService.runValidation('proposal', req.params.proposalId, depth)
+    const reportId = mvService.runValidation('proposal', req.params.proposalId, depth, model)
     res.json(202, { report_id: reportId, status: 'running' })
   })
 
   router.post('/api/market-validations/project/:projectId', (req, res) => {
     const depth = req.body?.depth || 'standard'
+    const model = req.body?.model || null
     validateDepth(depth)
-    const reportId = mvService.runValidation('project', req.params.projectId, depth)
+    const reportId = mvService.runValidation('project', req.params.projectId, depth, model)
     res.json(202, { report_id: reportId, status: 'running' })
   })
 
   router.post('/api/market-validations/idea/:ideaId', (req, res) => {
     const depth = req.body?.depth || 'standard'
+    const model = req.body?.model || null
     validateDepth(depth)
-    const reportId = mvService.runValidation('idea', req.params.ideaId, depth)
+    const reportId = mvService.runValidation('idea', req.params.ideaId, depth, model)
     res.json(202, { report_id: reportId, status: 'running' })
   })
 
   router.post('/api/market-validations/standalone', (req, res) => {
-    const { description, depth = 'standard' } = req.body || {}
+    const { description, depth = 'standard', model = null } = req.body || {}
     if (!description || typeof description !== 'string' || description.trim().length < 10) {
       return res.json(400, { error: 'description is required (min 10 characters)' })
     }
     validateDepth(depth)
-    const reportId = mvService.runValidation('standalone', description.trim(), depth)
+    const reportId = mvService.runValidation('standalone', description.trim(), depth, model)
     res.json(202, { report_id: reportId, status: 'running' })
   })
 

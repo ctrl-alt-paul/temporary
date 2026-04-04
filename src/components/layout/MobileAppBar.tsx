@@ -18,6 +18,7 @@ import {
   DollarSign,
   Terminal,
   Inbox,
+  Radar,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ProposalsBadge } from './ProposalsBadge'
@@ -27,6 +28,7 @@ const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
+  { path: '/discover', icon: Radar, label: 'Discovery' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },

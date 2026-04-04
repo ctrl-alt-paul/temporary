@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import type { Proposal, EvidenceItem, AnalysisData } from '@/services/ProposalService'
 import {
@@ -201,6 +202,7 @@ export function ProposalDetail({
   const [validationReport, setValidationReport] = useState<ValidationReportType | null>(null)
   const [validating, setValidating] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
+  const [validationModel, setValidationModel] = useState<string | null>(null)
 
   const loadReport = useCallback(async (reportId: string) => {
     try {
@@ -222,7 +224,7 @@ export function ProposalDetail({
     setValidating(true)
     setValidationError(null)
     try {
-      const { report_id } = await triggerForProposal(proposal.id)
+      const { report_id } = await triggerForProposal(proposal.id, 'standard', validationModel)
       loadReport(report_id)
     } catch (err) {
       setValidationError(err instanceof Error ? err.message : 'Validation failed')
@@ -368,10 +370,13 @@ export function ProposalDetail({
                 Market Validation
               </h3>
               {isPending && !validationReport && (
-                <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating}>
-                  {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
-                  Validate
-                </Button>
+                <div className="flex items-center gap-2">
+                  <ModelSelector value={validationModel} onChange={setValidationModel} className="w-40" />
+                  <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating}>
+                    {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
+                    Validate
+                  </Button>
+                </div>
               )}
             </div>
             {validationError && (

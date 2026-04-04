@@ -9,7 +9,7 @@ import { createRouter } from './router.js'
 import { handleUpgrade } from './ws/gateway.js'
 import { DB_PATH, MIGRATIONS_DIR, PORT } from './config.js'
 import * as taskRunner from './services/taskRunnerService.js'
-import { startScheduler } from './services/scanScheduler.js'
+// Scheduler is manual opt-in — started via POST /api/scan-scheduler/start
 
 // Route registrations
 import registerHealth from './routes/health.js'
@@ -100,9 +100,6 @@ const server = http.createServer(async (req, res) => {
 
 // ─── WebSocket ───────────────────────────────────────────────────────────────
 handleUpgrade(server)
-
-// ─── Scan Scheduler ─────────────────────────────────────────────────────────
-startScheduler()
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[Project Studio] WebSocket proxy on ws://0.0.0.0:${PORT}/gateway-ws`)

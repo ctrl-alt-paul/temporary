@@ -180,40 +180,44 @@ export async function getReportForIdea(ideaId: string): Promise<ValidationReport
 
 export async function triggerForProposal(
   proposalId: string,
-  depth: ValidationDepth = 'standard'
+  depth: ValidationDepth = 'standard',
+  model?: string | null
 ): Promise<{ report_id: string; status: string }> {
   return fetchJson(`/market-validations/proposal/${proposalId}`, {
     method: 'POST',
-    body: JSON.stringify({ depth }),
+    body: JSON.stringify({ depth, model: model || undefined }),
   })
 }
 
 export async function triggerForProject(
   projectId: string,
-  depth: ValidationDepth = 'standard'
+  depth: ValidationDepth = 'standard',
+  model?: string | null
 ): Promise<{ report_id: string; status: string }> {
   return fetchJson(`/market-validations/project/${projectId}`, {
     method: 'POST',
-    body: JSON.stringify({ depth }),
+    body: JSON.stringify({ depth, model: model || undefined }),
   })
 }
 
 export async function triggerForIdea(
   ideaId: string,
-  depth: ValidationDepth = 'standard'
+  depth: ValidationDepth = 'standard',
+  model?: string | null
 ): Promise<{ report_id: string; status: string }> {
   return fetchJson(`/market-validations/idea/${ideaId}`, {
     method: 'POST',
-    body: JSON.stringify({ depth }),
+    body: JSON.stringify({ depth, model: model || undefined }),
   })
 }
 
 export async function triggerStandalone(
   description: string,
-  depth: ValidationDepth = 'standard'
+  depth: ValidationDepth = 'standard',
+  model?: string | null
 ): Promise<{ report_id: string; status: string }> {
   return fetchJson('/market-validations/standalone', {
     method: 'POST',
-    body: JSON.stringify({ description, depth }),
+    body: JSON.stringify({ description, depth, model: model || undefined }),
   })
 }

@@ -55,7 +55,7 @@ export function getReportForIdea(ideaId) {
  * @param {string} entityId — ID of entity, or description text for standalone
  * @param {'standard'|'deep'} depth
  */
-export function runValidation(entryType, entityId, depth = 'standard') {
+export function runValidation(entryType, entityId, depth = 'standard', model = null) {
   const id = randomUUID()
   const now = new Date().toISOString()
 
@@ -63,6 +63,7 @@ export function runValidation(entryType, entityId, depth = 'standard') {
     id,
     status: 'running',
     depth,
+    model_used: model || null,
     created_at: now,
   }
 
@@ -74,7 +75,7 @@ export function runValidation(entryType, entityId, depth = 'standard') {
   validationReportRepo.create(fields)
 
   // Fire-and-forget
-  executeValidation(id, entryType, entityId, depth).catch(err => {
+  executeValidation(id, entryType, entityId, depth, model).catch(err => {
     console.error(`[marketValidation] Validation ${id} failed:`, err)
     failReport(id, err.message || 'Unknown error')
   })
@@ -84,7 +85,7 @@ export function runValidation(entryType, entityId, depth = 'standard') {
 
 // ─── Async Execution ────────────────────────────────────────────────────────
 
-async function executeValidation(reportId, entryType, entityId, depth) {
+async function executeValidation(reportId, entryType, entityId, depth, model = null) {
   // Step 1: Gather context
   const context = gatherContext(entryType, entityId)
 
@@ -103,7 +104,7 @@ async function executeValidation(reportId, entryType, entityId, depth) {
   // Step 4: LLM Pass 1 — Analysis
   const analysePrompt = buildValidationPrompt(entryType, context, searchResults)
   const sessionKey = `validation:analyse:${reportId}:${Date.now()}`
-  const analyseResult = await sendAndStream(sessionKey, analysePrompt, { model: null })
+  const analyseResult = await sendAndStream(sessionKey, analysePrompt, { model })
   trackLlmCost(reportId, analyseResult.usage)
 
   if (analyseResult.error) {
@@ -120,7 +121,7 @@ async function executeValidation(reportId, entryType, entityId, depth) {
   // Step 5: LLM Pass 2 — Challenge
   const challengePrompt = buildChallengePrompt(draftReport)
   const challengeKey = `validation:challenge:${reportId}:${Date.now()}`
-  const challengeResult = await sendAndStream(challengeKey, challengePrompt, { model: null })
+  const challengeResult = await sendAndStream(challengeKey, challengePrompt, { model })
   trackLlmCost(reportId, challengeResult.usage)
 
   let challenges = null
@@ -145,7 +146,7 @@ async function executeValidation(reportId, entryType, entityId, depth) {
     report_json: JSON.stringify(finalReport),
     recommendation,
     confidence,
-    model_used: 'default',
+    model_used: model || 'default',
     search_queries_used: queries.length,
     completed_at: completedAt,
   })

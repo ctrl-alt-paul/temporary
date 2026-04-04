@@ -21,7 +21,7 @@ export function getScanRun(id) {
  * Create a scan run record and fire off execution asynchronously.
  * Returns the scan run immediately (status='queued').
  */
-export function createAndExecuteScan(mode, depth, config, triggerType = 'manual') {
+export function createAndExecuteScan(mode, depth, config, triggerType = 'manual', model = null) {
   if (!mode) throw new ValidationError('mode is required')
   if (!config) throw new ValidationError('config is required')
 
@@ -34,6 +34,7 @@ export function createAndExecuteScan(mode, depth, config, triggerType = 'manual'
     config_json: typeof config === 'string' ? config : JSON.stringify(config),
     status: 'queued',
     trigger_type: triggerType,
+    model_used: model || null,
     created_at: now,
   })
 

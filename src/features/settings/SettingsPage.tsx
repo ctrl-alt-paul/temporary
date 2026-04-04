@@ -1,10 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, CardHeader, CardTitle, Button, Input, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui'
+import { Card, CardContent, CardHeader, CardTitle, Button, Input } from '@/components/ui'
 import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import { gateway } from '@/services/GatewayService'
 import { getAppState, putAppState } from '@/services/AppStateService'
-import DiscoverySettingsTab from './DiscoverySettingsTab'
 
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
@@ -96,14 +95,7 @@ export default function SettingsPage() {
         description="Configure Project Studio"
       />
 
-      <Tabs defaultValue="general" className="space-y-6">
-        <TabsList>
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="discovery">Discovery</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="general">
-          <div className="space-y-6 max-w-2xl">
+      <div className="space-y-6 max-w-2xl">
             {/* Connection Status */}
             <Card>
               <CardHeader>
@@ -216,13 +208,7 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
-          </div>
-        </TabsContent>
-
-        <TabsContent value="discovery">
-          <DiscoverySettingsTab />
-        </TabsContent>
-      </Tabs>
+      </div>
     </PageContainer>
   )
 }

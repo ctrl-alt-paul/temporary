@@ -42,9 +42,9 @@ export default function register(router) {
   // Trigger a new scan run
   router.post('/api/scans/run', (req, res) => {
     try {
-      const { mode, depth, config } = req.body
+      const { mode, depth, config, model } = req.body
       const scan = mapScanForClient(
-        scanRunService.createAndExecuteScan(mode, depth, config)
+        scanRunService.createAndExecuteScan(mode, depth, config, 'manual', model || null)
       )
       res.json(202, { scan })
     } catch (err) {

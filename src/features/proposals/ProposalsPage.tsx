@@ -90,8 +90,8 @@ export default function ProposalsPage() {
   })
 
   const runScanMut = useMutation({
-    mutationFn: ({ mode, depth, config }: { mode: ScanMode; depth: ScanDepth; config: Record<string, unknown> }) =>
-      ScanService.runScan(mode, depth, config),
+    mutationFn: ({ mode, depth, config, model }: { mode: ScanMode; depth: ScanDepth; config: Record<string, unknown>; model?: string | null }) =>
+      ScanService.runScan(mode, depth, config, model),
     onSuccess: (scan) => {
       setShowScanModal(false)
       setActiveScanId(scan.id)
@@ -210,7 +210,7 @@ export default function ProposalsPage() {
       <RunScanModal
         open={showScanModal}
         onClose={() => setShowScanModal(false)}
-        onSubmit={(mode, depth, config) => runScanMut.mutate({ mode, depth, config })}
+        onSubmit={(mode, depth, config, model) => runScanMut.mutate({ mode, depth, config, model })}
         isSubmitting={runScanMut.isPending}
       />
     </PageContainer>

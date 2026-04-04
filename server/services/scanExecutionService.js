@@ -43,6 +43,9 @@ export async function executeScan(scanRunId) {
   const now = new Date().toISOString()
   scanRunRepo.updateFields(scanRunId, { status: 'running', started_at: now })
 
+  // Resolve model from scan_runs row (may be null for gateway default)
+  const model = run.model_used || null
+
   let config
   try {
     config = JSON.parse(run.config_json)
@@ -55,13 +58,13 @@ export async function executeScan(scanRunId) {
     let result
     switch (run.mode) {
       case 'open':
-        result = await runOpenScan(config, scanRunId, run.depth || 'quick')
+        result = await runOpenScan(config, scanRunId, run.depth || 'quick', model)
         break
       case 'competitive':
-        result = await runCompetitiveScan(config, scanRunId)
+        result = await runCompetitiveScan(config, scanRunId, model)
         break
       case 'feature':
-        result = await runFeatureScan(config, scanRunId)
+        result = await runFeatureScan(config, scanRunId, model)
         break
       default:
         failRun(scanRunId, `Unknown scan mode: ${run.mode}`)
@@ -87,7 +90,7 @@ export async function executeScan(scanRunId) {
 
 // ─── Open Scan ───────────────────────────────────────────────────────────────
 
-async function runOpenScan(config, scanRunId, depth) {
+async function runOpenScan(config, scanRunId, depth, model) {
   const sectors = config.sectors || []
   if (sectors.length === 0) throw new Error('Open scan requires at least one sector')
   const maxProposals = config.max_proposals_per_run || 20
@@ -114,7 +117,7 @@ async function runOpenScan(config, scanRunId, depth) {
   // Step 3: LLM analysis
   const prompt = buildOpenScanPrompt(sectors, searchResults)
   const sessionKey = `scan:open:${scanRunId}:${Date.now()}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model: null })
+  const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
@@ -130,7 +133,7 @@ async function runOpenScan(config, scanRunId, depth) {
 
   // Step 6: Deep pass (if requested)
   if (depth === 'deep' && proposals.length > 0) {
-    proposals = await runOpenScanDeep(sectors, proposals, scanRunId)
+    proposals = await runOpenScanDeep(sectors, proposals, scanRunId, model)
   }
 
   // Step 7: Cap and save
@@ -143,7 +146,7 @@ async function runOpenScan(config, scanRunId, depth) {
   }
 }
 
-async function runOpenScanDeep(sectors, initialProposals, scanRunId) {
+async function runOpenScanDeep(sectors, initialProposals, scanRunId, model) {
   // Take top 3 signals for follow-up
   const topSignals = initialProposals
     .sort((a, b) => strengthRank(b.signal_strength) - strengthRank(a.signal_strength))
@@ -167,7 +170,7 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId) {
   // Second LLM pass
   const prompt = buildOpenScanDeepPrompt(sectors, initialProposals, followUpResults)
   const sessionKey = `scan:open-deep:${scanRunId}:${Date.now()}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model: null })
+  const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
 
   if (llmResult.error) {
@@ -181,7 +184,7 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId) {
 
 // ─── Competitive Scan ────────────────────────────────────────────────────────
 
-async function runCompetitiveScan(config, scanRunId) {
+async function runCompetitiveScan(config, scanRunId, model) {
   const competitors = config.competitors || []
   if (competitors.length === 0) throw new Error('Competitive scan requires at least one competitor')
 
@@ -207,7 +210,7 @@ async function runCompetitiveScan(config, scanRunId) {
   // Step 3: LLM analysis
   const prompt = buildCompetitiveScanPrompt(competitors, config.category, searchResults)
   const sessionKey = `scan:competitive:${scanRunId}:${Date.now()}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model: null })
+  const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
@@ -233,7 +236,7 @@ async function runCompetitiveScan(config, scanRunId) {
 
 // ─── Feature Scan ────────────────────────────────────────────────────────────
 
-async function runFeatureScan(config, scanRunId) {
+async function runFeatureScan(config, scanRunId, model) {
   const projectId = config.project_id
   if (!projectId) throw new Error('Feature scan requires project_id')
 
@@ -312,7 +315,7 @@ async function runFeatureScan(config, scanRunId) {
   // Step 3: LLM analysis
   const prompt = buildFeatureScanPrompt(projectContext, searchResults)
   const sessionKey = `scan:feature:${scanRunId}:${Date.now()}`
-  const llmResult = await sendAndStream(sessionKey, prompt, { model: null })
+  const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)

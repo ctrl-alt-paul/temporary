@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Radar, Swords, Layers } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
+import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import * as ProjectService from '@/services/ProjectService'
 import type { ScanMode, ScanDepth } from '@/services/ScanService'
@@ -9,7 +10,7 @@ import type { ScanMode, ScanDepth } from '@/services/ScanService'
 interface RunScanModalProps {
   open: boolean
   onClose: () => void
-  onSubmit: (mode: ScanMode, depth: ScanDepth, config: Record<string, unknown>) => void
+  onSubmit: (mode: ScanMode, depth: ScanDepth, config: Record<string, unknown>, model?: string | null) => void
   isSubmitting: boolean
 }
 
@@ -30,6 +31,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
   const [sectors, setSectors] = useState('')
   const [competitors, setCompetitors] = useState('')
   const [projectId, setProjectId] = useState('')
+  const [model, setModel] = useState<string | null>(null)
 
   // Fetch projects for feature scan mode
   const { data: projectData } = useQuery({
@@ -64,7 +66,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
       config = { project_id: projectId }
     }
 
-    onSubmit(mode, depth, config)
+    onSubmit(mode, depth, config, model)
   }
 
   const isValid =
@@ -177,6 +179,9 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
             </select>
           </div>
         )}
+
+        {/* Model selector */}
+        <ModelSelector label="Model" value={model} onChange={setModel} />
 
         {/* Submit */}
         <div className="flex justify-end pt-2">
