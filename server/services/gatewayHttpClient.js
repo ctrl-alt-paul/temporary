@@ -38,6 +38,7 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
     model: 'openclaw/main',
     stream: true,
     input: prompt,
+    max_output_tokens: 8192,
   })
 
   let response

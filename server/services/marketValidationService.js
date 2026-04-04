@@ -1,6 +1,9 @@
 /**
  * Market Validation Engine — stress-tests proposals, ideas, and projects
- * with real market data via search + two-pass LLM analysis.
+ * with real market data via search + section-by-section LLM analysis.
+ *
+ * Section-by-section approach prevents truncation on smaller models by
+ * splitting the validation into sequential passes within ONE session.
  */
 
 import { randomUUID } from 'node:crypto'
@@ -16,7 +19,9 @@ import { setSessionLabel } from './gatewayWsUtil.js'
 import { NotFoundError } from '../utils/errors.js'
 import { createTask } from './taskService.js'
 import {
-  buildValidationPrompt,
+  VALIDATION_SECTIONS,
+  buildValidationPreamble,
+  buildSectionPrompt,
   buildChallengePrompt,
   buildContextFromProposal,
   buildContextFromIdea,
@@ -36,6 +41,10 @@ export function getReport(id) {
 
 export function getReportForProject(projectId) {
   return validationReportRepo.findByProjectId(projectId) || null
+}
+
+export function getReportsForProposal(proposalId) {
+  return validationReportRepo.findByProposalId(proposalId) || []
 }
 
 export function getReportForProposal(proposalId) {
@@ -84,7 +93,7 @@ export function runValidation(entryType, entityId, depth = 'standard', model = n
   return id
 }
 
-// ─── Async Execution ────────────────────────────────────────────────────────
+// ─── Async Execution (Section-by-Section) ──────────────────────────────────
 
 async function executeValidation(reportId, entryType, entityId, depth, model = null) {
   // Step 1: Gather context
@@ -103,61 +112,76 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
     return
   }
 
-  // Step 4: LLM Pass 1 — Analysis
-  const analysePrompt = buildValidationPrompt(entryType, context, searchResults)
-  const sessionKey = `validation:analyse:${reportId}`
-  const analyseResult = await sendAndStream(sessionKey, analysePrompt, { model })
-  trackLlmCost(reportId, analyseResult.usage)
-  await setSessionLabel(sessionKey, `Validation: ${entryType} — ${subjectName}`)
-    .catch(() => {}) // non-fatal
+  // Use ONE session key for all passes — model has conversation context
+  const sessionKey = `validation:${reportId}`
 
-  if (analyseResult.error) {
-    failReport(reportId, `LLM analysis error: ${analyseResult.error}`)
-    return
+  // Build preamble (sent in pass 1 only)
+  const preamble = buildValidationPreamble(entryType, context, searchResults)
+
+  // Step 4: Section-by-section LLM analysis
+  const fullReport = {}
+
+  for (let i = 0; i < VALIDATION_SECTIONS.length; i++) {
+    const section = VALIDATION_SECTIONS[i]
+    const prompt = buildSectionPrompt(
+      i === 0 ? preamble : null,
+      section,
+      i === 0,
+    )
+
+    const result = await sendAndStream(sessionKey, prompt, { model })
+    trackLlmCost(reportId, result.usage)
+    await setSessionLabel(sessionKey, `Validation: ${subjectName} — ${section.name}`)
+      .catch(() => {})
+
+    if (result.error) {
+      failReport(reportId, `LLM error on ${section.name}: ${result.error}`)
+      return
+    }
+
+    // Parse this section's JSON
+    const parsed = parseJsonResponse(result.text)
+    if (parsed) {
+      Object.assign(fullReport, parsed)
+    } else {
+      // Retry once for this section
+      const retryResult = await sendAndStream(sessionKey,
+        `Your previous response was not valid JSON. Please return ONLY the JSON object for: ${section.keys.join(', ')}. No markdown, no explanation.`,
+        { model })
+      trackLlmCost(reportId, retryResult.usage)
+      const retryParsed = parseJsonResponse(retryResult.text)
+      if (retryParsed) Object.assign(fullReport, retryParsed)
+      // If still fails, continue — partial report is better than none
+    }
   }
 
-  const draftReport = parseJsonResponse(analyseResult.text)
-  if (!draftReport) {
-    failReport(reportId, 'Failed to parse LLM analysis response as JSON')
-    return
-  }
-
-  // Step 5: LLM Pass 2 — Challenge
-  const challengePrompt = buildChallengePrompt(draftReport)
-  const challengeKey = `validation:challenge:${reportId}`
-  const challengeResult = await sendAndStream(challengeKey, challengePrompt, { model })
+  // Step 5: Challenge pass
+  const challengePrompt = buildChallengePrompt(fullReport)
+  const challengeResult = await sendAndStream(sessionKey, challengePrompt, { model })
   trackLlmCost(reportId, challengeResult.usage)
-  await setSessionLabel(challengeKey, `Validation Challenge: ${subjectName}`)
-    .catch(() => {}) // non-fatal
+  await setSessionLabel(sessionKey, `Validation Challenge: ${subjectName}`)
+    .catch(() => {})
 
-  let challenges = null
   if (!challengeResult.error) {
-    challenges = parseJsonResponse(challengeResult.text)
+    const challenges = parseJsonResponse(challengeResult.text)
+    if (challenges) fullReport.challenges = challenges
   }
 
-  // Step 6: Merge challenge into report
-  const finalReport = { ...draftReport }
-  if (challenges) {
-    finalReport.challenges = challenges
-  }
+  // Step 6: Validate and save
+  const recommendation = validateRecommendation(fullReport.recommendation, entryType)
+  const confidence = validateConfidence(fullReport.confidence)
 
-  // Step 7: Determine recommendation
-  const recommendation = validateRecommendation(finalReport.recommendation, entryType)
-  const confidence = validateConfidence(finalReport.confidence)
-
-  // Step 8: Save final report
-  const completedAt = new Date().toISOString()
   validationReportRepo.updateFields(reportId, {
     status: 'completed',
-    report_json: JSON.stringify(finalReport),
+    report_json: JSON.stringify(fullReport),
     recommendation,
     confidence,
     model_used: model || 'default',
     search_queries_used: queries.length,
-    completed_at: completedAt,
+    completed_at: new Date().toISOString(),
   })
 
-  // Step 9: Link back to proposal if applicable
+  // Step 7: Link back to proposal if applicable
   if (entryType === 'proposal') {
     try {
       proposalRepo.updateFields(entityId, { validation_id: reportId })
@@ -196,7 +220,6 @@ function gatherContext(entryType, entityId) {
 // ─── Search Query Generation ────────────────────────────────────────────────
 
 function generateSearchQueries(context, depth) {
-  // Extract a short subject from the context for query building
   const subject = extractSubject(context)
   const queries = [
     `${subject} competitors`,
@@ -236,7 +259,6 @@ function generateSearchQueries(context, depth) {
 
 /** Extract the most meaningful subject phrase from context for search queries. */
 function extractSubject(context) {
-  // Try to get the title/name line first
   const titleMatch = context.match(/^(?:Title|Idea|Project|Description):\s*(.+)$/m)
   if (titleMatch) {
     const title = titleMatch[1].trim()
@@ -244,7 +266,6 @@ function extractSubject(context) {
     if (title.length > 80) return title.slice(0, 80).replace(/\s+\S*$/, '')
   }
 
-  // Fall back to first meaningful line
   const lines = context.split('\n').filter(l => l.trim() && !l.startsWith('#'))
   const first = lines[0]?.replace(/^\w+:\s*/, '').trim() || 'software product'
   return first.length > 80 ? first.slice(0, 80).replace(/\s+\S*$/, '') : first
@@ -252,7 +273,7 @@ function extractSubject(context) {
 
 // ─── JSON Parsing ───────────────────────────────────────────────────────────
 
-function parseJsonResponse(text) {
+export function parseJsonResponse(text) {
   if (!text) return null
 
   let cleaned = text.trim()
@@ -263,7 +284,6 @@ function parseJsonResponse(text) {
   try {
     return JSON.parse(cleaned)
   } catch {
-    // Try to extract JSON object from the text
     const match = cleaned.match(/\{[\s\S]*\}/)
     if (match) {
       try { return JSON.parse(match[0]) } catch { /* fall through */ }

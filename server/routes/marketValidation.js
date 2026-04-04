@@ -26,8 +26,8 @@ export default function register(router) {
   })
 
   router.get('/api/market-validations/proposal/:proposalId', (req, res) => {
-    const report = mvService.getReportForProposal(req.params.proposalId)
-    res.json(200, { report })
+    const reports = mvService.getReportsForProposal(req.params.proposalId)
+    res.json(200, { reports, report: reports[0] || null })
   })
 
   router.get('/api/market-validations/idea/:ideaId', (req, res) => {

@@ -173,6 +173,11 @@ export async function getReportForProposal(proposalId: string): Promise<Validati
   return data.report
 }
 
+export async function getReportsForProposal(proposalId: string): Promise<ValidationReport[]> {
+  const data = await fetchJson<{ reports: ValidationReport[] }>(`/market-validations/proposal/${proposalId}`)
+  return data.reports || []
+}
+
 export async function getReportForIdea(ideaId: string): Promise<ValidationReport | null> {
   const data = await fetchJson<{ report: ValidationReport | null }>(`/market-validations/idea/${ideaId}`)
   return data.report

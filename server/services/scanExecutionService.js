@@ -119,8 +119,11 @@ async function runOpenScan(config, scanRunId, depth, model) {
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
-  // Step 3: Parse and merge
+  // Step 3: Parse and merge (with retry on parse failure)
   let proposals = parseProposalsJson(llmResult.text)
+  if (proposals.length === 0) {
+    proposals = await retryJsonParse(sessionKey, model, scanRunId)
+  }
   if (proposals.length === 0) {
     return { proposalsCreated: 0, summary: 'LLM returned no valid proposals' }
   }
@@ -164,7 +167,10 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId, model) {
     return initialProposals
   }
 
-  const enriched = parseProposalsJson(llmResult.text)
+  let enriched = parseProposalsJson(llmResult.text)
+  if (enriched.length === 0) {
+    enriched = await retryJsonParse(sessionKey, model, scanRunId)
+  }
   return enriched.length > 0 ? enriched : initialProposals
 }
 
@@ -193,8 +199,11 @@ async function runCompetitiveScan(config, scanRunId, model) {
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
-  // Step 3: Parse and save
+  // Step 3: Parse and save (with retry on parse failure)
   let proposals = parseProposalsJson(llmResult.text)
+  if (proposals.length === 0) {
+    proposals = await retryJsonParse(sessionKey, model, scanRunId)
+  }
   proposals = smartMerge(proposals)
 
   if (config.target_project_id) {
@@ -256,8 +265,11 @@ async function runFeatureScan(config, scanRunId, model) {
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
-  // Parse and save — always tagged to project
+  // Parse and save — always tagged to project (with retry on parse failure)
   let proposals = parseProposalsJson(llmResult.text)
+  if (proposals.length === 0) {
+    proposals = await retryJsonParse(sessionKey, model, scanRunId)
+  }
   proposals = smartMerge(proposals)
 
   for (const p of proposals) {
@@ -438,6 +450,17 @@ async function maybeAutoEscalate(run, config, scanRunId) {
   } catch (err) {
     console.error('[scanExecution] Auto-escalation error:', err.message)
   }
+}
+
+// ─── JSON Retry ─────────────────────────────────────────────────────────────
+
+/** Retry once: ask the model to re-emit valid JSON. */
+async function retryJsonParse(sessionKey, model, scanRunId) {
+  const retryResult = await sendAndStream(sessionKey,
+    'Your previous response was not valid JSON. Return ONLY the JSON array of proposals. No markdown, no explanation.',
+    { model })
+  trackLlmCost(scanRunId, retryResult.usage)
+  return retryResult.error ? [] : parseProposalsJson(retryResult.text)
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────

@@ -31,11 +31,11 @@ import {
 import { ValidationReport } from './ValidationReport'
 import {
   getReport,
-  getReportForProposal,
+  getReportsForProposal,
   triggerForProposal,
   parseReportData,
 } from '@/services/MarketValidationService'
-import type { ValidationReport as ValidationReportType } from '@/services/MarketValidationService'
+import type { ValidationReport as ValidationReportType, ValidationDepth } from '@/services/MarketValidationService'
 
 // ─── Sub-components ────────────────────────────────────────────────────────
 
@@ -175,6 +175,12 @@ function AnalysisSection({ analysis }: { analysis: AnalysisData }) {
   )
 }
 
+/** Extract short model name from provider/model format. */
+function formatModelName(model: string): string {
+  const parts = model.split('/')
+  return parts.length > 1 ? parts[parts.length - 1] : model
+}
+
 // ─── Main Component ────────────────────────────────────────────────────────
 
 interface ProposalDetailProps {
@@ -200,42 +206,52 @@ export function ProposalDetail({
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
 
   // ─── Validation State ──────────────────────────────────────────────────
-  const [validationReport, setValidationReport] = useState<ValidationReportType | null>(null)
+  const [validationReports, setValidationReports] = useState<ValidationReportType[]>([])
+  const [activeReportId, setActiveReportId] = useState<string | null>(null)
   const [validating, setValidating] = useState(false)
   const [validationError, setValidationError] = useState<string | null>(null)
   const [validationModel, setValidationModel] = useState<string | null>(null)
+  const [validationDepth, setValidationDepth] = useState<ValidationDepth>('standard')
 
-  const loadReport = useCallback(async (reportId: string) => {
+  const pollReport = useCallback(async (reportId: string) => {
     try {
       const report = await getReport(reportId)
-      setValidationReport(report)
+      setValidationReports(prev => {
+        const idx = prev.findIndex(r => r.id === reportId)
+        if (idx >= 0) {
+          const next = [...prev]
+          next[idx] = report
+          return next
+        }
+        return [report, ...prev]
+      })
       if (report.status === 'running') {
-        setTimeout(() => loadReport(reportId), 3000)
+        setTimeout(() => pollReport(reportId), 3000)
       }
     } catch { /* report may not exist yet */ }
   }, [])
 
-  // Load validation report: check proposal.validation_id first, then query by proposal ID
+  // Load all validation reports for this proposal
   useEffect(() => {
-    if (proposal.validation_id) {
-      loadReport(proposal.validation_id)
-    } else {
-      // validation_id may not be set yet (stale cache) — query directly by proposal ID
-      getReportForProposal(proposal.id).then(report => {
-        if (report) {
-          setValidationReport(report)
-          if (report.status === 'running') loadReport(report.id)
+    getReportsForProposal(proposal.id).then(reports => {
+      if (reports.length > 0) {
+        setValidationReports(reports)
+        setActiveReportId(reports[0].id)
+        // Poll any running reports
+        for (const r of reports) {
+          if (r.status === 'running') pollReport(r.id)
         }
-      }).catch(() => {})
-    }
-  }, [proposal.id, proposal.validation_id, loadReport])
+      }
+    }).catch(() => {})
+  }, [proposal.id, pollReport])
 
   const handleValidate = async () => {
     setValidating(true)
     setValidationError(null)
     try {
-      const { report_id } = await triggerForProposal(proposal.id, 'standard', validationModel)
-      loadReport(report_id)
+      const { report_id } = await triggerForProposal(proposal.id, validationDepth, validationModel)
+      setActiveReportId(report_id)
+      pollReport(report_id)
     } catch (err) {
       setValidationError(err instanceof Error ? err.message : 'Validation failed')
     } finally {
@@ -243,7 +259,8 @@ export function ProposalDetail({
     }
   }
 
-  const reportData = validationReport ? parseReportData(validationReport) : null
+  const activeReport = validationReports.find(r => r.id === activeReportId) || null
+  const activeReportData = activeReport ? parseReportData(activeReport) : null
 
   const signalVariant = proposal.signal_strength === 'strong' ? 'green' as const
     : proposal.signal_strength === 'moderate' ? 'amber' as const
@@ -375,45 +392,76 @@ export function ProposalDetail({
 
           {/* Validation Report */}
           <section>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider">
-                Market Validation
-              </h3>
-              {isPending && !validationReport && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <ModelSelector value={validationModel} onChange={setValidationModel} className="w-full sm:w-40" />
-                  <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
-                    {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
-                    Validate
-                  </Button>
-                </div>
-              )}
-            </div>
+            <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">
+              Market Validation
+            </h3>
+
+            {/* Report tabs — show when multiple reports exist */}
+            {validationReports.length > 1 && (
+              <div className="flex gap-1 overflow-x-auto mb-3 pb-1">
+                {validationReports.map(r => (
+                  <button
+                    key={r.id}
+                    onClick={() => setActiveReportId(r.id)}
+                    className={cn(
+                      'flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs whitespace-nowrap border transition-colors',
+                      r.id === activeReportId
+                        ? 'bg-bg-tertiary border-border text-text-primary'
+                        : 'border-transparent text-text-tertiary hover:text-text-secondary hover:bg-bg-tertiary/50'
+                    )}
+                  >
+                    {new Date(r.created_at).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' })}
+                    {r.model_used && r.model_used !== 'default' && (
+                      <span className="text-text-tertiary">· {formatModelName(r.model_used)}</span>
+                    )}
+                    {r.status === 'running' && <Loader2 size={12} className="animate-spin text-accent-cyan" />}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Active report display */}
             {validationError && (
               <p className="text-xs text-accent-red mb-2">{validationError}</p>
             )}
-            {validationReport?.status === 'running' && (
-              <div className="rounded-lg bg-bg-secondary border border-border p-4 flex items-center gap-2 text-sm text-text-tertiary">
+            {activeReport?.status === 'running' && (
+              <div className="rounded-lg bg-bg-secondary border border-border p-4 flex items-center gap-2 text-sm text-text-tertiary mb-3">
                 <Loader2 size={14} className="animate-spin text-accent-cyan" />
                 Validation running — analysing market data...
               </div>
             )}
-            {validationReport?.status === 'failed' && (
-              <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-4 text-sm text-text-secondary">
-                Validation failed. You can try again.
-                <Button size="sm" variant="secondary" className="ml-2" onClick={handleValidate} disabled={validating}>
-                  Retry
-                </Button>
+            {activeReport?.status === 'failed' && (
+              <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-4 text-sm text-text-secondary mb-3">
+                Validation failed. You can try again with the controls below.
               </div>
             )}
-            {reportData && validationReport?.status === 'completed' && validationReport.recommendation && validationReport.confidence && (
+            {activeReportData && activeReport?.status === 'completed' && activeReport.recommendation && activeReport.confidence && (
               <ValidationReport
-                report={reportData}
-                recommendation={validationReport.recommendation}
-                confidence={validationReport.confidence}
-                costUsd={validationReport.cost_usd}
-                completedAt={validationReport.completed_at}
+                report={activeReportData}
+                recommendation={activeReport.recommendation}
+                confidence={activeReport.confidence}
+                costUsd={activeReport.cost_usd}
+                completedAt={activeReport.completed_at}
               />
+            )}
+
+            {/* Validation controls */}
+            {isPending && (
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <ModelSelector value={validationModel} onChange={setValidationModel} className="w-full sm:w-40" />
+                <select
+                  value={validationDepth}
+                  onChange={e => setValidationDepth(e.target.value as ValidationDepth)}
+                  className="h-8 rounded-lg border border-border bg-bg-secondary px-2 text-xs text-text-secondary"
+                >
+                  <option value="standard">Standard</option>
+                  <option value="deep">Deep</option>
+                </select>
+                <Button size="sm" variant="secondary" onClick={handleValidate} disabled={validating} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
+                  {validating ? <Loader2 size={14} className="animate-spin mr-1" /> : <Search size={14} className="mr-1" />}
+                  {validationReports.length > 0 ? 'Re-validate' : 'Validate'}
+                </Button>
+              </div>
             )}
           </section>
 

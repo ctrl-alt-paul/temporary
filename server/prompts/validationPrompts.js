@@ -1,22 +1,22 @@
 /**
  * LLM prompts for market validation engine.
- * Two-pass approach: analyse (structured report) + challenge (sceptical counter-analysis).
+ * Section-by-section approach: splits validation into sequential passes within one session,
+ * preventing truncation on smaller models.
+ *
+ * Pass 1: Competitors + Demand (includes preamble + search results)
+ * Pass 2: Users + Monetisation
+ * Pass 3: Go-to-Market + Effort
+ * Pass 4: Risks + Recommendation
+ * Pass 5: Challenge (devil's advocate)
  */
 
-// ─── Analysis Prompt ────────────────────────────────────────────────────────
+// ─── Section Definitions ───────────────────────────────────────────────────
 
-export const VALIDATION_ANALYSE_SYSTEM_PROMPT = `You are a senior market analyst performing a rigorous market validation. Analyse the search results and context below to produce a structured validation report.
-
-Rules:
-- Every claim MUST cite a specific URL from the provided search results
-- Do NOT invent URLs — only reference URLs that appear in the search results
-- Be brutally honest — do not inflate opportunities or downplay risks
-- If evidence is thin, say so. Low confidence is better than false confidence
-- For projects: recommendation must be one of: monetise_now, monetise_after, pivot, open_source, shelve
-- For proposals/ideas: recommendation must be one of: pursue, park, kill
-
-Return a single JSON object (no markdown fences, no commentary):
-{
+export const VALIDATION_SECTIONS = [
+  {
+    name: 'competitors_demand',
+    keys: ['competitors', 'demand'],
+    schema: `{
   "competitors": {
     "entries": [{ "name": "str", "url": "str", "pricing": "str", "strengths": "str", "weaknesses": "str" }],
     "your_position": "str — how the subject differentiates or could differentiate",
@@ -26,7 +26,13 @@ Return a single JSON object (no markdown fences, no commentary):
     "signals": [{ "source": "str", "url": "str", "detail": "str", "sentiment": "positive|negative|mixed" }],
     "signal_quality": "str — how reliable these signals are",
     "sustained_demand": true/false
+  }
+}`,
   },
+  {
+    name: 'users_monetisation',
+    keys: ['target_users', 'monetisation'],
+    schema: `{
   "target_users": {
     "primary": "str — primary user persona",
     "secondary": "str — secondary user persona",
@@ -41,7 +47,13 @@ Return a single JSON object (no markdown fences, no commentary):
     "pricing_rationale": "str",
     "free_vs_paid_split": "str — what to give free vs. charge for",
     "revenue_estimate": "str — rough estimate with assumptions"
+  }
+}`,
   },
+  {
+    name: 'gtm_effort',
+    keys: ['go_to_market', 'effort_vs_opportunity'],
+    schema: `{
   "go_to_market": {
     "channels": ["str — distribution channels"],
     "communities": ["str — relevant communities to engage"],
@@ -55,22 +67,80 @@ Return a single JSON object (no markdown fences, no commentary):
     "maintenance_burden": "str — ongoing effort after launch",
     "market_size_proxy": "str — rough market sizing with sources",
     "roi_estimate": "str — effort-to-reward ratio"
+  }
+}`,
   },
+  {
+    name: 'risks_recommendation',
+    keys: ['risks', 'recommendation', 'confidence', 'rationale', 'next_steps'],
+    schema: `{
   "risks": {
     "technical": ["str"],
     "market": ["str"],
     "execution": ["str"],
     "regulatory": ["str"]
   },
-  "recommendation": "str — see rules above for valid values",
+  "recommendation": "str — see rules for valid values",
   "confidence": "high|medium|low",
   "rationale": "3-5 sentence recommendation rationale citing evidence",
   "next_steps": ["str — concrete next actions"]
+}`,
+  },
+]
+
+// ─── Preamble (sent in pass 1 only) ────────────────────────────────────────
+
+/**
+ * Build the preamble with context + search results. Sent only in the first pass.
+ * @param {'proposal'|'idea'|'project'|'standalone'} entryType
+ * @param {string} context
+ * @param {Array} searchResults
+ */
+export function buildValidationPreamble(entryType, context, searchResults) {
+  const recTypes = entryType === 'project'
+    ? 'monetise_now, monetise_after, pivot, open_source, or shelve'
+    : 'pursue, park, or kill'
+
+  return `You are a senior market analyst performing a rigorous market validation. I will ask you to analyse search results in multiple passes. Each pass, return ONLY a JSON object with the requested sections. No markdown fences, no commentary.
+
+Rules:
+- Every claim MUST cite a specific URL from the provided search results
+- Do NOT invent URLs — only reference URLs that appear in the search results
+- Be brutally honest — do not inflate opportunities or downplay risks
+- If evidence is thin, say so. Low confidence is better than false confidence
+- For recommendation values use: ${recTypes}
+
+## Entry Type
+${entryType}
+
+## Subject Context
+${context}
+
+## Search Results
+${formatSearchResults(searchResults)}`
 }
 
-Return ONLY the JSON object. No markdown fences, no commentary.`
+// ─── Section Prompt Builder ────────────────────────────────────────────────
 
-// ─── Challenge Prompt ───────────────────────────────────────────────────────
+/**
+ * Build a prompt for a specific validation section.
+ * @param {string|null} preamble — included only for the first pass
+ * @param {object} section — section definition from VALIDATION_SECTIONS
+ * @param {boolean} isFirst — whether this is the first pass
+ */
+export function buildSectionPrompt(preamble, section, isFirst) {
+  const intro = isFirst
+    ? `${preamble}\n\nAnalyse the search results. Return JSON for these sections only:`
+    : `Continue your analysis. Now return JSON for these sections only: ${section.keys.join(', ')}.`
+
+  return `${intro}
+
+${section.schema}
+
+Return ONLY valid JSON. No markdown fences, no explanation.`
+}
+
+// ─── Challenge Prompt ──────────────────────────────────────────────────────
 
 export const VALIDATION_CHALLENGE_SYSTEM_PROMPT = `You are a sceptical analyst performing a devil's advocate review. Your job is to poke holes in the validation report below. Be constructively critical — find what the analysis overestimated, missed, or got wrong.
 
@@ -92,34 +162,9 @@ Rules:
 
 Return ONLY the JSON object. No markdown fences, no commentary.`
 
-// ─── Prompt Builders ────────────────────────────────────────────────────────
-
-/**
- * Build the full validation analysis prompt.
- * @param {'proposal'|'idea'|'project'|'standalone'} entryType
- * @param {string} context — formatted context string
- * @param {Array} searchResults — Brave search results
- */
-export function buildValidationPrompt(entryType, context, searchResults) {
-  const recTypes = entryType === 'project'
-    ? 'monetise_now, monetise_after, pivot, open_source, or shelve'
-    : 'pursue, park, or kill'
-
-  return `${VALIDATION_ANALYSE_SYSTEM_PROMPT}
-
-## Entry Type
-${entryType} — use recommendation values: ${recTypes}
-
-## Subject Context
-${context}
-
-## Search Results
-${formatSearchResults(searchResults)}`
-}
-
 /**
  * Build the challenge prompt with the draft report.
- * @param {object} draftReport — parsed JSON from analysis pass
+ * @param {object} draftReport — merged JSON from all analysis passes
  */
 export function buildChallengePrompt(draftReport) {
   return `${VALIDATION_CHALLENGE_SYSTEM_PROMPT}
@@ -128,7 +173,7 @@ export function buildChallengePrompt(draftReport) {
 ${JSON.stringify(draftReport, null, 2)}`
 }
 
-// ─── Context Builders ───────────────────────────────────────────────────────
+// ─── Context Builders ──────────────────────────────────────────────────────
 
 /** Build context string from a proposal record. */
 export function buildContextFromProposal(proposal) {
@@ -220,7 +265,7 @@ export function buildContextFromDescription(description) {
   return `Description: ${description}`
 }
 
-// ─── Helpers ────────────────────────────────────────────────────────────────
+// ─── Helpers ───────────────────────────────────────────────────────────────
 
 function formatSearchResults(results) {
   if (!results || results.length === 0) return '(no results)'
