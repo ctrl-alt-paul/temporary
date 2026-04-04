@@ -1,5 +1,5 @@
 /**
- * Dashboard routes — stats, approvals, activity feed.
+ * Dashboard routes — stats, approvals, proposals, activity feed.
  * @module server/routes/dashboard
  */
 
@@ -13,6 +13,10 @@ export default function register(router) {
 
   router.get('/api/dashboard/approvals', (req, res) => {
     res.json(200, { approvals: projects.getPendingApprovals() })
+  })
+
+  router.get('/api/dashboard/proposals', (req, res) => {
+    res.json(200, { proposals: projects.getPendingProposals(5) })
   })
 
   router.get('/api/dashboard/activity', (req, res) => {

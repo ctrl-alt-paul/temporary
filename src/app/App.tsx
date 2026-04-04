@@ -23,6 +23,7 @@ import ProjectChatPage from '@/features/project/ProjectChatPage'
 import TasksPage from '@/features/tasks/TasksPage'
 import CreditsPage from '@/features/credits/CreditsPage'
 import CliTerminalPage from '@/features/cli/CliTerminalPage'
+import ProposalsPage from '@/features/proposals/ProposalsPage'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -56,6 +57,7 @@ export default function App() {
             <Route path="/" element={isDesktop ? <DashboardPage /> : <Navigate to="/chat" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/ideas" element={<IdeasLabPage />} />
+            <Route path="/proposals" element={<ProposalsPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/org" element={<OrgChartPage />} />
             <Route path="/devops" element={<DevOpsPage />} />

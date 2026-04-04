@@ -23,10 +23,14 @@ describe('Repository layer', () => {
       'impactRepo',
       'pipelineRepo',
       'projectRepo',
+      'proposalRepo',
       'reviewRepo',
+      'scanProfileRepo',
+      'scanRunRepo',
       'sessionRepo',
       'stageSettingsRepo',
       'taskRepo',
+      'validationReportRepo',
     ])
   })
 

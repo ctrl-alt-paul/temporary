@@ -18,12 +18,14 @@ import {
   BarChart3,
   DollarSign,
   Terminal,
+  Inbox,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
+  { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },

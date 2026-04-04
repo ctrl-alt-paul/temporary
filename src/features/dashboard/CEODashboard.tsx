@@ -5,14 +5,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  AlertCircle, CheckCircle2, Lightbulb, FolderKanban, TrendingUp,
+  AlertCircle, CheckCircle2, Inbox, Lightbulb, FolderKanban, TrendingUp,
   Activity, MessageSquare, FileText, ArrowRight,
 } from 'lucide-react'
 import { Card, CardHeader, CardContent, CardTitle, Badge, CardSkeleton } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { formatDate, formatTimeShort } from '@/services/dateTimeFormat'
 import { formatTokens } from '@/lib/format'
-import { getDashboardStats, getPendingApprovals, getRecentActivity } from '@/services/ProjectService'
+import { getDashboardStats, getPendingApprovals, getPendingProposals, getRecentActivity } from '@/services/ProjectService'
 import { getPendingGates, approveGate, rejectGate } from '@/services/TaskService'
 import { approveBrief } from '@/services/IdeasService'
 
@@ -28,11 +28,13 @@ export function CEODashboard() {
   const approvalsQuery = useQuery({ queryKey: ['dashboard-approvals'], queryFn: getPendingApprovals, refetchInterval: 15000 })
   const activityQuery = useQuery({ queryKey: ['dashboard-activity'], queryFn: getRecentActivity, refetchInterval: 30000 })
   const gatesQuery = useQuery({ queryKey: ['dashboard-gates'], queryFn: getPendingGates, refetchInterval: 15000 })
+  const proposalsQuery = useQuery({ queryKey: ['dashboard-proposals'], queryFn: getPendingProposals, refetchInterval: 15000 })
 
   const stats = statsQuery.data
   const approvals = approvalsQuery.data ?? []
   const activity = activityQuery.data ?? []
   const pendingGates = gatesQuery.data ?? []
+  const pendingProposals = proposalsQuery.data ?? []
 
   const handleApproveBrief = async (briefId: string) => {
     try {
@@ -243,7 +245,43 @@ export function CEODashboard() {
         )}
       </div>
 
-      {/* Activity feed */}
+
+      {/* Pending proposals */}
+      {pendingProposals.length > 0 && (
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-accent-cyan">
+              <Inbox className="w-4 h-4" />
+              Pending Proposals ({pendingProposals.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 divide-y divide-border">
+            {pendingProposals.map((proposal: any) => (
+              <div key={proposal.id} className="px-4 py-4 cursor-pointer hover:bg-bg-tertiary/30 transition-colors" onClick={() => navigate('/proposals')}>
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className={`w-2 h-2 rounded-full ${proposal.signalStrength === 'strong' ? 'bg-accent-green' : proposal.signalStrength === 'moderate' ? 'bg-accent-amber' : 'bg-text-tertiary'}`} />
+                      <span className="font-medium text-text-primary text-sm">{proposal.title}</span>
+                      <Badge variant={proposal.proposalType === 'new_product' ? 'cyan' : proposal.proposalType === 'feature' ? 'purple' : 'info'} className="text-[10px]">{proposal.proposalType.replace('_', ' ')}</Badge>
+                    </div>
+                    <p className="text-xs text-text-secondary mt-1 line-clamp-2">{proposal.summary}</p>
+                    <div className="flex flex-wrap gap-3 mt-2 text-[10px] text-text-tertiary">
+                      <span>{proposal.source}</span>
+                      <span>{formatDate(proposal.createdAt)}</span>
+                    </div>
+                  </div>
+                  <Button variant="primary" size="sm" onClick={(e: React.MouseEvent) => { e.stopPropagation(); navigate('/proposals') }}>
+                    Review
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+            {/* Activity feed */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">

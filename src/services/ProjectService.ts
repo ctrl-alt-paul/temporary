@@ -39,6 +39,23 @@ export async function getPendingApprovals(): Promise<PendingApproval[]> {
   return data.approvals
 }
 
+export interface DashboardProposal {
+  id: string
+  type: string
+  title: string
+  proposalType: string
+  signalStrength: string
+  source: string
+  summary: string
+  recommendation: string | null
+  createdAt: string
+}
+
+export async function getPendingProposals(): Promise<DashboardProposal[]> {
+  const data = await fetchJson<{ proposals: DashboardProposal[] }>('/dashboard/proposals')
+  return data.proposals
+}
+
 export async function getRecentActivity(): Promise<ActivityItem[]> {
   const data = await fetchJson('/dashboard/activity')
   return data.activity

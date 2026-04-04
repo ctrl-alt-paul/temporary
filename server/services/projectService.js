@@ -27,7 +27,7 @@ export { resolveProjectPath, getProjectFileTree, getProjectFileContent, BINARY_E
 export { gitInit, gitCommitTask, gitTagTask, gitRevertLast, gitRevertTaskCommit, gitCommitGate, gitResetToGate } from '../utils/git.js'
 export { updateProjectIndex, SKIP_DIRS_INDEX } from './indexService.js'
 export { getProjectAnalytics } from './analyticsService.js'
-export { getDashboardStats, getPendingApprovals, getRecentActivity } from './dashboardService.js'
+export { getDashboardStats, getPendingApprovals, getPendingProposals, getRecentActivity } from './dashboardService.js'
 
 // Import resolveProjectPath for local use
 import { resolveProjectPath } from './fileBrowserService.js'
