@@ -13,6 +13,7 @@ import * as proposalRepo from '../repos/proposalRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import { sendAndStream } from './gatewayHttpClient.js'
+import { setSessionLabel } from './gatewayWsUtil.js'
 import {
   buildOpenScanPrompt,
   buildOpenScanDeepPrompt,
@@ -51,7 +52,6 @@ export async function executeScan(scanRunId) {
   }
 
   scanRunRepo.updateFields(scanRunId, { status: 'running', started_at: new Date().toISOString() })
-  const model = run.model_used || null
 
   let config
   try {
@@ -60,6 +60,8 @@ export async function executeScan(scanRunId) {
     failRun(scanRunId, 'Invalid config_json — could not parse')
     return
   }
+
+  const model = run.model_used || config.model || null
 
   try {
     let result
@@ -109,9 +111,11 @@ async function runOpenScan(config, scanRunId, depth, model) {
 
   // Step 2: LLM analysis with structured multi-source data
   const prompt = buildOpenScanPrompt(sectors, allResults, config)
-  const sessionKey = `scan:open:${scanRunId}:${Date.now()}`
+  const sessionKey = `scan:open:${scanRunId}`
   const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
+  await setSessionLabel(sessionKey, `Discovery: Open Scan — ${sectors.join(', ')}`)
+    .catch(() => {}) // non-fatal
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
@@ -129,7 +133,7 @@ async function runOpenScan(config, scanRunId, depth, model) {
 
   // Step 5: Cap and save
   proposals = proposals.slice(0, maxProposals)
-  const created = saveProposals(proposals, scanRunId, 'open_scan')
+  const created = saveProposals(proposals, scanRunId, 'open_scan', model)
 
   return {
     proposalsCreated: created,
@@ -148,9 +152,12 @@ async function runOpenScanDeep(sectors, initialProposals, scanRunId, model) {
   if (isEmptyResults(deepResults)) return initialProposals
 
   const prompt = buildOpenScanDeepPrompt(sectors, initialProposals, deepResults)
-  const sessionKey = `scan:open-deep:${scanRunId}:${Date.now()}`
+  const sessionKey = `scan:open-deep:${scanRunId}`
   const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
+  const topTopic = topSignals[0]?.title || 'signals'
+  await setSessionLabel(sessionKey, `Discovery: Deep Analysis — ${topTopic}`)
+    .catch(() => {}) // non-fatal
 
   if (llmResult.error) {
     console.error(`[scanExecution] Deep pass LLM error: ${llmResult.error}`)
@@ -178,9 +185,11 @@ async function runCompetitiveScan(config, scanRunId, model) {
   // Step 2: LLM analysis
   const compNames = competitors.map(c => typeof c === 'string' ? c : c.name)
   const prompt = buildCompetitiveScanPrompt(compNames, config.category, allResults)
-  const sessionKey = `scan:competitive:${scanRunId}:${Date.now()}`
+  const sessionKey = `scan:competitive:${scanRunId}`
   const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
+  await setSessionLabel(sessionKey, `Discovery: Competitive — ${compNames.join(', ')}`)
+    .catch(() => {}) // non-fatal
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
@@ -192,7 +201,7 @@ async function runCompetitiveScan(config, scanRunId, model) {
     for (const p of proposals) p.target_project_id = config.target_project_id
   }
 
-  const created = saveProposals(proposals, scanRunId, 'competitive_scan')
+  const created = saveProposals(proposals, scanRunId, 'competitive_scan', model)
 
   return {
     proposalsCreated: created,
@@ -239,9 +248,11 @@ async function runFeatureScan(config, scanRunId, model) {
 
   // LLM analysis
   const prompt = buildFeatureScanPrompt(projectContext, allResults)
-  const sessionKey = `scan:feature:${scanRunId}:${Date.now()}`
+  const sessionKey = `scan:feature:${scanRunId}`
   const llmResult = await sendAndStream(sessionKey, prompt, { model })
   trackLlmCost(scanRunId, llmResult.usage)
+  await setSessionLabel(sessionKey, `Discovery: Feature Scan — ${project.name}`)
+    .catch(() => {}) // non-fatal
 
   if (llmResult.error) throw new Error(`LLM error: ${llmResult.error}`)
 
@@ -254,7 +265,7 @@ async function runFeatureScan(config, scanRunId, model) {
     if (!['feature', 'improvement'].includes(p.type)) p.type = 'feature'
   }
 
-  const created = saveProposals(proposals, scanRunId, 'feature_scan')
+  const created = saveProposals(proposals, scanRunId, 'feature_scan', model)
 
   return {
     proposalsCreated: created,
@@ -331,7 +342,7 @@ function mergeGroup(group) {
 
 // ─── Proposal Persistence ────────────────────────────────────────────────────
 
-export function saveProposals(proposals, scanRunId, source) {
+export function saveProposals(proposals, scanRunId, source, model = null) {
   let created = 0
   const now = new Date().toISOString()
 
@@ -364,6 +375,7 @@ export function saveProposals(proposals, scanRunId, source) {
         recommendation_rationale: p.recommendation_rationale || null,
         estimated_effort: validateEffort(p.estimated_effort),
         scan_run_id: scanRunId,
+        model_used: model || null,
         created_at: now,
       })
       scanRunRepo.incrementProposalCount(scanRunId)

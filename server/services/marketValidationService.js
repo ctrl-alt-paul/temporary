@@ -12,6 +12,7 @@ import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import { braveBatchSearch } from './braveSearchService.js'
 import { sendAndStream } from './gatewayHttpClient.js'
+import { setSessionLabel } from './gatewayWsUtil.js'
 import { NotFoundError } from '../utils/errors.js'
 import { createTask } from './taskService.js'
 import {
@@ -88,6 +89,7 @@ export function runValidation(entryType, entityId, depth = 'standard', model = n
 async function executeValidation(reportId, entryType, entityId, depth, model = null) {
   // Step 1: Gather context
   const context = gatherContext(entryType, entityId)
+  const subjectName = extractSubject(context)
 
   // Step 2: Generate search queries
   const queries = generateSearchQueries(context, depth)
@@ -103,9 +105,11 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
 
   // Step 4: LLM Pass 1 — Analysis
   const analysePrompt = buildValidationPrompt(entryType, context, searchResults)
-  const sessionKey = `validation:analyse:${reportId}:${Date.now()}`
+  const sessionKey = `validation:analyse:${reportId}`
   const analyseResult = await sendAndStream(sessionKey, analysePrompt, { model })
   trackLlmCost(reportId, analyseResult.usage)
+  await setSessionLabel(sessionKey, `Validation: ${entryType} — ${subjectName}`)
+    .catch(() => {}) // non-fatal
 
   if (analyseResult.error) {
     failReport(reportId, `LLM analysis error: ${analyseResult.error}`)
@@ -120,9 +124,11 @@ async function executeValidation(reportId, entryType, entityId, depth, model = n
 
   // Step 5: LLM Pass 2 — Challenge
   const challengePrompt = buildChallengePrompt(draftReport)
-  const challengeKey = `validation:challenge:${reportId}:${Date.now()}`
+  const challengeKey = `validation:challenge:${reportId}`
   const challengeResult = await sendAndStream(challengeKey, challengePrompt, { model })
   trackLlmCost(reportId, challengeResult.usage)
+  await setSessionLabel(challengeKey, `Validation Challenge: ${subjectName}`)
+    .catch(() => {}) // non-fatal
 
   let challenges = null
   if (!challengeResult.error) {

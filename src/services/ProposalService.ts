@@ -33,6 +33,7 @@ export interface Proposal {
   merged_from_ids: string | null
   ceo_notes: string | null
   validation_id: string | null
+  model_used: string | null
   created_at: string
   reviewed_at: string | null
 }
@@ -72,6 +73,22 @@ export function parseEvidence(json: string | null): EvidenceItem[] {
 export function parseAnalysis(json: string | null): AnalysisData | null {
   if (!json) return null
   try { return JSON.parse(json) } catch { return null }
+}
+
+/** Shorten long model IDs for display: `anthropic/claude-sonnet-4-6` → `Sonnet 4.6` */
+export function formatModelName(model: string): string {
+  // Handle provider/model format
+  const name = model.includes('/') ? model.split('/').pop()! : model
+
+  // Known Claude model patterns
+  const claudeMatch = name.match(/claude-(\w+)-(\d+)-(\d+)/)
+  if (claudeMatch) {
+    const variant = claudeMatch[1].charAt(0).toUpperCase() + claudeMatch[1].slice(1)
+    return `${variant} ${claudeMatch[2]}.${claudeMatch[3]}`
+  }
+
+  // Fallback: just return the last segment, cleaned up
+  return name.replace(/^claude-/, '').replace(/-/g, ' ')
 }
 
 // ─── Constants ─────────────────────────────────────────────────────────────

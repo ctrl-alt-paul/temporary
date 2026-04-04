@@ -21,7 +21,7 @@ const SERVICES_DIR = join(__dirname, '..', 'server', 'services')
 describe('Migration 027', () => {
   it('should have 27 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(34)
+    expect(files).toHaveLength(35)
     expect(files[26]).toBe('027_github_lifecycle.sql')
   })
 

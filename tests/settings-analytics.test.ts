@@ -14,7 +14,7 @@ const MIGRATIONS_DIR = join(__dirname, '..', 'server', 'db', 'migrations')
 describe('Migrations', () => {
   it('should have all migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(34)
+    expect(files).toHaveLength(35)
     expect(files[23]).toBe('024_execution_settings.sql')
     expect(files[24]).toBe('025_per_stage_engine.sql')
     expect(files[25]).toBe('026_dex_review.sql')

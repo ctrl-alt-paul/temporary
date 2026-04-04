@@ -25,6 +25,7 @@ import {
   SIGNAL_LABELS,
   RECOMMENDATION_LABELS,
   parseEvidence,
+  formatModelName,
 } from '@/services/ProposalService'
 
 const EFFORT_ABBREV: Record<string, string> = {
@@ -150,6 +151,12 @@ export function ProposalCard({
             <BrainCircuit size={10} />
             {RECOMMENDATION_LABELS[proposal.recommendation]}
           </Badge>
+        )}
+        {proposal.model_used && (
+          <span className="flex items-center gap-1 text-text-tertiary">
+            <BrainCircuit size={10} />
+            {formatModelName(proposal.model_used)}
+          </span>
         )}
       </div>
 
