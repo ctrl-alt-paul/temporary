@@ -400,7 +400,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                   {(task.status === 'in_progress' || task.status === 'validating') && (
                     <ElapsedTimer startedAt={task.started_at} />
                   )}
-                  {(task.status === 'in_progress') && lastActivity?.[task.id] && (
+                  {(task.status === 'in_progress' || task.status === 'validating') && lastActivity?.[task.id] && (
                     <LastActivityLabel activity={lastActivity[task.id]} />
                   )}
                 </div>
