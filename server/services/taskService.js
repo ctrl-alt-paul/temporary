@@ -8,6 +8,7 @@ import { logAudit } from '../utils/audit.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
+import { findPendingGateAdvance } from '../repos/auditRepo.js'
 
 // Valid status transitions
 const VALID_TRANSITIONS = {
@@ -267,8 +268,18 @@ export function getKanbanData(filters = {}) {
 /**
  * Claim a task for manual work. Sets status to manual_in_progress
  * and records engine_override='manual'.
+ * Checks for pending quality gates before allowing claim.
  */
 export function claimTask(taskId) {
+  const task = getTask(taskId)
+  if (!task) throw new NotFoundError(`Task ${taskId} not found`)
+
+  // Check for pending quality gate advancement
+  const pendingGate = findPendingGateAdvance(task.project_id)
+  if (pendingGate) {
+    throw new ValidationError('Cannot claim task while a quality gate advancement is pending review')
+  }
+
   transitionTask(taskId, 'manual_in_progress')
   taskRepo.updateFields(taskId, { engine_override: 'manual', status_reason: null })
   return getTask(taskId)

@@ -179,6 +179,7 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
 
   for (let attempt = 1; attempt <= MAX_VALIDATION_ATTEMPTS; attempt++) {
     if (abortController.signal.aborted) {
+      setTaskStatusReason(taskId, 'Task cancelled by user')
       transitionTask(taskId, 'queued')
       emitProgress(projectId, 'task_cancelled', { taskId })
       return
@@ -270,6 +271,7 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
 
     // Handle abort
     if (result.error === 'Aborted') {
+      setTaskStatusReason(taskId, 'Task cancelled by user')
       transitionTask(taskId, 'queued')
       emitProgress(projectId, 'task_cancelled', { taskId })
       return
@@ -477,6 +479,7 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
       }
 
       if (resumeResult.error === 'Aborted') {
+        setTaskStatusReason(taskId, 'Task cancelled by user during resume')
         transitionTask(taskId, 'queued')
         emitProgress(projectId, 'task_cancelled', { taskId })
         return
@@ -699,14 +702,15 @@ export async function runCliGenericTask(engine, taskId, projectId, abortControll
 
   // Handle errors
   if (result.error === 'Aborted') {
+    setTaskStatusReason(taskId, 'Task cancelled by user')
     transitionTask(taskId, 'queued')
     emitProgress(projectId, 'task_cancelled', { taskId })
     return
   }
 
   if (result.isRateLimit) {
-    transitionTask(taskId, 'queued')
     setTaskStatusReason(taskId, `Rate limit reached on ${engineLabel}`)
+    transitionTask(taskId, 'queued')
     emitProgress(projectId, 'task_blocked', { taskId, reason: `Rate limit on ${engineLabel}`, isRateLimit: true })
     return
   }
