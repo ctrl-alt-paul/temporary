@@ -133,7 +133,7 @@ export default function ProposalsPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Proposals"
+        title="📬 Proposals"
         description="Discovery proposals from Dex scans"
         actions={
           <button

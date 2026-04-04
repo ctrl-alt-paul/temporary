@@ -11,6 +11,12 @@ interface ScanInfo {
   finished_at: string | null
 }
 
+const MODE_NAMES: Record<string, string> = {
+  open: 'Open Scan',
+  competitive: 'Competitive Scan',
+  feature: 'Feature Scan',
+}
+
 function timeAgo(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime()
   const mins = Math.floor(diff / 60_000)
@@ -37,9 +43,13 @@ export function ScanActivityBar({ scans }: ScanActivityBarProps) {
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-text-tertiary">
         {runningScan && (
           <div className="flex items-center gap-2">
-            <Radio size={14} className="text-accent-cyan animate-pulse" />
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent-cyan opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-accent-cyan" />
+            </span>
+            <Radio size={14} className="text-accent-cyan" />
             <span>
-              Scan running: <span className="text-text-secondary">{runningScan.mode}</span>
+              Scan running: <span className="text-text-secondary">{MODE_NAMES[runningScan.mode] ?? runningScan.mode}</span>
             </span>
           </div>
         )}
@@ -49,7 +59,7 @@ export function ScanActivityBar({ scans }: ScanActivityBarProps) {
               <Clock size={14} />
               <span>
                 Last scan:{' '}
-                <span className="text-text-secondary">{lastScan.mode}</span>
+                <span className="text-text-secondary">{MODE_NAMES[lastScan.mode] ?? lastScan.mode}</span>
                 {' · '}
                 <span className={cn(
                   lastScan.status === 'completed' ? 'text-accent-green' : 'text-accent-red'

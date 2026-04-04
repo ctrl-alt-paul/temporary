@@ -268,8 +268,14 @@ function ProfileCard({
   const mode = MODE_BADGES[profile.mode] ?? { label: profile.mode, variant: 'default' as const }
   const depth = DEPTH_BADGES[profile.depth] ?? { label: profile.depth, variant: 'default' as const }
 
+  const borderColor: Record<string, string> = {
+    open: 'border-l-accent-cyan',
+    competitive: 'border-l-accent-purple',
+    feature: 'border-l-accent-green',
+  }
+
   return (
-    <div className="p-4 rounded-xl border border-border bg-bg-secondary space-y-3">
+    <div className={`p-4 rounded-xl border border-border border-l-4 ${borderColor[profile.mode] ?? 'border-l-border'} bg-bg-secondary space-y-3`}>
       {/* Header row */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -295,7 +301,7 @@ function ProfileCard({
           <select
             value={profile.schedule ?? ''}
             onChange={(e) => onUpdate({ schedule: e.target.value || null } as Partial<ScanProfile>)}
-            className="bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1 border border-border focus:outline-none focus:border-accent-cyan"
+            className="bg-bg-tertiary text-text-primary text-xs rounded-lg px-3 py-1.5 border border-border focus:outline-none focus:border-accent-cyan focus:ring-1 focus:ring-accent-cyan/30 appearance-none cursor-pointer pr-7 bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_6px_center]"
           >
             {SCHEDULE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>

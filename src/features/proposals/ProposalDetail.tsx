@@ -76,32 +76,35 @@ function Accordion({
   )
 }
 
-function EvidenceSection({ evidence }: { evidence: EvidenceItem[] }) {
+function EvidenceSection({ evidence, signalStrength }: { evidence: EvidenceItem[]; signalStrength?: string }) {
   const [showAll, setShowAll] = useState(false)
   const visible = showAll ? evidence : evidence.slice(0, 3)
   const remaining = evidence.length - 3
+  const isStrong = signalStrength === 'strong'
 
   return (
-    <div className="space-y-2">
+    <div className={cn(
+      'space-y-2 rounded-lg p-3',
+      isStrong && 'border border-accent-green/20 bg-accent-green/[0.03] shadow-[inset_0_1px_20px_rgba(0,255,136,0.04)]'
+    )}>
       {visible.map((item, i) => (
         <div key={i} className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
-          <div className="flex items-start gap-2">
-            {item.url ? (
+          <div className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
+            {item.url && (
               <a
                 href={item.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-accent-cyan hover:underline flex items-center gap-1 text-sm font-medium"
+                className="text-accent-cyan hover:underline flex items-center gap-1.5 text-xs"
                 onClick={(e) => e.stopPropagation()}
               >
-                <ExternalLink size={12} />
-                {item.title || item.url}
+                <ExternalLink size={11} />
+                {item.url}
               </a>
-            ) : (
-              <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
             )}
           </div>
-          {item.source && <div className="text-xs text-text-tertiary mt-1">Source: {item.source}</div>}
+          {item.source && <div className="text-xs text-text-tertiary mt-1.5">Source: {item.source}</div>}
           {item.relevance && <div className="text-xs text-text-secondary mt-1">{item.relevance}</div>}
           {item.date && <div className="text-xs text-text-tertiary mt-1">{item.date}</div>}
         </div>
@@ -315,9 +318,9 @@ export function ProposalDetail({
           {evidence.length > 0 && (
             <section>
               <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">
-                Evidence ({evidence.length})
+                Evidence ({evidence.length} signal{evidence.length !== 1 ? 's' : ''})
               </h3>
-              <EvidenceSection evidence={evidence} />
+              <EvidenceSection evidence={evidence} signalStrength={proposal.signal_strength} />
             </section>
           )}
 

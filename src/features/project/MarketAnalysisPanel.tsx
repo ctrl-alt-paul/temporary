@@ -85,34 +85,40 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
   if (!report || report.status === 'failed') {
     return (
       <div className="space-y-4">
-        <div className="rounded-lg bg-bg-tertiary/50 border border-border p-5 text-center space-y-3">
-          <BarChart3 className="w-8 h-8 text-accent-cyan mx-auto opacity-60" />
-          <h3 className="text-sm font-semibold text-text-primary">Run Market Analysis</h3>
-          <p className="text-xs text-text-secondary max-w-md mx-auto">
-            Validate this project against real market data — competitor analysis, demand signals,
-            monetisation strategies, and risk assessment.
+        <div className="rounded-xl bg-bg-tertiary/50 border border-border p-6 text-center space-y-4">
+          <BarChart3 className="w-10 h-10 text-accent-cyan mx-auto opacity-70" />
+          <h3 className="text-base font-semibold text-text-primary">Run Market Analysis</h3>
+          <p className="text-sm text-text-secondary max-w-md mx-auto">
+            AI-powered market validation against real-world data:
           </p>
+          <ul className="text-xs text-text-secondary max-w-sm mx-auto text-left space-y-1.5">
+            <li className="flex items-center gap-2"><span className="text-accent-cyan">&#x25B8;</span> Competitor landscape & gap analysis</li>
+            <li className="flex items-center gap-2"><span className="text-accent-green">&#x25B8;</span> Demand signals & sentiment from forums, social, search</li>
+            <li className="flex items-center gap-2"><span className="text-accent-amber">&#x25B8;</span> Monetisation strategies & pricing benchmarks</li>
+            <li className="flex items-center gap-2"><span className="text-accent-purple">&#x25B8;</span> Risk assessment with devil&apos;s advocate challenge</li>
+          </ul>
+          <p className="text-[11px] text-text-tertiary">Estimated cost: $0.08 – $0.30 depending on depth</p>
 
-          <div className="flex items-center justify-center gap-2 pt-2">
+          <div className="flex items-center justify-center gap-2 pt-1">
             <button
               onClick={() => setDepth('standard')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
                 depth === 'standard'
-                  ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30'
+                  ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/40 shadow-[0_0_10px_rgba(0,240,255,0.1)]'
                   : 'bg-bg-tertiary text-text-tertiary hover:text-text-secondary border border-border'
               }`}
             >
-              Standard <span className="text-text-tertiary">~$0.10</span>
+              Standard <span className="text-text-tertiary ml-1">~$0.10</span>
             </button>
             <button
               onClick={() => setDepth('deep')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
+              className={`px-4 py-2 rounded-lg text-xs font-semibold transition-all ${
                 depth === 'deep'
-                  ? 'bg-accent-purple/15 text-accent-purple border border-accent-purple/30'
+                  ? 'bg-accent-purple/15 text-accent-purple border border-accent-purple/40 shadow-[0_0_10px_rgba(170,85,255,0.1)]'
                   : 'bg-bg-tertiary text-text-tertiary hover:text-text-secondary border border-border'
               }`}
             >
-              Deep <span className="text-text-tertiary">~$0.25</span>
+              Deep <span className="text-text-tertiary ml-1">~$0.25</span>
             </button>
           </div>
 

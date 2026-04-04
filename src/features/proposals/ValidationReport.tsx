@@ -55,16 +55,23 @@ function VerdictBar({
     : 'red' as const
 
   return (
-    <div className={`rounded-lg border p-4 ${style}`}>
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="flex items-center gap-3">
-          <span className={`text-xl font-bold uppercase tracking-wider ${textColor}`}>
+    <div className={`rounded-xl border px-6 py-5 ${style}`}>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-4">
+          <span className={`text-2xl font-extrabold uppercase tracking-widest drop-shadow-lg ${textColor}`}>
             {RECOMMENDATION_LABELS[recommendation] || recommendation}
           </span>
-          <Badge variant={confVariant}>{confidence} confidence</Badge>
+          <Badge variant={confVariant} className="px-3 py-1 rounded-full text-xs font-semibold">
+            {confidence} confidence
+          </Badge>
         </div>
-        <div className="flex items-center gap-3 text-xs text-text-tertiary">
-          {costUsd != null && <span>${costUsd.toFixed(4)}</span>}
+        <div className="flex items-center gap-4 text-xs text-text-tertiary">
+          {costUsd != null && (
+            <span className="flex items-center gap-1">
+              <DollarSign size={12} />
+              ${costUsd.toFixed(4)}
+            </span>
+          )}
           {completedAt && (
             <span>{new Date(completedAt).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
           )}

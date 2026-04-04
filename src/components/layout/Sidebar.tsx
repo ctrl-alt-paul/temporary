@@ -87,7 +87,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               )
             }
           >
-            <span className="relative flex-shrink-0">
+            <span className="relative flex-shrink-0 overflow-visible">
               <item.icon size={20} />
               {item.path === '/proposals' && <ProposalsBadge />}
             </span>

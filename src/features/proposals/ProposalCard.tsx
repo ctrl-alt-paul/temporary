@@ -24,8 +24,14 @@ import {
   TYPE_LABELS,
   SIGNAL_LABELS,
   RECOMMENDATION_LABELS,
-  EFFORT_LABELS,
+  parseEvidence,
 } from '@/services/ProposalService'
+
+const EFFORT_ABBREV: Record<string, string> = {
+  small: 'S',
+  medium: 'M',
+  large: 'L',
+}
 
 // ─── Styling Maps ──────────────────────────────────────────────────────────
 
@@ -86,6 +92,7 @@ export function ProposalCard({
   const [approveOpen, setApproveOpen] = useState(false)
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
+  const evidenceCount = parseEvidence(proposal.evidence_json).length
 
   return (
     <motion.div
@@ -123,7 +130,7 @@ export function ProposalCard({
       <div className="flex flex-wrap items-center gap-3 text-xs text-text-tertiary mb-3">
         <span className="flex items-center gap-1">
           <BarChart3 size={12} />
-          {SIGNAL_LABELS[proposal.signal_strength]}
+          {evidenceCount} signal{evidenceCount !== 1 ? 's' : ''}
         </span>
         <span className="flex items-center gap-1">
           <Globe size={12} />
@@ -132,7 +139,7 @@ export function ProposalCard({
         {proposal.estimated_effort && (
           <span className="flex items-center gap-1">
             <Ruler size={12} />
-            {EFFORT_LABELS[proposal.estimated_effort]}
+            Effort: {EFFORT_ABBREV[proposal.estimated_effort] ?? proposal.estimated_effort}
           </span>
         )}
         {proposal.recommendation && (
