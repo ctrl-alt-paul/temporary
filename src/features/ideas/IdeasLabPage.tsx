@@ -10,7 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { ArrowLeft, Send, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX, Undo2 } from 'lucide-react'
+import { ArrowLeft, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/features/ideas/IdeasList'
@@ -21,7 +21,7 @@ import {
   getPromptState, parseExtractions, generateBrief, retractBrief,
   STATUS_LABELS, SECTION_LABELS, CANVAS_SECTIONS,
 } from '@/services/IdeasService'
-import type { CanvasState, CanvasSection, Extraction, IdeaMessage } from '@/services/IdeasService'
+import type { CanvasState, CanvasSection, IdeaMessage } from '@/services/IdeasService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
@@ -33,6 +33,7 @@ import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/features/chat/ChatInputBar'
 import { extractTextFromEventMessage } from '@/utils/chatUtils'
 import { applyExtractions } from '@/utils/canvasExtractions'
+import { IdeaValidateButton, IdeaValidationReport } from './IdeaValidationPanel'
 
 
 // ─── Main Component ──────────────────────────────────────────────────────
@@ -444,27 +445,33 @@ export default function IdeasLab() {
   const isBriefed = idea?.status === 'briefed' && brief?.status === 'draft'
 
   const renderFooter = () => (
-    <div className="flex items-center justify-between px-4 py-2 border-t border-border bg-bg-secondary shrink-0">
-      <Button variant="secondary" size="sm"
-        onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
-        Shelve
-      </Button>
-      <div className="flex items-center gap-2">
-        {isBriefed && (
-          <Button variant="secondary" size="sm" onClick={handleRetractBrief}
-            title="Retract brief and return to exploring">
-            <Undo2 className="w-4 h-4 mr-1.5" />
-            Retract Brief
+    <div className="border-t border-border bg-bg-secondary shrink-0">
+      <IdeaValidationReport ideaId={selectedIdeaId} />
+      <div className="flex items-center justify-between px-4 py-2 gap-2">
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" size="sm"
+            onClick={() => { updateStatusMutation.mutate({ id: selectedIdeaId!, status: 'shelved' }); setSelectedIdeaId(null) }}>
+            Shelve
           </Button>
-        )}
-        {!isBriefed && (
-          <Button variant="primary" size="sm"
-            onClick={handleGenerateBrief} disabled={!canGenerateBrief}
-            title={!canGenerateBrief ? `Need 4+ sections (have ${canvas.filledSections}) and no blocking questions` : 'Generate project brief from canvas'}>
-            <FileText className="w-4 h-4 mr-1.5" />
-            Generate Brief
-          </Button>
-        )}
+          <IdeaValidateButton ideaId={selectedIdeaId} />
+        </div>
+        <div className="flex items-center gap-2">
+          {isBriefed && (
+            <Button variant="secondary" size="sm" onClick={handleRetractBrief}
+              title="Retract brief and return to exploring">
+              <Undo2 className="w-4 h-4 mr-1.5" />
+              Retract Brief
+            </Button>
+          )}
+          {!isBriefed && (
+            <Button variant="primary" size="sm"
+              onClick={handleGenerateBrief} disabled={!canGenerateBrief}
+              title={!canGenerateBrief ? `Need 4+ sections (have ${canvas.filledSections}) and no blocking questions` : 'Generate project brief from canvas'}>
+              <FileText className="w-4 h-4 mr-1.5" />
+              Generate Brief
+            </Button>
+          )}
+        </div>
       </div>
     </div>
   )

@@ -96,118 +96,118 @@ export default function SettingsPage() {
       />
 
       <div className="space-y-6 max-w-2xl">
-        {/* Connection Status */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Server className="w-4 h-4" />
-              Connection Status
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center justify-between p-4 bg-bg-tertiary rounded-lg">
-              <div className="flex items-center gap-3">
-                {connectionStatus === 'connected' ? (
-                  <Wifi className="w-5 h-5 text-accent-green" />
-                ) : connectionStatus === 'connecting' ? (
-                  <RefreshCw className="w-5 h-5 text-accent-yellow animate-spin" />
-                ) : (
-                  <WifiOff className="w-5 h-5 text-accent-red" />
-                )}
-                <div>
-                  <p className="text-sm font-medium text-text-primary">{status.text}</p>
-                  <p className="text-xs text-text-tertiary">{gatewayUrl}</p>
+            {/* Connection Status */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Server className="w-4 h-4" />
+                  Connection Status
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="flex items-center justify-between p-4 bg-bg-tertiary rounded-lg">
+                  <div className="flex items-center gap-3">
+                    {connectionStatus === 'connected' ? (
+                      <Wifi className="w-5 h-5 text-accent-green" />
+                    ) : connectionStatus === 'connecting' ? (
+                      <RefreshCw className="w-5 h-5 text-accent-yellow animate-spin" />
+                    ) : (
+                      <WifiOff className="w-5 h-5 text-accent-red" />
+                    )}
+                    <div>
+                      <p className="text-sm font-medium text-text-primary">{status.text}</p>
+                      <p className="text-xs text-text-tertiary">{gatewayUrl}</p>
+                    </div>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleReconnect}
+                    disabled={isReconnecting}
+                  >
+                    <RefreshCw className={`w-4 h-4 ${isReconnecting ? 'animate-spin' : ''}`} />
+                  </Button>
                 </div>
-              </div>
-              <Button 
-                variant="secondary" 
-                size="sm" 
-                onClick={handleReconnect}
-                disabled={isReconnecting}
-              >
-                <RefreshCw className={`w-4 h-4 ${isReconnecting ? 'animate-spin' : ''}`} />
-              </Button>
-            </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="p-3 bg-bg-tertiary rounded-lg">
-                <p className="text-xs text-text-tertiary mb-1">Protocol</p>
-                <p className="text-sm text-text-primary">WebSocket (RPC)</p>
-              </div>
-              <div className="p-3 bg-bg-tertiary rounded-lg">
-                <p className="text-xs text-text-tertiary mb-1">Mode</p>
-                <p className="text-sm text-text-primary">Project Studio</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="p-3 bg-bg-tertiary rounded-lg">
+                    <p className="text-xs text-text-tertiary mb-1">Protocol</p>
+                    <p className="text-sm text-text-primary">WebSocket (RPC)</p>
+                  </div>
+                  <div className="p-3 bg-bg-tertiary rounded-lg">
+                    <p className="text-xs text-text-tertiary mb-1">Mode</p>
+                    <p className="text-sm text-text-primary">Project Studio</p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
 
-        {/* Gateway Configuration */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Globe className="w-4 h-4" />
-              Gateway Configuration
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <Input
-              label="Gateway URL"
-              value={gatewayUrl}
-              onChange={(e) => setGatewayUrl(e.target.value)}
-              placeholder="wss://... or ws://..."
-              title={typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'Use wss:// for remote gateways (ws:// is auto-upgraded when this page is HTTPS)' : undefined}
-            />
-            <Input
-              label="Token"
-              type="password"
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Enter token"
-            />
-            <div className="flex gap-2 items-center">
-              <Button variant="primary" size="sm" onClick={handleSave}>
-                Save & Reconnect
-              </Button>
-              <Button variant="secondary" size="sm" onClick={handleTestConnection}>
-                Test Connection
-              </Button>
-              {saveMessage && (
-                <span className="text-sm text-accent-green">{saveMessage}</span>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            {/* Gateway Configuration */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Globe className="w-4 h-4" />
+                  Gateway Configuration
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <Input
+                  label="Gateway URL"
+                  value={gatewayUrl}
+                  onChange={(e) => setGatewayUrl(e.target.value)}
+                  placeholder="wss://... or ws://..."
+                  title={typeof window !== 'undefined' && window.location.protocol === 'https:' ? 'Use wss:// for remote gateways (ws:// is auto-upgraded when this page is HTTPS)' : undefined}
+                />
+                <Input
+                  label="Token"
+                  type="password"
+                  value={token}
+                  onChange={(e) => setToken(e.target.value)}
+                  placeholder="Enter token"
+                />
+                <div className="flex gap-2 items-center">
+                  <Button variant="primary" size="sm" onClick={handleSave}>
+                    Save & Reconnect
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={handleTestConnection}>
+                    Test Connection
+                  </Button>
+                  {saveMessage && (
+                    <span className="text-sm text-accent-green">{saveMessage}</span>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
 
-        {/* About */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Settings className="w-4 h-4" />
-              About
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              <div className="flex justify-between">
-                <span className="text-text-tertiary">Version</span>
-                <span className="text-text-primary">1.0.0</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-text-tertiary">Framework</span>
-                <span className="text-text-primary">React + Vite</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-text-tertiary">Theme</span>
-                <span className="text-text-primary">Linear-style Dark</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-text-tertiary">Data Storage</span>
-                <span className="text-text-primary">App folder (server)</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            {/* About */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <Settings className="w-4 h-4" />
+                  About
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  <div className="flex justify-between">
+                    <span className="text-text-tertiary">Version</span>
+                    <span className="text-text-primary">1.0.0</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-text-tertiary">Framework</span>
+                    <span className="text-text-primary">React + Vite</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-text-tertiary">Theme</span>
+                    <span className="text-text-primary">Linear-style Dark</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-text-tertiary">Data Storage</span>
+                    <span className="text-text-primary">App folder (server)</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
       </div>
     </PageContainer>
   )

@@ -7,6 +7,7 @@ import * as projectRepo from '../repos/projectRepo.js'
 import * as briefRepo from '../repos/briefRepo.js'
 import * as ideaRepo from '../repos/ideaRepo.js'
 import * as auditRepo from '../repos/auditRepo.js'
+import * as proposalRepo from '../repos/proposalRepo.js'
 
 /**
  * Get dashboard summary stats — project counts, pending approvals, token spend.
@@ -15,9 +16,10 @@ export function getDashboardStats() {
   const projects = projectRepo.countActive()
   const activeProjects = projectRepo.countByStatus('active')
 
-  // Pending approvals = briefs in draft + pending gate advances
+  // Pending approvals = briefs in draft + pending gate advances + pending proposals
   const pendingBriefs = briefRepo.countDrafts()
   const pendingGates = auditRepo.countPendingGates()
+  const proposalStats = proposalRepo.countByStatus()
 
   // Ideas being explored
   const exploringIdeas = ideaRepo.countExploring()
@@ -29,7 +31,8 @@ export function getDashboardStats() {
   return {
     totalProjects: projects.count,
     activeProjects: activeProjects.count,
-    pendingApprovals: pendingBriefs.count + (pendingGates?.count ?? 0),
+    pendingApprovals: pendingBriefs.count + (pendingGates?.count ?? 0) + (proposalStats.pending ?? 0),
+    pendingProposals: proposalStats.pending ?? 0,
     exploringIdeas: exploringIdeas.count,
     tokenSpent: totalSpend.total,
     tokenBudget: totalBudget.total,
@@ -50,6 +53,24 @@ export function getPendingApprovals() {
     version: b.version,
     createdAt: b.created_at,
     content: JSON.parse(b.content_json),
+  }))
+}
+
+/**
+ * Get pending proposals for dashboard attention queue.
+ */
+export function getPendingProposals(limit = 5) {
+  const pending = proposalRepo.listPending()
+  return pending.slice(0, limit).map(p => ({
+    id: p.id,
+    type: 'proposal',
+    title: p.title,
+    proposalType: p.type,
+    signalStrength: p.signal_strength,
+    source: p.source,
+    summary: p.summary.length > 100 ? p.summary.slice(0, 100) + '\u2026' : p.summary,
+    recommendation: p.recommendation,
+    createdAt: p.created_at,
   }))
 }
 

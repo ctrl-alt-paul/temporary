@@ -14,7 +14,7 @@ import {
   ArrowLeft, AlertCircle, RefreshCw,
   Play, Loader2, CheckCircle2,
   FolderOpen, Plus, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
-  MessageSquare,
+  MessageSquare, BarChart3,
 } from 'lucide-react'
 import { formatDate } from '@/services/dateTimeFormat'
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
@@ -35,6 +35,7 @@ import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
 import { PipelineLogDialog } from '@/features/project/PipelineLogDialog'
 import { GitHubSection } from '@/features/project/GitHubSection'
 import { ProjectInfoTab } from '@/features/project/ProjectInfoTab'
+import { MarketAnalysisPanel } from '@/features/project/MarketAnalysisPanel'
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
@@ -153,6 +154,7 @@ export default function ProjectDetail() {
   const effectiveStage = selectedStage || project?.stage || 'spec'
   const [showPipelineLog, setShowPipelineLog] = useState(false)
   const [showPipelineLogDialog, setShowPipelineLogDialog] = useState(false)
+  const [showMarketAnalysis, setShowMarketAnalysis] = useState(false)
 
   // Update selected stage when project loads or stage changes
   useEffect(() => {
@@ -282,6 +284,11 @@ export default function ProjectDetail() {
           className="shrink-0">
           <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
           Project Chat
+        </Button>
+        <Button variant="secondary" size="sm" onClick={() => setShowMarketAnalysis(prev => !prev)}
+          className={cn('shrink-0', showMarketAnalysis && 'border-accent-cyan/50 bg-accent-cyan/5')}>
+          <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
+          Market Analysis
         </Button>
         {pipeline.isRunning ? (
           <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
@@ -423,6 +430,17 @@ export default function ProjectDetail() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Market Analysis Panel */}
+      {showMarketAnalysis && (
+        <Card className="p-5 mb-4 bg-bg-tertiary/60 backdrop-blur-sm border-accent-cyan/30">
+          <div className="flex items-center gap-2 mb-3">
+            <BarChart3 className="w-4 h-4 text-accent-cyan" />
+            <h2 className="text-sm font-semibold text-text-primary">Market Analysis</h2>
+          </div>
+          <MarketAnalysisPanel projectId={project.id} />
+        </Card>
       )}
 
       {/* Brief staleness banner */}

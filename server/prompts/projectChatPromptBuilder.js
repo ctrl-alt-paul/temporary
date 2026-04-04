@@ -162,7 +162,7 @@ export function buildBriefSummary(projectId) {
 }
 
 /** Build the CLI system prompt for Claude Code — includes behaviour rules, project context, and structured output instructions */
-export function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText) {
+export function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary = null) {
   const availableStages = PROJECT_STAGES.map(s => s.key).join(' → ')
 
   let briefSection = ''
@@ -201,7 +201,7 @@ You are Dex, the project lead. You are having a conversation with Paul (CEO) abo
 - Status: ${project.status || 'active'}
 ${briefSection}
 
-### Available Stages
+${validationSummary ? `### Market Validation Summary\n${validationSummary}\n` : ''}### Available Stages
 ${availableStages}
 
 ### Current Tasks

@@ -9,6 +9,7 @@ import { createRouter } from './router.js'
 import { handleUpgrade } from './ws/gateway.js'
 import { DB_PATH, MIGRATIONS_DIR, PORT } from './config.js'
 import * as taskRunner from './services/taskRunnerService.js'
+// Scheduler is manual opt-in — started via POST /api/scan-scheduler/start
 
 // Route registrations
 import registerHealth from './routes/health.js'
@@ -34,9 +35,14 @@ import registerDepartments from './routes/departments.js'
 import registerTaskRunner from './routes/taskRunner.js'
 import registerGithub from './routes/github.js'
 import registerImport from './routes/import.js'
+import registerMarketValidation from './routes/marketValidation.js'
 import registerManualWork from './routes/manualWork.js'
 import registerCosts from './routes/costs.js'
 import registerPreview from './routes/preview.js'
+import registerProposals from './routes/proposals.js'
+import registerScanProfiles from './routes/scanProfiles.js'
+import registerScans from './routes/scans.js'
+import registerScanScheduler from './routes/scanScheduler.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -74,9 +80,14 @@ registerDepartments(router)
 registerTaskRunner(router)
 registerGithub(router)
 registerImport(router)
+registerMarketValidation(router)
 registerManualWork(router)
 registerCosts(router)
 registerPreview(router)
+registerProposals(router)
+registerScanProfiles(router)
+registerScans(router)
+registerScanScheduler(router)
 
 // ─── HTTP Server ─────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {

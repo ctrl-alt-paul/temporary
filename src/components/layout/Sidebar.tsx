@@ -18,12 +18,17 @@ import {
   BarChart3,
   DollarSign,
   Terminal,
+  Inbox,
+  Radar,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { ProposalsBadge } from './ProposalsBadge'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
+  { path: '/proposals', icon: Inbox, label: 'Proposals' },
+  { path: '/discover', icon: Radar, label: 'Discovery' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
@@ -84,7 +89,10 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               )
             }
           >
-            <item.icon size={20} className="flex-shrink-0" />
+            <span className="relative flex-shrink-0 overflow-visible">
+              <item.icon size={20} />
+              {item.path === '/proposals' && <ProposalsBadge />}
+            </span>
             {!collapsed && (
               <motion.span
                 className="text-sm font-medium"

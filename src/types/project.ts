@@ -27,6 +27,7 @@ export interface DashboardStats {
   totalProjects: number
   activeProjects: number
   pendingApprovals: number
+  pendingProposals: number
   exploringIdeas: number
   tokenSpent: number
   tokenBudget: number

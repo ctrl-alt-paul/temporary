@@ -1,0 +1,201 @@
+/**
+ * Proposal frontend service — API calls for discovery proposals.
+ */
+
+import { fetchJson } from './apiClient'
+
+// ─── Types ─────────────────────────────────────────────────────────────────
+
+export type ProposalType = 'new_product' | 'market_gap' | 'feature' | 'improvement'
+export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'shelved' | 'merged'
+export type SignalStrength = 'weak' | 'moderate' | 'strong'
+export type Recommendation = 'explore' | 'build' | 'watch' | 'skip'
+export type EffortSize = 'small' | 'medium' | 'large'
+export type ApproveRoute = 'ideas_lab' | 'project_chat'
+
+export interface Proposal {
+  id: string
+  title: string
+  type: ProposalType
+  status: ProposalStatus
+  source: string
+  signal_strength: SignalStrength
+  summary: string
+  evidence_json: string | null
+  analysis_json: string | null
+  target_project_id: string | null
+  target_idea_id: string | null
+  recommendation: Recommendation | null
+  recommendation_rationale: string | null
+  estimated_effort: EffortSize | null
+  scan_run_id: string | null
+  merged_into_id: string | null
+  merged_from_ids: string | null
+  ceo_notes: string | null
+  validation_id: string | null
+  model_used: string | null
+  created_at: string
+  reviewed_at: string | null
+}
+
+export interface ProposalStats {
+  pending: number
+  approved: number
+  rejected: number
+  shelved: number
+  total: number
+}
+
+export interface EvidenceItem {
+  url?: string
+  title?: string
+  source?: string
+  relevance?: string
+  date?: string
+}
+
+export interface AnalysisData {
+  target_users?: string
+  existing_solutions?: string[]
+  gap?: string
+  monetisation_angle?: string
+  risks?: string[]
+  suggested_features?: string[]
+}
+
+// ─── Helpers ───────────────────────────────────────────────────────────────
+
+export function parseEvidence(json: string | null): EvidenceItem[] {
+  if (!json) return []
+  try { return JSON.parse(json) } catch { return [] }
+}
+
+export function parseAnalysis(json: string | null): AnalysisData | null {
+  if (!json) return null
+  try { return JSON.parse(json) } catch { return null }
+}
+
+/** Shorten long model IDs for display: `anthropic/claude-sonnet-4-6` → `Sonnet 4.6` */
+export function formatModelName(model: string): string {
+  // Handle provider/model format
+  const name = model.includes('/') ? model.split('/').pop()! : model
+
+  // Known Claude model patterns
+  const claudeMatch = name.match(/claude-(\w+)-(\d+)-(\d+)/)
+  if (claudeMatch) {
+    const variant = claudeMatch[1].charAt(0).toUpperCase() + claudeMatch[1].slice(1)
+    return `${variant} ${claudeMatch[2]}.${claudeMatch[3]}`
+  }
+
+  // Fallback: just return the last segment, cleaned up
+  return name.replace(/^claude-/, '').replace(/-/g, ' ')
+}
+
+// ─── Constants ─────────────────────────────────────────────────────────────
+
+export const TYPE_LABELS: Record<ProposalType, string> = {
+  new_product: 'New Product',
+  market_gap: 'Market Gap',
+  feature: 'Feature',
+  improvement: 'Improvement',
+}
+
+export const SIGNAL_LABELS: Record<SignalStrength, string> = {
+  strong: 'STRONG',
+  moderate: 'MOD',
+  weak: 'WEAK',
+}
+
+export const RECOMMENDATION_LABELS: Record<Recommendation, string> = {
+  explore: 'Explore',
+  build: 'Build',
+  watch: 'Watch',
+  skip: 'Skip',
+}
+
+export const EFFORT_LABELS: Record<EffortSize, string> = {
+  small: 'Small',
+  medium: 'Medium',
+  large: 'Large',
+}
+
+// ─── API ───────────────────────────────────────────────────────────────────
+
+export async function listProposals(filters?: {
+  status?: string
+  type?: string
+  project_id?: string
+}): Promise<Proposal[]> {
+  const params = new URLSearchParams()
+  if (filters?.status) params.set('status', filters.status)
+  if (filters?.type) params.set('type', filters.type)
+  if (filters?.project_id) params.set('project_id', filters.project_id)
+  const qs = params.toString()
+  const data = await fetchJson<{ proposals: Proposal[] }>(`/proposals${qs ? `?${qs}` : ''}`)
+  return data.proposals
+}
+
+export async function getProposal(id: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}`)
+  return data.proposal
+}
+
+export async function getStats(): Promise<ProposalStats> {
+  const data = await fetchJson<{ stats: ProposalStats }>('/proposals/stats')
+  return data.stats
+}
+
+export async function createProposal(body: Partial<Proposal>): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>('/proposals', {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+  return data.proposal
+}
+
+export async function approveProposal(
+  id: string,
+  route: ApproveRoute,
+  ceoNotes?: string
+): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ route, ceo_notes: ceoNotes }),
+  })
+  return data.proposal
+}
+
+export async function rejectProposal(id: string, reason?: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}/reject`, {
+    method: 'POST',
+    body: JSON.stringify({ reason }),
+  })
+  return data.proposal
+}
+
+export async function shelveProposal(id: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}/shelve`, {
+    method: 'POST',
+  })
+  return data.proposal
+}
+
+export async function mergeProposals(targetId: string, sourceId: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${sourceId}/merge`, {
+    method: 'POST',
+    body: JSON.stringify({ target_id: targetId }),
+  })
+  return data.proposal
+}
+
+export async function listScans(filters?: {
+  mode?: string
+  status?: string
+}): Promise<Array<{ id: string; mode: string; status: string; proposals_found: number; cost_usd: number; started_at: string; finished_at: string | null }>> {
+  const params = new URLSearchParams()
+  if (filters?.mode) params.set('mode', filters.mode)
+  if (filters?.status) params.set('status', filters.status)
+  const qs = params.toString()
+  const data = await fetchJson<{ scans: Array<{ id: string; mode: string; status: string; proposals_found: number; cost_usd: number; started_at: string; finished_at: string | null }> }>(`/scans${qs ? `?${qs}` : ''}`)
+  return data.scans
+}

@@ -16,6 +16,7 @@ import * as projectRepo from '../repos/projectRepo.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as canvasRepo from '../repos/canvasRepo.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
+import * as validationReportRepo from '../repos/validationReportRepo.js'
 
 // ─── Re-exports from extracted modules (backward compat) ───────────────────
 
@@ -201,8 +202,9 @@ export function getPromptState(projectId) {
   const { briefContent, briefVersion } = buildBriefSummary(projectId)
   const tasksText = buildTasksTextForPrompt(projectId)
   const canvasText = buildCanvasTextForPrompt(projectId, getCanvasState)
+  const validationSummary = buildValidationSummary(projectId)
 
-  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText)
+  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary)
   return { systemPrompt, canvasText }
 }
 
@@ -402,6 +404,42 @@ export function getChatModel(projectId) {
 export function setChatModel(projectId, model) {
   projectRepo.updateField(projectId, 'chat_model', model || null)
   return { chat_model: model || null }
+}
+
+// ─── Validation Context ────────────────────────────────────────────────────
+
+/** Build a concise validation summary for the system prompt (under 500 chars). */
+function buildValidationSummary(projectId) {
+  const report = validationReportRepo.findByProjectId(projectId)
+  if (!report || report.status !== 'completed' || !report.report_json) return null
+
+  try {
+    const data = JSON.parse(report.report_json)
+    const parts = [`Recommendation: ${report.recommendation} (${report.confidence} confidence)`]
+
+    if (data.competitors?.entries?.length > 0) {
+      const top = data.competitors.entries.slice(0, 3).map(c =>
+        `${c.name}${c.pricing ? ` (${c.pricing})` : ''}`
+      ).join(', ')
+      parts.push(`Top competitors: ${top}`)
+    }
+
+    if (data.monetisation?.recommended_strategy) {
+      parts.push(`Monetisation: ${data.monetisation.recommended_strategy}`)
+    }
+
+    if (data.risks) {
+      const allRisks = [
+        ...(data.risks.market || []),
+        ...(data.risks.execution || []),
+      ].slice(0, 2)
+      if (allRisks.length) parts.push(`Key risks: ${allRisks.join('; ')}`)
+    }
+
+    return parts.join('\n').slice(0, 500)
+  } catch {
+    return null
+  }
 }
 
 export { VALID_PROJECT_CHAT_SECTIONS, SECTION_LABELS }
