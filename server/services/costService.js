@@ -51,7 +51,7 @@ function parseClaudeBody(body, overageData) {
     extraUsage: body.extra_usage ? {
       isEnabled: body.extra_usage.is_enabled ?? false,
       usedCredits: Number(rawUsed) / 100,
-      monthlyLimit: rawLimit == null ? null : Number(rawLimit),
+      monthlyLimit: rawLimit == null ? null : Number(rawLimit) / 100,
       currency: overageData?.currency ?? 'AUD',
     } : null,
   }

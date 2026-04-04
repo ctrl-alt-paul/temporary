@@ -3,8 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Radar, Swords, Layers } from 'lucide-react'
 import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
-import { Textarea } from '@/components/ui/Textarea'
+import { Input } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
+import { TagInput } from '@/components/ui/TagInput'
+import { Checkbox } from '@/components/ui/Checkbox'
+import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import * as ProjectService from '@/services/ProjectService'
@@ -15,6 +18,11 @@ interface RunScanModalProps {
   onClose: () => void
   onSubmit: (mode: ScanMode, depth: ScanDepth, config: Record<string, unknown>, model?: string | null) => void
   isSubmitting: boolean
+}
+
+interface CompetitorRow {
+  name: string
+  website: string
 }
 
 const MODES: { value: ScanMode; label: string; icon: typeof Radar; desc: string }[] = [
@@ -28,25 +36,43 @@ const DEPTHS: { value: ScanDepth; label: string; cost: string }[] = [
   { value: 'deep', label: 'Deep', cost: '~$0.15' },
 ]
 
+const FOCUS_AREAS = [
+  { value: 'ux', label: 'UX' },
+  { value: 'monetisation', label: 'Monetisation' },
+  { value: 'integrations', label: 'Integrations' },
+  { value: 'performance', label: 'Performance' },
+  { value: 'mobile', label: 'Mobile' },
+] as const
+
 export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanModalProps) {
   const [mode, setMode] = useState<ScanMode>('open')
   const [depth, setDepth] = useState<ScanDepth>('quick')
-  const [sectors, setSectors] = useState('')
-  const [competitors, setCompetitors] = useState('')
-  const [projectId, setProjectId] = useState('')
   const [model, setModel] = useState<string | null>(null)
 
-  // Fetch projects for feature scan mode
+  // Open scan state
+  const [sectors, setSectors] = useState<string[]>([])
+  const [geoFocus, setGeoFocus] = useState('')
+  const [userType, setUserType] = useState('')
+  const [sources, setSources] = useState({ web: true, reddit: true, hn: true, producthunt: true })
+
+  // Competitive scan state
+  const [competitors, setCompetitors] = useState<CompetitorRow[]>([{ name: '', website: '' }])
+  const [analysePricing, setAnalysePricing] = useState(true)
+  const [analyseFeatures, setAnalyseFeatures] = useState(true)
+  const [analyseReviews, setAnalyseReviews] = useState(true)
+
+  // Feature scan state
+  const [projectId, setProjectId] = useState('')
+  const [focusAreas, setFocusAreas] = useState<string[]>([])
+
   const { data: projectData } = useQuery({
     queryKey: ['pipeline-projects'],
     queryFn: () => ProjectService.listPipelineProjects(),
     enabled: mode === 'feature',
     staleTime: 60_000,
   })
-
   const projects = projectData?.projects ?? []
 
-  // Auto-select first project when switching to feature mode
   useEffect(() => {
     if (mode === 'feature' && !projectId && projects.length > 0) {
       setProjectId(projects[0].id)
@@ -57,24 +83,64 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
     let config: Record<string, unknown> = {}
 
     if (mode === 'open') {
-      const sectorList = sectors.split(',').map(s => s.trim()).filter(Boolean)
-      if (sectorList.length === 0) return
-      config = { sectors: sectorList }
+      if (sectors.length === 0) return
+      config = {
+        sectors,
+        geographic_focus: geoFocus || null,
+        user_type: userType || null,
+        sources,
+      }
     } else if (mode === 'competitive') {
-      const compList = competitors.split(',').map(s => s.trim()).filter(Boolean)
-      if (compList.length === 0) return
-      config = { competitors: compList }
+      const validComps = competitors.filter(c => c.name.trim())
+      if (validComps.length === 0) return
+      config = {
+        competitors: validComps.map(c => ({
+          name: c.name.trim(),
+          website: c.website.trim() || null,
+        })),
+        analyse_pricing: analysePricing,
+        analyse_features: analyseFeatures,
+        analyse_reviews: analyseReviews,
+      }
     } else if (mode === 'feature') {
       if (!projectId) return
-      config = { project_id: projectId }
+      config = {
+        project_id: projectId,
+        focus_areas: focusAreas,
+      }
     }
 
     onSubmit(mode, depth, config, model)
   }
 
+  function addCompetitorRow() {
+    setCompetitors([...competitors, { name: '', website: '' }])
+  }
+
+  function updateCompetitor(index: number, field: keyof CompetitorRow, value: string) {
+    const updated = [...competitors]
+    updated[index] = { ...updated[index], [field]: value }
+    setCompetitors(updated)
+  }
+
+  function removeCompetitor(index: number) {
+    if (competitors.length <= 1) return
+    setCompetitors(competitors.filter((_, i) => i !== index))
+  }
+
+  function toggleFocusArea(area: string) {
+    setFocusAreas(prev =>
+      prev.includes(area) ? prev.filter(a => a !== area) : [...prev, area]
+    )
+  }
+
+  function toggleSource(key: keyof typeof sources) {
+    setSources(prev => ({ ...prev, [key]: !prev[key] }))
+  }
+
   const isValid =
-    (mode === 'open' && sectors.trim().length > 0) ||
-    (mode === 'competitive' && competitors.trim().length > 0) ||
+    (mode === 'open' && sectors.length > 0) ||
+    (mode === 'competitive' && competitors.some(c => c.name.trim())) ||
     (mode === 'feature' && projectId.length > 0)
 
   const projectOptions = [
@@ -84,7 +150,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
 
   return (
     <Modal open={open} onClose={onClose} title="Run Discovery Scan" size="md">
-      <div className="space-y-5 p-1 overflow-y-auto">
+      <div className="space-y-5 p-1 overflow-y-auto max-h-[70vh]">
         {/* Mode selector */}
         <div>
           <label className="text-xs font-medium text-text-secondary mb-2 block">Scan Mode</label>
@@ -141,35 +207,124 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
           </div>
         </div>
 
-        {/* Mode-specific config */}
+        {/* ── Open Mode Config ── */}
         {mode === 'open' && (
-          <Textarea
-            label="Sectors (comma-separated)"
-            value={sectors}
-            onChange={e => setSectors(e.target.value)}
-            placeholder="e.g. developer tools, AI productivity, fintech"
-            rows={3}
-          />
+          <div className="space-y-3">
+            <TagInput
+              label="Sectors"
+              tags={sectors}
+              onChange={setSectors}
+              placeholder="e.g. developer tools, AI productivity, fintech"
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Input
+                label="Geographic Focus (optional)"
+                value={geoFocus}
+                onChange={e => setGeoFocus(e.target.value)}
+                placeholder="e.g. North America, EU"
+              />
+              <Input
+                label="User Type (optional)"
+                value={userType}
+                onChange={e => setUserType(e.target.value)}
+                placeholder="e.g. SMBs, enterprise, developers"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-medium text-text-secondary mb-2 block">Sources</label>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {(['web', 'reddit', 'hn', 'producthunt'] as const).map(key => (
+                  <div key={key} className="flex items-center gap-2">
+                    <ToggleSwitch
+                      enabled={sources[key]}
+                      onToggle={() => toggleSource(key)}
+                      label={key}
+                    />
+                    <span className="text-xs text-text-secondary capitalize">
+                      {key === 'hn' ? 'Hacker News' : key === 'producthunt' ? 'Product Hunt' : key}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         )}
 
+        {/* ── Competitive Mode Config ── */}
         {mode === 'competitive' && (
-          <Textarea
-            label="Competitors (comma-separated)"
-            value={competitors}
-            onChange={e => setCompetitors(e.target.value)}
-            placeholder="e.g. Linear, Notion, Jira"
-            rows={3}
-          />
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs font-medium text-text-secondary mb-2 block">Competitors</label>
+              <div className="space-y-2">
+                {competitors.map((comp, i) => (
+                  <div key={i} className="flex gap-2 items-start">
+                    <Input
+                      value={comp.name}
+                      onChange={e => updateCompetitor(i, 'name', e.target.value)}
+                      placeholder="Competitor name"
+                      className="flex-1"
+                    />
+                    <Input
+                      value={comp.website}
+                      onChange={e => updateCompetitor(i, 'website', e.target.value)}
+                      placeholder="Website URL (optional)"
+                      className="flex-1"
+                    />
+                    {competitors.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeCompetitor(i)}
+                        className="mt-1 text-text-tertiary hover:text-accent-red text-xs px-2 py-1.5 min-h-[44px] sm:min-h-0"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={addCompetitorRow}
+                  className="text-xs text-accent-cyan hover:text-accent-cyan/80 transition-colors"
+                >
+                  + Add competitor
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="text-xs font-medium text-text-secondary mb-2 block">Analyse</label>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                <Checkbox label="Pricing" checked={analysePricing} onChange={setAnalysePricing} />
+                <Checkbox label="Features" checked={analyseFeatures} onChange={setAnalyseFeatures} />
+                <Checkbox label="Reviews" checked={analyseReviews} onChange={setAnalyseReviews} />
+              </div>
+            </div>
+          </div>
         )}
 
+        {/* ── Feature Mode Config ── */}
         {mode === 'feature' && (
-          <Select
-            label="Project"
-            value={projectId}
-            onChange={setProjectId}
-            options={projectOptions}
-            placeholder="Select a project..."
-          />
+          <div className="space-y-3">
+            <Select
+              label="Project"
+              value={projectId}
+              onChange={setProjectId}
+              options={projectOptions}
+              placeholder="Select a project..."
+            />
+            <div>
+              <label className="text-xs font-medium text-text-secondary mb-2 block">Focus Areas</label>
+              <div className="flex flex-wrap gap-x-5 gap-y-2">
+                {FOCUS_AREAS.map(area => (
+                  <Checkbox
+                    key={area.value}
+                    label={area.label}
+                    checked={focusAreas.includes(area.value)}
+                    onChange={() => toggleFocusArea(area.value)}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Model selector */}

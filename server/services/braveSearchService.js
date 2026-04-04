@@ -69,6 +69,28 @@ export async function braveBatchSearch(queries, countPerQuery = 5) {
   return allResults
 }
 
+// ─── Targeted Search Functions ──────────────────────────────────────────────
+
+/** Reddit-specific search via Brave. */
+export async function searchReddit(query, count = 10) {
+  return braveSearch(`site:reddit.com ${query}`, count)
+}
+
+/** Product Hunt search via Brave. */
+export async function searchProductHunt(query, count = 5) {
+  return braveSearch(`site:producthunt.com ${query}`, count)
+}
+
+/** Pricing page search. */
+export async function searchPricing(productName, count = 5) {
+  return braveSearch(`${productName} pricing plans cost`, count)
+}
+
+/** Feature/review/complaint search. */
+export async function searchReviews(productName, count = 5) {
+  return braveSearch(`${productName} review complaints missing features`, count)
+}
+
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }

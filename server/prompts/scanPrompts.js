@@ -1,6 +1,9 @@
 /**
  * LLM prompts for scan execution engine.
  * Each prompt instructs the LLM to return structured JSON for proposal creation.
+ *
+ * All prompts now receive multi-source data (web, reddit, HN, Product Hunt)
+ * formatted with clear source labels so the LLM can weight each source appropriately.
  */
 
 // ─── Open Scan ───────────────────────────────────────────────────────────────
@@ -13,6 +16,8 @@ Rules:
 - Be honest about signal strength — weak signals should be marked weak
 - Compare against known solutions — don't propose what already exists
 - Each proposal must have a distinct opportunity, not duplicates
+- Reddit complaints and HN discussions are strong signal sources — weight them highly
+- Product Hunt results show existing solutions — use them to avoid proposing what exists
 
 Return a JSON array of proposals:
 [{
@@ -38,14 +43,15 @@ Return a JSON array of proposals:
 
 Return ONLY the JSON array. No markdown fences, no commentary.`
 
-export function buildOpenScanPrompt(sectors, searchResults) {
+export function buildOpenScanPrompt(sectors, results, config) {
+  const geo = config?.geographic_focus ? `\nGeographic Focus: ${config.geographic_focus}` : ''
+  const user = config?.user_type ? `\nUser Type: ${config.user_type}` : ''
   return `${OPEN_SCAN_SYSTEM_PROMPT}
 
 ## Sectors being scanned
-${sectors.join(', ')}
+${sectors.join(', ')}${geo}${user}
 
-## Search Results
-${formatSearchResults(searchResults)}`
+${formatMultiSourceResults(results)}`
 }
 
 // ─── Open Scan Deep ──────────────────────────────────────────────────────────
@@ -95,8 +101,8 @@ ${sectors.join(', ')}
 ## Initial Proposals (from quick scan)
 ${JSON.stringify(initialProposals, null, 2)}
 
-## Follow-up Research Results
-${formatSearchResults(followUpResults)}`
+## Follow-up Research
+${formatMultiSourceResults(followUpResults)}`
 }
 
 // ─── Competitive Scan ────────────────────────────────────────────────────────
@@ -108,6 +114,8 @@ Rules:
 - Do NOT invent URLs — only use URLs from the provided search results
 - Focus on real, verified complaints — not hypothetical weaknesses
 - Distinguish between minor UX gripes and genuine product gaps
+- Reddit and HN comments are high-value signal sources for real user frustration
+- Pricing data should inform monetisation angles
 - Be specific about what's broken/missing, not vague
 
 Return a JSON array of proposals:
@@ -134,15 +142,14 @@ Return a JSON array of proposals:
 
 Return ONLY the JSON array. No markdown fences, no commentary.`
 
-export function buildCompetitiveScanPrompt(competitors, category, searchResults) {
+export function buildCompetitiveScanPrompt(competitors, category, results) {
   const categoryLine = category ? `\n## Category\n${category}` : ''
   return `${COMPETITIVE_SCAN_SYSTEM_PROMPT}
 
 ## Competitors being analysed
 ${competitors.join(', ')}${categoryLine}
 
-## Search Results
-${formatSearchResults(searchResults)}`
+${formatMultiSourceResults(results)}`
 }
 
 // ─── Feature Scan ────────────────────────────────────────────────────────────
@@ -156,6 +163,7 @@ Rules:
 - Don't suggest features the project already has
 - Prioritise high-impact, achievable improvements
 - Consider both user-facing features and technical improvements
+- Reddit feature requests and HN discussions are strong signals for what users actually want
 
 Return a JSON array of proposals:
 [{
@@ -181,7 +189,7 @@ Return a JSON array of proposals:
 
 Return ONLY the JSON array. No markdown fences, no commentary.`
 
-export function buildFeatureScanPrompt(projectContext, searchResults) {
+export function buildFeatureScanPrompt(projectContext, results) {
   return `${FEATURE_SCAN_SYSTEM_PROMPT}
 
 ## Project Context
@@ -192,15 +200,68 @@ Tech Stack: ${projectContext.techStack || 'N/A'}
 Current Features: ${projectContext.features || 'N/A'}
 Known Competitors: ${projectContext.competitors || 'N/A'}
 
-## Search Results
-${formatSearchResults(searchResults)}`
+${formatMultiSourceResults(results)}`
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+// ─── Multi-Source Result Formatting ──────────────────────────────────────────
 
-function formatSearchResults(results) {
+/**
+ * Format multi-source results with clear source labels.
+ * Accepts either a flat array (legacy) or an object with source-keyed arrays.
+ */
+function formatMultiSourceResults(results) {
+  // Legacy: flat array of { title, url, snippet }
+  if (Array.isArray(results)) {
+    return `## Search Results\n${formatFlatResults(results)}`
+  }
+
+  const sections = []
+
+  if (results.web?.length) {
+    sections.push(`## Web Search Results\n${formatFlatResults(results.web)}`)
+  }
+  if (results.reddit?.length) {
+    sections.push(`## Reddit Discussions\n${formatFlatResults(results.reddit)}`)
+  }
+  if (results.hn_stories?.length) {
+    sections.push(`## Hacker News Stories\n${formatHnStories(results.hn_stories)}`)
+  }
+  if (results.hn_comments?.length) {
+    sections.push(`## Hacker News Comments (user discussions)\n${formatHnComments(results.hn_comments)}`)
+  }
+  if (results.hn?.length) {
+    sections.push(`## Hacker News Discussions\n${formatHnStories(results.hn)}`)
+  }
+  if (results.producthunt?.length) {
+    sections.push(`## Product Hunt Launches\n${formatFlatResults(results.producthunt)}`)
+  }
+  if (results.pricing?.length) {
+    sections.push(`## Pricing Intelligence\n${formatFlatResults(results.pricing)}`)
+  }
+  if (results.reviews?.length) {
+    sections.push(`## Reviews & Complaints\n${formatFlatResults(results.reviews)}`)
+  }
+
+  return sections.length > 0 ? sections.join('\n\n') : '(no results)'
+}
+
+function formatFlatResults(results) {
   if (!results || results.length === 0) return '(no results)'
   return results.map((r, i) =>
-    `[${i + 1}] ${r.title}\n    URL: ${r.url}\n    ${r.snippet}`
+    `[${i + 1}] ${r.title}\n    URL: ${r.url}\n    ${r.snippet || ''}`
+  ).join('\n\n')
+}
+
+function formatHnStories(stories) {
+  if (!stories || stories.length === 0) return '(no results)'
+  return stories.map((s, i) =>
+    `[${i + 1}] ${s.title}\n    URL: ${s.url}\n    ${s.points} points, ${s.comments} comments`
+  ).join('\n\n')
+}
+
+function formatHnComments(comments) {
+  if (!comments || comments.length === 0) return '(no results)'
+  return comments.map((c, i) =>
+    `[${i + 1}] "${c.text}"\n    From story: ${c.storyTitle}\n    URL: ${c.url}`
   ).join('\n\n')
 }
