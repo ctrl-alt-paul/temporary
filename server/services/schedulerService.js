@@ -11,7 +11,7 @@ import * as taskRunner from './taskRunnerService.js'
 import { createAndExecuteScan } from './scanRunService.js'
 import * as gatewayHttpClient from './gatewayHttpClient.js'
 import * as scanProfileRepo from '../repos/scanProfileRepo.js'
-import { setSessionLabel, sendSessionMessage } from './gatewayWsUtil.js'
+import { setSessionLabel } from './gatewayWsUtil.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
 
@@ -266,7 +266,7 @@ async function dispatch(job) {
 
 // ─── Notifications ──────────────────────────────────────────────────────────
 
-function sendCompletionNotification(job, result) {
+async function sendCompletionNotification(job, result) {
   if (!job.notify_on_complete) return
 
   const raw = job.notify_on_complete
@@ -280,13 +280,15 @@ function sendCompletionNotification(job, result) {
       // TODO: Emit SSE event via WebSocket broadcast
       console.log(`[Scheduler] Dashboard notification: ${summary}`)
     } else if (channel === 'telegram') {
-      // Use sessions.send RPC to deliver message directly — NOT via LLM
-      console.log('[Scheduler] Sending Telegram notification...')
-      sendSessionMessage('agent:main:telegram:direct:6869966788', summary).then(() => {
-        console.log('[Scheduler] Telegram notification sent')
-      }).catch(err => {
-        console.error('[Scheduler] Telegram notification failed:', err.message)
-      })
+      const { execFile } = await import('node:child_process')
+      const message = summary.substring(0, 4000) // Telegram message limit
+      execFile('openclaw', ['message', 'send', '--channel', 'telegram', '--target', '6869966788', '--message', message],
+        { timeout: 30_000 },
+        (err) => {
+          if (err) console.error('[Scheduler] Telegram notification failed:', err.message)
+          else console.log('[Scheduler] Telegram notification sent')
+        }
+      )
     }
   }
 }
