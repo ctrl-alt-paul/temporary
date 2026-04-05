@@ -269,8 +269,8 @@ export function getConflicts(scheduledAtIso, durationMin) {
     `SELECT * FROM work_queue
      WHERE status IN ('queued', 'scheduled', 'running')
        AND next_run_at IS NOT NULL
-       AND datetime(next_run_at) < ?
-       AND datetime(next_run_at, '+' || estimated_duration_min || ' minutes') > ?`
+       AND datetime(next_run_at) < datetime(?)
+       AND datetime(next_run_at, '+' || estimated_duration_min || ' minutes') > datetime(?)`
   ).all(end.toISOString(), start.toISOString())
 }
 
