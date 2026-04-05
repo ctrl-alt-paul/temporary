@@ -8,6 +8,7 @@ import { ToolCallBlock } from '@/features/chat/ToolCallBlock'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { ImageBlock } from '@/features/chat/ImageBlock'
 import { CopyMessageButton } from '@/features/chat/CopyMessageButton'
+import { ScheduleConfirmCard } from '@/features/chat/ScheduleConfirmCard'
 import { formatToolCallForCopy } from '@/utils/chatUtils'
 import { matchCommandToSession, type WatchSession } from '@/hooks/useCliWatcher'
 
@@ -24,20 +25,33 @@ export function renderMessageBlocks(
 
   const flushText = () => {
     if (textBuffer.length === 0) return
-    const text = textBuffer.join('\n\n')
-    if (msg.role === 'assistant') {
-      elements.push(
-        <AssistantMarkdown key={`msg-text-${keyCounter++}`} text={text} />,
-      )
-    } else {
-      elements.push(
-        <p
-          key={`msg-text-${keyCounter++}`}
-          className="text-sm whitespace-pre-wrap break-words"
-        >
-          {text}
-        </p>,
-      )
+    let text = textBuffer.join('\n\n')
+
+    // Check for schedule confirmation tags
+    const scheduleMatch = text.match(/<!--schedule:created\s*([\s\S]*?)-->/)
+    if (scheduleMatch) {
+      try {
+        const data = JSON.parse(scheduleMatch[1])
+        elements.push(<ScheduleConfirmCard key={`schedule-${keyCounter++}`} jobs={data.jobs} />)
+      } catch { /* ignore malformed JSON */ }
+      text = text.replace(/<!--schedule:created[\s\S]*?-->/, '').trim()
+    }
+
+    if (text) {
+      if (msg.role === 'assistant') {
+        elements.push(
+          <AssistantMarkdown key={`msg-text-${keyCounter++}`} text={text} />,
+        )
+      } else {
+        elements.push(
+          <p
+            key={`msg-text-${keyCounter++}`}
+            className="text-sm whitespace-pre-wrap break-words"
+          >
+            {text}
+          </p>,
+        )
+      }
     }
     textBuffer = []
   }

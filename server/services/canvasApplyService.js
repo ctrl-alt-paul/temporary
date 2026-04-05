@@ -3,6 +3,7 @@
 import { getDb } from '../db/sqlite.js'
 import { getProject, PROJECT_STAGES } from './projectService.js'
 import * as taskService from './taskService.js'
+import * as workQueueService from './workQueueService.js'
 import { normalizeSortOrderForNewTask } from '../prompts/projectChatPromptBuilder.js'
 import { buildBriefFromChanges, createBriefVersion } from './briefService.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
@@ -104,6 +105,13 @@ export function applyCanvasItems(projectId, selectedItemIds) {
             sort_order: sortOrder,
           })
           result.tasksCreated.push({ id: task.id, title: task.title, stage: task.stage })
+
+          // Phase 4: auto-schedule if canvas item has a schedule field
+                    if (taskData.schedule) {
+                      try {
+                        workQueueService.create({ type: 'task', project_id: projectId, task_id: task.id, title: taskData.title, schedule_type: 'once', scheduled_at: taskData.schedule, notify_on_complete: taskData.notify || null })
+            } catch (schedErr) { console.warn('[CanvasApply] Failed to auto-schedule task:', schedErr.message) }
+          }
 
           // Track lowest stage for regression check
           const taskStageIdx = stageKeys.indexOf(taskData.stage)
