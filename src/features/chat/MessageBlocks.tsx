@@ -9,11 +9,14 @@ import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { ImageBlock } from '@/features/chat/ImageBlock'
 import { CopyMessageButton } from '@/features/chat/CopyMessageButton'
 import { formatToolCallForCopy } from '@/utils/chatUtils'
+import { matchCommandToSession, type WatchSession } from '@/hooks/useCliWatcher'
 
 /** Render a chat message's content blocks into JSX elements. */
 export function renderMessageBlocks(
   msg: ChatMessage,
   setExpandedImageUrl: (url: string | null) => void,
+  onViewSession?: (sessionId: string, isStructured: boolean) => void,
+  activeSessions?: WatchSession[],
 ): JSX.Element[] {
   const elements: JSX.Element[] = []
   let textBuffer: string[] = []
@@ -51,13 +54,23 @@ export function renderMessageBlocks(
     flushText()
 
     if (block.type === 'tool_call') {
+      // Match exec tool calls to active CLI watch sessions by output filename
+      const input = (block as ContentBlock).input
+      const command = typeof input === 'object' && input !== null ? (input as Record<string, unknown>).command : undefined
+      const matched = command && typeof command === 'string' && activeSessions?.length
+        ? matchCommandToSession(command, activeSessions)
+        : null
       elements.push(
         <ToolCallBlock
           key={`tool-${index}`}
           toolName={(block as ContentBlock).toolName ?? 'tool'}
-          input={(block as ContentBlock).input}
+          input={input}
           result={(block as ContentBlock).result}
           copyButton={<CopyMessageButton text={formatToolCallForCopy(block as ContentBlock)} />}
+          watchSessionId={matched?.id}
+          onViewSession={matched && onViewSession
+            ? () => onViewSession(matched.id, matched.isStructured)
+            : undefined}
         />,
       )
       return

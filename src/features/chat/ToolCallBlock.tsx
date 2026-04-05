@@ -1,6 +1,6 @@
 // Shared expandable tool-call display with Wrench icon, expand/collapse toggle, and JSON input/result panes.
 import { useState } from 'react'
-import { Wrench, ChevronDown, ChevronUp } from 'lucide-react'
+import { Wrench, ChevronDown, ChevronUp, Terminal } from 'lucide-react'
 
 /**
  * Props for the shared ToolCallBlock component.
@@ -18,6 +18,10 @@ export interface ToolCallBlockProps {
   copyButton?: React.ReactNode
   /** Use compact styling variant (smaller text, thinner borders) */
   compact?: boolean
+  /** Watch session ID for CLI session viewer button */
+  watchSessionId?: string
+  /** Callback to open CLI session viewer */
+  onViewSession?: (sessionId: string) => void
 }
 
 const formatJson = (v: unknown): string => {
@@ -40,6 +44,8 @@ export function ToolCallBlock({
   summary,
   copyButton,
   compact = false,
+  watchSessionId,
+  onViewSession,
 }: ToolCallBlockProps) {
   const [expanded, setExpanded] = useState(false)
   const hasDetails = input !== undefined || result !== undefined
@@ -72,29 +78,41 @@ export function ToolCallBlock({
 
   return (
     <div className="mt-2 rounded-md border border-border bg-bg-secondary/50 overflow-hidden">
-      <button
-        type="button"
-        onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-bg-tertiary/50 transition-colors"
-      >
-        <span className="flex items-center gap-2 text-accent-cyan">
-          <Wrench className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="font-medium">{toolName}</span>
-        </span>
-        {hasDetails && (
-          <span className="text-text-tertiary text-xs flex items-center gap-1">
-            {expanded ? (
-              <>
-                Hide details <ChevronUp className="w-3 h-3" />
-              </>
-            ) : (
-              <>
-                Show details <ChevronDown className="w-3 h-3" />
-              </>
-            )}
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={() => setExpanded(!expanded)}
+          className="flex-1 flex items-center justify-between gap-2 text-left text-sm hover:bg-bg-tertiary/50 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-accent-cyan">
+            <Wrench className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="font-medium">{toolName}</span>
           </span>
+          {hasDetails && (
+            <span className="text-text-tertiary text-xs flex items-center gap-1">
+              {expanded ? (
+                <>
+                  Hide details <ChevronUp className="w-3 h-3" />
+                </>
+              ) : (
+                <>
+                  Show details <ChevronDown className="w-3 h-3" />
+                </>
+              )}
+            </span>
+          )}
+        </button>
+        {watchSessionId && onViewSession && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onViewSession(watchSessionId) }}
+            className="flex items-center gap-1 text-[10px] text-accent-cyan hover:text-accent-cyan/80 transition-colors px-1.5 py-0.5 rounded border border-accent-cyan/30 hover:border-accent-cyan/60"
+          >
+            <Terminal className="w-3 h-3" />
+            Session
+          </button>
         )}
-      </button>
+      </div>
       {expanded && hasDetails && (
         <div className="relative px-3 py-2 border-t border-border space-y-2 text-xs font-mono text-text-secondary bg-bg-primary/50">
           {copyButton && <div className="absolute top-2 right-2">{copyButton}</div>}
