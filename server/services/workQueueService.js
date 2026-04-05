@@ -189,6 +189,16 @@ export function update(id, data) {
     const nextRun = computeNextRunAt(scheduleType, cronExpr, scheduledAt, tz)
     fields.push('next_run_at = ?')
     params.push(nextRun)
+
+    // Reset status when rescheduling a completed/failed/cancelled job
+    if (['completed', 'failed', 'cancelled'].includes(existing.status)) {
+      fields.push('status = ?')
+      params.push(scheduleType === 'immediate' ? 'queued' : 'scheduled')
+      fields.push('error = NULL')
+      fields.push('retry_count = 0')
+      fields.push('completed_at = NULL')
+      fields.push('actual_cost_usd = 0')
+    }
   }
 
   fields.push("updated_at = datetime('now')")

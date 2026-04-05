@@ -241,14 +241,17 @@ async function dispatch(job) {
     case 'general': {
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
       const prompt = config.prompt || job.description || job.title
-      const sessionKey = config.sessionKey || 'scheduled-jobs'
-      const result = await gatewayHttpClient.chatCompletion(sessionKey, [
-        { role: 'user', content: `[Scheduled Job: ${job.title}]\n\n${prompt}` }
-      ], { model: job.model_override })
-      // Store full result for viewing in job detail panel
-      workQueueService.update(job.id, {
-        notify_summary: result.text?.substring(0, 500) || null,
-      })
+      // Use sendAndStream (/v1/responses) so the gateway properly records
+      // user + assistant messages in session history (visible in Sessions page)
+      const sessionKey = config.sessionKey || `scheduled:${job.id.slice(0, 8)}`
+      try {
+        await setSessionLabel(sessionKey, `📅 ${job.title}`)
+      } catch { /* label is nice-to-have */ }
+      const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
+      // Store result for viewing in job detail panel
+      const db = (await import('../db/sqlite.js')).getDb()
+      db.prepare("UPDATE work_queue SET notify_summary = ?, result_json = ? WHERE id = ?")
+        .run(result.text?.substring(0, 500) || null, JSON.stringify({ summary: result.text?.substring(0, 500), cost_usd: 0 }), job.id)
       return { summary: result.text?.substring(0, 200) || 'Completed', cost_usd: 0 }
     }
 
