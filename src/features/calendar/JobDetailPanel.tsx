@@ -13,10 +13,11 @@ import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
 interface JobDetailPanelProps {
   job: WorkQueueJob | null
   onClose: () => void
+  onEditSchedule?: (job: WorkQueueJob) => void
   inline?: boolean
 }
 
-export function JobDetailPanel({ job, onClose, inline = false }: JobDetailPanelProps) {
+export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }: JobDetailPanelProps) {
   const isDesktop = useIsDesktop()
   const qc = useQueryClient()
 
@@ -57,7 +58,10 @@ export function JobDetailPanel({ job, onClose, inline = false }: JobDetailPanelP
   }
 
   const handleEditSchedule = () => {
-    console.log('Edit Schedule clicked for job:', job?.id, job?.title)
+    if (job && onEditSchedule) {
+      onEditSchedule(job)
+      onClose()
+    }
   }
 
   if (inline && job) return <InlineContent job={job} logs={logsQ.data?.logs ?? []} />
@@ -174,6 +178,18 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
               className={`h-full rounded-full ${job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan'}`}
               style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Result / Output */}
+      {job.status === 'completed' && (job.notify_summary || job.result_json) && (
+        <div>
+          <h4 className="text-xs font-medium text-text-tertiary mb-2">Result</h4>
+          <div className="p-3 rounded-lg bg-bg-tertiary border border-border-subtle text-xs text-text-secondary whitespace-pre-wrap max-h-[200px] overflow-y-auto">
+            {job.notify_summary || (() => {
+              try { return JSON.parse(job.result_json!).summary || job.result_json } catch { return job.result_json }
+            })()}
           </div>
         </div>
       )}

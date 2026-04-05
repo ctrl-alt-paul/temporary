@@ -37,6 +37,7 @@ export default function CalendarPage() {
   const [dateAnchor, setDateAnchor] = useState(() => startOfWeek(new Date()))
   const [legendOpen, setLegendOpen] = useState(false)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
+  const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [scheduleTime, setScheduleTime] = useState<Date | undefined>(undefined)
 
@@ -169,12 +170,20 @@ export default function CalendarPage() {
         </>
       )}
 
-      <JobDetailPanel job={selectedJob} onClose={() => setSelectedJob(null)} />
+      <JobDetailPanel job={selectedJob} onClose={() => setSelectedJob(null)} onEditSchedule={(job) => {
+        setEditingJob(job)
+        setScheduleOpen(true)
+      }} />
 
       <ScheduleDialog
         open={scheduleOpen}
-        onClose={() => setScheduleOpen(false)}
-        defaultTime={scheduleTime}
+        onClose={() => { setScheduleOpen(false); setEditingJob(null) }}
+        defaultTime={editingJob ? (editingJob.scheduled_at ? new Date(editingJob.scheduled_at) : undefined) : scheduleTime}
+        defaultType={editingJob?.type as any}
+        defaultTitle={editingJob?.title}
+        defaultDescription={editingJob?.description ?? undefined}
+        defaultProjectId={editingJob?.project_id ?? undefined}
+        defaultTaskId={editingJob?.task_id ?? undefined}
       />
     </PageContainer>
   )

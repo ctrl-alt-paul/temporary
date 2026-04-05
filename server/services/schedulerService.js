@@ -241,9 +241,14 @@ async function dispatch(job) {
     case 'general': {
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
       const prompt = config.prompt || job.description || job.title
-      const result = await gatewayHttpClient.chatCompletion('system:scheduled', [
-        { role: 'user', content: prompt }
+      const sessionKey = config.sessionKey || 'scheduled-jobs'
+      const result = await gatewayHttpClient.chatCompletion(sessionKey, [
+        { role: 'user', content: `[Scheduled Job: ${job.title}]\n\n${prompt}` }
       ], { model: job.model_override })
+      // Store full result for viewing in job detail panel
+      workQueueService.update(job.id, {
+        notify_summary: result.text?.substring(0, 500) || null,
+      })
       return { summary: result.text?.substring(0, 200) || 'Completed', cost_usd: 0 }
     }
 
@@ -257,7 +262,8 @@ async function dispatch(job) {
 function sendCompletionNotification(job, result) {
   if (!job.notify_on_complete) return
 
-  const channels = job.notify_on_complete.split(',').map(s => s.trim())
+  const raw = job.notify_on_complete
+  const channels = raw === 'both' ? ['dashboard', 'telegram'] : raw.split(',').map(s => s.trim())
   const summary = result?.error
     ? `❌ Job "${job.title}" failed: ${result.error}`
     : `✅ Job "${job.title}" completed. ${result?.summary || ''}`
