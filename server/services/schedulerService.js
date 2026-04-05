@@ -4,6 +4,7 @@
  * @module server/services/schedulerService
  */
 
+import crypto from 'node:crypto'
 import * as workQueueService from './workQueueService.js'
 import * as jobRunLogService from './jobRunLogService.js'
 import * as taskRunner from './taskRunnerService.js'
@@ -242,17 +243,22 @@ async function dispatch(job) {
     case 'general': {
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
       const prompt = config.prompt || job.description || job.title
-      // Use sendAndStream (/v1/responses) so the gateway properly records
-      // user + assistant messages in session history (visible in Sessions page)
-      const sessionKey = config.sessionKey || `scheduled:${job.id.slice(0, 8)}`
+      // Use same session key format as task runner so the Chat/Sessions page recognises it
+      const runId = crypto.randomUUID().slice(0, 8)
+      const sessionKey = config.sessionKey || `agent:main:scheduled:job-${job.id.slice(0, 8)}:run-${runId}`
       try {
         await setSessionLabel(sessionKey, `📅 ${job.title}`)
       } catch { /* label is nice-to-have */ }
       const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
-      // Store result for viewing in job detail panel
+      if (result.error) throw new Error(result.error)
+      // Store result + session key for viewing in job detail panel
       const db = (await import('../db/sqlite.js')).getDb()
       db.prepare("UPDATE work_queue SET notify_summary = ?, result_json = ? WHERE id = ?")
-        .run(result.text?.substring(0, 500) || null, JSON.stringify({ summary: result.text?.substring(0, 500), cost_usd: 0 }), job.id)
+        .run(
+          result.text?.substring(0, 500) || null,
+          JSON.stringify({ summary: result.text?.substring(0, 500), sessionKey, cost_usd: 0 }),
+          job.id
+        )
       return { summary: result.text?.substring(0, 200) || 'Completed', cost_usd: 0 }
     }
 
@@ -278,7 +284,10 @@ function sendCompletionNotification(job, result) {
       console.log(`[Scheduler] Dashboard notification: ${summary}`)
     } else if (channel === 'telegram') {
       // Use sessions.send RPC to deliver message directly — NOT via LLM
-      sendSessionMessage('telegram:paul', summary).catch(err => {
+      console.log('[Scheduler] Sending Telegram notification...')
+      sendSessionMessage('telegram:paul', summary).then(() => {
+        console.log('[Scheduler] Telegram notification sent')
+      }).catch(err => {
         console.error('[Scheduler] Telegram notification failed:', err.message)
       })
     }

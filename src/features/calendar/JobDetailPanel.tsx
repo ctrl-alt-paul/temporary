@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2 } from 'lucide-react'
@@ -208,6 +209,20 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
               try { return JSON.parse(job.result_json!).summary || job.result_json } catch { return job.result_json }
             })()}
           </div>
+          {(() => {
+            try {
+              const parsed = JSON.parse(job.result_json || '{}')
+              if (parsed.sessionKey) {
+                return (
+                  <Link to={`/chat?session=${encodeURIComponent(parsed.sessionKey)}`}
+                    className="inline-flex items-center gap-1 mt-2 text-[11px] text-accent-cyan hover:underline">
+                    View full session →
+                  </Link>
+                )
+              }
+            } catch {}
+            return null
+          })()}
         </div>
       )}
 
