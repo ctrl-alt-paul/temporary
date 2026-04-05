@@ -4,6 +4,7 @@ import { CalendarDays, Plus } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
 import { EmptyState } from '@/components/ui'
 import { getUpcoming, getRunningJobs, type WorkQueueJob } from '@/services/WorkQueueService'
+import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
 import { CalendarStats } from './CalendarStats'
 import { ColourLegend } from './ColourLegend'
@@ -36,6 +37,8 @@ export default function CalendarPage() {
   const [dateAnchor, setDateAnchor] = useState(() => startOfWeek(new Date()))
   const [legendOpen, setLegendOpen] = useState(false)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
+  const [scheduleOpen, setScheduleOpen] = useState(false)
+  const [scheduleTime, setScheduleTime] = useState<Date | undefined>(undefined)
 
   const [rangeStart, rangeEnd] = useMemo(() => getDateRange(view, dateAnchor), [view, dateAnchor])
 
@@ -109,7 +112,15 @@ export default function CalendarPage() {
   }, [])
 
   const onSchedule = useCallback(() => {
-    // TODO: open schedule modal
+    setScheduleTime(undefined)
+    setScheduleOpen(true)
+  }, [])
+
+  const onScheduleAt = useCallback((date: Date, hour: number) => {
+    const t = new Date(date)
+    t.setHours(hour, 0, 0, 0)
+    setScheduleTime(t)
+    setScheduleOpen(true)
   }, [])
 
   return (
@@ -123,6 +134,7 @@ export default function CalendarPage() {
         onToday={goToday}
         legendOpen={legendOpen}
         onToggleLegend={() => setLegendOpen(!legendOpen)}
+        onSchedule={onSchedule}
       />
 
       <ColourLegend open={legendOpen} />
@@ -146,7 +158,7 @@ export default function CalendarPage() {
       ) : (
         <>
           {view === 'week' && (
-            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} />
+            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
           )}
           {view === 'month' && (
             <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleDayClick} onSelectJob={setSelectedJob} />
@@ -158,6 +170,12 @@ export default function CalendarPage() {
       )}
 
       <JobDetailPanel job={selectedJob} onClose={() => setSelectedJob(null)} />
+
+      <ScheduleDialog
+        open={scheduleOpen}
+        onClose={() => setScheduleOpen(false)}
+        defaultTime={scheduleTime}
+      />
     </PageContainer>
   )
 }
