@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import {
+  Calendar,
   LayoutDashboard,
   Activity,
   MessageSquare,
@@ -29,6 +30,7 @@ const navItems = [
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/discover', icon: Radar, label: 'Discovery' },
+  { path: '/calendar', icon: Calendar, label: 'Calendar' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
