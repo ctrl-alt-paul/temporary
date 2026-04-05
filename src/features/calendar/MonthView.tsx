@@ -35,6 +35,20 @@ export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthVi
     return jobsByDate.get(key) ?? []
   }
 
+  // Compute daily spend for completed jobs and the max across the month
+  const { dailySpend, maxDailySpend } = useMemo(() => {
+    const spend = new Map<string, number>()
+    for (const job of jobs) {
+      if (job.status !== 'completed' || job.actual_cost_usd <= 0) continue
+      const d = getJobTime(job)
+      const key = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+      spend.set(key, (spend.get(key) ?? 0) + job.actual_cost_usd)
+    }
+    let max = 0
+    for (const v of spend.values()) { if (v > max) max = v }
+    return { dailySpend: spend, maxDailySpend: max }
+  }, [jobs])
+
   return (
     <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden">
       {/* Day headers */}
@@ -96,6 +110,21 @@ export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthVi
                   <span className="text-[10px] text-text-tertiary font-medium px-1.5">+{overflow} more</span>
                 )}
               </div>
+
+              {/* Daily spend mini-bar */}
+              {(() => {
+                const key = `${day.getFullYear()}-${day.getMonth()}-${day.getDate()}`
+                const spend = dailySpend.get(key)
+                if (!spend || !maxDailySpend) return null
+                return (
+                  <div className="h-[3px] mt-auto rounded-full bg-bg-tertiary overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-accent-amber"
+                      style={{ width: `${(spend / maxDailySpend) * 100}%` }}
+                    />
+                  </div>
+                )
+              })()}
             </div>
           )
         })}

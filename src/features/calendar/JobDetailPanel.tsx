@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Play, Pause, Square, RotateCcw, RefreshCw } from 'lucide-react'
+import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import {
@@ -45,6 +45,20 @@ export function JobDetailPanel({ job, onClose, inline = false }: JobDetailPanelP
   const resumeMut = useMutation({ mutationFn: () => resumeJob(job!.id), onSuccess: invalidate })
   const stopMut = useMutation({ mutationFn: () => stopJob(job!.id), onSuccess: invalidate })
   const cancelMut = useMutation({ mutationFn: () => deleteJob(job!.id), onSuccess: invalidate })
+  const deleteMut = useMutation({
+    mutationFn: () => deleteJob(job!.id),
+    onSuccess: () => { invalidate(); onClose() },
+  })
+
+  const handleDelete = () => {
+    if (window.confirm(`Delete job "${job?.title}"? This cannot be undone.`)) {
+      deleteMut.mutate()
+    }
+  }
+
+  const handleEditSchedule = () => {
+    console.log('Edit Schedule clicked for job:', job?.id, job?.title)
+  }
 
   if (inline && job) return <InlineContent job={job} logs={logsQ.data?.logs ?? []} />
 
@@ -105,6 +119,8 @@ export function JobDetailPanel({ job, onClose, inline = false }: JobDetailPanelP
                     <ActionBtn label="Cancel" icon={X} onClick={() => cancelMut.mutate()} loading={cancelMut.isPending} variant="danger" />
                   </>
                 )}
+                <ActionBtn label="Edit Schedule" icon={Pencil} onClick={handleEditSchedule} loading={false} />
+                <ActionBtn label="Delete" icon={Trash2} onClick={handleDelete} loading={deleteMut.isPending} variant="danger" />
               </div>
             </div>
           </motion.div>
@@ -137,12 +153,14 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
         )}
         <div><span className="text-text-tertiary">Duration:</span> ~{job.estimated_duration_min} min</div>
         {job.cron_expression && (
-          <>
-            <div><span className="text-text-tertiary">Schedule:</span> {cronToHuman(job.cron_expression)}</div>
-            {job.next_run_at && <div><span className="text-text-tertiary">Next run:</span> {new Date(job.next_run_at).toLocaleString()}</div>}
-          </>
+          <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
         )}
       </div>
+
+      {/* Notification indicator */}
+      {job.notify_on_complete && (
+        <NotifyBadge value={job.notify_on_complete} />
+      )}
 
       {/* Budget bar */}
       {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
@@ -232,5 +250,53 @@ function ActionBtn({ label, icon: Icon, onClick, loading, variant = 'default' }:
       <Icon size={12} />
       {label}
     </button>
+  )
+}
+
+function NotifyBadge({ value }: { value: string }) {
+  const lower = value.toLowerCase()
+  let label: string
+  if (lower === 'both' || (lower.includes('dashboard') && lower.includes('telegram'))) {
+    label = '\u{1F514}\u{1F4F1} Both'
+  } else if (lower.includes('telegram')) {
+    label = '\u{1F4F1} Telegram'
+  } else {
+    label = '\u{1F514} Dashboard'
+  }
+  return (
+    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-accent-cyan/10 text-accent-cyan border border-accent-cyan/20">
+      {label}
+    </span>
+  )
+}
+
+function RecurringInfo({ cronExpression, nextRunAt }: { cronExpression: string; nextRunAt: string | null }) {
+  const [nextRuns, setNextRuns] = useState<Date[] | null>(null)
+
+  useEffect(() => {
+    import('cron-parser')
+      .then(({ CronExpressionParser }) => {
+        const interval = CronExpressionParser.parse(cronExpression, { tz: 'Australia/Brisbane' })
+        setNextRuns(Array.from({ length: 3 }, () => interval.next().toDate()))
+      })
+      .catch(() => { /* cron-parser not available in browser bundle */ })
+  }, [cronExpression])
+
+  return (
+    <>
+      <div><span className="text-text-tertiary">Schedule:</span> {cronToHuman(cronExpression)}</div>
+      {nextRuns ? (
+        <div>
+          <span className="text-text-tertiary">Next 3 runs:</span>
+          <ul className="mt-1 space-y-0.5 ml-2">
+            {nextRuns.map((d, i) => (
+              <li key={i} className="text-[11px] text-text-secondary">{d.toLocaleString()}</li>
+            ))}
+          </ul>
+        </div>
+      ) : nextRunAt ? (
+        <div><span className="text-text-tertiary">Next run:</span> {new Date(nextRunAt).toLocaleString()}</div>
+      ) : null}
+    </>
   )
 }

@@ -1,6 +1,8 @@
 import { useState, useMemo, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { CalendarDays, Plus } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
+import { EmptyState } from '@/components/ui'
 import { getUpcoming, getRunningJobs, type WorkQueueJob } from '@/services/WorkQueueService'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
 import { CalendarStats } from './CalendarStats'
@@ -106,6 +108,10 @@ export default function CalendarPage() {
     setDateAnchor(startOfWeek(date))
   }, [])
 
+  const onSchedule = useCallback(() => {
+    // TODO: open schedule modal
+  }, [])
+
   return (
     <PageContainer>
       <CalendarHeader
@@ -122,14 +128,33 @@ export default function CalendarPage() {
       <ColourLegend open={legendOpen} />
       <CalendarStats />
 
-      {view === 'week' && (
-        <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} />
-      )}
-      {view === 'month' && (
-        <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleDayClick} onSelectJob={setSelectedJob} />
-      )}
-      {view === 'agenda' && (
-        <AgendaView jobs={allJobs} />
+      {allJobs.length === 0 && !upcomingQ.isLoading && !runningQ.isLoading ? (
+        <EmptyState
+          icon={CalendarDays}
+          message="Nothing scheduled"
+          description='Use "+ Schedule" to queue work, or tell Dex in chat.'
+          action={
+            <button
+              onClick={onSchedule}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-accent-cyan/10 text-accent-cyan text-sm font-medium hover:bg-accent-cyan/20 transition-colors border border-accent-cyan/30"
+            >
+              <Plus size={16} />
+              Schedule
+            </button>
+          }
+        />
+      ) : (
+        <>
+          {view === 'week' && (
+            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} />
+          )}
+          {view === 'month' && (
+            <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleDayClick} onSelectJob={setSelectedJob} />
+          )}
+          {view === 'agenda' && (
+            <AgendaView jobs={allJobs} />
+          )}
+        </>
       )}
 
       <JobDetailPanel job={selectedJob} onClose={() => setSelectedJob(null)} />
