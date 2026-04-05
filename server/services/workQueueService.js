@@ -1,0 +1,339 @@
+/**
+ * Work Queue Service — CRUD for scheduled jobs in the work_queue table.
+ * @module server/services/workQueueService
+ */
+
+import crypto from 'node:crypto'
+import { getDb } from '../db/sqlite.js'
+import { CronExpressionParser } from 'cron-parser'
+
+// ─── Constants ──────────────────────────────────────────────────────────────
+
+const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general']
+const VALID_SCHEDULE_TYPES = ['immediate', 'once', 'recurring']
+const VALID_PRIORITIES = ['critical', 'high', 'medium', 'low']
+const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused']
+
+const PRIORITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 }
+
+const DEFAULT_DURATIONS = {
+  task: 30,
+  pipeline: 60,
+  scan: 15,
+  general: 15,
+  generate_tasks: 20,
+}
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+function computeNextRunAt(scheduleType, cronExpression, scheduledAt, timezone = 'Australia/Brisbane') {
+  if (scheduleType === 'immediate') return new Date().toISOString()
+  if (scheduleType === 'once') return scheduledAt || new Date().toISOString()
+  if (scheduleType === 'recurring' && cronExpression) {
+    return computeNextCronRun(cronExpression, timezone)
+  }
+  return null
+}
+
+function computeNextCronRun(cronExpression, timezone = 'Australia/Brisbane') {
+  try {
+    const interval = CronExpressionParser.parse(cronExpression, { tz: timezone })
+    return interval.next().toISOString()
+  } catch {
+    return null
+  }
+}
+
+function validate(data) {
+  if (!data.type || !VALID_TYPES.includes(data.type)) {
+    throw Object.assign(new Error(`type must be one of: ${VALID_TYPES.join(', ')}`), { statusCode: 400 })
+  }
+  if (!data.schedule_type || !VALID_SCHEDULE_TYPES.includes(data.schedule_type)) {
+    throw Object.assign(new Error(`schedule_type must be one of: ${VALID_SCHEDULE_TYPES.join(', ')}`), { statusCode: 400 })
+  }
+  if (!data.title) {
+    throw Object.assign(new Error('title is required'), { statusCode: 400 })
+  }
+  if (data.schedule_type === 'recurring' && !data.cron_expression) {
+    throw Object.assign(new Error('cron_expression is required for recurring schedule'), { statusCode: 400 })
+  }
+  if (data.priority && !VALID_PRIORITIES.includes(data.priority)) {
+    throw Object.assign(new Error(`priority must be one of: ${VALID_PRIORITIES.join(', ')}`), { statusCode: 400 })
+  }
+  if (data.type === 'task' && !data.task_id) {
+    throw Object.assign(new Error('task_id is required for type=task'), { statusCode: 400 })
+  }
+  if (data.type === 'pipeline' && !data.project_id) {
+    throw Object.assign(new Error('project_id is required for type=pipeline'), { statusCode: 400 })
+  }
+}
+
+// ─── CRUD ───────────────────────────────────────────────────────────────────
+
+export function create(data) {
+  validate(data)
+  const db = getDb()
+  const id = crypto.randomUUID()
+  const now = new Date().toISOString()
+
+  const estimatedDuration = data.estimated_duration_min ?? DEFAULT_DURATIONS[data.type] ?? 30
+  const nextRunAt = computeNextRunAt(data.schedule_type, data.cron_expression, data.scheduled_at, data.timezone)
+  const status = data.schedule_type === 'immediate' ? 'queued' : 'scheduled'
+
+  const configJson = data.config_json
+    ? (typeof data.config_json === 'string' ? data.config_json : JSON.stringify(data.config_json))
+    : null
+
+  db.prepare(`
+    INSERT INTO work_queue (
+      id, type, project_id, task_id, title, description,
+      priority, status, schedule_type, cron_expression, scheduled_at, timezone,
+      estimated_duration_min, budget_cap_usd, model_override,
+      notify_on_complete, notify_summary, config_json,
+      max_retries, next_run_at, created_at, updated_at, created_by
+    ) VALUES (
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?, ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?, ?, ?
+    )
+  `).run(
+    id, data.type, data.project_id || null, data.task_id || null, data.title, data.description || null,
+    data.priority || 'medium', status, data.schedule_type, data.cron_expression || null, data.scheduled_at || null, data.timezone || 'Australia/Brisbane',
+    estimatedDuration, data.budget_cap_usd ?? null, data.model_override || null,
+    data.notify_on_complete || null, data.notify_summary || null, configJson,
+    data.max_retries ?? 3, nextRunAt, now, now, data.created_by || 'ceo'
+  )
+
+  return getById(id)
+}
+
+export function getById(id) {
+  const db = getDb()
+  return db.prepare('SELECT * FROM work_queue WHERE id = ?').get(id) || null
+}
+
+export function list({ status, type, projectId, limit = 100, offset = 0 } = {}) {
+  const db = getDb()
+  const conditions = []
+  const params = []
+
+  if (status) {
+    const statuses = status.split(',').map(s => s.trim()).filter(Boolean)
+    conditions.push(`status IN (${statuses.map(() => '?').join(',')})`)
+    params.push(...statuses)
+  }
+  if (type) {
+    conditions.push('type = ?')
+    params.push(type)
+  }
+  if (projectId) {
+    conditions.push('project_id = ?')
+    params.push(projectId)
+  }
+
+  const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : ''
+  params.push(Number(limit), Number(offset))
+
+  return db.prepare(`SELECT * FROM work_queue ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...params)
+}
+
+export function update(id, data) {
+  const db = getDb()
+  const existing = getById(id)
+  if (!existing) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+
+  const fields = []
+  const params = []
+
+  const allowedFields = [
+    'title', 'description', 'priority', 'schedule_type', 'cron_expression',
+    'scheduled_at', 'timezone', 'estimated_duration_min', 'budget_cap_usd',
+    'model_override', 'notify_on_complete', 'notify_summary', 'config_json', 'max_retries',
+  ]
+
+  for (const key of allowedFields) {
+    if (data[key] !== undefined) {
+      let val = data[key]
+      if (key === 'config_json' && typeof val === 'object') val = JSON.stringify(val)
+      fields.push(`${key} = ?`)
+      params.push(val)
+    }
+  }
+
+  if (fields.length === 0) return existing
+
+  // Recompute next_run_at if schedule changed
+  const scheduleType = data.schedule_type || existing.schedule_type
+  const cronExpr = data.cron_expression !== undefined ? data.cron_expression : existing.cron_expression
+  const scheduledAt = data.scheduled_at !== undefined ? data.scheduled_at : existing.scheduled_at
+  const tz = data.timezone || existing.timezone
+
+  if (data.schedule_type || data.cron_expression || data.scheduled_at) {
+    const nextRun = computeNextRunAt(scheduleType, cronExpr, scheduledAt, tz)
+    fields.push('next_run_at = ?')
+    params.push(nextRun)
+  }
+
+  fields.push("updated_at = datetime('now')")
+  params.push(id)
+
+  db.prepare(`UPDATE work_queue SET ${fields.join(', ')} WHERE id = ?`).run(...params)
+  return getById(id)
+}
+
+export function cancel(id) {
+  const db = getDb()
+  const existing = getById(id)
+  if (!existing) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+  db.prepare("UPDATE work_queue SET status = 'cancelled', updated_at = datetime('now') WHERE id = ?").run(id)
+  return getById(id)
+}
+
+export function pause(id) {
+  const db = getDb()
+  const existing = getById(id)
+  if (!existing) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+  db.prepare("UPDATE work_queue SET status = 'paused', updated_at = datetime('now') WHERE id = ?").run(id)
+  return getById(id)
+}
+
+export function resume(id) {
+  const db = getDb()
+  const existing = getById(id)
+  if (!existing) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+
+  const nextRun = existing.cron_expression
+    ? computeNextCronRun(existing.cron_expression, existing.timezone)
+    : existing.scheduled_at || new Date().toISOString()
+
+  db.prepare("UPDATE work_queue SET status = 'scheduled', next_run_at = ?, updated_at = datetime('now') WHERE id = ?").run(nextRun, id)
+  return getById(id)
+}
+
+export function getUpcoming(startDate, endDate) {
+  const db = getDb()
+  return db.prepare(
+    `SELECT * FROM work_queue
+     WHERE next_run_at >= ? AND next_run_at <= ?
+       AND status IN ('queued', 'scheduled')
+     ORDER BY next_run_at ASC`
+  ).all(startDate, endDate)
+}
+
+export function getRunning() {
+  const db = getDb()
+  return db.prepare("SELECT * FROM work_queue WHERE status = 'running'").all()
+}
+
+export function getDueJobs(nowIso) {
+  const db = getDb()
+  const jobs = db.prepare(
+    `SELECT * FROM work_queue
+     WHERE next_run_at <= ? AND status IN ('queued', 'scheduled')
+     ORDER BY next_run_at ASC`
+  ).all(nowIso)
+
+  // Sort by priority then next_run_at
+  return jobs.sort((a, b) => {
+    const pa = PRIORITY_ORDER[a.priority] ?? 2
+    const pb = PRIORITY_ORDER[b.priority] ?? 2
+    if (pa !== pb) return pa - pb
+    return (a.next_run_at || '').localeCompare(b.next_run_at || '')
+  })
+}
+
+export function getConflicts(scheduledAtIso, durationMin) {
+  const db = getDb()
+  const start = new Date(scheduledAtIso)
+  const end = new Date(start.getTime() + durationMin * 60_000)
+
+  // Find jobs whose [next_run_at, next_run_at + estimated_duration] overlaps [start, end]
+  return db.prepare(
+    `SELECT * FROM work_queue
+     WHERE status IN ('queued', 'scheduled', 'running')
+       AND next_run_at IS NOT NULL
+       AND datetime(next_run_at) < ?
+       AND datetime(next_run_at, '+' || estimated_duration_min || ' minutes') > ?`
+  ).all(end.toISOString(), start.toISOString())
+}
+
+export function bulkCreate(jobsArray) {
+  const db = getDb()
+  const results = []
+  const transaction = db.transaction(() => {
+    for (const data of jobsArray) {
+      results.push(create(data))
+    }
+  })
+  transaction()
+  return results
+}
+
+export function getCostForPeriod(startDate, endDate) {
+  const db = getDb()
+
+  const rows = db.prepare(
+    `SELECT jrl.actual_cost_usd, wq.type, wq.project_id
+     FROM job_run_log jrl
+     JOIN work_queue wq ON jrl.job_id = wq.id
+     WHERE jrl.started_at >= ? AND jrl.started_at <= ?
+       AND jrl.status = 'completed'`
+  ).all(startDate, endDate)
+
+  let total = 0
+  const byType = {}
+  const byProject = {}
+
+  for (const row of rows) {
+    const cost = row.actual_cost_usd || 0
+    total += cost
+    byType[row.type] = (byType[row.type] || 0) + cost
+    if (row.project_id) {
+      byProject[row.project_id] = (byProject[row.project_id] || 0) + cost
+    }
+  }
+
+  return { total: Math.round(total * 10000) / 10000, byType, byProject }
+}
+
+export function deleteJob(id) {
+  const db = getDb()
+  const existing = getById(id)
+  if (!existing) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+  db.prepare('DELETE FROM work_queue WHERE id = ?').run(id)
+  return { ok: true }
+}
+
+export function markRunning(id) {
+  const db = getDb()
+  db.prepare("UPDATE work_queue SET status = 'running', last_run_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(id)
+}
+
+export function markCompleted(id, resultJson) {
+  const db = getDb()
+  const result = resultJson ? (typeof resultJson === 'string' ? resultJson : JSON.stringify(resultJson)) : null
+  db.prepare("UPDATE work_queue SET status = 'completed', completed_at = datetime('now'), result_json = ?, updated_at = datetime('now') WHERE id = ?").run(result, id)
+}
+
+export function markFailed(id, error) {
+  const db = getDb()
+  db.prepare("UPDATE work_queue SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?").run(error, id)
+}
+
+export function incrementRetry(id) {
+  const db = getDb()
+  db.prepare("UPDATE work_queue SET retry_count = retry_count + 1, updated_at = datetime('now') WHERE id = ?").run(id)
+}
+
+export function scheduleNextRun(id) {
+  const db = getDb()
+  const job = getById(id)
+  if (!job || job.schedule_type !== 'recurring' || !job.cron_expression) return
+
+  const nextRun = computeNextCronRun(job.cron_expression, job.timezone)
+  if (nextRun) {
+    db.prepare("UPDATE work_queue SET status = 'scheduled', next_run_at = ?, updated_at = datetime('now') WHERE id = ?").run(nextRun, id)
+  }
+}

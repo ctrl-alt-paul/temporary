@@ -1,30 +1,29 @@
 /**
- * Scheduler frontend service — API calls for the scan scheduler.
+ * Scheduler frontend service — API calls for the unified scheduler.
+ * @deprecated Use WorkQueueService.ts for full scheduler + job management.
  */
 
 import { fetchJson } from './apiClient'
 
 export interface SchedulerStatus {
   running: boolean
-  monthlySpend: number
-  monthlyBudget: number
+  jobCounts: {
+    queued: number
+    scheduled: number
+    running: number
+    failed: number
+    paused: number
+  }
 }
 
 export async function getSchedulerStatus(): Promise<SchedulerStatus> {
-  return fetchJson<SchedulerStatus>('/scan-scheduler/status')
+  return fetchJson<SchedulerStatus>('/scheduler/status')
 }
 
 export async function startScheduler(): Promise<SchedulerStatus> {
-  return fetchJson<SchedulerStatus>('/scan-scheduler/start', { method: 'POST' })
+  return fetchJson<SchedulerStatus>('/scheduler/start', { method: 'POST' })
 }
 
 export async function stopScheduler(): Promise<SchedulerStatus> {
-  return fetchJson<SchedulerStatus>('/scan-scheduler/stop', { method: 'POST' })
-}
-
-export async function setMonthlyBudget(monthlyBudget: number): Promise<SchedulerStatus> {
-  return fetchJson<SchedulerStatus>('/scan-scheduler/budget', {
-    method: 'PUT',
-    body: JSON.stringify({ monthlyBudget }),
-  })
+  return fetchJson<SchedulerStatus>('/scheduler/stop', { method: 'POST' })
 }

@@ -42,7 +42,9 @@ import registerPreview from './routes/preview.js'
 import registerProposals from './routes/proposals.js'
 import registerScanProfiles from './routes/scanProfiles.js'
 import registerScans from './routes/scans.js'
-import registerScanScheduler from './routes/scanScheduler.js'
+// import registerScanScheduler from './routes/scanScheduler.js' // Replaced by unified scheduler
+import registerWorkQueue from './routes/workQueue.js'
+import registerScheduler from './routes/scheduler.js'
 import registerCliWatch from './routes/cliWatch.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 
@@ -89,7 +91,9 @@ registerPreview(router)
 registerProposals(router)
 registerScanProfiles(router)
 registerScans(router)
-registerScanScheduler(router)
+// registerScanScheduler(router) // Replaced by unified scheduler
+registerWorkQueue(router)
+registerScheduler(router)
 registerCliWatch(router)
 
 // CLI watch session cleanup (on startup + hourly)
