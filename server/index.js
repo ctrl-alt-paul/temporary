@@ -45,6 +45,7 @@ import registerScans from './routes/scans.js'
 // import registerScanScheduler from './routes/scanScheduler.js' // Replaced by unified scheduler
 import registerWorkQueue from './routes/workQueue.js'
 import registerScheduler from './routes/scheduler.js'
+import { startScheduler } from './services/schedulerService.js'
 import registerCliWatch from './routes/cliWatch.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 
@@ -95,6 +96,9 @@ registerScans(router)
 registerWorkQueue(router)
 registerScheduler(router)
 registerCliWatch(router)
+
+// Auto-start the unified scheduler
+startScheduler()
 
 // CLI watch session cleanup (on startup + hourly)
 cleanupCliWatchSessions()
