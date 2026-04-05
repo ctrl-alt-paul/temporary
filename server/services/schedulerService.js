@@ -10,6 +10,7 @@ import * as taskRunner from './taskRunnerService.js'
 import { createAndExecuteScan } from './scanRunService.js'
 import * as gatewayHttpClient from './gatewayHttpClient.js'
 import * as scanProfileRepo from '../repos/scanProfileRepo.js'
+import { setSessionLabel, sendSessionMessage } from './gatewayWsUtil.js'
 
 // ─── State ──────────────────────────────────────────────────────────────────
 
