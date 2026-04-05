@@ -65,7 +65,7 @@ export function useCliWatcher(enabled = true) {
     poll()
     const interval = setInterval(() => {
       if (enabledRef.current) poll()
-    }, 4000)
+    }, 2000)
 
     return () => { cancelled = true; clearInterval(interval) }
   }, [enabled])

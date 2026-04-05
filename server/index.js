@@ -96,7 +96,7 @@ registerCliWatch(router)
 cleanupCliWatchSessions()
 setInterval(cleanupCliWatchSessions, 60 * 60 * 1000)
 // Auto-detect new CLI session files every 3 seconds
-setInterval(scanCliSessions, 3000)
+setInterval(scanCliSessions, 1000)
 
 // ─── HTTP Server ─────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {
