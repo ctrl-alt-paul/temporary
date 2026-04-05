@@ -229,12 +229,19 @@ export function resume(id) {
 
 export function getUpcoming(startDate, endDate) {
   const db = getDb()
+  // Return ALL jobs relevant to the date range (any status) for calendar display.
+  // Includes: scheduled in range, completed in range, and past-due queued/running jobs.
   return db.prepare(
     `SELECT * FROM work_queue
-     WHERE next_run_at >= ? AND next_run_at <= ?
-       AND status IN ('queued', 'scheduled')
-     ORDER BY next_run_at ASC`
-  ).all(startDate, endDate)
+     WHERE (
+       (next_run_at >= ? AND next_run_at <= ?)
+       OR (scheduled_at >= ? AND scheduled_at <= ?)
+       OR (completed_at >= ? AND completed_at <= ?)
+       OR (last_run_at >= ? AND last_run_at <= ?)
+       OR (status IN ('queued', 'running') AND next_run_at <= ?)
+     )
+     ORDER BY COALESCE(next_run_at, scheduled_at, created_at) ASC`
+  ).all(startDate, endDate, startDate, endDate, startDate, endDate, startDate, endDate, endDate)
 }
 
 export function getRunning() {
