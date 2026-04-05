@@ -251,15 +251,12 @@ async function dispatch(job) {
       } catch { /* label is nice-to-have */ }
       const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
       if (result.error) throw new Error(result.error)
-      // Store result + session key for viewing in job detail panel
+      // Store summary in notify_summary for notifications
       const db = (await import('../db/sqlite.js')).getDb()
-      db.prepare("UPDATE work_queue SET notify_summary = ?, result_json = ? WHERE id = ?")
-        .run(
-          result.text?.substring(0, 500) || null,
-          JSON.stringify({ summary: result.text?.substring(0, 500), sessionKey, cost_usd: 0 }),
-          job.id
-        )
-      return { summary: result.text?.substring(0, 200) || 'Completed', cost_usd: 0 }
+      db.prepare("UPDATE work_queue SET notify_summary = ? WHERE id = ?")
+        .run(result.text?.substring(0, 500) || null, job.id)
+      // Return sessionKey so markCompleted includes it in result_json
+      return { summary: result.text?.substring(0, 200) || 'Completed', sessionKey, cost_usd: 0 }
     }
 
     default:
