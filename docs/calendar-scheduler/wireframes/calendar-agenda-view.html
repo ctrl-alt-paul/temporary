@@ -1,0 +1,1109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendar — Agenda View | Project Studio</title>
+<style>
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-tertiary: #1a1a28;
+    --bg-hover: #222235;
+    --bg-active: #2a2a40;
+    --bg-card: rgba(26, 34, 53, 0.7);
+    --border: rgba(55, 65, 81, 0.5);
+    --border-subtle: rgba(55, 65, 81, 0.3);
+    --text-primary: #e8e8f0;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+    --accent-cyan: #22d3ee;
+    --accent-purple: #a78bfa;
+    --accent-green: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-red: #f87171;
+    --accent-blue: #60a5fa;
+    --accent-magenta: #e879f9;
+  }
+
+  body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 56px;
+    height: 100vh;
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 0;
+    z-index: 100;
+    gap: 8px;
+  }
+
+  .sidebar-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 13px;
+    color: #fff;
+    margin-bottom: 16px;
+    letter-spacing: -0.5px;
+  }
+
+  .sidebar-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-tertiary);
+    font-size: 18px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    position: relative;
+  }
+
+  .sidebar-icon:hover {
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .sidebar-icon.active {
+    background: var(--bg-tertiary);
+    color: var(--accent-cyan);
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.1);
+  }
+
+  .sidebar-icon.active::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 20px;
+    background: var(--accent-cyan);
+    border-radius: 0 3px 3px 0;
+  }
+
+  /* ── Content ── */
+  .content {
+    margin-left: 56px;
+    max-width: 1100px;
+    padding: 24px;
+  }
+
+  /* ── Page Header ── */
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+
+  .page-header-left {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .page-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+
+  .view-tabs {
+    display: flex;
+    background: var(--bg-secondary);
+    border-radius: 10px;
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+  }
+
+  .view-tab {
+    padding: 7px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    transition: all 0.15s ease;
+    border: none;
+    background: none;
+  }
+
+  .view-tab:hover {
+    color: var(--text-secondary);
+    background: var(--bg-hover);
+  }
+
+  .view-tab.active {
+    color: var(--accent-cyan);
+    background: var(--bg-tertiary);
+    box-shadow: 0 0 10px rgba(34, 211, 238, 0.08);
+  }
+
+  .btn-schedule {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 18px;
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.15), rgba(34, 211, 238, 0.08));
+    border: 1px solid rgba(34, 211, 238, 0.3);
+    border-radius: 10px;
+    color: var(--accent-cyan);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .btn-schedule:hover {
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.25), rgba(34, 211, 238, 0.15));
+    box-shadow: 0 0 16px rgba(34, 211, 238, 0.15);
+    transform: translateY(-1px);
+  }
+
+  /* ── Stats Row ── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+
+  .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    padding: 16px 18px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+  }
+
+  .stat-card.green::before { background: linear-gradient(90deg, var(--accent-green), transparent); }
+  .stat-card.cyan::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+  .stat-card.purple::before { background: linear-gradient(90deg, var(--accent-purple), transparent); }
+  .stat-card.amber::before { background: linear-gradient(90deg, var(--accent-amber), transparent); }
+
+  .stat-label {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stat-value.green { color: var(--accent-green); text-shadow: 0 0 20px rgba(52, 211, 153, 0.3); }
+  .stat-value.cyan { color: var(--accent-cyan); text-shadow: 0 0 20px rgba(34, 211, 238, 0.3); }
+  .stat-value.purple { color: var(--accent-purple); text-shadow: 0 0 20px rgba(167, 139, 250, 0.3); }
+  .stat-value.amber { color: var(--accent-amber); text-shadow: 0 0 20px rgba(251, 191, 36, 0.3); }
+
+  .stat-subtitle {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin-top: 2px;
+  }
+
+  /* Pulse dot */
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-green);
+    position: relative;
+    display: inline-block;
+  }
+
+  .pulse-dot::after {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: rgba(52, 211, 153, 0.3);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { transform: scale(0.8); opacity: 0.4; }
+    50% { transform: scale(1.3); opacity: 0; }
+  }
+
+  @keyframes pulseAmber {
+    0%, 100% { transform: scale(0.8); opacity: 0.4; }
+    50% { transform: scale(1.3); opacity: 0; }
+  }
+
+  /* ── Section Headers ── */
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 28px;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    position: relative;
+  }
+
+  .section-header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: 60px;
+    height: 1px;
+    background: var(--accent-cyan);
+  }
+
+  .section-header:first-of-type {
+    margin-top: 0;
+  }
+
+  .section-title {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .section-subtitle {
+    font-size: 13px;
+    color: var(--text-tertiary);
+    font-weight: 400;
+  }
+
+  /* ── Job Rows ── */
+  .job-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .job-row {
+    display: flex;
+    align-items: center;
+    padding: 12px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    border-left: 3px solid transparent;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    position: relative;
+  }
+
+  .job-row:hover {
+    transform: translateY(-1px);
+    border-color: var(--border);
+    background: var(--bg-hover);
+  }
+
+  .job-row.completed {
+    opacity: 0.55;
+    border-left-color: var(--accent-green);
+  }
+
+  .job-row.completed:hover { opacity: 0.75; }
+
+  .job-row.failed {
+    border-left-color: var(--accent-red);
+  }
+
+  .job-row.running {
+    border-left-color: var(--accent-amber);
+    background: rgba(251, 191, 36, 0.04);
+    box-shadow: 0 0 20px rgba(251, 191, 36, 0.05);
+  }
+
+  .job-row.queued {
+    border-left-color: var(--accent-cyan);
+  }
+
+  .job-row.scheduled-purple {
+    border-left-color: var(--accent-purple);
+  }
+
+  .job-row.scheduled-blue {
+    border-left-color: var(--accent-blue);
+  }
+
+  .job-time {
+    min-width: 95px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .job-icon {
+    margin-right: 10px;
+    font-size: 14px;
+    width: 20px;
+    text-align: center;
+  }
+
+  .job-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .job-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .job-title .recurring {
+    color: var(--accent-purple);
+    font-size: 13px;
+  }
+
+  .job-project {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    margin-top: 1px;
+  }
+
+  .job-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    margin-left: 16px;
+  }
+
+  /* Badges */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .badge-green {
+    background: rgba(52, 211, 153, 0.12);
+    color: var(--accent-green);
+  }
+
+  .badge-red {
+    background: rgba(248, 113, 113, 0.12);
+    color: var(--accent-red);
+  }
+
+  .badge-amber {
+    background: rgba(251, 191, 36, 0.12);
+    color: var(--accent-amber);
+    position: relative;
+  }
+
+  .badge-amber .amber-pulse {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent-amber);
+    display: inline-block;
+    position: relative;
+  }
+
+  .badge-amber .amber-pulse::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    left: -3px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: rgba(251, 191, 36, 0.3);
+    animation: pulseAmber 2s ease-in-out infinite;
+  }
+
+  .badge-cyan {
+    background: rgba(34, 211, 238, 0.12);
+    color: var(--accent-cyan);
+  }
+
+  .badge-purple {
+    background: rgba(167, 139, 250, 0.12);
+    color: var(--accent-purple);
+  }
+
+  .badge-blue {
+    background: rgba(96, 165, 250, 0.12);
+    color: var(--accent-blue);
+  }
+
+  .badge-model {
+    background: var(--bg-tertiary);
+    color: var(--text-tertiary);
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.3px;
+  }
+
+  .job-duration, .job-cost {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    white-space: nowrap;
+  }
+
+  .job-cost {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Expanded Detail ── */
+  .job-detail {
+    display: none;
+    padding: 16px 16px 16px 112px;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-subtle);
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    margin-top: -9px;
+    margin-bottom: 1px;
+  }
+
+  .job-detail.open {
+    display: block;
+  }
+
+  .job-row.expanded {
+    border-radius: 10px 10px 0 0;
+    margin-bottom: 0;
+  }
+
+  .detail-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    margin-bottom: 16px;
+  }
+
+  /* Budget bar */
+  .budget-bar-wrap {
+    margin-bottom: 16px;
+  }
+
+  .budget-bar-label {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin-bottom: 6px;
+  }
+
+  .budget-bar {
+    height: 8px;
+    background: var(--bg-primary);
+    border-radius: 4px;
+    position: relative;
+    overflow: visible;
+  }
+
+  .budget-bar-fill {
+    height: 100%;
+    border-radius: 4px;
+    background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+    width: 40%;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.3);
+  }
+
+  .budget-bar-cap {
+    position: absolute;
+    top: -4px;
+    left: 100%;
+    transform: translateX(-1px);
+    width: 2px;
+    height: 16px;
+    background: var(--accent-amber);
+    border-radius: 1px;
+  }
+
+  .budget-bar-cap-label {
+    position: absolute;
+    top: -18px;
+    left: 100%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: var(--accent-amber);
+    white-space: nowrap;
+  }
+
+  /* Run log table */
+  .run-log-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+  }
+
+  .run-log-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  .run-log-table th {
+    text-align: left;
+    padding: 6px 12px;
+    color: var(--text-tertiary);
+    font-weight: 500;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .run-log-table td {
+    padding: 8px 12px;
+    color: var(--text-secondary);
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .run-log-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .run-log-table .status-ok { color: var(--accent-green); }
+  .run-log-table .status-fail { color: var(--accent-red); }
+
+  /* ── Collapsed Section ── */
+  .collapsed-section {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    border-left: 3px solid var(--accent-green);
+    cursor: pointer;
+    transition: all 0.2s ease;
+    color: var(--text-tertiary);
+    font-size: 14px;
+    font-weight: 500;
+    user-select: none;
+  }
+
+  .collapsed-section:hover {
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .collapsed-section .chevron {
+    font-size: 12px;
+    transition: transform 0.2s ease;
+    display: inline-block;
+  }
+
+  .collapsed-section.open .chevron {
+    transform: rotate(90deg);
+  }
+
+  .completed-list {
+    display: none;
+    margin-top: 8px;
+  }
+
+  .completed-list.open {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .completed-list .job-row {
+    opacity: 0.5;
+    border-left-color: var(--accent-green);
+  }
+
+  .completed-list .job-row:hover {
+    opacity: 0.7;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 768px) {
+    .stats-row {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .job-meta {
+      gap: 6px;
+    }
+
+    .job-time {
+      min-width: 80px;
+      font-size: 12px;
+    }
+  }
+
+  @media (max-width: 500px) {
+    .sidebar { display: none; }
+    .content { margin-left: 0; padding: 16px; }
+
+    .page-header {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .stats-row {
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .job-row {
+      flex-wrap: wrap;
+      padding: 10px 12px;
+    }
+
+    .job-meta {
+      width: 100%;
+      margin-left: 0;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+
+    .job-time {
+      min-width: 70px;
+    }
+
+    .job-detail {
+      padding: 12px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<nav class="sidebar">
+  <div class="sidebar-logo">PS</div>
+  <div class="sidebar-icon" title="Dashboard">
+    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+  </div>
+  <div class="sidebar-icon active" title="Calendar">
+    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+  </div>
+  <div class="sidebar-icon" title="Projects">
+    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+  </div>
+  <div class="sidebar-icon" title="Chat">
+    <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+  </div>
+</nav>
+
+<!-- ── Content ── -->
+<main class="content">
+
+  <!-- Page Header -->
+  <header class="page-header">
+    <div class="page-header-left">
+      <h1 class="page-title">&#x1F4C5; Calendar</h1>
+      <div class="view-tabs">
+        <button class="view-tab">Week</button>
+        <button class="view-tab">Month</button>
+        <button class="view-tab active">Agenda</button>
+      </div>
+    </div>
+    <button class="btn-schedule">+ Schedule</button>
+  </header>
+
+  <!-- Stats Row -->
+  <div class="stats-row">
+    <div class="stat-card green">
+      <div class="stat-label">Running Now</div>
+      <div class="stat-value green">1 <span class="pulse-dot"></span></div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-label">Queued</div>
+      <div class="stat-value cyan">3</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-label">Next Up</div>
+      <div class="stat-value purple">10:00 PM</div>
+      <div class="stat-subtitle">Auth Module</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-label">Today's Spend</div>
+      <div class="stat-value amber">$0.42</div>
+      <div class="stat-subtitle">of $5.00 daily budget</div>
+    </div>
+  </div>
+
+  <!-- ── Today ── -->
+  <div class="section-header">
+    <span class="section-title">Today</span>
+    <span class="section-subtitle">Saturday, 5 Apr</span>
+  </div>
+
+  <div class="job-list">
+    <!-- Completed: Generate Tasks -->
+    <div class="job-row completed">
+      <span class="job-time">11:00 AM</span>
+      <span class="job-icon">&#x2713;</span>
+      <div class="job-info">
+        <div class="job-title">Generate Tasks</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-green">Completed</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">12 min</span>
+        <span class="job-cost">$0.08</span>
+      </div>
+    </div>
+
+    <!-- Failed: API Integration -->
+    <div class="job-row failed">
+      <span class="job-time">2:00 PM</span>
+      <span class="job-icon">&#x2717;</span>
+      <div class="job-info">
+        <div class="job-title">API Integration</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-red">Failed</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">3 min</span>
+      </div>
+    </div>
+
+    <!-- Running: Payment Reconciliation (expandable) -->
+    <div class="job-row running expanded" id="running-row" onclick="toggleDetail()">
+      <span class="job-time">3:00 PM</span>
+      <span class="job-icon">&#x21BB;</span>
+      <div class="job-info">
+        <div class="job-title">Payment Reconciliation</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-amber"><span class="amber-pulse"></span> Running</span>
+        <span class="badge-model">O4</span>
+        <span class="job-duration">12 min elapsed</span>
+      </div>
+    </div>
+
+    <!-- Expanded detail -->
+    <div class="job-detail open" id="running-detail">
+      <div class="detail-desc">
+        Reconcile Q1 payment records against bank statements. Verify all CDR-related transactions are correctly categorized.
+      </div>
+
+      <div class="budget-bar-wrap">
+        <div class="budget-bar-label">
+          <span>$0.20 spent</span>
+          <span>Budget: $0.50</span>
+        </div>
+        <div class="budget-bar">
+          <div class="budget-bar-fill"></div>
+          <div class="budget-bar-cap"></div>
+          <div class="budget-bar-cap-label">$0.50</div>
+        </div>
+      </div>
+
+      <div class="run-log-title">Past Runs</div>
+      <table class="run-log-table">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Duration</th>
+            <th>Cost</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>3 Apr</td>
+            <td>28 min</td>
+            <td>$0.18</td>
+            <td class="status-ok">&#x2713; Completed</td>
+          </tr>
+          <tr>
+            <td>1 Apr</td>
+            <td>32 min</td>
+            <td>$0.22</td>
+            <td class="status-ok">&#x2713; Completed</td>
+          </tr>
+          <tr>
+            <td>28 Mar</td>
+            <td>15 min</td>
+            <td>$0.09</td>
+            <td class="status-fail">&#x2717; Failed</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Queued: Auth Module -->
+    <div class="job-row queued">
+      <span class="job-time">10:00 PM</span>
+      <span class="job-icon">&#x23F1;</span>
+      <div class="job-info">
+        <div class="job-title">Auth Module</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-cyan">Queued</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~30 min</span>
+      </div>
+    </div>
+
+    <!-- Queued: CDR Integration -->
+    <div class="job-row queued">
+      <span class="job-time">10:30 PM</span>
+      <span class="job-icon">&#x23F1;</span>
+      <div class="job-info">
+        <div class="job-title">CDR Integration</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-cyan">Queued</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~30 min</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Tomorrow ── -->
+  <div class="section-header">
+    <span class="section-title">Tomorrow</span>
+    <span class="section-subtitle">Sunday, 6 Apr</span>
+  </div>
+
+  <div class="job-list">
+    <div class="job-row scheduled-purple">
+      <span class="job-time">9:00 AM</span>
+      <span class="job-icon">&#x21BB;</span>
+      <div class="job-info">
+        <div class="job-title">Weekly Market Scan <span class="recurring">&#x21BB;</span></div>
+        <div class="job-project">&mdash;</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-purple">Scheduled</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~15 min</span>
+      </div>
+    </div>
+
+    <div class="job-row scheduled-blue">
+      <span class="job-time">9:30 AM</span>
+      <span class="job-icon"></span>
+      <div class="job-info">
+        <div class="job-title">Brief Paul on CDR changes</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-blue">Scheduled</span>
+        <span class="badge-model">O4</span>
+        <span class="job-duration">~20 min</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── This Week ── -->
+  <div class="section-header">
+    <span class="section-title">This Week</span>
+  </div>
+
+  <div class="job-list">
+    <div class="job-row queued">
+      <span class="job-time">Mon 7 Apr 10:00 AM</span>
+      <span class="job-icon"></span>
+      <div class="job-info">
+        <div class="job-title">Unit Test Suite</div>
+        <div class="job-project">PLYNK-IO</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-cyan">Queued</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~45 min</span>
+      </div>
+    </div>
+
+    <div class="job-row scheduled-purple">
+      <span class="job-time">Wed 9 Apr 9:00 AM</span>
+      <span class="job-icon">&#x21BB;</span>
+      <div class="job-info">
+        <div class="job-title">Competitor Feature Scan <span class="recurring">&#x21BB;</span></div>
+        <div class="job-project">&mdash;</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-purple">Scheduled</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~15 min</span>
+      </div>
+    </div>
+
+    <div class="job-row queued">
+      <span class="job-time">Thu 10 Apr 8:00 PM</span>
+      <span class="job-icon"></span>
+      <div class="job-info">
+        <div class="job-title">Deploy Staging</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-cyan">Queued</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">~20 min</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Completed (collapsed) ── -->
+  <div class="section-header">
+    <span class="section-title">Completed</span>
+  </div>
+
+  <div class="collapsed-section" id="completed-toggle" onclick="toggleCompleted()">
+    <span class="chevron" id="completed-chevron">&#x25B8;</span>
+    &#x2713; Completed (4)
+  </div>
+
+  <div class="completed-list" id="completed-list">
+    <div class="job-row">
+      <span class="job-time">4 Apr 3:00 PM</span>
+      <span class="job-icon">&#x2713;</span>
+      <div class="job-info">
+        <div class="job-title">Payment Reconciliation</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-green">Completed</span>
+        <span class="badge-model">O4</span>
+        <span class="job-duration">28 min</span>
+        <span class="job-cost">$0.18</span>
+      </div>
+    </div>
+
+    <div class="job-row">
+      <span class="job-time">3 Apr 10:00 AM</span>
+      <span class="job-icon">&#x2713;</span>
+      <div class="job-info">
+        <div class="job-title">Generate Tasks</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-green">Completed</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">14 min</span>
+        <span class="job-cost">$0.10</span>
+      </div>
+    </div>
+
+    <div class="job-row">
+      <span class="job-time">2 Apr 9:00 AM</span>
+      <span class="job-icon">&#x2713;</span>
+      <div class="job-info">
+        <div class="job-title">Weekly Market Scan</div>
+        <div class="job-project">&mdash;</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-green">Completed</span>
+        <span class="badge-model">S4</span>
+        <span class="job-duration">12 min</span>
+        <span class="job-cost">$0.07</span>
+      </div>
+    </div>
+
+    <div class="job-row">
+      <span class="job-time">1 Apr 3:00 PM</span>
+      <span class="job-icon">&#x2713;</span>
+      <div class="job-info">
+        <div class="job-title">Payment Reconciliation</div>
+        <div class="job-project">Bankaroo</div>
+      </div>
+      <div class="job-meta">
+        <span class="badge badge-green">Completed</span>
+        <span class="badge-model">O4</span>
+        <span class="job-duration">32 min</span>
+        <span class="job-cost">$0.22</span>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  function toggleDetail() {
+    const row = document.getElementById('running-row');
+    const detail = document.getElementById('running-detail');
+    const isOpen = detail.classList.contains('open');
+
+    if (isOpen) {
+      detail.classList.remove('open');
+      row.classList.remove('expanded');
+    } else {
+      detail.classList.add('open');
+      row.classList.add('expanded');
+    }
+  }
+
+  function toggleCompleted() {
+    const toggle = document.getElementById('completed-toggle');
+    const list = document.getElementById('completed-list');
+    const isOpen = list.classList.contains('open');
+
+    if (isOpen) {
+      list.classList.remove('open');
+      toggle.classList.remove('open');
+    } else {
+      list.classList.add('open');
+      toggle.classList.add('open');
+    }
+  }
+</script>
+
+</body>
+</html>

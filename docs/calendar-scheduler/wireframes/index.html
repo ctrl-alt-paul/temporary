@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendar & Scheduler Wireframes — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f;
+  --bg-secondary: #12121a;
+  --bg-card: rgba(26, 34, 53, 0.7);
+  --border-subtle: rgba(55, 65, 81, 0.3);
+  --text-primary: #e8e8f0;
+  --text-secondary: #9ca3af;
+  --accent-cyan: #22d3ee;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: 'Inter', -apple-system, sans-serif; background: var(--bg-primary); color: var(--text-primary); padding: 24px; min-height: 100vh; }
+h1 { font-size: 22px; font-weight: 700; margin-bottom: 8px; }
+.sub { color: var(--text-secondary); font-size: 14px; margin-bottom: 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+a.card { display: block; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 20px; text-decoration: none; color: var(--text-primary); transition: all 0.15s; }
+a.card:hover { border-color: rgba(34, 211, 238, 0.3); transform: translateY(-2px); box-shadow: 0 0 20px rgba(34, 211, 238, 0.1); }
+.card h2 { font-size: 15px; font-weight: 600; margin-bottom: 6px; }
+.card p { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.badge { display: inline-block; font-size: 10px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: rgba(34, 211, 238, 0.12); color: var(--accent-cyan); margin-bottom: 8px; }
+</style>
+</head>
+<body>
+<h1>📅 Calendar & Scheduler Wireframes</h1>
+<p class="sub">Project Studio — Interactive wireframes for review</p>
+<div class="grid">
+  <a class="card" href="calendar-week-view.html">
+    <span class="badge">PHASE 2</span>
+    <h2>Week View (Default)</h2>
+    <p>7-day calendar with time slots, job blocks, now line, progress fill, quick actions</p>
+  </a>
+  <a class="card" href="calendar-month-view.html">
+    <span class="badge">PHASE 2</span>
+    <h2>Month View</h2>
+    <p>Traditional calendar grid with colour-coded pills, daily spend bars</p>
+  </a>
+  <a class="card" href="calendar-agenda-view.html">
+    <span class="badge">PHASE 2</span>
+    <h2>Agenda View</h2>
+    <p>Grouped chronological list with inline expand and run log</p>
+  </a>
+  <a class="card" href="schedule-dialog.html">
+    <span class="badge">PHASE 3</span>
+    <h2>Schedule Dialog</h2>
+    <p>Modal with presets, conflict detection, auto-stagger, notification preferences</p>
+  </a>
+  <a class="card" href="schedule-dialog-bulk.html">
+    <span class="badge">PHASE 3</span>
+    <h2>Bulk Schedule Dialog</h2>
+    <p>Multi-task scheduling with auto-stagger and per-item overrides</p>
+  </a>
+  <a class="card" href="project-detail-scheduling.html">
+    <span class="badge">PHASE 3</span>
+    <h2>Project Detail + Scheduling</h2>
+    <p>Task action menus, scheduled indicators, pipeline split-button, scheduled work panel</p>
+  </a>
+  <a class="card" href="dashboard-calendar-widget.html">
+    <span class="badge">PHASE 3</span>
+    <h2>Dashboard Calendar Widget</h2>
+    <p>7-day strip, today's activity, completion notifications, quick schedule</p>
+  </a>
+</div>
+</body>
+</html>
