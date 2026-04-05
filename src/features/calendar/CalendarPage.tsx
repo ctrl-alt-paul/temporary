@@ -184,6 +184,13 @@ export default function CalendarPage() {
         defaultDescription={editingJob?.description ?? undefined}
         defaultProjectId={editingJob?.project_id ?? undefined}
         defaultTaskId={editingJob?.task_id ?? undefined}
+        defaultModel={editingJob?.model_override}
+        defaultPriority={editingJob?.priority}
+        defaultNotify={editingJob?.notify_on_complete ?? undefined}
+        defaultBudgetCap={editingJob?.budget_cap_usd ?? undefined}
+        defaultDuration={editingJob?.estimated_duration_min}
+        defaultCron={editingJob?.cron_expression ?? undefined}
+        editJobId={editingJob?.id}
       />
     </PageContainer>
   )

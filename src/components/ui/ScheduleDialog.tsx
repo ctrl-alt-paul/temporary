@@ -31,6 +31,13 @@ export interface ScheduleDialogProps {
   defaultTime?: Date
   defaultTitle?: string
   defaultDescription?: string
+  defaultModel?: string | null
+  defaultPriority?: string
+  defaultNotify?: string
+  defaultBudgetCap?: number
+  defaultDuration?: number
+  defaultCron?: string
+  editJobId?: string  // if editing, we update instead of create
   bulkMode?: boolean
   bulkItems?: Array<{ type: string; projectId: string; taskId?: string; title: string }>
 }
@@ -98,7 +105,7 @@ function getPresetTime(preset: 'tonight' | 'tomorrow' | 'weekend'): Date {
 export function ScheduleDialog({
   open, onClose, onScheduled,
   defaultType, defaultProjectId, defaultTaskId, defaultTime,
-  defaultTitle, defaultDescription, bulkMode, bulkItems,
+  defaultTitle, defaultDescription, defaultModel, defaultPriority, defaultNotify, defaultBudgetCap, defaultDuration, defaultCron, editJobId, bulkMode, bulkItems,
 }: ScheduleDialogProps) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
@@ -113,15 +120,41 @@ export function ScheduleDialog({
   const [whenMode, setWhenMode] = useState<WhenMode>(defaultTime ? 'specific' : 'now')
   const [schedDate, setSchedDate] = useState(() => defaultTime ? toLocalDatetime(defaultTime).date : '')
   const [schedTime, setSchedTime] = useState(() => defaultTime ? toLocalDatetime(defaultTime).time : '')
-  const [cronExpr, setCronExpr] = useState('0 22 * * *')
+  const [cronExpr, setCronExpr] = useState(defaultCron ?? '0 22 * * *')
   const [showAdvancedCron, setShowAdvancedCron] = useState(false)
-  const [duration, setDuration] = useState(DURATION_DEFAULTS[defaultType ?? 'task'])
-  const [model, setModel] = useState<string | null>(null)
-  const [priority, setPriority] = useState<JobPriority>('medium')
-  const [budgetCap, setBudgetCap] = useState('')
-  const [notify, setNotify] = useState<NotifyOption>('none')
+  const [duration, setDuration] = useState(defaultDuration ?? DURATION_DEFAULTS[defaultType ?? 'task'])
+  const [model, setModel] = useState<string | null>(defaultModel ?? null)
+  const [priority, setPriority] = useState<JobPriority>((defaultPriority as JobPriority) ?? 'medium')
+  const [budgetCap, setBudgetCap] = useState(defaultBudgetCap ? String(defaultBudgetCap) : '')
+  const [notify, setNotify] = useState<NotifyOption>((defaultNotify as NotifyOption) ?? 'none')
   const [showFullForm, setShowFullForm] = useState(!!(defaultTitle || defaultType || defaultProjectId))
   const [autoStagger, setAutoStagger] = useState(true)
+
+  // Reset form when defaults change (e.g. editing different jobs)
+  useEffect(() => {
+    setJobType(defaultType ?? 'task')
+    setProjectId(defaultProjectId ?? '')
+    setTaskId(defaultTaskId ?? '')
+    setTitle(defaultTitle ?? '')
+    setDescription(defaultDescription ?? '')
+    setModel(defaultModel ?? null)
+    setPriority((defaultPriority as JobPriority) ?? 'medium')
+    setBudgetCap(defaultBudgetCap ? String(defaultBudgetCap) : '')
+    setNotify((defaultNotify as NotifyOption) ?? 'none')
+    setDuration(defaultDuration ?? DURATION_DEFAULTS[defaultType ?? 'task'])
+    setCronExpr(defaultCron ?? '0 22 * * *')
+    if (defaultTime) {
+      setWhenMode('specific')
+      const { date, time } = toLocalDatetime(defaultTime)
+      setSchedDate(date)
+      setSchedTime(time)
+    } else if (defaultCron) {
+      setWhenMode('recurring')
+    } else {
+      setWhenMode('now')
+    }
+    setShowFullForm(!!(defaultTitle || defaultType || defaultProjectId || editJobId))
+  }, [open, defaultType, defaultTitle, defaultTime, editJobId])
 
   // Bulk per-row model overrides
   const [bulkModels, setBulkModels] = useState<Record<number, string | null>>({})
@@ -244,6 +277,10 @@ export function ScheduleDialog({
         budget_cap_usd: budgetCap ? Number(budgetCap) : undefined,
         model_override: model ?? undefined,
         notify_on_complete: notify === 'none' ? undefined : notify,
+      }
+      if (editJobId) {
+        const { updateJob } = await import('@/services/WorkQueueService')
+        return updateJob(editJobId, input)
       }
       return createJob(input)
     },
