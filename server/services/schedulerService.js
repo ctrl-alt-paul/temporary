@@ -282,7 +282,7 @@ function sendCompletionNotification(job, result) {
     } else if (channel === 'telegram') {
       // Use sessions.send RPC to deliver message directly — NOT via LLM
       console.log('[Scheduler] Sending Telegram notification...')
-      sendSessionMessage('telegram:paul', summary).then(() => {
+      sendSessionMessage('agent:main:telegram:direct:6869966788', summary).then(() => {
         console.log('[Scheduler] Telegram notification sent')
       }).catch(err => {
         console.error('[Scheduler] Telegram notification failed:', err.message)
