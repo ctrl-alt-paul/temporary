@@ -131,6 +131,7 @@ async function tick() {
       // Orphan task check
       if (job.type === 'task' && !job.task_id) {
         console.log(`[Scheduler] Job "${job.title}" is type=task but has no task_id, auto-cancelling`)
+        jobRunLogService.create({ job_id: job.id, status: 'cancelled', started_at: new Date().toISOString() })
         workQueueService.markFailed(job.id, 'Auto-cancelled: task_id is null')
         continue
       }
@@ -211,7 +212,8 @@ async function dispatch(job) {
       return { summary: `Task ${job.task_id} completed` }
 
     case 'pipeline':
-      await taskRunner.runPipeline(job.project_id, 'spec', { model: job.model_override })
+      const pConfig = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
+      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override })
       return { summary: `Pipeline for project ${job.project_id} completed` }
 
     case 'scan': {

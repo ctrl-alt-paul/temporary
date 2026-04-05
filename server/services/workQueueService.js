@@ -63,6 +63,21 @@ function validate(data) {
   if (data.type === 'task' && !data.task_id) {
     throw Object.assign(new Error('task_id is required for type=task'), { statusCode: 400 })
   }
+  if (data.type === 'task' && !data.project_id) {
+    throw Object.assign(new Error('project_id is required for type=task'), { statusCode: 400 })
+  }
+  if (data.type === 'general' && !data.description) {
+    throw Object.assign(new Error('description is required for type=general'), { statusCode: 400 })
+  }
+  if (data.schedule_type === 'once' && !data.scheduled_at) {
+    throw Object.assign(new Error('scheduled_at is required for schedule_type=once'), { statusCode: 400 })
+  }
+  if (data.budget_cap_usd !== undefined && data.budget_cap_usd !== null && data.budget_cap_usd <= 0) {
+    throw Object.assign(new Error('budget_cap_usd must be greater than 0'), { statusCode: 400 })
+  }
+  if (data.notify_on_complete && !['dashboard', 'telegram', 'both'].includes(data.notify_on_complete)) {
+    throw Object.assign(new Error('notify_on_complete must be dashboard, telegram, or both'), { statusCode: 400 })
+  }
   if (data.type === 'pipeline' && !data.project_id) {
     throw Object.assign(new Error('project_id is required for type=pipeline'), { statusCode: 400 })
   }
