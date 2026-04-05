@@ -161,6 +161,23 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
         )}
       </div>
 
+      {/* Task description / prompt */}
+      {job.description && (
+        <div>
+          <h4 className="text-xs font-medium text-text-tertiary mb-1">Description</h4>
+          <p className="text-xs text-text-secondary whitespace-pre-wrap bg-bg-tertiary rounded-lg p-3 border border-border-subtle">
+            {job.description}
+          </p>
+        </div>
+      )}
+
+      {/* Model used (from run log if available, otherwise from override) */}
+      {(logs.length > 0 && logs[0].model_used) && (
+        <div className="text-xs text-text-secondary">
+          <span className="text-text-tertiary">Model used:</span> {logs[0].model_used}
+        </div>
+      )}
+
       {/* Notification indicator */}
       {job.notify_on_complete && (
         <NotifyBadge value={job.notify_on_complete} />

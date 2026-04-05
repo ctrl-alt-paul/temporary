@@ -268,15 +268,16 @@ function sendCompletionNotification(job, result) {
   const raw = job.notify_on_complete
   const channels = raw === 'both' ? ['dashboard', 'telegram'] : raw.split(',').map(s => s.trim())
   const summary = result?.error
-    ? `❌ Job "${job.title}" failed: ${result.error}`
-    : `✅ Job "${job.title}" completed. ${result?.summary || ''}`
+    ? `❌ Scheduled job failed: ${job.title}\n${result.error}`
+    : `✅ Scheduled job complete: ${job.title}\n${result?.summary || ''}`
 
   for (const channel of channels) {
     if (channel === 'dashboard') {
       // TODO: Emit SSE event via WebSocket broadcast
       console.log(`[Scheduler] Dashboard notification: ${summary}`)
     } else if (channel === 'telegram') {
-      gatewayHttpClient.sendAndStream('telegram:paul', summary).catch(err => {
+      // Use sessions.send RPC to deliver message directly — NOT via LLM
+      sendSessionMessage('telegram:paul', summary).catch(err => {
         console.error('[Scheduler] Telegram notification failed:', err.message)
       })
     }

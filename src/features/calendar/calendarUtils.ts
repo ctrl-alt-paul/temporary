@@ -143,8 +143,18 @@ export function getJobTime(job: WorkQueueJob): Date {
 
 export function getModelShort(model: string | null): string {
   if (!model) return ''
-  if (model.includes('opus')) return 'O4'
-  if (model.includes('sonnet')) return 'S4'
-  if (model.includes('haiku')) return 'H4'
-  return model.slice(0, 4)
+  const m = model.toLowerCase()
+  if (m.includes('opus')) return 'Opus'
+  if (m.includes('sonnet')) return 'Sonnet'
+  if (m.includes('haiku')) return 'Haiku'
+  if (m.includes('gpt-4')) return 'GPT-4'
+  if (m.includes('gpt-3')) return 'GPT-3.5'
+  if (m.includes('gemini')) return 'Gemini'
+  if (m.includes('minimax')) return 'MiniMax'
+  if (m.includes('deepseek')) return 'DeepSeek'
+  if (m.includes('qwen')) return 'Qwen'
+  // Fallback: take the last segment after / and capitalize
+  const parts = model.split('/')
+  const name = parts[parts.length - 1]
+  return name.length > 12 ? name.slice(0, 10) + '…' : name
 }

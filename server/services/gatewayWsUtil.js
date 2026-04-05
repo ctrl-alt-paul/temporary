@@ -110,3 +110,7 @@ export async function getChatHistory(sessionKey, limit = 200) {
 export async function abortChat(sessionKey, runId) {
   return gatewayRpc('chat.abort', { sessionKey, runId: runId || '' })
 }
+
+export async function sendSessionMessage(sessionKey, message) {
+  return gatewayRpc('sessions.send', { key: sessionKey, message })
+}
