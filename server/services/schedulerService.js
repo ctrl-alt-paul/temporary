@@ -15,6 +15,7 @@ import * as scanProfileRepo from '../repos/scanProfileRepo.js'
 
 let intervalId = null
 let running = false
+let monthlyBudget = 10.0 // default $10/month — compatible with old scanScheduler
 const MAX_CONCURRENT = 2
 const RETRY_BACKOFFS = [60_000, 300_000, 900_000] // 60s, 5m, 15m
 
@@ -36,6 +37,10 @@ export function stopScheduler() {
   console.log('[Scheduler] Stopped')
 }
 
+export function setMonthlyBudget(budget) {
+  monthlyBudget = Math.max(0, Number(budget) || 0)
+}
+
 export function getStatus() {
   const queued = workQueueService.list({ status: 'queued' }).length
   const scheduled = workQueueService.list({ status: 'scheduled' }).length
@@ -43,8 +48,16 @@ export function getStatus() {
   const failed = workQueueService.list({ status: 'failed' }).length
   const paused = workQueueService.list({ status: 'paused' }).length
 
+  // Monthly spend from job_run_log (current calendar month)
+  const now = new Date()
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString()
+  const costData = workQueueService.getCostForPeriod(monthStart, monthEnd)
+
   return {
     running,
+    monthlySpend: Math.round((costData?.total || 0) * 10000) / 10000,
+    monthlyBudget,
     jobCounts: { queued, scheduled, running: runningJobs, failed, paused },
   }
 }
@@ -55,7 +68,6 @@ export async function runJobNow(jobId) {
 
   const runningCount = workQueueService.getRunning().length
   if (runningCount >= MAX_CONCURRENT) {
-    // Queue it for next tick
     workQueueService.update(jobId, {})
     return { queued: true, message: 'At max concurrency, job will run on next tick' }
   }
@@ -90,14 +102,13 @@ async function tick() {
     const dueJobs = workQueueService.getDueJobs(now)
 
     for (const job of dueJobs) {
-      // Concurrency check
       const runningCount = workQueueService.getRunning().length
       if (runningCount >= MAX_CONCURRENT) {
         console.log('[Scheduler] At max concurrency, deferring remaining jobs')
         break
       }
 
-      // Budget pre-flight
+      // Budget pre-flight (per-job cap)
       if (job.budget_cap_usd) {
         const recentRuns = jobRunLogService.getRecent(job.id, 3)
         if (recentRuns.length > 0) {
@@ -108,6 +119,13 @@ async function tick() {
             continue
           }
         }
+      }
+
+      // Global monthly budget check
+      const status = getStatus()
+      if (status.monthlySpend >= monthlyBudget) {
+        console.log(`[Scheduler] Monthly budget ($${monthlyBudget}) exceeded, skipping "${job.title}"`)
+        continue
       }
 
       // Orphan task check
@@ -139,14 +157,12 @@ async function executeJob(job) {
   try {
     const result = await dispatch(job)
 
-    // Complete log entry
     jobRunLogService.complete(logEntry.id, {
       status: 'completed',
       actual_cost_usd: result?.cost_usd || 0,
       result_summary: result?.summary || 'Completed successfully',
     })
 
-    // Update job: if recurring, schedule next; if one-shot, mark completed
     if (job.schedule_type === 'recurring') {
       workQueueService.scheduleNextRun(job.id)
     } else {
@@ -161,7 +177,6 @@ async function executeJob(job) {
     const maxRetries = job.max_retries ?? 3
 
     if (retryCount < maxRetries) {
-      // Retry with backoff
       workQueueService.incrementRetry(job.id)
       const backoffMs = RETRY_BACKOFFS[Math.min(retryCount - 1, RETRY_BACKOFFS.length - 1)]
       const nextRetry = new Date(Date.now() + backoffMs).toISOString()
@@ -171,15 +186,12 @@ async function executeJob(job) {
         error: err.message,
       })
 
-      // Re-queue for retry
-      workQueueService.update(job.id, {})
       const db = (await import('../db/sqlite.js')).getDb()
       db.prepare("UPDATE work_queue SET status = 'queued', next_run_at = ?, updated_at = datetime('now') WHERE id = ?")
         .run(nextRetry, job.id)
 
       console.log(`[Scheduler] Job "${job.title}" retry ${retryCount}/${maxRetries} at ${nextRetry}`)
     } else {
-      // Final failure
       jobRunLogService.complete(logEntry.id, {
         status: 'failed',
         error: err.message,
@@ -216,7 +228,6 @@ async function dispatch(job) {
     }
 
     case 'generate_tasks': {
-      // Task generation uses the orchestrator pattern — delegate to gateway
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
       const prompt = config.prompt || `Generate tasks for project ${job.project_id}`
       const result = await gatewayHttpClient.chatCompletion('system:scheduled', [
@@ -246,8 +257,8 @@ function sendCompletionNotification(job, result) {
 
   const channels = job.notify_on_complete.split(',').map(s => s.trim())
   const summary = result?.error
-    ? `Job "${job.title}" failed: ${result.error}`
-    : `Job "${job.title}" completed. ${result?.summary || ''}`
+    ? `❌ Job "${job.title}" failed: ${result.error}`
+    : `✅ Job "${job.title}" completed. ${result?.summary || ''}`
 
   for (const channel of channels) {
     if (channel === 'dashboard') {
@@ -265,7 +276,6 @@ function sendCompletionNotification(job, result) {
 
 function migrateScanProfiles() {
   try {
-    // Only migrate if no scan-type jobs exist yet
     const existingScans = workQueueService.list({ type: 'scan' })
     if (existingScans.length > 0) return
 
@@ -304,7 +314,7 @@ function migrateScanProfiles() {
   }
 }
 
-/** Convert simple schedule strings (hourly/daily/weekly/monthly) to cron expressions */
+/** Convert simple schedule strings to cron expressions */
 function scheduleToCron(schedule) {
   switch (schedule) {
     case 'hourly':  return '0 * * * *'
@@ -314,7 +324,7 @@ function scheduleToCron(schedule) {
     default: {
       const minutes = Number(schedule)
       if (!isNaN(minutes) && minutes > 0) return `*/${minutes} * * * *`
-      return '0 9 * * *' // fallback to daily
+      return '0 9 * * *'
     }
   }
 }

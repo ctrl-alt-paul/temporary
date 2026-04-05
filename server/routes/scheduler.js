@@ -22,4 +22,13 @@ export default function registerScheduler(router) {
     scheduler.stopScheduler()
     res.json(200, { ok: true, ...scheduler.getStatus() })
   })
+
+  // PUT /api/scheduler/budget — backwards-compatible with Discover page
+  router.put('/api/scheduler/budget', (req, res) => {
+    if (req.body.monthlyBudget === undefined) {
+      return res.json(400, { error: 'monthlyBudget is required' })
+    }
+    scheduler.setMonthlyBudget(req.body.monthlyBudget)
+    res.json(200, { ok: true, ...scheduler.getStatus() })
+  })
 }

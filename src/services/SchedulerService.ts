@@ -1,12 +1,14 @@
 /**
  * Scheduler frontend service — API calls for the unified scheduler.
- * @deprecated Use WorkQueueService.ts for full scheduler + job management.
+ * For full job management, use WorkQueueService.ts.
  */
 
 import { fetchJson } from './apiClient'
 
 export interface SchedulerStatus {
   running: boolean
+  monthlySpend: number
+  monthlyBudget: number
   jobCounts: {
     queued: number
     scheduled: number
@@ -26,4 +28,12 @@ export async function startScheduler(): Promise<SchedulerStatus> {
 
 export async function stopScheduler(): Promise<SchedulerStatus> {
   return fetchJson<SchedulerStatus>('/scheduler/stop', { method: 'POST' })
+}
+
+export async function setMonthlyBudget(budget: number): Promise<SchedulerStatus> {
+  return fetchJson<SchedulerStatus>('/scheduler/budget', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ monthlyBudget: budget }),
+  })
 }
