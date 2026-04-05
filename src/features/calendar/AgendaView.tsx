@@ -1,0 +1,116 @@
+import { useState, useMemo } from 'react'
+import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
+import { Badge } from '@/components/ui'
+import { cn } from '@/lib/utils'
+import type { WorkQueueJob } from '@/services/WorkQueueService'
+import { getAgendaGroups, getJobColour, getModelShort, type AgendaGroup } from './calendarUtils'
+import { JobDetailPanel } from './JobDetailPanel'
+
+interface AgendaViewProps {
+  jobs: WorkQueueJob[]
+}
+
+const groupOrder: AgendaGroup[] = ['Today', 'Tomorrow', 'This Week', 'Next Week', 'Later']
+
+export function AgendaView({ jobs }: AgendaViewProps) {
+  const [expandedJob, setExpandedJob] = useState<string | null>(null)
+  const [showCompleted, setShowCompleted] = useState(false)
+
+  const activeJobs = jobs.filter((j) => j.status !== 'completed')
+  const completedJobs = jobs.filter((j) => j.status === 'completed')
+  const activeGroups = useMemo(() => getAgendaGroups(activeJobs), [activeJobs])
+
+  return (
+    <div className="space-y-4">
+      {groupOrder.map((groupName) => {
+        const groupJobs = activeGroups[groupName]
+        if (!groupJobs || groupJobs.length === 0) return null
+        return (
+          <AgendaSection key={groupName} title={groupName} jobs={groupJobs} expandedJob={expandedJob} onToggleExpand={setExpandedJob}  />
+        )
+      })}
+
+      {/* Completed section */}
+      {completedJobs.length > 0 && (
+        <div>
+          <button
+            onClick={() => setShowCompleted(!showCompleted)}
+            className="flex items-center gap-2 text-xs font-medium text-text-tertiary hover:text-text-secondary mb-2"
+          >
+            {showCompleted ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            {completedJobs.length} completed
+          </button>
+          {showCompleted && (
+            <AgendaSection title="" jobs={completedJobs} expandedJob={expandedJob} onToggleExpand={setExpandedJob}  />
+          )}
+        </div>
+      )}
+
+      {activeJobs.length === 0 && completedJobs.length === 0 && (
+        <div className="text-center py-12 text-text-tertiary text-sm">No scheduled jobs</div>
+      )}
+    </div>
+  )
+}
+
+function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
+  title: string
+  jobs: WorkQueueJob[]
+  expandedJob: string | null
+  onToggleExpand: (id: string | null) => void
+}) {
+  return (
+    <div>
+      {title && <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">{title}</h3>}
+      <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden divide-y divide-border-subtle">
+        {jobs.map((job) => {
+          const colour = getJobColour(job)
+          const modelShort = getModelShort(job.model_override)
+          const time = job.scheduled_at ?? job.next_run_at ?? job.created_at
+          const isExpanded = expandedJob === job.id
+
+          return (
+            <div key={job.id}>
+              <div
+                onClick={() => onToggleExpand(isExpanded ? null : job.id)}
+                className={cn(
+                  'flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-bg-hover transition-colors',
+                  job.status === 'completed' && 'opacity-50'
+                )}
+              >
+                {/* Time */}
+                <span className="text-xs text-text-tertiary w-16 flex-shrink-0">
+                  {new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                </span>
+
+                {/* Type indicator + recurring icon */}
+                <span className={cn('w-1 h-6 rounded-full flex-shrink-0', colour.border.replace('border-l-', 'bg-'))} />
+                {job.schedule_type === 'recurring' && <RefreshCw size={11} className="text-text-tertiary flex-shrink-0 -ml-1.5" />}
+
+                {/* Title */}
+                <span className={cn('text-sm font-medium truncate flex-1', colour.text)}>{job.title}</span>
+
+                {/* Project */}
+                {job.project_id && (
+                  <span className="text-[10px] text-text-tertiary truncate max-w-[100px] hidden sm:block">{job.project_id}</span>
+                )}
+
+                {/* Badges */}
+                <Badge variant={colour.badge as 'cyan'} dot className="text-[10px] flex-shrink-0">{job.status}</Badge>
+                {modelShort && <Badge className="text-[9px] flex-shrink-0">{modelShort}</Badge>}
+
+                {/* Duration */}
+                <span className="text-[10px] text-text-tertiary flex-shrink-0 w-12 text-right">~{job.estimated_duration_min}m</span>
+              </div>
+
+              {/* Inline expand */}
+              {isExpanded && (
+                <JobDetailPanel job={job} onClose={() => onToggleExpand(null)} inline />
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

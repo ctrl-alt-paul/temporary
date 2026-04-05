@@ -85,6 +85,8 @@ export interface CostSummary {
 
 export interface SchedulerStatus {
   running: boolean
+  monthlySpend: number
+  monthlyBudget: number
   jobCounts: {
     queued: number
     scheduled: number

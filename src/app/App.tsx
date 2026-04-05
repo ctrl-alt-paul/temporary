@@ -25,6 +25,7 @@ import CreditsPage from '@/features/credits/CreditsPage'
 import CliTerminalPage from '@/features/cli/CliTerminalPage'
 import ProposalsPage from '@/features/proposals/ProposalsPage'
 import DiscoverPage from '@/features/discover/DiscoverPage'
+import CalendarPage from '@/features/calendar/CalendarPage'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -60,6 +61,7 @@ export default function App() {
             <Route path="/ideas" element={<IdeasLabPage />} />
             <Route path="/proposals" element={<ProposalsPage />} />
             <Route path="/discover" element={<DiscoverPage />} />
+            <Route path="/calendar" element={<CalendarPage />} />
             <Route path="/projects" element={<ProjectsPage />} />
             <Route path="/org" element={<OrgChartPage />} />
             <Route path="/devops" element={<DevOpsPage />} />
