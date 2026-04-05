@@ -290,22 +290,153 @@ function SummaryContent({ attempts, departmentId }: { attempts: AttemptInfo[]; d
   )
 }
 
+// ─── Watch session transcript (fetches from /api/cli-watch/) ────────
+
+function WatchTranscriptContent({ watchSessionId, isLive }: { watchSessionId: string; isLive?: boolean }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['cli-watch-transcript', watchSessionId],
+    queryFn: async () => {
+      const res = await fetch(`/api/cli-watch/${watchSessionId}/transcript`)
+      if (!res.ok) return { events: [], isActive: false }
+      return res.json()
+    },
+    refetchInterval: isLive ? 2000 : false,
+    staleTime: isLive ? 1000 : 30_000,
+  })
+
+  const events: CliEvent[] = data?.events ?? []
+  const items = eventsToDisplayItems(events)
+  const { scrollRef, handleScroll } = useAutoScroll(items.length)
+  const resultItem = items.find(i => i.type === 'result')
+
+  return (
+    <div ref={scrollRef} onScroll={handleScroll} className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2">
+      {isLoading ? (
+        <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
+          Loading transcript...
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex items-center justify-center h-32 text-text-tertiary text-xs">
+          {isLive ? 'Waiting for CLI output...' : 'No transcript available'}
+        </div>
+      ) : (
+        items.map((item, i) => {
+          if (item.type === 'system') {
+            return (
+              <div key={i} className="text-center">
+                <span className="text-[10px] text-text-quaternary">{item.text}</span>
+              </div>
+            )
+          }
+          if (item.type === 'tool') {
+            return <ToolCallBlock key={i} toolName={item.toolName!} input={item.toolInput} icon={getToolIcon(item.toolName!)} summary={getToolSummary(item.toolInput)} compact />
+          }
+          if (item.type === 'assistant') {
+            return (
+              <div key={i} className="flex gap-2.5 items-start">
+                <div className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 mt-0.5 bg-accent-yellow/15 ring-1 ring-accent-yellow/30">
+                  <Bot className="w-3 h-3 text-accent-yellow" />
+                </div>
+                <div className={cn(
+                  'rounded-xl px-3 py-2 bg-bg-secondary border border-border/50 rounded-tl-sm max-w-[90%]',
+                  'text-sm leading-[1.35] whitespace-normal break-words',
+                  '[&_strong]:font-bold [&_em]:italic',
+                  '[&_p+p]:mt-2 [&_p+ul]:mt-2 [&_ul]:list-disc [&_ul]:ml-5 [&_ol]:list-decimal [&_ol]:ml-5',
+                  '[&_code]:font-mono [&_code]:text-[0.78rem] [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:rounded-md [&_code]:bg-bg-tertiary [&_code]:border [&_code]:border-border',
+                  '[&_pre]:bg-bg-tertiary [&_pre]:rounded-md [&_pre]:p-3 [&_pre_code]:text-xs',
+                )}
+                  dangerouslySetInnerHTML={{ __html: item.html! }}
+                />
+              </div>
+            )
+          }
+          if (item.type === 'result') {
+            const costStr = item.cost ? `$${item.cost.toFixed(4)}` : ''
+            const durStr = item.duration ? `${(item.duration / 1000).toFixed(1)}s` : ''
+            return (
+              <div key={i} className="text-center py-2">
+                <span className={cn(
+                  'text-[11px] font-medium px-3 py-1 rounded-full',
+                  item.text?.startsWith('Error')
+                    ? 'text-accent-red bg-accent-red/10 border border-accent-red/20'
+                    : 'text-accent-green bg-accent-green/10 border border-accent-green/20'
+                )}>
+                  {item.text} {costStr && `· ${costStr}`} {durStr && `· ${durStr}`}
+                </span>
+              </div>
+            )
+          }
+          return null
+        })
+      )}
+
+      {/* Running indicator */}
+      {isLive && items.length > 0 && !resultItem && (
+        <div className="flex gap-2.5 items-start">
+          <div className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 bg-accent-yellow/15 ring-1 ring-accent-yellow/30">
+            <Bot className="w-3 h-3 text-accent-yellow" />
+          </div>
+          <div className="rounded-xl px-3 py-2 bg-bg-secondary border border-border/50 rounded-tl-sm">
+            <div className="flex items-center gap-2">
+              <Loader2 className="w-3 h-3 text-accent-yellow animate-spin" />
+              <span className="text-xs text-text-tertiary">Working...</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 // ─── Main Dialog ─────────────────────────────────────────────────────
 
-export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClose, departmentId }: {
-  taskId: string
-  taskTitle: string
+export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClose, departmentId, watchSessionId, isLive }: {
+  taskId?: string
+  taskTitle?: string
   attempt?: number
   isRunning?: boolean
   onClose: () => void
   departmentId?: string
+  watchSessionId?: string
+  isLive?: boolean
 }) {
+  // ─── Watch session mode (from chat exec tool calls) ─────────────
+  if (watchSessionId) {
+    const watchTitle = taskTitle || 'CLI Session'
+    return (
+      <Modal open onClose={onClose} title={watchTitle} size="xl" className="bg-bg-primary border-accent-yellow/30 shadow-[0_0_40px_rgba(234,179,8,0.1)]">
+        {/* Sub-header */}
+        <div className="flex items-center gap-3 -mt-2 mb-2 shrink-0">
+          {isLive && (
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-yellow/10 border border-accent-yellow/20 shrink-0">
+              <Loader2 className="w-3 h-3 text-accent-yellow animate-spin" />
+              <span className="text-[10px] text-accent-yellow font-medium">Live</span>
+            </div>
+          )}
+        </div>
+        {/* Single tab */}
+        <div className="flex items-center gap-0 -mx-4 border-b border-border/50 bg-bg-secondary/30 px-2 shrink-0">
+          <button type="button" className="px-3 py-1.5 text-[11px] font-medium border-b-2 border-accent-yellow text-accent-yellow shrink-0">
+            {isLive ? 'Live Session' : 'Session'}
+          </button>
+        </div>
+        <WatchTranscriptContent watchSessionId={watchSessionId} isLive={isLive} />
+        {/* Footer */}
+        <div className="px-4 py-2 -mx-4 -mb-4 border-t border-border/50 bg-bg-secondary/50 flex items-center justify-end shrink-0 mt-2">
+          <span className="text-[10px] text-text-tertiary font-mono">{watchSessionId}</span>
+        </div>
+      </Modal>
+    )
+  }
+
+  // ─── Standard task transcript mode ─────────────────────────────────
   // Fetch attempt history
   const attemptsQuery = useQuery({
     queryKey: ['task-attempts-dialog', taskId],
     queryFn: async () => {
-      try { return await getTaskAttempts(taskId) } catch { return { attempts: [] } }
+      try { return await getTaskAttempts(taskId!) } catch { return { attempts: [] } }
     },
+    enabled: !!taskId,
     staleTime: isRunning ? 5000 : 30_000,
     refetchInterval: isRunning ? 5000 : false,
   })
@@ -324,7 +455,7 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
 
   const totalCost = attempts.reduce((s, a) => s + (a.cost_usd || 0), 0)
 
-  const modalTitle = `${taskTitle} — CLI Engine`
+  const modalTitle = `${taskTitle || 'Task'} — CLI Engine`
 
   return (
     <Modal open onClose={onClose} title={modalTitle} size="xl" className="bg-bg-primary border-accent-yellow/30 shadow-[0_0_40px_rgba(234,179,8,0.1)]">
@@ -392,14 +523,14 @@ export function CliSessionDialog({ taskId, taskTitle, attempt, isRunning, onClos
         const currentAttempt = attempts.find(a => a.attempt === activeTab)
         const sessionKey = currentAttempt?.session_key
         const isGateway = sessionKey && !sessionKey.startsWith('cli:')
-        const isLive = isRunning && activeTab === latestAttempt
+        const isLiveAttempt = isRunning && activeTab === latestAttempt
         return isGateway ? (
-          <GatewayContent sessionKey={sessionKey} isLive={isLive} />
+          <GatewayContent sessionKey={sessionKey} isLive={isLiveAttempt} />
         ) : (
           <TranscriptContent
-            taskId={taskId}
+            taskId={taskId!}
             attempt={typeof activeTab === 'number' ? activeTab : (attempt || 1)}
-            isLive={isLive}
+            isLive={isLiveAttempt}
           />
         )
       })()}

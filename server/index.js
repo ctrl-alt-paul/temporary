@@ -43,6 +43,8 @@ import registerProposals from './routes/proposals.js'
 import registerScanProfiles from './routes/scanProfiles.js'
 import registerScans from './routes/scans.js'
 import registerScanScheduler from './routes/scanScheduler.js'
+import registerCliWatch from './routes/cliWatch.js'
+import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -88,6 +90,13 @@ registerProposals(router)
 registerScanProfiles(router)
 registerScans(router)
 registerScanScheduler(router)
+registerCliWatch(router)
+
+// CLI watch session cleanup (on startup + hourly)
+cleanupCliWatchSessions()
+setInterval(cleanupCliWatchSessions, 60 * 60 * 1000)
+// Auto-detect new CLI session files every 3 seconds
+setInterval(scanCliSessions, 3000)
 
 // ─── HTTP Server ─────────────────────────────────────────────────────────────
 const server = http.createServer(async (req, res) => {

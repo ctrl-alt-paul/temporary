@@ -18,6 +18,9 @@ import { generateId } from '@/utils/id'
 import { getMessageCopyText, enrichMessagesWithImages } from '@/utils/chatUtils'
 import { CopyMessageButton } from '@/features/chat/CopyMessageButton'
 import { renderMessageBlocks } from '@/features/chat/MessageBlocks'
+import { useCliWatcher } from '@/hooks/useCliWatcher'
+import { CliSessionDialog } from '@/features/project/CliSessionDialog'
+import { RawLogViewer } from '@/features/chat/RawLogViewer'
 import { AssistantMessageStats } from '@/features/chat/AssistantMessageStats'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
@@ -158,6 +161,7 @@ export default function Chat() {
   const [newSessionLabelOpen, setNewSessionLabelOpen] = useState(false)
   // Optimistic model override per session so dropdown doesn't revert when refetch returns stale/missing model
   const [modelOverrideBySession, setModelOverrideBySession] = useState<Record<string, string>>({})
+  const { activeSessions, watcher, openWatcher, closeWatcher } = useCliWatcher(isConnected)
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({
     queryKey: ['agents'],
@@ -927,7 +931,7 @@ export default function Chat() {
                       [&_pre]:overflow-x-auto [&_pre]:max-w-full
                       [&_img]:max-w-full">
                       {Array.isArray(msg.content)
-                        ? renderMessageBlocks(msg, setExpandedImageUrl)
+                        ? renderMessageBlocks(msg, setExpandedImageUrl, openWatcher, activeSessions)
                         : <p className="text-sm whitespace-pre-wrap break-words">{String(msg.content ?? '')}</p>}
                     </div>
                   </div>
@@ -1433,7 +1437,7 @@ export default function Chat() {
                           <CopyMessageButton text={getMessageCopyText(msg)} />
                         </div>
                         {Array.isArray(msg.content)
-                          ? renderMessageBlocks(msg, setExpandedImageUrl)
+                          ? renderMessageBlocks(msg, setExpandedImageUrl, openWatcher, activeSessions)
                           : (
                             <p className="text-sm">{String(msg.content ?? '')}</p>
                           )}
@@ -1655,6 +1659,20 @@ export default function Chat() {
             onClick={(e) => e.stopPropagation()}
           />
         </div>
+      )}
+      {/* CLI session viewer (triggered from exec tool call Session button) */}
+      {watcher && (
+        watcher.isStructured ? (
+          <CliSessionDialog
+            watchSessionId={watcher.sessionId}
+            isLive={true}
+            onClose={closeWatcher}
+          />
+        ) : (
+          <Modal open onClose={closeWatcher} title="CLI Session" size="lg">
+            <RawLogViewer sessionId={watcher.sessionId} isLive={true} />
+          </Modal>
+        )
       )}
     </PageContainer>
   )
