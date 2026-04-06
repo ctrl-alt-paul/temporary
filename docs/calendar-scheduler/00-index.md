@@ -56,4 +56,4 @@ Published: https://olive-mosaic-4bjn.here.now/
 - `src/components/ui/ScheduleDialog.tsx` — reusable schedule modal
 - `src/components/chat/ScheduleConfirmCard.tsx` — chat confirmation card
 
-_Last updated: 2026-04-05_
+_Last updated: 2026-04-06_
