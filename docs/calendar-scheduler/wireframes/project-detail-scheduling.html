@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Studio — Project Detail with Scheduling</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root{
+    --bg-primary:#0a0a0f;
+    --bg-secondary:#12121a;
+    --bg-tertiary:#1a1a28;
+    --bg-hover:#222235;
+    --bg-active:#2a2a40;
+    --bg-card:rgba(26,34,53,0.7);
+    --border:rgba(55,65,81,0.5);
+    --border-subtle:rgba(55,65,81,0.3);
+    --text-primary:#e8e8f0;
+    --text-secondary:#9ca3af;
+    --text-tertiary:#6b7280;
+    --accent-cyan:#22d3ee;
+    --accent-purple:#a78bfa;
+    --accent-green:#34d399;
+    --accent-amber:#fbbf24;
+    --accent-red:#f87171;
+    --accent-blue:#60a5fa;
+    --accent-magenta:#e879f9;
+  }
+
+  body{
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    font-size:14px;
+    line-height:1.5;
+    overflow-x:hidden;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar{
+    position:fixed;
+    top:0;left:0;
+    width:56px;height:100vh;
+    background:var(--bg-secondary);
+    border-right:1px solid var(--border-subtle);
+    display:flex;flex-direction:column;align-items:center;
+    padding:16px 0;
+    z-index:100;
+  }
+  .sidebar-logo{
+    font-size:16px;font-weight:800;
+    color:var(--accent-cyan);
+    margin-bottom:32px;
+    letter-spacing:-0.5px;
+  }
+  .sidebar-nav{display:flex;flex-direction:column;gap:8px;align-items:center;}
+  .sidebar-icon{
+    width:36px;height:36px;
+    display:flex;align-items:center;justify-content:center;
+    border-radius:10px;
+    font-size:18px;
+    cursor:pointer;
+    transition:background 0.15s,color 0.15s;
+    color:var(--text-tertiary);
+  }
+  .sidebar-icon:hover{background:var(--bg-hover);color:var(--text-secondary);}
+  .sidebar-icon.active{
+    background:rgba(34,211,238,0.1);
+    color:var(--accent-cyan);
+    box-shadow:0 0 12px rgba(34,211,238,0.15);
+  }
+
+  /* ── Main Content ── */
+  .main{
+    margin-left:56px;
+    max-width:1100px;
+    padding:24px;
+  }
+
+  /* ── Page Header ── */
+  .page-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:24px;
+  }
+  .page-header-left{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    flex-wrap:wrap;
+  }
+  .page-title{
+    font-size:22px;
+    font-weight:700;
+    color:var(--text-primary);
+    letter-spacing:-0.3px;
+  }
+  .badge{
+    display:inline-flex;
+    align-items:center;
+    padding:3px 10px;
+    border-radius:20px;
+    font-size:12px;
+    font-weight:600;
+    letter-spacing:0.2px;
+  }
+  .badge-green{
+    background:rgba(52,211,153,0.12);
+    color:var(--accent-green);
+  }
+  .badge-cyan{
+    background:rgba(34,211,238,0.12);
+    color:var(--accent-cyan);
+  }
+  .badge-amber{
+    background:rgba(251,191,36,0.12);
+    color:var(--accent-amber);
+  }
+  .badge-red{
+    background:rgba(248,113,113,0.12);
+    color:var(--accent-red);
+  }
+  .badge-grey{
+    background:rgba(107,114,128,0.12);
+    color:var(--text-tertiary);
+  }
+  .badge-purple{
+    background:rgba(167,139,250,0.12);
+    color:var(--accent-purple);
+  }
+  .task-count{
+    font-size:13px;
+    color:var(--text-secondary);
+  }
+  .btn-ghost{
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text-secondary);
+    padding:7px 14px;
+    border-radius:8px;
+    font-size:13px;
+    font-weight:500;
+    cursor:pointer;
+    font-family:inherit;
+    transition:background 0.15s,color 0.15s;
+  }
+  .btn-ghost:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+
+  /* ── Pipeline Progress ── */
+  .pipeline-card{
+    background:var(--bg-card);
+    border:1px solid var(--border-subtle);
+    border-radius:14px;
+    padding:20px 28px;
+    margin-bottom:28px;
+  }
+  .pipeline-bar{
+    display:flex;
+    align-items:center;
+    gap:0;
+    justify-content:center;
+  }
+  .pipeline-node{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:6px;
+    position:relative;
+    z-index:2;
+  }
+  .pipeline-dot{
+    width:28px;height:28px;
+    border-radius:50%;
+    display:flex;align-items:center;justify-content:center;
+    font-size:13px;
+    font-weight:700;
+    border:2px solid var(--border);
+    background:var(--bg-tertiary);
+    color:var(--text-tertiary);
+  }
+  .pipeline-dot.completed{
+    background:rgba(52,211,153,0.15);
+    border-color:var(--accent-green);
+    color:var(--accent-green);
+  }
+  .pipeline-dot.current{
+    background:rgba(34,211,238,0.15);
+    border-color:var(--accent-cyan);
+    color:var(--accent-cyan);
+    box-shadow:0 0 14px rgba(34,211,238,0.35);
+    animation:pipelinePulse 2.5s ease-in-out infinite;
+  }
+  @keyframes pipelinePulse{
+    0%,100%{box-shadow:0 0 14px rgba(34,211,238,0.35)}
+    50%{box-shadow:0 0 22px rgba(34,211,238,0.55)}
+  }
+  .pipeline-label{
+    font-size:11px;
+    font-weight:600;
+    color:var(--text-tertiary);
+    letter-spacing:0.3px;
+    text-transform:uppercase;
+  }
+  .pipeline-label.completed{color:var(--accent-green);}
+  .pipeline-label.current{color:var(--accent-cyan);}
+  .pipeline-connector{
+    width:80px;
+    height:2px;
+    margin:0 -1px;
+    margin-bottom:20px;
+    z-index:1;
+  }
+  .pipeline-connector.solid{
+    background:var(--accent-green);
+  }
+  .pipeline-connector.dashed{
+    background:repeating-linear-gradient(
+      to right,
+      var(--border) 0,
+      var(--border) 6px,
+      transparent 6px,
+      transparent 12px
+    );
+  }
+
+  /* ── Stage Section ── */
+  .stage-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:16px;
+  }
+  .stage-header-left{
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
+  .stage-title{
+    font-size:18px;
+    font-weight:600;
+    color:var(--text-primary);
+  }
+  .btn-dropdown{
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text-secondary);
+    padding:7px 14px;
+    border-radius:8px;
+    font-size:12px;
+    font-weight:500;
+    cursor:pointer;
+    font-family:inherit;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    transition:background 0.15s;
+  }
+  .btn-dropdown:hover{background:var(--bg-hover);}
+
+  /* ── Task List ── */
+  .task-list{
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    margin-bottom:28px;
+  }
+  .task-row{
+    background:var(--bg-card);
+    border:1px solid var(--border-subtle);
+    border-radius:12px;
+    padding:14px 16px;
+    display:flex;
+    align-items:center;
+    gap:12px;
+    position:relative;
+    border-left:3px solid var(--border);
+    transition:background 0.15s;
+  }
+  .task-row:hover{background:var(--bg-hover);}
+  .task-row.completed{
+    border-left-color:var(--accent-green);
+    opacity:0.65;
+  }
+  .task-row.failed{
+    border-left-color:var(--accent-red);
+  }
+  .task-row.running{
+    border-left-color:var(--accent-amber);
+    box-shadow:inset 0 0 20px rgba(251,191,36,0.04);
+  }
+  .task-row.scheduled{
+    border-left-color:var(--accent-cyan);
+    box-shadow:inset 0 0 16px rgba(34,211,238,0.03);
+  }
+  .task-row.not-started{
+    border-left-color:var(--border);
+  }
+
+  .task-status-dot{
+    width:10px;height:10px;
+    border-radius:50%;
+    flex-shrink:0;
+  }
+  .dot-green{background:var(--accent-green);}
+  .dot-red{background:var(--accent-red);}
+  .dot-amber{
+    background:var(--accent-amber);
+    animation:dotPulse 1.8s ease-in-out infinite;
+  }
+  @keyframes dotPulse{
+    0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,0.4)}
+    50%{box-shadow:0 0 0 5px rgba(251,191,36,0)}
+  }
+  .dot-grey{background:var(--text-tertiary);}
+  .dot-cyan{background:var(--accent-cyan);}
+
+  .task-name{
+    font-size:15px;
+    font-weight:600;
+    color:var(--text-primary);
+    flex:1;
+    display:flex;
+    align-items:center;
+    gap:10px;
+  }
+  .task-name .schedule-time{
+    font-size:12px;
+    font-weight:500;
+    color:var(--accent-cyan);
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+  }
+  .task-meta{
+    font-size:12px;
+    color:var(--text-tertiary);
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .task-actions{
+    display:flex;
+    align-items:center;
+    gap:8px;
+    flex-shrink:0;
+  }
+  .btn-menu{
+    background:transparent;
+    border:none;
+    color:var(--text-tertiary);
+    font-size:18px;
+    cursor:pointer;
+    padding:4px 6px;
+    border-radius:6px;
+    transition:background 0.15s,color 0.15s;
+    font-family:inherit;
+    line-height:1;
+    letter-spacing:2px;
+  }
+  .btn-menu:hover{
+    background:var(--bg-hover);
+    color:var(--text-secondary);
+  }
+  .model-badge{
+    font-size:10px;
+    font-weight:700;
+    color:var(--accent-purple);
+    background:rgba(167,139,250,0.1);
+    padding:2px 7px;
+    border-radius:6px;
+    letter-spacing:0.3px;
+  }
+  .retry-icon{
+    font-size:14px;
+    color:var(--accent-red);
+    cursor:pointer;
+    opacity:0.7;
+    transition:opacity 0.15s;
+  }
+  .retry-icon:hover{opacity:1;}
+
+  /* ── Context Menu ── */
+  .context-menu{
+    position:absolute;
+    top:42px;
+    right:12px;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:6px 0;
+    min-width:180px;
+    box-shadow:0 8px 32px rgba(0,0,0,0.5),0 0 0 1px rgba(55,65,81,0.2);
+    z-index:50;
+  }
+  .context-menu-item{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    padding:9px 14px;
+    font-size:13px;
+    color:var(--text-secondary);
+    cursor:pointer;
+    transition:background 0.12s,color 0.12s;
+  }
+  .context-menu-item:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+  .context-menu-item.highlight{
+    font-weight:700;
+    color:var(--accent-cyan);
+  }
+  .context-menu-item .menu-icon{
+    font-size:14px;
+    width:18px;
+    text-align:center;
+    flex-shrink:0;
+  }
+
+  /* ── Scheduled Work Panel ── */
+  .scheduled-panel{
+    background:var(--bg-card);
+    border:1px solid var(--border-subtle);
+    border-radius:14px;
+    margin-bottom:28px;
+    overflow:hidden;
+  }
+  .scheduled-panel-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:16px 20px;
+    cursor:pointer;
+    user-select:none;
+  }
+  .scheduled-panel-header h3{
+    font-size:15px;
+    font-weight:600;
+    color:var(--text-primary);
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .scheduled-panel-header .chevron{
+    color:var(--text-tertiary);
+    font-size:12px;
+    transition:transform 0.2s;
+  }
+  .scheduled-panel-header .chevron.open{transform:rotate(180deg);}
+
+  .timeline{
+    padding:0 20px 20px 20px;
+  }
+  .timeline-list{
+    position:relative;
+    padding-left:20px;
+  }
+  .timeline-list::before{
+    content:'';
+    position:absolute;
+    left:5px;
+    top:8px;
+    bottom:8px;
+    width:2px;
+    background:linear-gradient(to bottom,var(--accent-cyan),var(--accent-purple));
+    border-radius:2px;
+    opacity:0.4;
+  }
+  .timeline-entry{
+    position:relative;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border-subtle);
+    border-radius:10px;
+    padding:12px 14px;
+    margin-bottom:10px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+  }
+  .timeline-entry:last-child{margin-bottom:0;}
+  .timeline-entry::before{
+    content:'';
+    position:absolute;
+    left:-18px;
+    top:50%;
+    transform:translateY(-50%);
+    width:10px;height:10px;
+    border-radius:50%;
+    background:var(--accent-cyan);
+    border:2px solid var(--bg-primary);
+    box-shadow:0 0 8px rgba(34,211,238,0.3);
+  }
+  .timeline-info{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    flex:1;
+    min-width:0;
+  }
+  .timeline-time{
+    font-size:12px;
+    font-weight:600;
+    color:var(--accent-cyan);
+    white-space:nowrap;
+  }
+  .timeline-separator{
+    color:var(--text-tertiary);
+    font-size:11px;
+  }
+  .timeline-task{
+    font-size:13px;
+    font-weight:500;
+    color:var(--text-primary);
+  }
+  .timeline-model{
+    font-size:11px;
+    color:var(--text-tertiary);
+  }
+  .timeline-actions{
+    display:flex;
+    gap:6px;
+    flex-shrink:0;
+  }
+  .btn-sm{
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text-tertiary);
+    padding:4px 10px;
+    border-radius:6px;
+    font-size:11px;
+    font-weight:500;
+    cursor:pointer;
+    font-family:inherit;
+    transition:background 0.15s,color 0.15s;
+  }
+  .btn-sm:hover{
+    background:var(--bg-hover);
+    color:var(--text-secondary);
+  }
+
+  /* ── Split Button ── */
+  .split-button-wrap{
+    position:relative;
+    display:inline-flex;
+    align-items:center;
+  }
+  .split-btn-primary{
+    background:var(--accent-cyan);
+    color:#0a0a0f;
+    border:none;
+    padding:10px 20px;
+    font-size:14px;
+    font-weight:700;
+    font-family:inherit;
+    cursor:pointer;
+    border-radius:10px 0 0 10px;
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    transition:filter 0.15s;
+    letter-spacing:-0.2px;
+  }
+  .split-btn-primary:hover{filter:brightness(1.1);}
+  .split-btn-arrow{
+    background:var(--accent-cyan);
+    color:#0a0a0f;
+    border:none;
+    border-left:1px solid rgba(10,10,15,0.2);
+    padding:10px 12px;
+    font-size:12px;
+    font-weight:700;
+    font-family:inherit;
+    cursor:pointer;
+    border-radius:0 10px 10px 0;
+    transition:filter 0.15s;
+  }
+  .split-btn-arrow:hover{filter:brightness(1.1);}
+  .split-dropdown{
+    position:absolute;
+    bottom:calc(100% + 8px);
+    left:0;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:6px 0;
+    min-width:210px;
+    box-shadow:0 8px 32px rgba(0,0,0,0.5),0 0 0 1px rgba(55,65,81,0.2);
+    z-index:50;
+  }
+  .split-dropdown .context-menu-item{
+    padding:9px 14px;
+  }
+
+  /* ── Running animation ── */
+  @keyframes runPulse{
+    0%,100%{box-shadow:inset 0 0 20px rgba(251,191,36,0.04),0 0 0 0 rgba(251,191,36,0.1)}
+    50%{box-shadow:inset 0 0 24px rgba(251,191,36,0.08),0 0 12px rgba(251,191,36,0.06)}
+  }
+  .task-row.running{animation:runPulse 2.5s ease-in-out infinite;}
+
+  /* ── Responsive ── */
+  @media(max-width:768px){
+    .main{padding:16px;}
+    .pipeline-connector{width:40px;}
+    .pipeline-card{padding:16px;}
+    .task-name{font-size:14px;}
+    .timeline-actions{flex-direction:column;gap:4px;}
+  }
+  @media(max-width:500px){
+    .sidebar{display:none;}
+    .main{margin-left:0;padding:12px;}
+    .page-header{flex-direction:column;align-items:flex-start;gap:12px;}
+    .pipeline-bar{flex-wrap:wrap;gap:4px;}
+    .pipeline-connector{width:24px;}
+    .stage-header{flex-direction:column;align-items:flex-start;gap:8px;}
+    .task-row{flex-wrap:wrap;gap:8px;}
+    .context-menu{right:0;left:auto;min-width:160px;}
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<nav class="sidebar">
+  <div class="sidebar-logo">PS</div>
+  <div class="sidebar-nav">
+    <div class="sidebar-icon" title="Dashboard">&#x2616;</div>
+    <div class="sidebar-icon" title="Calendar">&#x1F4C5;</div>
+    <div class="sidebar-icon active" title="Projects">&#x25A3;</div>
+    <div class="sidebar-icon" title="Chat">&#x1F4AC;</div>
+  </div>
+</nav>
+
+<!-- ── Main Content ── -->
+<div class="main">
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div class="page-header-left">
+      <h1 class="page-title">Bankaroo</h1>
+      <span class="badge badge-green">Active</span>
+      <span class="badge badge-cyan">Build Stage</span>
+      <span class="task-count">12 tasks</span>
+    </div>
+    <button class="btn-ghost">&#x2699; Settings</button>
+  </div>
+
+  <!-- Pipeline Progress -->
+  <div class="pipeline-card">
+    <div class="pipeline-bar">
+      <div class="pipeline-node">
+        <div class="pipeline-dot completed">&#x2713;</div>
+        <span class="pipeline-label completed">Idea</span>
+      </div>
+      <div class="pipeline-connector solid"></div>
+      <div class="pipeline-node">
+        <div class="pipeline-dot completed">&#x2713;</div>
+        <span class="pipeline-label completed">Brief</span>
+      </div>
+      <div class="pipeline-connector solid"></div>
+      <div class="pipeline-node">
+        <div class="pipeline-dot current">&#x25CF;</div>
+        <span class="pipeline-label current">Build</span>
+      </div>
+      <div class="pipeline-connector dashed"></div>
+      <div class="pipeline-node">
+        <div class="pipeline-dot">&#x25CB;</div>
+        <span class="pipeline-label">Test</span>
+      </div>
+      <div class="pipeline-connector dashed"></div>
+      <div class="pipeline-node">
+        <div class="pipeline-dot">&#x25CB;</div>
+        <span class="pipeline-label">Launch</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage: Build -->
+  <div class="stage-section">
+    <div class="stage-header">
+      <div class="stage-header-left">
+        <h2 class="stage-title">Build</h2>
+        <span class="task-count">6 tasks</span>
+      </div>
+      <button class="btn-dropdown">Schedule all queued tasks &#x25BE;</button>
+    </div>
+
+    <div class="task-list">
+
+      <!-- Task 1: Completed -->
+      <div class="task-row completed">
+        <div class="task-status-dot dot-green"></div>
+        <div class="task-name">Generate Tasks</div>
+        <div class="task-meta">
+          <span class="badge badge-green">Completed</span>
+          <span>12 min &middot; $0.08</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu">&ctdot;</button>
+        </div>
+      </div>
+
+      <!-- Task 2: Failed -->
+      <div class="task-row failed">
+        <div class="task-status-dot dot-red"></div>
+        <div class="task-name">API Integration</div>
+        <div class="task-meta">
+          <span class="badge badge-red">Failed</span>
+          <span>3 min &middot; $0.02</span>
+          <span class="retry-icon" title="Retry">&#x21BB;</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu">&ctdot;</button>
+        </div>
+      </div>
+
+      <!-- Task 3: Running -->
+      <div class="task-row running">
+        <div class="task-status-dot dot-amber"></div>
+        <div class="task-name">Payment Reconciliation</div>
+        <div class="task-meta">
+          <span class="badge badge-amber">Running</span>
+          <span>12 min elapsed</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu">&ctdot;</button>
+        </div>
+      </div>
+
+      <!-- Task 4: Scheduled -->
+      <div class="task-row scheduled">
+        <div class="task-status-dot dot-cyan"></div>
+        <div class="task-name">
+          Auth Module
+          <span class="schedule-time">&#x1F550; Tonight 10:00 PM</span>
+        </div>
+        <div class="task-meta">
+          <span class="badge badge-cyan">Queued</span>
+          <span class="model-badge">S4</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu">&ctdot;</button>
+        </div>
+      </div>
+
+      <!-- Task 5: Scheduled — with context menu open -->
+      <div class="task-row scheduled" style="z-index:20;">
+        <div class="task-status-dot dot-cyan"></div>
+        <div class="task-name">
+          CDR Integration
+          <span class="schedule-time">&#x1F550; Tonight 10:35 PM</span>
+        </div>
+        <div class="task-meta">
+          <span class="badge badge-cyan">Queued</span>
+          <span class="model-badge">S4</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu" style="background:var(--bg-hover);color:var(--text-secondary);">&ctdot;</button>
+        </div>
+
+        <!-- Context Menu (visible) -->
+        <div class="context-menu">
+          <div class="context-menu-item">
+            <span class="menu-icon">&#x25B6;</span>
+            <span>Run Now</span>
+          </div>
+          <div class="context-menu-item highlight">
+            <span class="menu-icon">&#x1F4C5;</span>
+            <span>Schedule...</span>
+          </div>
+          <div class="context-menu-item">
+            <span class="menu-icon">&#x23F8;</span>
+            <span>Pause</span>
+          </div>
+          <div class="context-menu-item">
+            <span class="menu-icon">&#x21BB;</span>
+            <span>Reset</span>
+          </div>
+          <div class="context-menu-item">
+            <span class="menu-icon">&#x1F5D1;</span>
+            <span>Delete</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Task 6: Not started -->
+      <div class="task-row not-started">
+        <div class="task-status-dot dot-grey"></div>
+        <div class="task-name">Deploy Staging</div>
+        <div class="task-meta">
+          <span class="badge badge-grey">Not started</span>
+        </div>
+        <div class="task-actions">
+          <button class="btn-menu">&ctdot;</button>
+        </div>
+      </div>
+
+    </div><!-- /task-list -->
+
+    <!-- Scheduled Work Panel -->
+    <div class="scheduled-panel">
+      <div class="scheduled-panel-header">
+        <h3>&#x1F4C5; Scheduled Work <span class="badge badge-cyan" style="font-size:11px;">3</span></h3>
+        <span class="chevron open">&#x25BC;</span>
+      </div>
+      <div class="timeline">
+        <div class="timeline-list">
+          <div class="timeline-entry">
+            <div class="timeline-info">
+              <span class="timeline-time">Tonight 10:00 PM</span>
+              <span class="timeline-separator">&mdash;</span>
+              <span class="timeline-task">Auth Module</span>
+              <span class="timeline-model">(Sonnet 4)</span>
+            </div>
+            <div class="timeline-actions">
+              <button class="btn-sm">Pause</button>
+              <button class="btn-sm">Cancel</button>
+            </div>
+          </div>
+          <div class="timeline-entry">
+            <div class="timeline-info">
+              <span class="timeline-time">Tonight 10:35 PM</span>
+              <span class="timeline-separator">&mdash;</span>
+              <span class="timeline-task">CDR Integration</span>
+              <span class="timeline-model">(Sonnet 4)</span>
+            </div>
+            <div class="timeline-actions">
+              <button class="btn-sm">Pause</button>
+              <button class="btn-sm">Cancel</button>
+            </div>
+          </div>
+          <div class="timeline-entry">
+            <div class="timeline-info">
+              <span class="timeline-time">Tomorrow 9:00 AM</span>
+              <span class="timeline-separator">&mdash;</span>
+              <span class="timeline-task">Payment Recon</span>
+              <span class="timeline-model">(Opus 4)</span>
+            </div>
+            <div class="timeline-actions">
+              <button class="btn-sm">Pause</button>
+              <button class="btn-sm">Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pipeline Split Button -->
+    <div class="split-button-wrap">
+      <button class="split-btn-primary">&#x25B6; Run Pipeline</button>
+      <button class="split-btn-arrow">&#x25BE;</button>
+
+      <!-- Split button dropdown (visible) -->
+      <div class="split-dropdown">
+        <div class="context-menu-item">
+          <span class="menu-icon">&#x25B6;</span>
+          <span>Run Next Task</span>
+        </div>
+        <div class="context-menu-item highlight">
+          <span class="menu-icon">&#x1F4C5;</span>
+          <span>Schedule Pipeline...</span>
+        </div>
+        <div class="context-menu-item">
+          <span class="menu-icon">&#x23F8;</span>
+          <span>Pause Pipeline</span>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /stage-section -->
+
+</div><!-- /main -->
+
+</body>
+</html>

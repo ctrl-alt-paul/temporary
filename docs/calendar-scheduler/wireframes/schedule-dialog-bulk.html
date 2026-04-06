@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Studio — Bulk Schedule Dialog</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root{
+    --bg-primary:#0a0a0f;
+    --bg-secondary:#12121a;
+    --bg-tertiary:#1a1a28;
+    --bg-hover:#222235;
+    --bg-active:#2a2a40;
+    --bg-card:rgba(26,34,53,0.7);
+    --border:rgba(55,65,81,0.5);
+    --border-subtle:rgba(55,65,81,0.3);
+    --text-primary:#e8e8f0;
+    --text-secondary:#9ca3af;
+    --text-tertiary:#6b7280;
+    --accent-cyan:#22d3ee;
+    --accent-purple:#a78bfa;
+    --accent-green:#34d399;
+    --accent-amber:#fbbf24;
+    --accent-red:#f87171;
+    --accent-blue:#60a5fa;
+    --accent-magenta:#e879f9;
+  }
+
+  body{
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    font-size:14px;
+    line-height:1.5;
+    min-height:100vh;
+    overflow-x:hidden;
+  }
+
+  /* ── Faint calendar background ── */
+  .calendar-bg{
+    position:fixed;
+    inset:0;
+    display:grid;
+    grid-template-columns:repeat(7,1fr);
+    grid-template-rows:40px repeat(6,1fr);
+    gap:1px;
+    padding:60px 80px 40px;
+    opacity:0.06;
+    pointer-events:none;
+    z-index:0;
+  }
+  .cal-header{
+    font-size:11px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:0.05em;
+    color:var(--text-secondary);
+    display:flex;align-items:center;justify-content:center;
+  }
+  .cal-cell{
+    border:1px solid var(--border-subtle);
+    border-radius:4px;
+    padding:6px;
+  }
+  .cal-cell span{font-size:12px;color:var(--text-tertiary);}
+
+  /* ── Backdrop ── */
+  .backdrop{
+    position:fixed;
+    inset:0;
+    background:rgba(0,0,0,0.7);
+    z-index:50;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+  }
+
+  /* ── Modal ── */
+  .modal{
+    width:600px;
+    max-width:calc(100vw - 32px);
+    max-height:calc(100vh - 48px);
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:14px;
+    padding:24px;
+    z-index:60;
+    display:flex;
+    flex-direction:column;
+    gap:20px;
+    box-shadow:0 24px 64px rgba(0,0,0,0.6),0 0 0 1px rgba(255,255,255,0.03);
+    overflow-y:auto;
+  }
+
+  /* ── Header ── */
+  .modal-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+  }
+  .modal-title{
+    font-size:18px;
+    font-weight:600;
+    color:var(--text-primary);
+  }
+  .modal-close{
+    width:32px;height:32px;
+    display:flex;align-items:center;justify-content:center;
+    border-radius:8px;
+    border:none;
+    background:transparent;
+    color:var(--text-tertiary);
+    font-size:18px;
+    cursor:pointer;
+    transition:background 0.15s,color 0.15s;
+  }
+  .modal-close:hover{
+    background:var(--bg-hover);
+    color:var(--text-secondary);
+  }
+
+  /* ── Shared settings row ── */
+  .settings-row{
+    display:flex;
+    gap:12px;
+  }
+  .setting-group{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    flex:1;
+    min-width:0;
+  }
+  .setting-label{
+    font-size:12px;
+    color:var(--text-secondary);
+    font-weight:500;
+  }
+  .setting-input{
+    background:var(--bg-secondary);
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:8px 12px;
+    font-size:13px;
+    color:var(--text-primary);
+    font-family:inherit;
+    outline:none;
+    transition:border-color 0.15s;
+    appearance:none;
+    -webkit-appearance:none;
+  }
+  .setting-input:focus{
+    border-color:var(--accent-cyan);
+  }
+  select.setting-input{
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 5l3 3 3-3' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;
+    background-position:right 10px center;
+    padding-right:28px;
+    cursor:pointer;
+  }
+
+  /* ── Auto-stagger toggle bar ── */
+  .stagger-bar{
+    display:flex;
+    align-items:center;
+    gap:12px;
+    background:var(--bg-secondary);
+    border-radius:10px;
+    padding:10px 14px;
+    border:1px solid var(--border-subtle);
+  }
+  .toggle{
+    position:relative;
+    width:40px;
+    height:22px;
+    border-radius:11px;
+    background:var(--accent-cyan);
+    flex-shrink:0;
+    cursor:pointer;
+    box-shadow:0 0 10px rgba(34,211,238,0.25);
+  }
+  .toggle::after{
+    content:'';
+    position:absolute;
+    top:2px;
+    right:2px;
+    width:18px;
+    height:18px;
+    border-radius:50%;
+    background:#fff;
+    box-shadow:0 1px 3px rgba(0,0,0,0.3);
+    transition:transform 0.2s;
+  }
+  .stagger-text{
+    display:flex;
+    flex-direction:column;
+    gap:1px;
+  }
+  .stagger-label{
+    font-size:13px;
+    font-weight:500;
+    color:var(--text-primary);
+  }
+  .stagger-sub{
+    font-size:11px;
+    color:var(--text-tertiary);
+  }
+
+  /* ── Task table ── */
+  .table-wrap{
+    border:1px solid var(--border-subtle);
+    border-radius:10px;
+    overflow:hidden;
+  }
+  .task-table{
+    width:100%;
+    border-collapse:collapse;
+    font-size:13px;
+  }
+  .task-table thead th{
+    background:var(--bg-secondary);
+    color:var(--text-secondary);
+    font-size:11px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:0.05em;
+    padding:10px 12px;
+    text-align:left;
+    border-bottom:1px solid var(--border-subtle);
+    white-space:nowrap;
+  }
+  .task-table thead th:first-child{
+    width:36px;
+    text-align:center;
+    padding-left:14px;
+    padding-right:4px;
+  }
+  .task-table tbody td{
+    padding:10px 12px;
+    border-bottom:1px solid var(--border-subtle);
+    color:var(--text-primary);
+    vertical-align:middle;
+  }
+  .task-table tbody tr{
+    transition:background 0.1s;
+  }
+  .task-table tbody tr:hover{
+    background:var(--bg-card);
+  }
+  .task-table tbody tr:last-child td{
+    border-bottom:none;
+  }
+  .task-table tbody td:first-child{
+    text-align:center;
+    padding-left:14px;
+    padding-right:4px;
+  }
+
+  /* ── Custom checkbox ── */
+  .cb{
+    position:relative;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    width:18px;
+    height:18px;
+    cursor:pointer;
+  }
+  .cb input{
+    position:absolute;
+    opacity:0;
+    width:0;height:0;
+  }
+  .cb-box{
+    width:16px;height:16px;
+    border-radius:4px;
+    border:1.5px solid var(--border);
+    background:var(--bg-secondary);
+    display:flex;align-items:center;justify-content:center;
+    transition:all 0.15s;
+  }
+  .cb input:checked + .cb-box{
+    background:var(--accent-cyan);
+    border-color:var(--accent-cyan);
+    box-shadow:0 0 8px rgba(34,211,238,0.3);
+  }
+  .cb input:checked + .cb-box::after{
+    content:'';
+    display:block;
+    width:4px;
+    height:8px;
+    border:solid #0a0a0f;
+    border-width:0 2px 2px 0;
+    transform:rotate(45deg) translateY(-1px);
+  }
+
+  /* ── Task and project styling ── */
+  .task-name{
+    font-weight:500;
+    color:var(--text-primary);
+  }
+  .task-project{
+    font-size:12px;
+    color:var(--text-tertiary);
+  }
+  .task-duration,.task-time{
+    color:var(--text-secondary);
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+  }
+  .task-model{
+    color:var(--text-secondary);
+    white-space:nowrap;
+  }
+  .task-model.override{
+    color:var(--accent-purple);
+    font-weight:500;
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+  }
+  .override-icon{
+    display:inline-flex;
+    align-items:center;
+    font-size:11px;
+    opacity:0.7;
+  }
+
+  /* ── Total row ── */
+  .total-row{
+    display:flex;
+    align-items:center;
+    gap:6px;
+    background:var(--bg-secondary);
+    padding:10px 14px;
+    font-size:12px;
+    color:var(--text-secondary);
+    border-top:1px solid var(--border-subtle);
+  }
+  .total-row strong{
+    color:var(--text-primary);
+    font-weight:600;
+  }
+  .total-dot{
+    color:var(--text-tertiary);
+  }
+  .total-cost{
+    color:var(--accent-green);
+    font-weight:500;
+  }
+
+  /* ── Footer ── */
+  .modal-footer{
+    display:flex;
+    justify-content:flex-end;
+    gap:10px;
+    padding-top:4px;
+  }
+  .btn{
+    font-family:inherit;
+    font-size:13px;
+    font-weight:500;
+    border:none;
+    border-radius:8px;
+    padding:9px 18px;
+    cursor:pointer;
+    transition:all 0.15s;
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+  }
+  .btn-ghost{
+    background:transparent;
+    color:var(--text-secondary);
+    border:1px solid var(--border);
+  }
+  .btn-ghost:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+  .btn-primary{
+    background:var(--accent-cyan);
+    color:#0a0a0f;
+    font-weight:600;
+    box-shadow:0 0 16px rgba(34,211,238,0.2);
+  }
+  .btn-primary:hover{
+    background:#06b6d4;
+    box-shadow:0 0 24px rgba(34,211,238,0.35);
+  }
+  .btn-badge{
+    background:rgba(10,10,15,0.2);
+    font-size:11px;
+    font-weight:700;
+    padding:1px 6px;
+    border-radius:4px;
+  }
+
+  /* ── Responsive ── */
+  @media(max-width:500px){
+    .modal{
+      width:100%;
+      max-width:100%;
+      border-radius:14px 14px 0 0;
+      max-height:90vh;
+      margin-top:auto;
+    }
+    .settings-row{
+      flex-wrap:wrap;
+    }
+    .setting-group{
+      flex:1 1 45%;
+    }
+    .table-wrap{
+      overflow-x:auto;
+      -webkit-overflow-scrolling:touch;
+    }
+    .task-table{
+      min-width:520px;
+    }
+  }
+  @media(min-width:501px) and (max-width:768px){
+    .modal{
+      width:600px;
+      max-width:calc(100vw - 24px);
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- Faint calendar background -->
+<div class="calendar-bg">
+  <div class="cal-header">Mon</div>
+  <div class="cal-header">Tue</div>
+  <div class="cal-header">Wed</div>
+  <div class="cal-header">Thu</div>
+  <div class="cal-header">Fri</div>
+  <div class="cal-header">Sat</div>
+  <div class="cal-header">Sun</div>
+  <div class="cal-cell"><span>30</span></div>
+  <div class="cal-cell"><span>31</span></div>
+  <div class="cal-cell"><span>1</span></div>
+  <div class="cal-cell"><span>2</span></div>
+  <div class="cal-cell"><span>3</span></div>
+  <div class="cal-cell"><span>4</span></div>
+  <div class="cal-cell"><span>5</span></div>
+  <div class="cal-cell"><span>6</span></div>
+  <div class="cal-cell"><span>7</span></div>
+  <div class="cal-cell"><span>8</span></div>
+  <div class="cal-cell"><span>9</span></div>
+  <div class="cal-cell"><span>10</span></div>
+  <div class="cal-cell"><span>11</span></div>
+  <div class="cal-cell"><span>12</span></div>
+  <div class="cal-cell"><span>13</span></div>
+  <div class="cal-cell"><span>14</span></div>
+  <div class="cal-cell"><span>15</span></div>
+  <div class="cal-cell"><span>16</span></div>
+  <div class="cal-cell"><span>17</span></div>
+  <div class="cal-cell"><span>18</span></div>
+  <div class="cal-cell"><span>19</span></div>
+  <div class="cal-cell"><span>20</span></div>
+  <div class="cal-cell"><span>21</span></div>
+  <div class="cal-cell"><span>22</span></div>
+  <div class="cal-cell"><span>23</span></div>
+  <div class="cal-cell"><span>24</span></div>
+  <div class="cal-cell"><span>25</span></div>
+  <div class="cal-cell"><span>26</span></div>
+  <div class="cal-cell"><span>27</span></div>
+  <div class="cal-cell"><span>28</span></div>
+  <div class="cal-cell"><span>29</span></div>
+  <div class="cal-cell"><span>30</span></div>
+  <div class="cal-cell"><span>1</span></div>
+  <div class="cal-cell"><span>2</span></div>
+  <div class="cal-cell"><span>3</span></div>
+  <div class="cal-cell"><span>4</span></div>
+  <div class="cal-cell"><span>5</span></div>
+  <div class="cal-cell"><span>6</span></div>
+  <div class="cal-cell"><span>7</span></div>
+  <div class="cal-cell"><span>8</span></div>
+  <div class="cal-cell"><span>9</span></div>
+  <div class="cal-cell"><span>10</span></div>
+</div>
+
+<!-- Backdrop + Modal -->
+<div class="backdrop">
+  <div class="modal">
+
+    <!-- Header -->
+    <div class="modal-header">
+      <div class="modal-title">Schedule 4 Build Tasks</div>
+      <button class="modal-close">&#x2715;</button>
+    </div>
+
+    <!-- Shared settings row -->
+    <div class="settings-row">
+      <div class="setting-group">
+        <span class="setting-label">Time</span>
+        <input type="text" class="setting-input" value="Tonight 10:00 PM" readonly>
+      </div>
+      <div class="setting-group">
+        <span class="setting-label">Model</span>
+        <select class="setting-input">
+          <option selected>Sonnet 4</option>
+          <option>Opus 4</option>
+          <option>Haiku 4</option>
+        </select>
+      </div>
+      <div class="setting-group">
+        <span class="setting-label">Priority</span>
+        <select class="setting-input">
+          <option>High</option>
+          <option selected>Medium</option>
+          <option>Low</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Auto-stagger toggle -->
+    <div class="stagger-bar">
+      <div class="toggle"></div>
+      <div class="stagger-text">
+        <span class="stagger-label">Auto-stagger</span>
+        <span class="stagger-sub">5 min gap between jobs</span>
+      </div>
+    </div>
+
+    <!-- Task table -->
+    <div class="table-wrap">
+      <table class="task-table">
+        <thead>
+          <tr>
+            <th>
+              <label class="cb">
+                <input type="checkbox" checked>
+                <span class="cb-box"></span>
+              </label>
+            </th>
+            <th>Task</th>
+            <th>Project</th>
+            <th>Est. Duration</th>
+            <th>Scheduled Time</th>
+            <th>Model</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>
+              <label class="cb">
+                <input type="checkbox" checked>
+                <span class="cb-box"></span>
+              </label>
+            </td>
+            <td><span class="task-name">Auth Module</span></td>
+            <td><span class="task-project">Bankaroo</span></td>
+            <td><span class="task-duration">30 min</span></td>
+            <td><span class="task-time">10:00 PM</span></td>
+            <td><span class="task-model">Sonnet 4</span></td>
+          </tr>
+          <tr>
+            <td>
+              <label class="cb">
+                <input type="checkbox" checked>
+                <span class="cb-box"></span>
+              </label>
+            </td>
+            <td><span class="task-name">CDR Integration</span></td>
+            <td><span class="task-project">Bankaroo</span></td>
+            <td><span class="task-duration">35 min</span></td>
+            <td><span class="task-time">10:35 PM</span></td>
+            <td><span class="task-model">Sonnet 4</span></td>
+          </tr>
+          <tr>
+            <td>
+              <label class="cb">
+                <input type="checkbox" checked>
+                <span class="cb-box"></span>
+              </label>
+            </td>
+            <td><span class="task-name">Payment Reconciliation</span></td>
+            <td><span class="task-project">Bankaroo</span></td>
+            <td><span class="task-duration">30 min</span></td>
+            <td><span class="task-time">11:10 PM</span></td>
+            <td><span class="task-model">Sonnet 4</span></td>
+          </tr>
+          <tr>
+            <td>
+              <label class="cb">
+                <input type="checkbox" checked>
+                <span class="cb-box"></span>
+              </label>
+            </td>
+            <td><span class="task-name">Unit Test Suite</span></td>
+            <td><span class="task-project">Bankaroo</span></td>
+            <td><span class="task-duration">35 min</span></td>
+            <td><span class="task-time">11:45 PM</span></td>
+            <td>
+              <span class="task-model override">
+                Opus 4
+                <span class="override-icon">&#9998;</span>
+              </span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <!-- Total row -->
+      <div class="total-row">
+        <strong>Total:</strong> 4 tasks
+        <span class="total-dot">&middot;</span>
+        ~2h 10min
+        <span class="total-dot">&middot;</span>
+        Est. <span class="total-cost">$1.80</span>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="modal-footer">
+      <button class="btn btn-ghost">Cancel</button>
+      <button class="btn btn-primary">
+        Schedule 4 Tasks
+        <span class="btn-badge">4</span>
+      </button>
+    </div>
+
+  </div>
+</div>
+
+</body>
+</html>

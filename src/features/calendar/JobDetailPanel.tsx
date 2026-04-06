@@ -1,0 +1,350 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { motion, AnimatePresence } from 'framer-motion'
+import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2 } from 'lucide-react'
+import { Badge } from '@/components/ui'
+import { useIsDesktop } from '@/hooks/useMediaQuery'
+import {
+  type WorkQueueJob, type JobRunLog,
+  getJobLogs, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
+} from '@/services/WorkQueueService'
+import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
+
+interface JobDetailPanelProps {
+  job: WorkQueueJob | null
+  onClose: () => void
+  onEditSchedule?: (job: WorkQueueJob) => void
+  inline?: boolean
+}
+
+export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }: JobDetailPanelProps) {
+  const isDesktop = useIsDesktop()
+  const qc = useQueryClient()
+
+  const logsQ = useQuery({
+    queryKey: ['work-queue-logs', job?.id],
+    queryFn: () => getJobLogs(job!.id),
+    enabled: !!job,
+  })
+
+  // Escape to close
+  useEffect(() => {
+    if (!job || inline) return
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [job, onClose, inline])
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ['work-queue-running'] })
+    qc.invalidateQueries({ queryKey: ['work-queue-upcoming'] })
+    qc.invalidateQueries({ queryKey: ['work-queue-jobs'] })
+  }
+
+  const runNowMut = useMutation({ mutationFn: () => runJobNow(job!.id), onSuccess: invalidate })
+  const pauseMut = useMutation({ mutationFn: () => pauseJob(job!.id), onSuccess: invalidate })
+  const resumeMut = useMutation({ mutationFn: () => resumeJob(job!.id), onSuccess: invalidate })
+  const stopMut = useMutation({ mutationFn: () => stopJob(job!.id), onSuccess: invalidate })
+  const cancelMut = useMutation({ mutationFn: () => deleteJob(job!.id), onSuccess: invalidate })
+  const deleteMut = useMutation({
+    mutationFn: () => deleteJob(job!.id),
+    onSuccess: () => { invalidate(); onClose() },
+  })
+
+  const handleDelete = () => {
+    if (window.confirm(`Delete job "${job?.title}"? This cannot be undone.`)) {
+      deleteMut.mutate()
+    }
+  }
+
+  const handleEditSchedule = () => {
+    if (job && onEditSchedule) {
+      onEditSchedule(job)
+      onClose()
+    }
+  }
+
+  if (inline && job) return <InlineContent job={job} logs={logsQ.data?.logs ?? []} />
+
+  const panelWidth = isDesktop ? 'w-[360px]' : 'w-full'
+
+  return (
+    <AnimatePresence>
+      {job && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            className="fixed inset-0 bg-black/50 z-40"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+          />
+          {/* Panel */}
+          <motion.div
+            className={`fixed top-0 right-0 h-full ${panelWidth} bg-bg-secondary border-l border-border z-50 flex flex-col overflow-y-auto`}
+            initial={{ x: '100%' }}
+            animate={{ x: 0 }}
+            exit={{ x: '100%' }}
+            transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between p-4 border-b border-border">
+              <h3 className="text-sm font-semibold text-text-primary truncate">{job.title}</h3>
+              <button onClick={onClose} className="text-text-tertiary hover:text-text-primary p-1">
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4 flex-1">
+              <DetailContent job={job} logs={logsQ.data?.logs ?? []} />
+
+              {/* Actions */}
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-border">
+                {(job.status === 'scheduled' || job.status === 'queued') && (
+                  <>
+                    <ActionBtn label="Run Now" icon={Play} onClick={() => runNowMut.mutate()} loading={runNowMut.isPending} />
+                    <ActionBtn label="Pause" icon={Pause} onClick={() => pauseMut.mutate()} loading={pauseMut.isPending} />
+                    <ActionBtn label="Cancel" icon={X} onClick={() => cancelMut.mutate()} loading={cancelMut.isPending} variant="danger" />
+                  </>
+                )}
+                {job.status === 'running' && (
+                  <ActionBtn label="Stop" icon={Square} onClick={() => stopMut.mutate()} loading={stopMut.isPending} variant="danger" />
+                )}
+                {job.status === 'paused' && (
+                  <>
+                    <ActionBtn label="Resume" icon={Play} onClick={() => resumeMut.mutate()} loading={resumeMut.isPending} />
+                    <ActionBtn label="Cancel" icon={X} onClick={() => cancelMut.mutate()} loading={cancelMut.isPending} variant="danger" />
+                  </>
+                )}
+                {job.status === 'failed' && (
+                  <>
+                    <ActionBtn label="Retry" icon={RotateCcw} onClick={() => runNowMut.mutate()} loading={runNowMut.isPending} />
+                    <ActionBtn label="Cancel" icon={X} onClick={() => cancelMut.mutate()} loading={cancelMut.isPending} variant="danger" />
+                  </>
+                )}
+                <ActionBtn label="Edit Schedule" icon={Pencil} onClick={handleEditSchedule} loading={false} />
+                <ActionBtn label="Delete" icon={Trash2} onClick={handleDelete} loading={deleteMut.isPending} variant="danger" />
+              </div>
+            </div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+}
+
+function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
+  const colour = getJobColour(job)
+  const modelShort = getModelShort(job.model_override)
+
+  return (
+    <>
+      {/* Badges */}
+      <div className="flex flex-wrap gap-1.5">
+        <Badge variant={colour.badge as 'cyan'}>{job.type}</Badge>
+        <Badge variant={colour.badge as 'cyan'} dot>{job.status}</Badge>
+        {modelShort && <Badge>{modelShort}</Badge>}
+        {job.schedule_type === 'recurring' && (
+          <Badge variant="purple"><RefreshCw size={10} className="mr-1" />Recurring</Badge>
+        )}
+      </div>
+
+      {/* Schedule info */}
+      <div className="space-y-2 text-xs text-text-secondary">
+        {job.scheduled_at && (
+          <div><span className="text-text-tertiary">Scheduled:</span> {new Date(job.scheduled_at).toLocaleString()}</div>
+        )}
+        <div><span className="text-text-tertiary">Duration:</span> ~{job.estimated_duration_min} min</div>
+        {job.cron_expression && (
+          <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
+        )}
+      </div>
+
+      {/* Task description / prompt */}
+      {job.description && (
+        <div>
+          <h4 className="text-xs font-medium text-text-tertiary mb-1">Description</h4>
+          <p className="text-xs text-text-secondary whitespace-pre-wrap bg-bg-tertiary rounded-lg p-3 border border-border-subtle">
+            {job.description}
+          </p>
+        </div>
+      )}
+
+      {/* Model used (from run log if available, otherwise from override) */}
+      {(logs.length > 0 && logs[0].model_used) && (
+        <div className="text-xs text-text-secondary">
+          <span className="text-text-tertiary">Model used:</span> {logs[0].model_used}
+        </div>
+      )}
+
+      {/* Notification indicator */}
+      {job.notify_on_complete && (
+        <NotifyBadge value={job.notify_on_complete} />
+      )}
+
+      {/* Budget bar */}
+      {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
+        <div>
+          <div className="flex justify-between text-[10px] text-text-tertiary mb-1">
+            <span>Budget</span>
+            <span>${job.actual_cost_usd.toFixed(2)} / ${job.budget_cap_usd.toFixed(2)}</span>
+          </div>
+          <div className="h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
+            <div
+              className={`h-full rounded-full ${job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan'}`}
+              style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Result / Output */}
+      {job.status === 'completed' && (job.notify_summary || job.result_json) && (
+        <div>
+          <h4 className="text-xs font-medium text-text-tertiary mb-2">Result</h4>
+          <div className="p-3 rounded-lg bg-bg-tertiary border border-border-subtle text-xs text-text-secondary whitespace-pre-wrap max-h-[200px] overflow-y-auto">
+            {job.notify_summary || (() => {
+              try { return JSON.parse(job.result_json!).summary || job.result_json } catch { return job.result_json }
+            })()}
+          </div>
+          {(() => {
+            try {
+              const parsed = JSON.parse(job.result_json || '{}')
+              if (parsed.sessionKey) {
+                return (
+                  <Link to={`/chat?session=${encodeURIComponent(parsed.sessionKey)}`}
+                    className="inline-flex items-center gap-1 mt-2 text-[11px] text-accent-cyan hover:underline">
+                    View full session →
+                  </Link>
+                )
+              }
+            } catch {}
+            return null
+          })()}
+        </div>
+      )}
+
+      {/* Run log table */}
+      {logs.length > 0 && (
+        <div>
+          <h4 className="text-xs font-medium text-text-tertiary mb-2">Run History</h4>
+          <div className="overflow-x-auto">
+            <table className="w-full text-[11px]">
+              <thead>
+                <tr className="text-text-tertiary border-b border-border-subtle">
+                  <th className="text-left py-1 pr-2 font-medium">Date</th>
+                  <th className="text-left py-1 pr-2 font-medium">Duration</th>
+                  <th className="text-left py-1 pr-2 font-medium">Cost</th>
+                  <th className="text-left py-1 font-medium">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.slice(0, 10).map((log) => (
+                  <tr key={log.id} className="border-b border-border-subtle/50 text-text-secondary">
+                    <td className="py-1 pr-2">{new Date(log.started_at).toLocaleDateString()}</td>
+                    <td className="py-1 pr-2">{log.duration_sec != null ? `${log.duration_sec}s` : '--'}</td>
+                    <td className="py-1 pr-2">${log.actual_cost_usd.toFixed(3)}</td>
+                    <td className="py-1">
+                      <Badge variant={log.status === 'completed' ? 'green' : log.status === 'failed' ? 'red' : 'default'} className="text-[9px]">
+                        {log.status}
+                      </Badge>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Error */}
+      {job.error && (
+        <div className="p-2 rounded-lg bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red">
+          {job.error}
+        </div>
+      )}
+    </>
+  )
+}
+
+function InlineContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      className="px-4 py-3 border-t border-border-subtle bg-bg-tertiary/50"
+    >
+      <DetailContent job={job} logs={logs} />
+    </motion.div>
+  )
+}
+
+function ActionBtn({ label, icon: Icon, onClick, loading, variant = 'default' }: {
+  label: string; icon: typeof Play; onClick: () => void; loading: boolean; variant?: 'default' | 'danger'
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={loading}
+      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-50
+        ${variant === 'danger'
+          ? 'bg-accent-red/10 text-accent-red hover:bg-accent-red/20'
+          : 'bg-bg-tertiary text-text-secondary hover:text-text-primary hover:bg-bg-hover'
+        }`}
+    >
+      <Icon size={12} />
+      {label}
+    </button>
+  )
+}
+
+function NotifyBadge({ value }: { value: string }) {
+  const lower = value.toLowerCase()
+  let label: string
+  if (lower === 'both' || (lower.includes('dashboard') && lower.includes('telegram'))) {
+    label = '\u{1F514}\u{1F4F1} Both'
+  } else if (lower.includes('telegram')) {
+    label = '\u{1F4F1} Telegram'
+  } else {
+    label = '\u{1F514} Dashboard'
+  }
+  return (
+    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-accent-cyan/10 text-accent-cyan border border-accent-cyan/20">
+      {label}
+    </span>
+  )
+}
+
+function RecurringInfo({ cronExpression, nextRunAt }: { cronExpression: string; nextRunAt: string | null }) {
+  const [nextRuns, setNextRuns] = useState<Date[] | null>(null)
+
+  useEffect(() => {
+    import('cron-parser')
+      .then(({ CronExpressionParser }) => {
+        const interval = CronExpressionParser.parse(cronExpression, { tz: 'Australia/Brisbane' })
+        setNextRuns(Array.from({ length: 3 }, () => interval.next().toDate()))
+      })
+      .catch(() => { /* cron-parser not available in browser bundle */ })
+  }, [cronExpression])
+
+  return (
+    <>
+      <div><span className="text-text-tertiary">Schedule:</span> {cronToHuman(cronExpression)}</div>
+      {nextRuns ? (
+        <div>
+          <span className="text-text-tertiary">Next 3 runs:</span>
+          <ul className="mt-1 space-y-0.5 ml-2">
+            {nextRuns.map((d, i) => (
+              <li key={i} className="text-[11px] text-text-secondary">{d.toLocaleString()}</li>
+            ))}
+          </ul>
+        </div>
+      ) : nextRunAt ? (
+        <div><span className="text-text-tertiary">Next run:</span> {new Date(nextRunAt).toLocaleString()}</div>
+      ) : null}
+    </>
+  )
+}

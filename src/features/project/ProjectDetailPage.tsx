@@ -14,7 +14,7 @@ import {
   ArrowLeft, AlertCircle, RefreshCw,
   Play, Loader2, CheckCircle2,
   FolderOpen, Plus, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
-  MessageSquare, BarChart3,
+  MessageSquare, BarChart3, Calendar,
 } from 'lucide-react'
 import { formatDate } from '@/services/dateTimeFormat'
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
@@ -36,6 +36,7 @@ import { PipelineLogDialog } from '@/features/project/PipelineLogDialog'
 import { GitHubSection } from '@/features/project/GitHubSection'
 import { ProjectInfoTab } from '@/features/project/ProjectInfoTab'
 import { MarketAnalysisPanel } from '@/features/project/MarketAnalysisPanel'
+import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
@@ -155,6 +156,9 @@ export default function ProjectDetail() {
   const [showPipelineLog, setShowPipelineLog] = useState(false)
   const [showPipelineLogDialog, setShowPipelineLogDialog] = useState(false)
   const [showMarketAnalysis, setShowMarketAnalysis] = useState(false)
+  const [pipelineScheduleMenu, setPipelineScheduleMenu] = useState(false)
+  const [scheduleDialogOpen, setScheduleDialogOpen] = useState(false)
+  const [scheduleDialogTime, setScheduleDialogTime] = useState<Date | undefined>(undefined)
 
   // Update selected stage when project loads or stage changes
   useEffect(() => {
@@ -315,25 +319,55 @@ export default function ProjectDetail() {
             </Button>
           </div>
         ) : (
-          <Button variant="primary" size="sm"
-            onClick={() => {
-              setShowPipelineLog(true)
-              const stageKeys = PROJECT_STAGES.map(s => s.key)
-              const projectIdx = stageKeys.indexOf(project.stage)
-              const resumeIdx = pipeline.resumeFromStage ? stageKeys.indexOf(pipeline.resumeFromStage) : -1
-              const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
-              pipeline.start(project.tasks || [], fromStage)
-            }}
-            disabled={!project.tasks?.some((t: any) => {
-              if (t.status !== 'queued') return false
-              const stageKeys = PROJECT_STAGES.map(s => s.key)
-              const taskStageIdx = stageKeys.indexOf(t.stage)
-              const projectStageIdx = stageKeys.indexOf(project.stage)
-              return taskStageIdx >= projectStageIdx
-            }) && !pipeline.resumeFromStage} className="shrink-0">
-            <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
-            Run Pipeline
-          </Button>
+          <div className="flex shrink-0 relative">
+            <Button variant="primary" size="sm"
+              onClick={() => {
+                setShowPipelineLog(true)
+                const stageKeys = PROJECT_STAGES.map(s => s.key)
+                const projectIdx = stageKeys.indexOf(project.stage)
+                const resumeIdx = pipeline.resumeFromStage ? stageKeys.indexOf(pipeline.resumeFromStage) : -1
+                const fromStage = (resumeIdx >= projectIdx && resumeIdx >= 0) ? pipeline.resumeFromStage! : project.stage
+                pipeline.start(project.tasks || [], fromStage)
+              }}
+              disabled={!project.tasks?.some((t: any) => {
+                if (t.status !== 'queued') return false
+                const stageKeys = PROJECT_STAGES.map(s => s.key)
+                const taskStageIdx = stageKeys.indexOf(t.stage)
+                const projectStageIdx = stageKeys.indexOf(project.stage)
+                return taskStageIdx >= projectStageIdx
+              }) && !pipeline.resumeFromStage}
+              className="rounded-r-none">
+              <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
+              Run Pipeline
+            </Button>
+            <button type="button"
+              onClick={() => setPipelineScheduleMenu(!pipelineScheduleMenu)}
+              className="px-1.5 rounded-r-lg bg-accent-cyan hover:bg-accent-cyan/80 text-bg-primary border-l border-accent-cyan/50 transition-colors">
+              <ChevronDown className="w-3 h-3" />
+            </button>
+            {pipelineScheduleMenu && (
+              <div className="absolute right-0 top-full mt-1 z-50 min-w-[180px] bg-bg-secondary border border-border rounded-lg shadow-xl py-1"
+                onMouseLeave={() => setPipelineScheduleMenu(false)}>
+                <button type="button" onClick={() => {
+                  const t = new Date(); t.setHours(22, 0, 0, 0)
+                  setScheduleDialogTime(t); setScheduleDialogOpen(true); setPipelineScheduleMenu(false)
+                }} className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
+                  <Calendar className="w-3.5 h-3.5" /> Schedule Tonight (10pm)
+                </button>
+                <button type="button" onClick={() => {
+                  const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(9, 0, 0, 0)
+                  setScheduleDialogTime(t); setScheduleDialogOpen(true); setPipelineScheduleMenu(false)
+                }} className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
+                  <Calendar className="w-3.5 h-3.5" /> Schedule Tomorrow (9am)
+                </button>
+                <button type="button" onClick={() => {
+                  setScheduleDialogTime(undefined); setScheduleDialogOpen(true); setPipelineScheduleMenu(false)
+                }} className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
+                  <Calendar className="w-3.5 h-3.5" /> Schedule Custom...
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </div>
 
@@ -596,6 +630,16 @@ export default function ProjectDetail() {
           </div>
         </div>
       </Modal>
+
+      {/* Pipeline schedule dialog */}
+      <ScheduleDialog
+        open={scheduleDialogOpen}
+        onClose={() => setScheduleDialogOpen(false)}
+        defaultType="pipeline"
+        defaultProjectId={project.id}
+        defaultTitle={`Pipeline: ${project.name}`}
+        defaultTime={scheduleDialogTime}
+      />
 
       {/* Reset task confirmation */}
       {resetTaskConfirm && (

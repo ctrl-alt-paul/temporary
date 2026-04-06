@@ -9,9 +9,10 @@ import { useNavigate } from 'react-router-dom'
 import {
   ListTodo, Lock, Play, Loader2, Square, ChevronDown,
   Plus, Trash2, RotateCcw, CheckCircle2, Undo2,
-  MessageSquare, Hand, CheckCircle, XCircle,
+  MessageSquare, Hand, CheckCircle, XCircle, Clock, Calendar,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Badge } from '@/components/ui/Badge'
 import { Modal } from '@/components/ui/Modal'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { InputDialog } from '@/components/ui/InputDialog'
@@ -22,6 +23,8 @@ import { transitionTask, deleteTask, createTask, validateGate, directAdvance, se
 import { reviewDeliverable, approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes } from '@/services/OrchestratorService'
 import { claimTask, unclaimTask, completeManualTask } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
+import { listJobs, stopJob, pauseJob, deleteJob, type WorkQueueJob } from '@/services/WorkQueueService'
+import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { SessionViewerDialog } from './SessionViewerDialog'
 import { CliSessionDialog } from './CliSessionDialog'
 import { TaskExpandedDetails } from './TaskExpandedDetails'
@@ -80,6 +83,23 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
   const [sendBackReason, setSendBackReason] = useState('')
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number; departmentId?: string } | null>(null)
+
+  // Schedule dialog state
+  const [scheduleDialog, setScheduleDialog] = useState<{
+    type: 'task'; taskId: string; title: string
+  } | null>(null)
+  const [bulkScheduleOpen, setBulkScheduleOpen] = useState(false)
+  const [showScheduled, setShowScheduled] = useState(false)
+
+  // Fetch scheduled jobs for this project
+  const scheduledJobsQ = useQuery({
+    queryKey: ['project-scheduled-jobs', projectId],
+    queryFn: () => listJobs({ projectId, status: 'queued,scheduled,running,paused' }),
+    refetchInterval: 30_000,
+  })
+  const scheduledJobs = scheduledJobsQ.data?.jobs ?? []
+  const getScheduledJob = (taskId: string): WorkQueueJob | undefined =>
+    scheduledJobs.find(j => j.task_id === taskId)
 
   // Gate query (only for current stage)
   const gateQuery = useQuery({
@@ -300,10 +320,18 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
               )
             })}
           </div>
-          <button onClick={() => setAddingTask(!addingTask)}
-            className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors shrink-0">
-            <Plus className="w-3 h-3" /> Add
-          </button>
+          <div className="flex items-center gap-1 shrink-0">
+            {isCurrent && stageTasks.filter(t => t.status === 'queued').length > 1 && (
+              <button onClick={() => setBulkScheduleOpen(true)}
+                className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors">
+                <Calendar className="w-3 h-3" /> Schedule all ▾
+              </button>
+            )}
+            <button onClick={() => setAddingTask(!addingTask)}
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors">
+              <Plus className="w-3 h-3" /> Add
+            </button>
+          </div>
         </div>
       )}
 
@@ -393,6 +421,16 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                     'text-text-tertiary bg-bg-tertiary'
                   )}>{task.priority}</span>
                   {task.description && <span className="text-[10px] text-text-tertiary/60 truncate max-w-[180px]">{task.description}</span>}
+                  {(() => {
+                    const sj = getScheduledJob(task.id)
+                    if (!sj) return null
+                    return (
+                      <span className="flex items-center gap-0.5 text-[9px] text-accent-cyan pl-1 border-l-2 border-accent-cyan/30">
+                        <Clock className="w-2.5 h-2.5" />
+                        {new Date(sj.scheduled_at ?? sj.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                      </span>
+                    )
+                  })()}
                   {task.engine_override && (
                     <span className="text-[9px] font-medium px-1 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow">
                       ⚡ {task.engine_override === 'claude-code' ? 'CC' : task.engine_override === 'cursor' ? 'Cur' : task.engine_override}
@@ -495,6 +533,13 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                   </button>
                 ))}
 
+                {task.status === 'queued' && isCurrent && (
+                  <button type="button"
+                    onClick={() => setScheduleDialog({ type: 'task', taskId: task.id, title: task.title })}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors">
+                    <Calendar className="w-3 h-3" /> Schedule
+                  </button>
+                )}
                 {task.status !== 'in_progress' && (
                   <button type="button" onClick={() => handleDeleteTask(task.id, task.title)}
                     disabled={deleteMut.isPending}
@@ -531,6 +576,44 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
           </div>
         )
       })}
+
+      {/* Scheduled Work panel */}
+      {scheduledJobs.length > 0 && (
+        <div className="mt-4 border border-border-subtle rounded-lg overflow-hidden">
+          <button onClick={() => setShowScheduled(!showScheduled)}
+            className="flex items-center justify-between w-full px-4 py-3 bg-bg-tertiary text-sm">
+            <span className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-accent-cyan" />
+              Scheduled Work ({scheduledJobs.length})
+            </span>
+            <ChevronDown className={cn("w-4 h-4 transition-transform", showScheduled && "rotate-180")} />
+          </button>
+          {showScheduled && (
+            <div className="divide-y divide-border-subtle">
+              {scheduledJobs.map(job => (
+                <div key={job.id} className="flex items-center justify-between px-4 py-3 text-sm">
+                  <div className="flex items-center gap-3">
+                    <span className="text-text-tertiary text-xs">
+                      {new Date(job.scheduled_at || job.next_run_at || job.created_at).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' })}
+                    </span>
+                    <span className="text-text-primary">{job.title}</span>
+                    {job.model_override && <Badge variant="info" className="text-[9px]">{job.model_override.split('/').pop()}</Badge>}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {job.status === 'running'
+                      ? <Button size="sm" variant="danger" onClick={() => { stopJob(job.id).then(() => queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })) }}>Stop</Button>
+                      : <>
+                          <Button size="sm" variant="ghost" onClick={() => { pauseJob(job.id).then(() => queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })) }}>Pause</Button>
+                          <Button size="sm" variant="ghost" onClick={() => { deleteJob(job.id).then(() => queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })) }}>Cancel</Button>
+                        </>
+                    }
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Gate actions (current stage only) */}
       {isCurrent && gate && (
@@ -655,6 +738,36 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
         variant="error"
         onClose={() => setErrorNotice(null)}
       />
+      {scheduleDialog && (
+        <ScheduleDialog
+          open={true}
+          onClose={() => setScheduleDialog(null)}
+          onScheduled={() => {
+            queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })
+          }}
+          defaultType="task"
+          defaultProjectId={projectId}
+          defaultTaskId={scheduleDialog.taskId}
+          defaultTitle={scheduleDialog.title}
+        />
+      )}
+      {bulkScheduleOpen && (
+        <ScheduleDialog
+          open={true}
+          onClose={() => setBulkScheduleOpen(false)}
+          onScheduled={() => {
+            queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })
+          }}
+          bulkMode
+          bulkItems={stageTasks.filter(t => t.status === 'queued').map(t => ({
+            type: 'task',
+            projectId,
+            taskId: t.id,
+            title: t.title,
+          }))}
+          defaultProjectId={projectId}
+        />
+      )}
       {sessionViewer && (sessionViewer.isCliTask ? (
         <CliSessionDialog
           taskId={sessionViewer.taskId!}

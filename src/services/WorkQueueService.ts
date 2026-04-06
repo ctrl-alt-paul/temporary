@@ -1,0 +1,193 @@
+/**
+ * Work Queue frontend service — API calls for job scheduling and management.
+ */
+
+import { fetchJson } from './apiClient'
+
+// ─── Types ─────────────────────────────────────────────────────────────────
+
+export type JobType = 'task' | 'pipeline' | 'scan' | 'generate_tasks' | 'general'
+export type ScheduleType = 'immediate' | 'once' | 'recurring'
+export type JobPriority = 'critical' | 'high' | 'medium' | 'low'
+export type JobStatus = 'queued' | 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'paused'
+
+export interface WorkQueueJob {
+  id: string
+  type: JobType
+  project_id: string | null
+  task_id: string | null
+  title: string
+  description: string | null
+  priority: JobPriority
+  status: JobStatus
+  schedule_type: ScheduleType
+  cron_expression: string | null
+  scheduled_at: string | null
+  timezone: string
+  estimated_duration_min: number
+  budget_cap_usd: number | null
+  actual_cost_usd: number
+  model_override: string | null
+  notify_on_complete: string | null
+  notify_summary: string | null
+  config_json: string | null
+  result_json: string | null
+  error: string | null
+  retry_count: number
+  max_retries: number
+  last_run_at: string | null
+  next_run_at: string | null
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+  created_by: string
+}
+
+export interface JobRunLog {
+  id: string
+  job_id: string
+  status: string
+  started_at: string
+  completed_at: string | null
+  duration_sec: number | null
+  actual_cost_usd: number
+  model_used: string | null
+  result_summary: string | null
+  error: string | null
+  output_json: string | null
+}
+
+export interface CreateJobInput {
+  type: JobType
+  title: string
+  description?: string
+  project_id?: string
+  task_id?: string
+  priority?: JobPriority
+  schedule_type: ScheduleType
+  cron_expression?: string
+  scheduled_at?: string
+  timezone?: string
+  estimated_duration_min?: number
+  budget_cap_usd?: number
+  model_override?: string
+  notify_on_complete?: string
+  notify_summary?: string
+  config_json?: string | Record<string, unknown>
+  max_retries?: number
+}
+
+export interface CostSummary {
+  total: number
+  byType: Record<string, number>
+  byProject: Record<string, number>
+}
+
+export interface SchedulerStatus {
+  running: boolean
+  monthlySpend: number
+  monthlyBudget: number
+  jobCounts: {
+    queued: number
+    scheduled: number
+    running: number
+    failed: number
+    paused: number
+  }
+}
+
+// ─── Work Queue API ────────────────────────────────────────────────────────
+
+export async function listJobs(params?: { status?: string; type?: string; projectId?: string; limit?: number; offset?: number }) {
+  const query = new URLSearchParams()
+  if (params?.status) query.set('status', params.status)
+  if (params?.type) query.set('type', params.type)
+  if (params?.projectId) query.set('projectId', params.projectId)
+  if (params?.limit) query.set('limit', String(params.limit))
+  if (params?.offset) query.set('offset', String(params.offset))
+  const qs = query.toString()
+  return fetchJson<{ jobs: WorkQueueJob[] }>(`/work-queue${qs ? `?${qs}` : ''}`)
+}
+
+export async function getUpcoming(start?: string, end?: string) {
+  const query = new URLSearchParams()
+  if (start) query.set('start', start)
+  if (end) query.set('end', end)
+  const qs = query.toString()
+  return fetchJson<{ jobs: WorkQueueJob[] }>(`/work-queue/upcoming${qs ? `?${qs}` : ''}`)
+}
+
+export async function getRunningJobs() {
+  return fetchJson<{ jobs: WorkQueueJob[] }>('/work-queue/running')
+}
+
+export async function getConflicts(at: string, duration: number) {
+  return fetchJson<{ conflicts: WorkQueueJob[] }>(`/work-queue/conflicts?at=${encodeURIComponent(at)}&duration=${duration}`)
+}
+
+export async function getCostSummary(start: string, end: string) {
+  return fetchJson<CostSummary>(`/work-queue/cost-summary?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`)
+}
+
+export async function createJob(data: CreateJobInput) {
+  return fetchJson<{ job: WorkQueueJob }>('/work-queue', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function bulkCreateJobs(jobs: CreateJobInput[]) {
+  return fetchJson<{ jobs: WorkQueueJob[] }>('/work-queue/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ jobs }),
+  })
+}
+
+export async function getJob(id: string) {
+  return fetchJson<{ job: WorkQueueJob }>(`/work-queue/${id}`)
+}
+
+export async function updateJob(id: string, data: Partial<CreateJobInput>) {
+  return fetchJson<{ job: WorkQueueJob }>(`/work-queue/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function pauseJob(id: string) {
+  return fetchJson<{ job: WorkQueueJob }>(`/work-queue/${id}/pause`, { method: 'POST' })
+}
+
+export async function resumeJob(id: string) {
+  return fetchJson<{ job: WorkQueueJob }>(`/work-queue/${id}/resume`, { method: 'POST' })
+}
+
+export async function runJobNow(id: string) {
+  return fetchJson<{ ok: boolean }>(`/work-queue/${id}/run-now`, { method: 'POST' })
+}
+
+export async function stopJob(id: string) {
+  return fetchJson<{ ok: boolean }>(`/work-queue/${id}/stop`, { method: 'POST' })
+}
+
+export async function deleteJob(id: string) {
+  return fetchJson<{ ok: boolean }>(`/work-queue/${id}`, { method: 'DELETE' })
+}
+
+export async function getJobLogs(id: string) {
+  return fetchJson<{ logs: JobRunLog[] }>(`/work-queue/${id}/logs`)
+}
+
+// ─── Scheduler API ─────────────────────────────────────────────────────────
+
+export async function getSchedulerStatus() {
+  return fetchJson<SchedulerStatus>('/scheduler/status')
+}
+
+export async function startScheduler() {
+  return fetchJson<SchedulerStatus & { ok: boolean }>('/scheduler/start', { method: 'POST' })
+}
+
+export async function stopScheduler() {
+  return fetchJson<SchedulerStatus & { ok: boolean }>('/scheduler/stop', { method: 'POST' })
+}

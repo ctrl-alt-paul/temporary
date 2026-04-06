@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Studio — Calendar Month View</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-tertiary: #1a1a28;
+    --bg-hover: #222235;
+    --bg-active: #2a2a40;
+    --bg-card: rgba(26, 34, 53, 0.7);
+    --border: rgba(55, 65, 81, 0.5);
+    --border-subtle: rgba(55, 65, 81, 0.3);
+    --text-primary: #e8e8f0;
+    --text-secondary: #9ca3af;
+    --text-tertiary: #6b7280;
+    --accent-cyan: #22d3ee;
+    --accent-purple: #a78bfa;
+    --accent-green: #34d399;
+    --accent-amber: #fbbf24;
+    --accent-red: #f87171;
+    --accent-blue: #60a5fa;
+    --accent-magenta: #e879f9;
+  }
+
+  body {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 56px;
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px 0;
+    z-index: 100;
+  }
+
+  .sidebar-logo {
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--accent-cyan);
+    margin-bottom: 32px;
+    letter-spacing: -0.5px;
+    text-shadow: 0 0 12px rgba(34, 211, 238, 0.4);
+  }
+
+  .sidebar-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    align-items: center;
+  }
+
+  .sidebar-nav-item {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 18px;
+    color: var(--text-tertiary);
+    transition: all 0.2s;
+    position: relative;
+  }
+
+  .sidebar-nav-item:hover {
+    background: var(--bg-hover);
+    color: var(--text-secondary);
+  }
+
+  .sidebar-nav-item.active {
+    background: rgba(34, 211, 238, 0.1);
+    color: var(--accent-cyan);
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.15);
+  }
+
+  .sidebar-nav-item.active::before {
+    content: '';
+    position: absolute;
+    left: -8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3px;
+    height: 20px;
+    background: var(--accent-cyan);
+    border-radius: 0 2px 2px 0;
+  }
+
+  /* ── Main Content ── */
+  .main-content {
+    margin-left: 56px;
+    max-width: 1100px;
+    padding: 24px;
+  }
+
+  /* ── Page Header ── */
+  .page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .page-title {
+    font-size: 22px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .view-tabs {
+    display: flex;
+    background: var(--bg-secondary);
+    border-radius: 10px;
+    padding: 3px;
+    border: 1px solid var(--border-subtle);
+  }
+
+  .view-tab {
+    padding: 6px 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-tertiary);
+    cursor: pointer;
+    transition: all 0.2s;
+    border: 1px solid transparent;
+  }
+
+  .view-tab:hover {
+    color: var(--text-secondary);
+  }
+
+  .view-tab.active {
+    background: var(--bg-tertiary);
+    color: var(--accent-cyan);
+    border-color: rgba(34, 211, 238, 0.3);
+    box-shadow: 0 0 8px rgba(34, 211, 238, 0.1);
+  }
+
+  .btn-primary {
+    background: var(--accent-cyan);
+    color: #0a0a0f;
+    border: none;
+    padding: 8px 18px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .btn-primary:hover {
+    box-shadow: 0 0 16px rgba(34, 211, 238, 0.35);
+    transform: translateY(-1px);
+  }
+
+  /* ── Stats Row ── */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
+  .stat-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 14px 16px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+  }
+
+  .stat-card.green::before { background: linear-gradient(90deg, var(--accent-green), transparent); }
+  .stat-card.cyan::before { background: linear-gradient(90deg, var(--accent-cyan), transparent); }
+  .stat-card.purple::before { background: linear-gradient(90deg, var(--accent-purple), transparent); }
+  .stat-card.amber::before { background: linear-gradient(90deg, var(--accent-amber), transparent); }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .stat-value.green { color: var(--accent-green); text-shadow: 0 0 16px rgba(52, 211, 153, 0.4); }
+  .stat-value.cyan { color: var(--accent-cyan); text-shadow: 0 0 16px rgba(34, 211, 238, 0.4); }
+  .stat-value.purple { color: var(--accent-purple); text-shadow: 0 0 16px rgba(167, 139, 250, 0.4); }
+  .stat-value.amber { color: var(--accent-amber); text-shadow: 0 0 16px rgba(251, 191, 36, 0.4); }
+
+  .stat-subtitle {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin-top: 2px;
+  }
+
+  .pulse-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-green);
+    animation: pulse 2s ease-in-out infinite;
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.6);
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.5; transform: scale(0.8); }
+  }
+
+  @keyframes pulseAmber {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.6; transform: scale(0.85); }
+  }
+
+  /* ── Month Navigation ── */
+  .month-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 16px;
+  }
+
+  .month-nav-btn {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    font-size: 16px;
+    transition: all 0.2s;
+  }
+
+  .month-nav-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+    color: var(--text-primary);
+  }
+
+  .month-nav-title {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary);
+    min-width: 160px;
+    text-align: center;
+  }
+
+  /* ── Month Grid ── */
+  .month-grid-wrapper {
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  .day-headers {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .day-header {
+    padding: 10px 8px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .month-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+  }
+
+  .day-cell {
+    min-height: 86px;
+    padding: 6px 7px;
+    border-right: 1px solid var(--border-subtle);
+    border-bottom: 1px solid var(--border-subtle);
+    position: relative;
+    transition: all 0.2s;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .day-cell:nth-child(7n) {
+    border-right: none;
+  }
+
+  .day-cell:hover {
+    background: var(--bg-hover);
+    border-color: var(--border);
+    z-index: 2;
+  }
+
+  .day-cell.other-month {
+    opacity: 0.3;
+  }
+
+  .day-cell.today {
+    background: rgba(34, 211, 238, 0.04);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    box-shadow: inset 0 0 20px rgba(34, 211, 238, 0.06), 0 0 12px rgba(34, 211, 238, 0.08);
+    z-index: 3;
+  }
+
+  .day-cell.hovered-demo {
+    background: var(--bg-hover);
+    border-color: rgba(167, 139, 250, 0.3);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    z-index: 2;
+  }
+
+  .day-number {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 4px;
+  }
+
+  .day-cell.today .day-number {
+    color: var(--accent-cyan);
+    font-weight: 700;
+  }
+
+  .day-cell.other-month .day-number {
+    color: var(--text-tertiary);
+  }
+
+  .day-pills {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+  }
+
+  .pill {
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 999px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
+  }
+
+  .pill.green {
+    background: rgba(52, 211, 153, 0.12);
+    color: var(--accent-green);
+  }
+
+  .pill.cyan {
+    background: rgba(34, 211, 238, 0.12);
+    color: var(--accent-cyan);
+  }
+
+  .pill.purple {
+    background: rgba(167, 139, 250, 0.12);
+    color: var(--accent-purple);
+  }
+
+  .pill.amber {
+    background: rgba(251, 191, 36, 0.12);
+    color: var(--accent-amber);
+  }
+
+  .pill.red {
+    background: rgba(248, 113, 113, 0.12);
+    color: var(--accent-red);
+  }
+
+  .pill.blue {
+    background: rgba(96, 165, 250, 0.12);
+    color: var(--accent-blue);
+  }
+
+  .pill.running {
+    position: relative;
+  }
+
+  .pill.running::before {
+    content: '';
+    display: inline-block;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--accent-amber);
+    margin-right: 3px;
+    animation: pulseAmber 1.5s ease-in-out infinite;
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.5);
+    vertical-align: middle;
+  }
+
+  .pill-overflow {
+    font-size: 10px;
+    color: var(--text-tertiary);
+    padding: 1px 6px;
+    font-weight: 500;
+  }
+
+  /* ── Daily Spend Bar ── */
+  .spend-bar-track {
+    position: absolute;
+    bottom: 2px;
+    left: 6px;
+    right: 6px;
+    height: 2px;
+    background: rgba(55, 65, 81, 0.3);
+    border-radius: 1px;
+    overflow: hidden;
+  }
+
+  .spend-bar-fill {
+    height: 100%;
+    border-radius: 1px;
+    background: linear-gradient(90deg, var(--accent-green), rgba(34, 211, 238, 0.6));
+  }
+
+  /* ── Colour Legend ── */
+  .colour-legend {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin-top: 16px;
+    padding: 10px 16px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    border-radius: 10px;
+    flex-wrap: wrap;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-tertiary);
+  }
+
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .legend-dot.green { background: var(--accent-green); }
+  .legend-dot.cyan { background: var(--accent-cyan); }
+  .legend-dot.amber { background: var(--accent-amber); box-shadow: 0 0 6px rgba(251, 191, 36, 0.4); }
+  .legend-dot.red { background: var(--accent-red); }
+  .legend-dot.purple { background: var(--accent-purple); }
+  .legend-dot.blue { background: var(--accent-blue); }
+
+  /* ── Responsive ── */
+  @media (max-width: 768px) {
+    .stats-row {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .main-content {
+      padding: 16px;
+    }
+
+    .day-cell {
+      min-height: 70px;
+      padding: 4px 5px;
+    }
+
+    .pill {
+      font-size: 9px;
+      padding: 1px 5px;
+    }
+  }
+
+  @media (max-width: 500px) {
+    .sidebar {
+      display: none;
+    }
+
+    .main-content {
+      margin-left: 0;
+      padding: 12px;
+    }
+
+    .page-title {
+      font-size: 18px;
+    }
+
+    .stats-row {
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .stat-value {
+      font-size: 20px;
+    }
+
+    .day-cell {
+      min-height: 52px;
+      padding: 3px 3px;
+    }
+
+    .pill {
+      font-size: 0;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      padding: 0;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .pill.running::before {
+      display: none;
+    }
+
+    .day-pills {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 3px;
+    }
+
+    .pill-overflow {
+      font-size: 8px;
+      padding: 0;
+    }
+
+    .view-tabs {
+      display: none;
+    }
+
+    .colour-legend {
+      gap: 10px;
+    }
+
+    .legend-item {
+      font-size: 10px;
+    }
+
+    .month-nav-title {
+      font-size: 15px;
+    }
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Sidebar ── -->
+<nav class="sidebar">
+  <div class="sidebar-logo">PS</div>
+  <div class="sidebar-nav">
+    <div class="sidebar-nav-item" title="Dashboard">&#9632;</div>
+    <div class="sidebar-nav-item active" title="Calendar">&#128197;</div>
+    <div class="sidebar-nav-item" title="Projects">&#9881;</div>
+    <div class="sidebar-nav-item" title="Chat">&#9993;</div>
+  </div>
+</nav>
+
+<!-- ── Main Content ── -->
+<div class="main-content">
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div class="page-title">&#128197; Calendar</div>
+    <div class="header-actions">
+      <div class="view-tabs">
+        <div class="view-tab">Week</div>
+        <div class="view-tab active">Month</div>
+        <div class="view-tab">Agenda</div>
+      </div>
+      <button class="btn-primary">+ Schedule</button>
+    </div>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="stats-row">
+    <div class="stat-card green">
+      <div class="stat-label">Running Now</div>
+      <div class="stat-value green">1 <span class="pulse-dot"></span></div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-label">Queued</div>
+      <div class="stat-value cyan">3</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-label">Next Up</div>
+      <div class="stat-value purple">10:00 PM</div>
+      <div class="stat-subtitle">Auth Module</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-label">Today's Spend</div>
+      <div class="stat-value amber">$0.42</div>
+      <div class="stat-subtitle">of $5.00 daily budget</div>
+    </div>
+  </div>
+
+  <!-- Month Navigation -->
+  <div class="month-nav">
+    <button class="month-nav-btn">&#8249;</button>
+    <div class="month-nav-title">April 2026</div>
+    <button class="month-nav-btn">&#8250;</button>
+  </div>
+
+  <!-- Month Grid -->
+  <div class="month-grid-wrapper">
+    <div class="day-headers">
+      <div class="day-header">Mon</div>
+      <div class="day-header">Tue</div>
+      <div class="day-header">Wed</div>
+      <div class="day-header">Thu</div>
+      <div class="day-header">Fri</div>
+      <div class="day-header">Sat</div>
+      <div class="day-header">Sun</div>
+    </div>
+    <div class="month-grid">
+
+      <!-- Row 1: Mar 30 - Apr 5 -->
+      <!-- Mar 30 Mon -->
+      <div class="day-cell other-month">
+        <div class="day-number">30</div>
+      </div>
+      <!-- Mar 31 Tue -->
+      <div class="day-cell other-month">
+        <div class="day-number">31</div>
+        <div class="day-pills">
+          <span class="pill green">Backup Job</span>
+        </div>
+      </div>
+      <!-- Apr 1 Wed -->
+      <div class="day-cell">
+        <div class="day-number">1</div>
+        <div class="day-pills">
+          <span class="pill green">Tasks Gen</span>
+        </div>
+        <div class="spend-bar-track"><div class="spend-bar-fill" style="width: 25%"></div></div>
+      </div>
+      <!-- Apr 2 Thu -->
+      <div class="day-cell">
+        <div class="day-number">2</div>
+        <div class="day-pills">
+          <span class="pill cyan">CDR Integration</span>
+          <span class="pill purple">Market Scan</span>
+        </div>
+        <div class="spend-bar-track"><div class="spend-bar-fill" style="width: 50%"></div></div>
+      </div>
+      <!-- Apr 3 Fri -->
+      <div class="day-cell">
+        <div class="day-number">3</div>
+        <div class="day-pills">
+          <span class="pill cyan">Data Sync</span>
+          <span class="pill cyan">API Health</span>
+          <span class="pill red">Deploy v3.2</span>
+        </div>
+        <span class="pill-overflow">+1 more</span>
+        <div class="spend-bar-track"><div class="spend-bar-fill" style="width: 80%"></div></div>
+      </div>
+      <!-- Apr 4 Sat -->
+      <div class="day-cell">
+        <div class="day-number">4</div>
+        <div class="day-pills">
+          <span class="pill amber running">Payment Recon</span>
+          <span class="pill green">Log Archive</span>
+        </div>
+        <div class="spend-bar-track"><div class="spend-bar-fill" style="width: 35%"></div></div>
+      </div>
+      <!-- Apr 5 Sun ── TODAY -->
+      <div class="day-cell today">
+        <div class="day-number">5</div>
+        <div class="day-pills">
+          <span class="pill amber running">Invoice Scan</span>
+          <span class="pill cyan">Auth Module</span>
+          <span class="pill cyan">Cache Warm</span>
+        </div>
+        <span class="pill-overflow">+2 more</span>
+      </div>
+
+      <!-- Row 2: Apr 6 - 12 -->
+      <!-- Apr 6 Mon -->
+      <div class="day-cell hovered-demo">
+        <div class="day-number">6</div>
+        <div class="day-pills">
+          <span class="pill purple">Weekly Scan</span>
+        </div>
+      </div>
+      <!-- Apr 7 Tue -->
+      <div class="day-cell">
+        <div class="day-number">7</div>
+        <div class="day-pills">
+          <span class="pill cyan">Metrics Agg</span>
+        </div>
+      </div>
+      <!-- Apr 8 Wed -->
+      <div class="day-cell">
+        <div class="day-number">8</div>
+        <div class="day-pills">
+          <span class="pill green">DB Vacuum</span>
+        </div>
+      </div>
+      <!-- Apr 9 Thu -->
+      <div class="day-cell">
+        <div class="day-number">9</div>
+      </div>
+      <!-- Apr 10 Fri -->
+      <div class="day-cell">
+        <div class="day-number">10</div>
+        <div class="day-pills">
+          <span class="pill blue">Report Gen</span>
+        </div>
+      </div>
+      <!-- Apr 11 Sat -->
+      <div class="day-cell">
+        <div class="day-number">11</div>
+      </div>
+      <!-- Apr 12 Sun -->
+      <div class="day-cell">
+        <div class="day-number">12</div>
+      </div>
+
+      <!-- Row 3: Apr 13 - 19 -->
+      <!-- Apr 13 Mon -->
+      <div class="day-cell">
+        <div class="day-number">13</div>
+        <div class="day-pills">
+          <span class="pill purple">Weekly Scan</span>
+        </div>
+      </div>
+      <!-- Apr 14 Tue -->
+      <div class="day-cell">
+        <div class="day-number">14</div>
+      </div>
+      <!-- Apr 15 Wed -->
+      <div class="day-cell">
+        <div class="day-number">15</div>
+        <div class="day-pills">
+          <span class="pill cyan">CDR Refresh</span>
+        </div>
+      </div>
+      <!-- Apr 16 Thu -->
+      <div class="day-cell">
+        <div class="day-number">16</div>
+      </div>
+      <!-- Apr 17 Fri -->
+      <div class="day-cell">
+        <div class="day-number">17</div>
+      </div>
+      <!-- Apr 18 Sat -->
+      <div class="day-cell">
+        <div class="day-number">18</div>
+      </div>
+      <!-- Apr 19 Sun -->
+      <div class="day-cell">
+        <div class="day-number">19</div>
+      </div>
+
+      <!-- Row 4: Apr 20 - 26 -->
+      <!-- Apr 20 Mon -->
+      <div class="day-cell">
+        <div class="day-number">20</div>
+        <div class="day-pills">
+          <span class="pill purple">Weekly Scan</span>
+          <span class="pill cyan">Infra Audit</span>
+        </div>
+      </div>
+      <!-- Apr 21 Tue -->
+      <div class="day-cell">
+        <div class="day-number">21</div>
+        <div class="day-pills">
+          <span class="pill green">Cert Renewal</span>
+        </div>
+      </div>
+      <!-- Apr 22 Wed -->
+      <div class="day-cell">
+        <div class="day-number">22</div>
+      </div>
+      <!-- Apr 23 Thu -->
+      <div class="day-cell">
+        <div class="day-number">23</div>
+        <div class="day-pills">
+          <span class="pill blue">Cost Report</span>
+        </div>
+      </div>
+      <!-- Apr 24 Fri -->
+      <div class="day-cell">
+        <div class="day-number">24</div>
+        <div class="day-pills">
+          <span class="pill cyan">Data Sync</span>
+        </div>
+      </div>
+      <!-- Apr 25 Sat -->
+      <div class="day-cell">
+        <div class="day-number">25</div>
+      </div>
+      <!-- Apr 26 Sun -->
+      <div class="day-cell">
+        <div class="day-number">26</div>
+      </div>
+
+      <!-- Row 5: Apr 27 - May 3 -->
+      <!-- Apr 27 Mon -->
+      <div class="day-cell">
+        <div class="day-number">27</div>
+        <div class="day-pills">
+          <span class="pill purple">Weekly Scan</span>
+        </div>
+      </div>
+      <!-- Apr 28 Tue -->
+      <div class="day-cell">
+        <div class="day-number">28</div>
+      </div>
+      <!-- Apr 29 Wed -->
+      <div class="day-cell">
+        <div class="day-number">29</div>
+      </div>
+      <!-- Apr 30 Thu -->
+      <div class="day-cell">
+        <div class="day-number">30</div>
+        <div class="day-pills">
+          <span class="pill amber running">Month Close</span>
+        </div>
+      </div>
+      <!-- May 1 Fri -->
+      <div class="day-cell other-month">
+        <div class="day-number">1</div>
+      </div>
+      <!-- May 2 Sat -->
+      <div class="day-cell other-month">
+        <div class="day-number">2</div>
+      </div>
+      <!-- May 3 Sun -->
+      <div class="day-cell other-month">
+        <div class="day-number">3</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Colour Legend -->
+  <div class="colour-legend">
+    <div class="legend-item"><span class="legend-dot green"></span> Completed</div>
+    <div class="legend-item"><span class="legend-dot cyan"></span> Scheduled</div>
+    <div class="legend-item"><span class="legend-dot amber"></span> Running</div>
+    <div class="legend-item"><span class="legend-dot red"></span> Failed</div>
+    <div class="legend-item"><span class="legend-dot purple"></span> Recurring</div>
+    <div class="legend-item"><span class="legend-dot blue"></span> Report</div>
+  </div>
+
+</div>
+
+</body>
+</html>

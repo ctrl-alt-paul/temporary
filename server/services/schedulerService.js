@@ -1,0 +1,351 @@
+/**
+ * Unified Scheduler — tick-based job runner replacing scanScheduler.
+ * Checks work_queue every 60s for due jobs and dispatches them.
+ * @module server/services/schedulerService
+ */
+
+import crypto from 'node:crypto'
+import * as workQueueService from './workQueueService.js'
+import * as jobRunLogService from './jobRunLogService.js'
+import * as taskRunner from './taskRunnerService.js'
+import { createAndExecuteScan } from './scanRunService.js'
+import * as gatewayHttpClient from './gatewayHttpClient.js'
+import * as scanProfileRepo from '../repos/scanProfileRepo.js'
+import { setSessionLabel } from './gatewayWsUtil.js'
+
+// ─── State ──────────────────────────────────────────────────────────────────
+
+let intervalId = null
+let running = false
+let monthlyBudget = 10.0 // default $10/month — compatible with old scanScheduler
+const MAX_CONCURRENT = 2
+const RETRY_BACKOFFS = [60_000, 300_000, 900_000] // 60s, 5m, 15m
+
+// ─── Public API ─────────────────────────────────────────────────────────────
+
+export function startScheduler(intervalMs = 60_000) {
+  if (running) return
+  running = true
+  migrateScanProfiles()
+  intervalId = setInterval(() => tick(), intervalMs)
+  console.log(`[Scheduler] Started — checking every ${intervalMs / 1000}s`)
+}
+
+export function stopScheduler() {
+  if (!running) return
+  if (intervalId) clearInterval(intervalId)
+  intervalId = null
+  running = false
+  console.log('[Scheduler] Stopped')
+}
+
+export function setMonthlyBudget(budget) {
+  monthlyBudget = Math.max(0, Number(budget) || 0)
+}
+
+export function getStatus() {
+  const queued = workQueueService.list({ status: 'queued' }).length
+  const scheduled = workQueueService.list({ status: 'scheduled' }).length
+  const runningJobs = workQueueService.getRunning().length
+  const failed = workQueueService.list({ status: 'failed' }).length
+  const paused = workQueueService.list({ status: 'paused' }).length
+
+  // Monthly spend from job_run_log (current calendar month)
+  const now = new Date()
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString()
+  const costData = workQueueService.getCostForPeriod(monthStart, monthEnd)
+
+  return {
+    running,
+    monthlySpend: Math.round((costData?.total || 0) * 10000) / 10000,
+    monthlyBudget,
+    jobCounts: { queued, scheduled, running: runningJobs, failed, paused },
+  }
+}
+
+export async function runJobNow(jobId) {
+  const job = workQueueService.getById(jobId)
+  if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+
+  const runningCount = workQueueService.getRunning().length
+  if (runningCount >= MAX_CONCURRENT) {
+    workQueueService.update(jobId, {})
+    return { queued: true, message: 'At max concurrency, job will run on next tick' }
+  }
+
+  await executeJob(job)
+  return { ok: true }
+}
+
+export async function stopJob(jobId) {
+  const job = workQueueService.getById(jobId)
+  if (!job) throw Object.assign(new Error('Job not found'), { statusCode: 404 })
+
+  try {
+    if (job.type === 'task' && job.task_id) {
+      await taskRunner.abortTask(job.task_id)
+    } else if (job.type === 'pipeline' && job.project_id) {
+      await taskRunner.cancelPipeline(job.project_id)
+    }
+  } catch (err) {
+    console.error(`[Scheduler] Error stopping job ${jobId}:`, err.message)
+  }
+
+  workQueueService.cancel(jobId)
+  return { ok: true }
+}
+
+// ─── Core Tick ──────────────────────────────────────────────────────────────
+
+async function tick() {
+  try {
+    const now = new Date().toISOString()
+    const dueJobs = workQueueService.getDueJobs(now)
+
+    for (const job of dueJobs) {
+      const runningCount = workQueueService.getRunning().length
+      if (runningCount >= MAX_CONCURRENT) {
+        console.log('[Scheduler] At max concurrency, deferring remaining jobs')
+        break
+      }
+
+      // Budget pre-flight (per-job cap)
+      if (job.budget_cap_usd) {
+        const recentRuns = jobRunLogService.getRecent(job.id, 3)
+        if (recentRuns.length > 0) {
+          const avgCost = recentRuns.reduce((sum, r) => sum + (r.actual_cost_usd || 0), 0) / recentRuns.length
+          if (avgCost > job.budget_cap_usd * 1.2) {
+            console.log(`[Scheduler] Job "${job.title}" avg cost ($${avgCost.toFixed(2)}) exceeds 120% of cap ($${job.budget_cap_usd}), auto-pausing`)
+            workQueueService.pause(job.id)
+            continue
+          }
+        }
+      }
+
+      // Global monthly budget check
+      const status = getStatus()
+      if (status.monthlySpend >= monthlyBudget) {
+        console.log(`[Scheduler] Monthly budget ($${monthlyBudget}) exceeded, skipping "${job.title}"`)
+        continue
+      }
+
+      // Orphan task check
+      if (job.type === 'task' && !job.task_id) {
+        console.log(`[Scheduler] Job "${job.title}" is type=task but has no task_id, auto-cancelling`)
+        jobRunLogService.create({ job_id: job.id, status: 'cancelled', started_at: new Date().toISOString() })
+        workQueueService.markFailed(job.id, 'Auto-cancelled: task_id is null')
+        continue
+      }
+
+      await executeJob(job)
+    }
+  } catch (err) {
+    console.error('[Scheduler] Tick error:', err.message)
+  }
+}
+
+// ─── Job Execution ──────────────────────────────────────────────────────────
+
+async function executeJob(job) {
+  const logEntry = jobRunLogService.create({
+    job_id: job.id,
+    status: 'running',
+    started_at: new Date().toISOString(),
+    model_used: job.model_override || null,
+  })
+
+  workQueueService.markRunning(job.id)
+
+  try {
+    const result = await dispatch(job)
+
+    jobRunLogService.complete(logEntry.id, {
+      status: 'completed',
+      actual_cost_usd: result?.cost_usd || 0,
+      result_summary: result?.summary || 'Completed successfully',
+    })
+
+    if (job.schedule_type === 'recurring') {
+      workQueueService.scheduleNextRun(job.id)
+    } else {
+      workQueueService.markCompleted(job.id, result)
+    }
+
+    sendCompletionNotification(job, result)
+  } catch (err) {
+    console.error(`[Scheduler] Job "${job.title}" failed:`, err.message)
+
+    const retryCount = (job.retry_count || 0) + 1
+    const maxRetries = job.max_retries ?? 3
+
+    if (retryCount < maxRetries) {
+      workQueueService.incrementRetry(job.id)
+      const backoffMs = RETRY_BACKOFFS[Math.min(retryCount - 1, RETRY_BACKOFFS.length - 1)]
+      const nextRetry = new Date(Date.now() + backoffMs).toISOString()
+
+      jobRunLogService.complete(logEntry.id, {
+        status: 'retrying',
+        error: err.message,
+      })
+
+      const db = (await import('../db/sqlite.js')).getDb()
+      db.prepare("UPDATE work_queue SET status = 'queued', next_run_at = ?, updated_at = datetime('now') WHERE id = ?")
+        .run(nextRetry, job.id)
+
+      console.log(`[Scheduler] Job "${job.title}" retry ${retryCount}/${maxRetries} at ${nextRetry}`)
+    } else {
+      jobRunLogService.complete(logEntry.id, {
+        status: 'failed',
+        error: err.message,
+      })
+      workQueueService.markFailed(job.id, err.message)
+      sendCompletionNotification(job, { error: err.message })
+    }
+  }
+}
+
+// ─── Dispatch by Type ───────────────────────────────────────────────────────
+
+async function dispatch(job) {
+  switch (job.type) {
+    case 'task':
+      await taskRunner.runTask(job.task_id, { model: job.model_override })
+      return { summary: `Task ${job.task_id} completed` }
+
+    case 'pipeline':
+      const pConfig = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
+      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override })
+      return { summary: `Pipeline for project ${job.project_id} completed` }
+
+    case 'scan': {
+      const config = job.config_json || '{}'
+      const parsed = typeof config === 'string' ? JSON.parse(config) : config
+      createAndExecuteScan(
+        parsed.mode || 'open',
+        parsed.depth || 'quick',
+        typeof config === 'string' ? config : JSON.stringify(config),
+        'scheduled',
+        job.model_override
+      )
+      return { summary: `Scan completed (${parsed.mode}/${parsed.depth})` }
+    }
+
+    case 'generate_tasks': {
+      const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
+      const prompt = config.prompt || `Generate tasks for project ${job.project_id}`
+      const result = await gatewayHttpClient.chatCompletion('system:scheduled', [
+        { role: 'user', content: prompt }
+      ], { model: job.model_override })
+      return { summary: result.text?.substring(0, 200) || 'Task generation completed' }
+    }
+
+    case 'general': {
+      const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
+      const prompt = config.prompt || job.description || job.title
+      // Use same session key format as task runner so the Chat/Sessions page recognises it
+      const runId = crypto.randomUUID().slice(0, 8)
+      const sessionKey = config.sessionKey || `agent:main:scheduled:job-${job.id.slice(0, 8)}:run-${runId}`
+      try {
+        await setSessionLabel(sessionKey, `📅 ${job.title}`)
+      } catch { /* label is nice-to-have */ }
+      const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
+      if (result.error) throw new Error(result.error)
+      // Store summary in notify_summary for notifications
+      const db = (await import('../db/sqlite.js')).getDb()
+      db.prepare("UPDATE work_queue SET notify_summary = ? WHERE id = ?")
+        .run(result.text?.substring(0, 500) || null, job.id)
+      // Return sessionKey so markCompleted includes it in result_json
+      return { summary: result.text?.substring(0, 200) || 'Completed', sessionKey, cost_usd: 0 }
+    }
+
+    default:
+      throw new Error(`Unknown job type: ${job.type}`)
+  }
+}
+
+// ─── Notifications ──────────────────────────────────────────────────────────
+
+async function sendCompletionNotification(job, result) {
+  if (!job.notify_on_complete) return
+
+  const raw = job.notify_on_complete
+  const channels = raw === 'both' ? ['dashboard', 'telegram'] : raw.split(',').map(s => s.trim())
+  const summary = result?.error
+    ? `❌ Scheduled job failed: ${job.title}\n${result.error}`
+    : `✅ Scheduled job complete: ${job.title}\n${result?.summary || ''}`
+
+  for (const channel of channels) {
+    if (channel === 'dashboard') {
+      // TODO: Emit SSE event via WebSocket broadcast
+      console.log(`[Scheduler] Dashboard notification: ${summary}`)
+    } else if (channel === 'telegram') {
+      const { execFile } = await import('node:child_process')
+      const message = summary.substring(0, 4000) // Telegram message limit
+      execFile('openclaw', ['message', 'send', '--channel', 'telegram', '--target', '6869966788', '--message', message],
+        { timeout: 30_000 },
+        (err) => {
+          if (err) console.error('[Scheduler] Telegram notification failed:', err.message)
+          else console.log('[Scheduler] Telegram notification sent')
+        }
+      )
+    }
+  }
+}
+
+// ─── Scan Profile Migration ─────────────────────────────────────────────────
+
+function migrateScanProfiles() {
+  try {
+    const existingScans = workQueueService.list({ type: 'scan' })
+    if (existingScans.length > 0) return
+
+    const profiles = scanProfileRepo.findEnabled()
+    let migrated = 0
+
+    for (const profile of profiles) {
+      if (!profile.schedule) continue
+
+      try {
+        workQueueService.create({
+          type: 'scan',
+          title: `Scan: ${profile.name}`,
+          description: `Migrated from scan profile ${profile.id}`,
+          schedule_type: 'recurring',
+          cron_expression: scheduleToCron(profile.schedule),
+          budget_cap_usd: profile.budget_cap_usd || null,
+          config_json: JSON.stringify({
+            mode: profile.mode,
+            depth: profile.depth,
+            config: profile.config_json,
+            profile_id: profile.id,
+          }),
+        })
+        migrated++
+      } catch (err) {
+        console.error(`[Scheduler] Failed to migrate profile "${profile.name}":`, err.message)
+      }
+    }
+
+    if (migrated > 0) {
+      console.log(`[Scheduler] Migrated ${migrated} scan profile(s) to work queue`)
+    }
+  } catch (err) {
+    console.error('[Scheduler] Profile migration error:', err.message)
+  }
+}
+
+/** Convert simple schedule strings to cron expressions */
+function scheduleToCron(schedule) {
+  switch (schedule) {
+    case 'hourly':  return '0 * * * *'
+    case 'daily':   return '0 9 * * *'
+    case 'weekly':  return '0 9 * * 1'
+    case 'monthly': return '0 9 1 * *'
+    default: {
+      const minutes = Number(schedule)
+      if (!isNaN(minutes) && minutes > 0) return `*/${minutes} * * * *`
+      return '0 9 * * *'
+    }
+  }
+}

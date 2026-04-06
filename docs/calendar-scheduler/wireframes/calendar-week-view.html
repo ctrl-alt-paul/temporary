@@ -1,0 +1,692 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Studio — Calendar Week View</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root{
+    --bg-primary:#0a0a0f;
+    --bg-secondary:#12121a;
+    --bg-tertiary:#1a1a28;
+    --bg-hover:#222235;
+    --bg-active:#2a2a40;
+    --bg-card:rgba(26,34,53,0.7);
+    --border:rgba(55,65,81,0.5);
+    --border-subtle:rgba(55,65,81,0.3);
+    --text-primary:#e8e8f0;
+    --text-secondary:#9ca3af;
+    --text-tertiary:#6b7280;
+    --accent-cyan:#22d3ee;
+    --accent-purple:#a78bfa;
+    --accent-green:#34d399;
+    --accent-amber:#fbbf24;
+    --accent-red:#f87171;
+    --accent-blue:#60a5fa;
+    --accent-magenta:#e879f9;
+  }
+
+  body{
+    font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    font-size:14px;
+    line-height:1.5;
+    overflow-x:hidden;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar{
+    position:fixed;
+    top:0;left:0;
+    width:56px;height:100vh;
+    background:var(--bg-secondary);
+    border-right:1px solid var(--border-subtle);
+    display:flex;flex-direction:column;align-items:center;
+    padding:16px 0;
+    z-index:100;
+  }
+  .sidebar-logo{
+    font-size:16px;font-weight:800;
+    color:var(--accent-cyan);
+    margin-bottom:32px;
+    letter-spacing:-0.5px;
+  }
+  .sidebar-nav{display:flex;flex-direction:column;gap:8px;align-items:center;}
+  .sidebar-icon{
+    width:36px;height:36px;
+    display:flex;align-items:center;justify-content:center;
+    border-radius:10px;
+    font-size:18px;
+    cursor:pointer;
+    transition:background 0.15s,color 0.15s;
+    color:var(--text-tertiary);
+  }
+  .sidebar-icon:hover{background:var(--bg-hover);color:var(--text-secondary);}
+  .sidebar-icon.active{
+    background:rgba(34,211,238,0.1);
+    color:var(--accent-cyan);
+    box-shadow:0 0 12px rgba(34,211,238,0.15);
+  }
+
+  /* ── Main Content ── */
+  .main{
+    margin-left:56px;
+    max-width:1100px;
+    padding:24px;
+  }
+
+  /* ── Page Header ── */
+  .page-header{
+    display:flex;align-items:center;justify-content:space-between;
+    flex-wrap:wrap;gap:16px;
+    margin-bottom:20px;
+  }
+  .page-header-left{display:flex;align-items:center;gap:20px;flex-wrap:wrap;}
+  .page-title{font-size:22px;font-weight:700;display:flex;align-items:center;gap:8px;}
+
+  /* View Tabs */
+  .view-tabs{
+    display:flex;
+    background:var(--bg-secondary);
+    border-radius:10px;
+    padding:3px;
+    border:1px solid var(--border-subtle);
+  }
+  .view-tab{
+    padding:6px 16px;
+    border-radius:8px;
+    font-size:13px;font-weight:500;
+    color:var(--text-secondary);
+    cursor:pointer;
+    transition:all 0.15s;
+    border:1px solid transparent;
+  }
+  .view-tab:hover{color:var(--text-primary);}
+  .view-tab.active{
+    background:var(--bg-tertiary);
+    color:var(--accent-cyan);
+    border-color:rgba(34,211,238,0.3);
+    box-shadow:0 0 8px rgba(34,211,238,0.12);
+  }
+
+  /* Legend */
+  .legend{
+    display:flex;gap:14px;align-items:center;flex-wrap:wrap;
+    margin-left:8px;
+  }
+  .legend-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-tertiary);}
+  .legend-dot{width:8px;height:8px;border-radius:50%;}
+
+  /* Schedule Button */
+  .btn-primary{
+    background:var(--accent-cyan);
+    color:#0a0a0f;
+    font-weight:600;font-size:13px;
+    padding:8px 18px;
+    border:none;border-radius:8px;
+    cursor:pointer;
+    transition:all 0.15s;
+    white-space:nowrap;
+  }
+  .btn-primary:hover{
+    box-shadow:0 0 16px rgba(34,211,238,0.3);
+    transform:translateY(-1px);
+  }
+
+  /* ── Stats Row ── */
+  .stats-row{
+    display:grid;
+    grid-template-columns:repeat(4,1fr);
+    gap:14px;
+    margin-bottom:22px;
+  }
+  .stat-card{
+    background:var(--bg-secondary);
+    border:1px solid var(--border-subtle);
+    border-radius:12px;
+    padding:16px;
+    position:relative;
+    overflow:hidden;
+  }
+  .stat-card::before{
+    content:'';
+    position:absolute;top:0;left:0;right:0;
+    height:2px;
+  }
+  .stat-card.green::before{background:linear-gradient(90deg,var(--accent-green),transparent);}
+  .stat-card.cyan::before{background:linear-gradient(90deg,var(--accent-cyan),transparent);}
+  .stat-card.purple::before{background:linear-gradient(90deg,var(--accent-purple),transparent);}
+  .stat-card.amber::before{background:linear-gradient(90deg,var(--accent-amber),transparent);}
+
+  .stat-label{
+    font-size:10px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:0.8px;
+    color:var(--text-tertiary);
+    margin-bottom:6px;
+    display:flex;align-items:center;gap:6px;
+  }
+  .stat-value{
+    font-size:24px;font-weight:800;
+    line-height:1.1;
+  }
+  .stat-value.green{color:var(--accent-green);text-shadow:0 0 20px rgba(52,211,153,0.3);}
+  .stat-value.cyan{color:var(--accent-cyan);text-shadow:0 0 20px rgba(34,211,238,0.3);}
+  .stat-value.purple{color:var(--accent-purple);text-shadow:0 0 20px rgba(167,139,250,0.3);}
+  .stat-value.amber{color:var(--accent-amber);text-shadow:0 0 20px rgba(251,191,36,0.3);}
+
+  .stat-subtitle{
+    font-size:11px;
+    color:var(--text-tertiary);
+    margin-top:4px;
+  }
+
+  /* Pulse dot */
+  .pulse-dot{
+    width:8px;height:8px;
+    border-radius:50%;
+    background:var(--accent-green);
+    display:inline-block;
+    animation:pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse{
+    0%,100%{box-shadow:0 0 0 0 rgba(52,211,153,0.5);}
+    50%{box-shadow:0 0 0 6px rgba(52,211,153,0);}
+  }
+
+  /* ── Week Grid ── */
+  .week-grid-wrapper{
+    background:var(--bg-secondary);
+    border:1px solid var(--border-subtle);
+    border-radius:14px;
+    overflow:hidden;
+  }
+
+  /* Column headers */
+  .week-header{
+    display:grid;
+    grid-template-columns:52px repeat(7,1fr);
+    border-bottom:1px solid var(--border);
+  }
+  .week-header-corner{
+    padding:12px 4px;
+    border-right:1px solid var(--border-subtle);
+  }
+  .week-header-day{
+    padding:12px 8px;
+    text-align:center;
+    border-right:1px solid var(--border-subtle);
+    font-size:12px;
+    color:var(--text-secondary);
+  }
+  .week-header-day:last-child{border-right:none;}
+  .week-header-day .day-name{font-weight:600;margin-bottom:2px;}
+  .week-header-day .day-num{font-size:11px;color:var(--text-tertiary);}
+  .week-header-day.today{
+    color:var(--accent-cyan);
+    background:rgba(34,211,238,0.04);
+  }
+  .week-header-day.today .day-name{color:var(--accent-cyan);}
+  .week-header-day.today .day-num{color:rgba(34,211,238,0.7);}
+
+  /* Grid body */
+  .week-body{
+    display:grid;
+    grid-template-columns:52px repeat(7,1fr);
+    position:relative;
+  }
+
+  /* Time column */
+  .time-column{
+    border-right:1px solid var(--border-subtle);
+  }
+  .time-slot-label{
+    height:60px;
+    padding:4px 6px 0;
+    font-size:10px;
+    font-weight:500;
+    color:var(--text-tertiary);
+    text-align:right;
+    line-height:1;
+  }
+
+  /* Day columns */
+  .day-column{
+    position:relative;
+    border-right:1px solid var(--border-subtle);
+  }
+  .day-column:last-child{border-right:none;}
+  .day-column.today-col{
+    background:rgba(34,211,238,0.02);
+  }
+
+  .hour-line{
+    height:60px;
+    border-bottom:1px solid var(--border-subtle);
+  }
+
+  /* Now line */
+  .now-line{
+    position:absolute;
+    left:0;right:0;
+    height:2px;
+    background:var(--accent-cyan);
+    z-index:10;
+    box-shadow:0 0 8px rgba(34,211,238,0.4);
+    /* 3pm = 7 hours after 8am = 7*60px = 420px */
+    top:420px;
+  }
+  .now-line::before{
+    content:'';
+    position:absolute;
+    left:-4px;top:-3px;
+    width:8px;height:8px;
+    border-radius:50%;
+    background:var(--accent-cyan);
+    box-shadow:0 0 6px rgba(34,211,238,0.6);
+  }
+
+  /* Job blocks */
+  .job-block{
+    position:absolute;
+    left:4px;right:4px;
+    border-radius:8px;
+    padding:6px 8px;
+    background:var(--bg-card);
+    border:1px solid var(--border-subtle);
+    cursor:pointer;
+    transition:transform 0.12s,border-color 0.15s;
+    overflow:hidden;
+    z-index:5;
+  }
+  .job-block:hover{
+    transform:translateY(-1px);
+    border-color:var(--border);
+  }
+  .job-block:hover .job-actions{opacity:1;}
+
+  .job-block-accent{
+    position:absolute;
+    left:0;top:0;bottom:0;
+    width:3px;
+    border-radius:3px 0 0 3px;
+  }
+
+  .job-title{
+    font-size:11px;
+    font-weight:600;
+    line-height:1.3;
+    margin-left:4px;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .job-badge{
+    display:inline-block;
+    font-size:9px;
+    font-weight:600;
+    padding:1px 5px;
+    border-radius:20px;
+    margin-left:4px;
+    margin-top:2px;
+  }
+  .job-status-icon{
+    font-size:10px;
+    margin-left:4px;
+    margin-top:2px;
+  }
+
+  .job-actions{
+    position:absolute;
+    top:4px;right:4px;
+    display:flex;gap:2px;
+    opacity:0;
+    transition:opacity 0.15s;
+  }
+  .job-action-btn{
+    width:18px;height:18px;
+    display:flex;align-items:center;justify-content:center;
+    font-size:10px;
+    border-radius:4px;
+    background:rgba(0,0,0,0.4);
+    color:var(--text-secondary);
+    cursor:pointer;
+  }
+  .job-action-btn:hover{background:rgba(0,0,0,0.6);color:var(--text-primary);}
+
+  /* Job colour variants */
+  .job-block.cyan .job-block-accent{background:var(--accent-cyan);}
+  .job-block.cyan .job-title{color:var(--accent-cyan);}
+  .job-block.cyan .job-badge{background:rgba(34,211,238,0.12);color:var(--accent-cyan);}
+
+  .job-block.purple .job-block-accent{background:var(--accent-purple);}
+  .job-block.purple .job-title{color:var(--accent-purple);}
+  .job-block.purple .job-badge{background:rgba(167,139,250,0.12);color:var(--accent-purple);}
+
+  .job-block.amber .job-block-accent{background:var(--accent-amber);}
+  .job-block.amber .job-title{color:var(--accent-amber);}
+  .job-block.amber .job-badge{background:rgba(251,191,36,0.12);color:var(--accent-amber);}
+
+  .job-block.green .job-block-accent{background:var(--accent-green);}
+  .job-block.green .job-title{color:var(--accent-green);}
+
+  .job-block.red .job-block-accent{background:var(--accent-red);}
+  .job-block.red .job-title{color:var(--accent-red);}
+
+  .job-block.blue .job-block-accent{background:var(--accent-blue);}
+  .job-block.blue .job-title{color:var(--accent-blue);}
+  .job-block.blue .job-badge{background:rgba(96,165,250,0.12);color:var(--accent-blue);}
+
+  /* Running pulse */
+  .job-block.running{
+    animation:runPulse 2.5s ease-in-out infinite;
+  }
+  @keyframes runPulse{
+    0%,100%{box-shadow:0 0 0 0 rgba(251,191,36,0.15);}
+    50%{box-shadow:0 0 12px 2px rgba(251,191,36,0.2);}
+  }
+
+  /* Progress fill */
+  .job-progress-fill{
+    position:absolute;
+    left:0;top:0;bottom:0;
+    background:rgba(251,191,36,0.12);
+    pointer-events:none;
+    border-radius:8px 0 0 8px;
+  }
+
+  /* Completed / failed states */
+  .job-block.completed{opacity:0.5;}
+  .job-block.failed{opacity:0.75;}
+
+  /* ── Responsive ── */
+  @media(max-width:768px){
+    .stats-row{grid-template-columns:repeat(2,1fr);}
+    .legend{display:none;}
+  }
+  @media(max-width:500px){
+    .sidebar{display:none;}
+    .main{margin-left:0;padding:14px;}
+    .page-header{flex-direction:column;align-items:flex-start;gap:10px;}
+    .stats-row{grid-template-columns:1fr 1fr;gap:8px;}
+    .stat-card{padding:12px;}
+    .stat-value{font-size:20px;}
+    .week-grid-wrapper{overflow-x:auto;}
+    .week-header,.week-body{min-width:700px;}
+    .view-tabs{align-self:flex-start;}
+  }
+</style>
+</head>
+<body>
+
+<!-- Sidebar -->
+<nav class="sidebar">
+  <div class="sidebar-logo">PS</div>
+  <div class="sidebar-nav">
+    <div class="sidebar-icon" title="Dashboard">⊞</div>
+    <div class="sidebar-icon active" title="Calendar">📅</div>
+    <div class="sidebar-icon" title="Projects">◈</div>
+    <div class="sidebar-icon" title="Chat">💬</div>
+  </div>
+</nav>
+
+<!-- Main Content -->
+<main class="main">
+
+  <!-- Page Header -->
+  <div class="page-header">
+    <div class="page-header-left">
+      <h1 class="page-title">📅 Calendar</h1>
+      <div class="view-tabs">
+        <div class="view-tab active">Week</div>
+        <div class="view-tab">Month</div>
+        <div class="view-tab">Agenda</div>
+      </div>
+      <div class="legend">
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-cyan)"></div>Task</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-purple)"></div>Scan</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-amber)"></div>Running</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-green)"></div>Completed</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-red)"></div>Failed</div>
+        <div class="legend-item"><div class="legend-dot" style="background:var(--accent-blue)"></div>General</div>
+      </div>
+    </div>
+    <button class="btn-primary">+ Schedule</button>
+  </div>
+
+  <!-- Stats Row -->
+  <div class="stats-row">
+    <div class="stat-card green">
+      <div class="stat-label">Running Now <span class="pulse-dot"></span></div>
+      <div class="stat-value green">1</div>
+    </div>
+    <div class="stat-card cyan">
+      <div class="stat-label">Queued</div>
+      <div class="stat-value cyan">3</div>
+    </div>
+    <div class="stat-card purple">
+      <div class="stat-label">Next Up</div>
+      <div class="stat-value purple">10:00 PM</div>
+      <div class="stat-subtitle">Auth Module</div>
+    </div>
+    <div class="stat-card amber">
+      <div class="stat-label">Today's Spend</div>
+      <div class="stat-value amber">$0.42</div>
+      <div class="stat-subtitle">of $5.00 daily budget</div>
+    </div>
+  </div>
+
+  <!-- Week Grid -->
+  <div class="week-grid-wrapper">
+    <!-- Column Headers -->
+    <div class="week-header">
+      <div class="week-header-corner"></div>
+      <div class="week-header-day">
+        <div class="day-name">Mon</div>
+        <div class="day-num">31 Mar</div>
+      </div>
+      <div class="week-header-day">
+        <div class="day-name">Tue</div>
+        <div class="day-num">1 Apr</div>
+      </div>
+      <div class="week-header-day">
+        <div class="day-name">Wed</div>
+        <div class="day-num">2 Apr</div>
+      </div>
+      <div class="week-header-day">
+        <div class="day-name">Thu</div>
+        <div class="day-num">3 Apr</div>
+      </div>
+      <div class="week-header-day">
+        <div class="day-name">Fri</div>
+        <div class="day-num">4 Apr</div>
+      </div>
+      <div class="week-header-day today">
+        <div class="day-name">Sat</div>
+        <div class="day-num">5 Apr</div>
+      </div>
+      <div class="week-header-day">
+        <div class="day-name">Sun</div>
+        <div class="day-num">6 Apr</div>
+      </div>
+    </div>
+
+    <!-- Grid Body -->
+    <div class="week-body">
+      <!-- Time Column -->
+      <div class="time-column">
+        <div class="time-slot-label">8 AM</div>
+        <div class="time-slot-label">9 AM</div>
+        <div class="time-slot-label">10 AM</div>
+        <div class="time-slot-label">11 AM</div>
+        <div class="time-slot-label">12 PM</div>
+        <div class="time-slot-label">1 PM</div>
+        <div class="time-slot-label">2 PM</div>
+        <div class="time-slot-label">3 PM</div>
+        <div class="time-slot-label">4 PM</div>
+        <div class="time-slot-label">5 PM</div>
+        <div class="time-slot-label">6 PM</div>
+        <div class="time-slot-label">7 PM</div>
+        <div class="time-slot-label">8 PM</div>
+        <div class="time-slot-label">9 PM</div>
+        <div class="time-slot-label">10 PM</div>
+        <div class="time-slot-label">11 PM</div>
+      </div>
+
+      <!-- Mon 31 Mar -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+      </div>
+
+      <!-- Tue 1 Apr -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+      </div>
+
+      <!-- Wed 2 Apr -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+      </div>
+
+      <!-- Thu 3 Apr -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+      </div>
+
+      <!-- Fri 4 Apr -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+      </div>
+
+      <!-- Sat 5 Apr (TODAY) -->
+      <div class="day-column today-col">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+
+        <!-- Now line at 3pm: 7 hours from 8am = 420px -->
+        <div class="now-line"></div>
+
+        <!-- Completed: Generate Tasks at 11 AM (3h from 8am = 180px, 30min = 30px) -->
+        <div class="job-block green completed" style="top:180px;height:30px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">✓ Generate Tasks</div>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+
+        <!-- Failed: API Integration at 2 PM (6h from 8am = 360px, 15min = 15px) -->
+        <div class="job-block red failed" style="top:360px;height:15px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">✗ API Integration</div>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+
+        <!-- Running: Payment Reconciliation at 3 PM (7h from 8am = 420px, 30min = 30px) -->
+        <div class="job-block amber running" style="top:420px;height:30px;">
+          <div class="job-progress-fill" style="width:50%;"></div>
+          <div class="job-block-accent"></div>
+          <div class="job-title">Payment Reconciliation</div>
+          <div class="job-badge" style="background:rgba(251,191,36,0.12);color:var(--accent-amber);">RUNNING</div>
+          <div class="job-actions">
+            <div class="job-action-btn">⏸</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+
+        <!-- Queued: Auth Module at 10 PM (14h from 8am = 840px, 30min = 30px) -->
+        <div class="job-block cyan" style="top:840px;height:30px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">Auth Module</div>
+          <span class="job-badge">S4</span>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+
+        <!-- Queued: CDR Integration at 10:30 PM (14.5h = 870px, 30min = 30px) -->
+        <div class="job-block cyan" style="top:870px;height:30px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">CDR Integration</div>
+          <span class="job-badge">S4</span>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sun 6 Apr -->
+      <div class="day-column">
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div><div class="hour-line"></div><div class="hour-line"></div>
+        <div class="hour-line"></div>
+
+        <!-- Scan: Weekly Market Scan at 9 AM (1h from 8am = 60px, 15min = 15px) -->
+        <div class="job-block purple" style="top:60px;height:15px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">↻ Weekly Market Scan</div>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+
+        <!-- General: Brief Paul on CDR changes at 9 AM (offset to avoid overlap, placed at 9:15 = 75px) -->
+        <div class="job-block blue" style="top:78px;height:30px;">
+          <div class="job-block-accent"></div>
+          <div class="job-title">Brief Paul on CDR changes</div>
+          <div class="job-actions">
+            <div class="job-action-btn">▶</div>
+            <div class="job-action-btn">✕</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+</body>
+</html>

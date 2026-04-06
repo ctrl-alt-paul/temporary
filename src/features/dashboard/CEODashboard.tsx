@@ -15,6 +15,7 @@ import { formatTokens } from '@/lib/format'
 import { getDashboardStats, getPendingApprovals, getPendingProposals, getRecentActivity } from '@/services/ProjectService'
 import { getPendingGates, approveGate, rejectGate } from '@/services/TaskService'
 import { approveBrief } from '@/services/IdeasService'
+import { CalendarWidget } from './CalendarWidget'
 
 /**
  * Self-contained CEO dashboard with stats cards, pending approvals,
@@ -150,6 +151,9 @@ export function CEODashboard() {
           </Card>
         </div>
       ) : null}
+
+      {/* Calendar widget */}
+      <CalendarWidget />
 
       {/* Pending approvals */}
       <div id="approvals-section">

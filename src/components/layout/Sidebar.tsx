@@ -20,6 +20,7 @@ import {
   Terminal,
   Inbox,
   Radar,
+  Calendar,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ProposalsBadge } from './ProposalsBadge'
@@ -29,6 +30,7 @@ const navItems = [
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/discover', icon: Radar, label: 'Discovery' },
+  { path: '/calendar', icon: Calendar, label: 'Calendar' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
