@@ -14,6 +14,8 @@ export interface GitStatus {
   uncommitted: number
   behindBy: number
   aheadBy: number
+  upstreamDiverged: boolean
+  branchPR: PR | null
   openPRs: PR[]
   error: string | null
 }

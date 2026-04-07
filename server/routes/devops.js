@@ -20,7 +20,7 @@ export default function register(router) {
             : Promise.resolve({ output: '' }),
           p.path
             ? getGitStatus(p.path, p.github_repo)
-            : Promise.resolve({ branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, openPRs: [], error: null }),
+            : Promise.resolve({ branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, upstreamDiverged: false, branchPR: null, openPRs: [], error: null }),
           p.service_name
             ? isServiceEnabled(p.service_name)
             : Promise.resolve(false),

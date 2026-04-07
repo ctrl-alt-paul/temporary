@@ -15,6 +15,8 @@ function makeGit(overrides: Partial<GitStatus> = {}): GitStatus {
     uncommitted: 0,
     behindBy: 0,
     aheadBy: 0,
+    upstreamDiverged: false,
+    branchPR: null,
     openPRs: [],
     error: null,
     ...overrides,
@@ -38,9 +40,9 @@ describe('GitBranchChip', () => {
     expect(screen.getByText('+10')).toBeInTheDocument()
   })
 
-  it('shows behind count with − prefix', () => {
+  it('shows behind count with - prefix', () => {
     render(<GitBranchChip git={makeGit({ behindBy: 3 })} />)
-    expect(screen.getByText('−3')).toBeInTheDocument()
+    expect(screen.getByText('-3')).toBeInTheDocument()
   })
 
   it('shows uncommitted dot indicator when dirty', () => {
@@ -54,9 +56,9 @@ describe('GitBranchChip', () => {
     expect(container.firstChild).toBeNull()
   })
 
-  it('hides ahead count when zero', () => {
+  it('shows ahead count even when zero', () => {
     render(<GitBranchChip git={makeGit({ aheadBy: 0 })} />)
-    expect(screen.queryByText('+0')).not.toBeInTheDocument()
+    expect(screen.getByText('+0')).toBeInTheDocument()
   })
 
   it('hides behind count when zero', () => {
@@ -67,6 +69,45 @@ describe('GitBranchChip', () => {
   it('shows both ahead and behind simultaneously', () => {
     render(<GitBranchChip git={makeGit({ aheadBy: 5, behindBy: 2 })} />)
     expect(screen.getByText('+5')).toBeInTheDocument()
-    expect(screen.getByText('−2')).toBeInTheDocument()
+    expect(screen.getByText('-2')).toBeInTheDocument()
+  })
+
+  it('shows sync dot when upstream diverged', () => {
+    const { container } = render(<GitBranchChip git={makeGit({ upstreamDiverged: true })} />)
+    const dot = container.querySelector('[title="Out of sync with remote branch"]')
+    expect(dot).toBeInTheDocument()
+  })
+
+  it('hides sync dot when upstream is in sync', () => {
+    const { container } = render(<GitBranchChip git={makeGit({ upstreamDiverged: false })} />)
+    const dot = container.querySelector('[title="Out of sync with remote branch"]')
+    expect(dot).not.toBeInTheDocument()
+  })
+
+  it('shows PR badge when branchPR is set', () => {
+    render(<GitBranchChip git={makeGit({ branchPR: { number: 42, title: 'Add feature', url: 'https://github.com/test/repo/pull/42' } })} />)
+    expect(screen.getByText('PR')).toBeInTheDocument()
+  })
+
+  it('shows PR title in badge tooltip', () => {
+    const { container } = render(<GitBranchChip git={makeGit({ branchPR: { number: 42, title: 'Add feature', url: 'https://github.com/test/repo/pull/42' } })} />)
+    const badge = container.querySelector('[title="PR #42: Add feature"]')
+    expect(badge).toBeInTheDocument()
+  })
+
+  it('hides PR badge when branchPR is null', () => {
+    render(<GitBranchChip git={makeGit({ branchPR: null })} />)
+    expect(screen.queryByText('PR')).not.toBeInTheDocument()
+  })
+
+  it('shows sync dot and PR badge together', () => {
+    const { container } = render(
+      <GitBranchChip git={makeGit({
+        upstreamDiverged: true,
+        branchPR: { number: 7, title: 'Fix bug', url: 'https://github.com/test/repo/pull/7' },
+      })} />
+    )
+    expect(container.querySelector('[title="Out of sync with remote branch"]')).toBeInTheDocument()
+    expect(screen.getByText('PR')).toBeInTheDocument()
   })
 })

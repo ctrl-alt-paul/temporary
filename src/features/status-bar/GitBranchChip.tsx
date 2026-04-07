@@ -22,13 +22,19 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
   const showBehind = git.behindBy > 0
   const showDirty = git.uncommitted > 0
 
+  const tooltipParts = [
+    `${git.branch} — ahead of origin/main: ${git.aheadBy}, behind: ${git.behindBy}, uncommitted: ${git.uncommitted}`,
+    git.upstreamDiverged ? 'Out of sync with remote branch' : null,
+    git.branchPR ? `PR #${git.branchPR.number}: ${git.branchPR.title}` : null,
+  ].filter(Boolean).join('\n')
+
   return (
     <div
       className={cn(
         'rounded-lg border border-border/40 bg-bg-tertiary/40 px-2 py-1 flex items-center gap-1.5 flex-shrink-0',
         compact ? 'max-w-[200px]' : 'max-w-none'
       )}
-      title={`${git.branch} — ahead of origin/main: ${git.aheadBy}, behind: ${git.behindBy}, uncommitted: ${git.uncommitted}`}
+      title={tooltipParts}
     >
       <svg
         className="w-3 h-3 flex-shrink-0 text-text-tertiary"
@@ -65,6 +71,14 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
         </span>
       )}
 
+      {git.upstreamDiverged && (
+        <span
+          className="h-1.5 w-1.5 rounded-full flex-shrink-0 bg-accent-purple"
+          style={{ boxShadow: tokens.glow.purple }}
+          title="Out of sync with remote branch"
+        />
+      )}
+
       {showDirty && (
         <span
           className={cn(
@@ -73,6 +87,16 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
           )}
           title={`${git.uncommitted} uncommitted`}
         />
+      )}
+
+      {git.branchPR && (
+        <span
+          className="text-[10px] font-bold text-accent-green whitespace-nowrap"
+          style={{ textShadow: tokens.glow.textGreen }}
+          title={`PR #${git.branchPR.number}: ${git.branchPR.title}`}
+        >
+          PR
+        </span>
       )}
     </div>
   )
