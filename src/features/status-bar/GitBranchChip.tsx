@@ -19,7 +19,6 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
   if (!git.branch) return null
 
   const branchLabel = compact ? shortenBranch(git.branch) : git.branch
-  const showAhead = git.aheadBy > 0
   const showBehind = git.behindBy > 0
   const showDirty = git.uncommitted > 0
 
@@ -29,7 +28,7 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
         'rounded-lg border border-border/40 bg-bg-tertiary/40 px-2 py-1 flex items-center gap-1.5 flex-shrink-0',
         compact ? 'max-w-[200px]' : 'max-w-none'
       )}
-      title={`${git.branch} — ahead: ${git.aheadBy}, behind: ${git.behindBy}, uncommitted: ${git.uncommitted}`}
+      title={`${git.branch} — ahead of origin/main: ${git.aheadBy}, behind: ${git.behindBy}, uncommitted: ${git.uncommitted}`}
     >
       <svg
         className="w-3 h-3 flex-shrink-0 text-text-tertiary"
@@ -49,17 +48,16 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
         {branchLabel}
       </span>
 
-      {showAhead && (
-        <>
-          <span className="text-text-tertiary text-[10px] whitespace-nowrap">·</span>
-          <span
-            className="text-[10px] font-bold tabular-nums whitespace-nowrap text-accent-cyan"
-            style={{ textShadow: tokens.glow.textCyan }}
-          >
-            +{git.aheadBy}
-          </span>
-        </>
-      )}
+      <span className="text-text-tertiary text-[10px] whitespace-nowrap">·</span>
+      <span
+        className={cn(
+          'text-[10px] font-bold tabular-nums whitespace-nowrap',
+          git.aheadBy > 0 ? 'text-accent-cyan' : 'text-text-tertiary'
+        )}
+        style={git.aheadBy > 0 ? { textShadow: tokens.glow.textCyan } : undefined}
+      >
+        +{git.aheadBy}
+      </span>
 
       {showBehind && (
         <span className="text-[10px] font-bold tabular-nums whitespace-nowrap text-accent-amber">
