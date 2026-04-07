@@ -3,6 +3,7 @@
  * @module server/routes/devops
  */
 
+import { join } from 'node:path'
 import * as projects from '../services/projectService.js'
 import { systemctlUser, parseServiceState, isServiceEnabled, setServiceAutoStart, getGitStatus, getServiceLogs } from '../services/devopsService.js'
 
@@ -52,6 +53,14 @@ export default function register(router) {
     if (!project.service_name) return res.json(200, { logs: 'No service configured for this project' })
     const logs = await getServiceLogs(project.service_name)
     res.json(200, { logs })
+  })
+
+  // Git status for the PS repo itself (lightweight, no full project scan)
+  router.get('/api/devops/self/git-status', async (_req, res) => {
+    const selfPath = process.env.PS_PATH
+      || join(process.env.HOME || '', '.openclaw/workspace/projects/mission-control')
+    const git = await getGitStatus(selfPath, 'ctrl-alt-paul/mission-control')
+    res.json(200, git)
   })
 
   // Toggle auto-start

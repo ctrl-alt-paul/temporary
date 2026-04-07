@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 import { tokens } from '@/theme/tokens'
-import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useIsDesktop, useIsNarrowMobile } from '@/hooks/useMediaQuery'
 import { useStatusData } from './useStatusData'
+import { useGitStatus } from './useGitStatus'
 import { StatusChip } from './StatusChip'
+import { GitBranchChip } from './GitBranchChip'
 import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, GatewayMiniCard } from './StatusBarCards'
 import { gateway } from '@/services'
 
@@ -61,7 +63,9 @@ export function StatusBar() {
   const [expanded, setExpanded] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(gateway.status)
   const isDesktop = useIsDesktop()
+  const isNarrowMobile = useIsNarrowMobile()
   const { chips, todayUsd, sessionCount, credits } = useStatusData()
+  const git = useGitStatus()
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -103,6 +107,8 @@ export function StatusBar() {
               ))}
             </div>
 
+            {git?.branch && <GitBranchChip git={git} />}
+
             <span className="text-text-tertiary text-[11px] ml-1 flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>
@@ -141,6 +147,7 @@ export function StatusBar() {
             {chips.map((chip) => (
               <StatusChip key={chip.id} chip={chip} compact />
             ))}
+            {!isNarrowMobile && git?.branch && <GitBranchChip git={git} compact />}
             <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>
