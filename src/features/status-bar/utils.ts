@@ -60,6 +60,16 @@ export function formatResetDate(resetsAt: string | null): string {
   }) + ' AEST'
 }
 
+/**
+ * Shorten a git branch name for compact display.
+ * "openclaw/feature/calendar-scheduler" → "calendar-scheduler"
+ * "main" → "main"
+ */
+export function shortenBranch(branch: string): string {
+  const parts = branch.split('/')
+  return parts[parts.length - 1]
+}
+
 /** Text colour class based on utilization threshold */
 export function thresholdTone(pct: number): string {
   if (pct >= 80) return 'text-accent-red'

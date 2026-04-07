@@ -110,11 +110,15 @@ export async function getServiceLogs(service, lines = 30) {
 export async function getGitStatus(locationPath, repo) {
   try {
     const dir = locationPath.replace(/^~/, process.env.HOME || '')
-    const [branchRes, logRes, statusRes, behindRes, prRes] = await Promise.all([
+    const [branchRes, logRes, statusRes, behindRes, upstreamRes, prRes, allPrsRes] = await Promise.all([
       execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 }).catch(() => null),
       execAsync('git log -1 --format="%h|||%s|||%ar" 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
       execAsync('git status --short 2>/dev/null', { cwd: dir, timeout: 3000 }).catch(() => null),
       execAsync('git fetch --quiet 2>/dev/null; echo "$(git rev-list --count HEAD..origin/main 2>/dev/null || echo 0)|||$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"', { cwd: dir, timeout: 6000 }).catch(() => null),
+      execAsync('git rev-parse --abbrev-ref @{upstream} 2>/dev/null && echo "$(git rev-list --count @{upstream}..HEAD 2>/dev/null || echo 0)|||$(git rev-list --count HEAD..@{upstream} 2>/dev/null || echo 0)"', { cwd: dir, timeout: 4000 }).catch(() => null),
+      repo
+        ? execAsync(`gh pr list --repo ${repo} --state open --json number,title,url --head "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" --limit 1 2>/dev/null`, { cwd: dir, timeout: 5000 }).catch(() => null)
+        : Promise.resolve(null),
       repo
         ? execAsync(`gh pr list --repo ${repo} --state open --json number,title,url --limit 5 2>/dev/null`, { cwd: dir, timeout: 5000 }).catch(() => null)
         : Promise.resolve(null),
@@ -128,12 +132,33 @@ export async function getGitStatus(locationPath, repo) {
     const behindParts = (behindRes?.stdout?.trim() || '0|||0').split('|||')
     const behindBy = parseInt(behindParts[0] || '0', 10) || 0
     const aheadBy = parseInt(behindParts[1] || '0', 10) || 0
-    let openPRs = []
-    if (prRes?.stdout) {
-      try { openPRs = JSON.parse(prRes.stdout.trim()) } catch {}
+
+    let upstreamDiverged = false
+    if (upstreamRes?.stdout) {
+      const lines = upstreamRes.stdout.trim().split('\n')
+      const counts = (lines[lines.length - 1] || '0|||0').split('|||')
+      const aheadOfUpstream = parseInt(counts[0] || '0', 10) || 0
+      const behindUpstream = parseInt(counts[1] || '0', 10) || 0
+      upstreamDiverged = aheadOfUpstream > 0 || behindUpstream > 0
     }
-    return { branch, lastCommitHash, lastCommitMessage, lastCommitAge, uncommitted, behindBy, aheadBy, openPRs, error: null }
+
+    let branchPR = null
+    if (prRes?.stdout) {
+      try {
+        const prs = JSON.parse(prRes.stdout.trim())
+        if (prs.length > 0) branchPR = prs[0]
+      } catch {}
+    }
+
+    let openPRs = []
+    if (allPrsRes?.stdout) {
+      try {
+        openPRs = JSON.parse(allPrsRes.stdout.trim())
+      } catch {}
+    }
+
+    return { branch, lastCommitHash, lastCommitMessage, lastCommitAge, uncommitted, behindBy, aheadBy, upstreamDiverged, branchPR, openPRs, error: null }
   } catch (err) {
-    return { branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, openPRs: [], error: err.message }
+    return { branch: null, lastCommitHash: null, lastCommitMessage: null, lastCommitAge: null, uncommitted: 0, behindBy: 0, aheadBy: 0, upstreamDiverged: false, branchPR: null, openPRs: [], error: err.message }
   }
 }
