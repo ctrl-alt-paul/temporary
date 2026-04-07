@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schedule Dialog — Large Mobile / Tablet Wireframe</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root{
+    --bg-primary:#0a0a0f;
+    --bg-secondary:#12121a;
+    --bg-tertiary:#1a1a28;
+    --bg-hover:#222235;
+    --bg-active:#2a2a40;
+    --cyan:#00f0ff;
+    --magenta:#ff00e5;
+    --green:#00ff88;
+    --amber:#ffaa00;
+    --red:#ff3355;
+    --purple:#aa55ff;
+    --blue:#4488ff;
+    --text-primary:#e8e8f0;
+    --text-secondary:#8888aa;
+    --text-tertiary:#555570;
+    --border:#2a2a40;
+    --border-subtle:#1a1a28;
+    --radius:8px;
+  }
+
+  body{
+    font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    font-size:14px;
+    line-height:1.5;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    min-height:100vh;
+    padding:32px 16px;
+    -webkit-font-smoothing:antialiased;
+    -moz-osx-font-smoothing:grayscale;
+  }
+
+  /* ── Overlay ── */
+  .overlay{
+    position:fixed;inset:0;
+    background:rgba(0,0,0,0.6);
+    backdrop-filter:blur(4px);
+    z-index:100;
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    padding:24px 16px;
+    overflow-y:auto;
+  }
+
+  /* ── Modal ── */
+  .modal{
+    width:100%;
+    max-width:720px;
+    background:var(--bg-secondary);
+    border:1px solid var(--border);
+    border-radius:12px;
+    overflow:hidden;
+    animation:modalIn 200ms ease-out;
+  }
+  @keyframes modalIn{
+    from{opacity:0;transform:translateY(12px) scale(0.98)}
+    to{opacity:1;transform:translateY(0) scale(1)}
+  }
+
+  /* ── Modal Header ── */
+  .modal-header{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:20px 24px;
+    border-bottom:1px solid var(--border);
+    background:var(--bg-secondary);
+  }
+  .modal-title{
+    font-size:18px;
+    font-weight:600;
+    color:var(--text-primary);
+  }
+  .btn-close{
+    width:32px;height:32px;
+    display:flex;align-items:center;justify-content:center;
+    background:transparent;
+    border:none;
+    color:var(--text-secondary);
+    cursor:pointer;
+    border-radius:6px;
+    transition:all 150ms;
+    font-size:18px;
+  }
+  .btn-close:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+
+  /* ── Modal Body ── */
+  .modal-body{
+    padding:24px;
+    display:flex;
+    flex-direction:column;
+    gap:28px;
+  }
+
+  /* ── Section ── */
+  .section-label{
+    font-size:12px;
+    font-weight:500;
+    color:var(--text-secondary);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+    margin-bottom:12px;
+  }
+
+  /* ── Job Header ── */
+  .job-header{}
+  .job-name-input{
+    width:100%;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:12px 16px;
+    font-size:16px;
+    font-weight:500;
+    color:var(--text-primary);
+    font-family:inherit;
+    transition:border-color 150ms;
+    outline:none;
+  }
+  .job-name-input:focus{
+    border-color:var(--cyan);
+    box-shadow:0 0 0 2px rgba(0,240,255,0.1);
+  }
+  .job-meta{
+    font-size:12px;
+    color:var(--text-tertiary);
+    margin-top:8px;
+    padding-left:4px;
+  }
+
+  /* ── When Cards ── */
+  .when-cards{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:12px;
+  }
+  .when-card{
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:16px;
+    cursor:pointer;
+    transition:all 180ms;
+    text-align:center;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:8px;
+  }
+  .when-card:hover{
+    background:var(--bg-hover);
+    border-color:var(--text-tertiary);
+  }
+  .when-card.active{
+    border-color:var(--cyan);
+    background:rgba(0,240,255,0.05);
+    box-shadow:0 0 16px rgba(0,240,255,0.08);
+  }
+  .when-card-icon{
+    font-size:28px;
+    line-height:1;
+  }
+  .when-card-label{
+    font-size:14px;
+    font-weight:500;
+    color:var(--text-primary);
+  }
+  .when-card-desc{
+    font-size:12px;
+    color:var(--text-secondary);
+    line-height:1.3;
+  }
+
+  /* ── Pattern Tabs ── */
+  .pattern-section{}
+  .pattern-tabs{
+    display:flex;
+    background:var(--bg-tertiary);
+    border-radius:var(--radius);
+    padding:3px;
+    gap:2px;
+  }
+  .pattern-tab{
+    flex:1;
+    padding:10px 8px;
+    font-size:14px;
+    font-weight:500;
+    color:var(--text-secondary);
+    background:transparent;
+    border:none;
+    border-radius:6px;
+    cursor:pointer;
+    transition:all 150ms;
+    font-family:inherit;
+    text-align:center;
+  }
+  .pattern-tab:hover{
+    color:var(--text-primary);
+    background:var(--bg-hover);
+  }
+  .pattern-tab.active{
+    background:var(--bg-active);
+    color:var(--cyan);
+  }
+
+  /* ── Schedule Controls ── */
+  .controls-section{
+    display:flex;
+    flex-direction:column;
+    gap:16px;
+  }
+  .control-row{
+    display:flex;
+    align-items:center;
+    gap:12px;
+  }
+  .control-label{
+    font-size:14px;
+    color:var(--text-secondary);
+    white-space:nowrap;
+  }
+  .time-input{
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:10px 14px;
+    font-size:16px;
+    font-weight:500;
+    color:var(--text-primary);
+    font-family:inherit;
+    outline:none;
+    width:110px;
+    transition:border-color 150ms;
+  }
+  .time-input:focus{
+    border-color:var(--cyan);
+    box-shadow:0 0 0 2px rgba(0,240,255,0.1);
+  }
+
+  /* ── Weekday Chips ── */
+  .weekday-chips{
+    display:flex;
+    gap:8px;
+    flex-wrap:wrap;
+  }
+  .weekday-chip{
+    width:52px;
+    height:40px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    font-size:13px;
+    font-weight:500;
+    color:var(--text-secondary);
+    cursor:pointer;
+    transition:all 150ms;
+    font-family:inherit;
+  }
+  .weekday-chip:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+  .weekday-chip.active{
+    background:rgba(0,240,255,0.1);
+    border-color:var(--cyan);
+    color:var(--cyan);
+  }
+
+  /* ── Monthly Controls ── */
+  .monthly-controls{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+  }
+  .monthly-option{
+    display:flex;
+    align-items:center;
+    gap:12px;
+  }
+  .monthly-option input[type="radio"]{
+    accent-color:var(--cyan);
+    width:16px;height:16px;
+    cursor:pointer;
+  }
+  .day-input{
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:10px 14px;
+    font-size:14px;
+    color:var(--text-primary);
+    font-family:inherit;
+    outline:none;
+    width:64px;
+    text-align:center;
+    transition:border-color 150ms;
+  }
+  .day-input:focus{
+    border-color:var(--cyan);
+    box-shadow:0 0 0 2px rgba(0,240,255,0.1);
+  }
+
+  /* ── Cron Input ── */
+  .cron-input{
+    width:100%;
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:12px 16px;
+    font-size:14px;
+    color:var(--text-primary);
+    font-family:'Courier New',monospace;
+    outline:none;
+    transition:border-color 150ms;
+    letter-spacing:1px;
+  }
+  .cron-input:focus{
+    border-color:var(--cyan);
+    box-shadow:0 0 0 2px rgba(0,240,255,0.1);
+  }
+  .cron-helper{
+    font-size:12px;
+    color:var(--text-tertiary);
+    margin-top:6px;
+  }
+
+  /* ── Summary + Next Runs (side by side) ── */
+  .summary-next-row{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:16px;
+  }
+  .summary-card{
+    background:var(--bg-tertiary);
+    border-radius:var(--radius);
+    padding:16px;
+    border-left:3px solid var(--cyan);
+    display:flex;
+    align-items:center;
+  }
+  .summary-text{
+    font-size:14px;
+    font-weight:500;
+    color:var(--text-primary);
+    line-height:1.5;
+  }
+  .next-runs{
+    background:var(--bg-tertiary);
+    border-radius:var(--radius);
+    padding:16px;
+  }
+  .next-runs-title{
+    font-size:12px;
+    font-weight:500;
+    color:var(--text-secondary);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+    margin-bottom:10px;
+  }
+  .next-run-item{
+    font-size:13px;
+    color:var(--text-secondary);
+    padding:4px 0;
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .next-run-item::before{
+    content:'';
+    width:4px;height:4px;
+    border-radius:50%;
+    background:var(--cyan);
+    flex-shrink:0;
+  }
+
+  /* ── Divider ── */
+  .divider{
+    height:1px;
+    background:var(--border);
+    margin:4px 0;
+  }
+
+  /* ── Settings Section ── */
+  .settings-grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:20px;
+  }
+  .setting-group{}
+  .setting-group-label{
+    font-size:12px;
+    font-weight:500;
+    color:var(--text-secondary);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+    margin-bottom:12px;
+  }
+
+  /* ── Model Pills ── */
+  .model-pills{
+    display:flex;
+    gap:8px;
+  }
+  .model-pill{
+    padding:8px 16px;
+    font-size:13px;
+    font-weight:500;
+    color:var(--text-secondary);
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:20px;
+    cursor:pointer;
+    transition:all 150ms;
+    font-family:inherit;
+    text-transform:capitalize;
+  }
+  .model-pill:hover{
+    background:var(--bg-hover);
+    color:var(--text-primary);
+  }
+  .model-pill.active{
+    background:rgba(0,240,255,0.1);
+    border-color:var(--cyan);
+    color:var(--cyan);
+  }
+
+  /* ── Toggle ── */
+  .toggle-row{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .toggle-label{
+    font-size:14px;
+    color:var(--text-primary);
+  }
+  .toggle{
+    width:44px;height:24px;
+    background:var(--bg-active);
+    border-radius:12px;
+    position:relative;
+    cursor:pointer;
+    transition:background 150ms;
+    border:none;
+    padding:0;
+  }
+  .toggle.on{
+    background:rgba(0,240,255,0.3);
+  }
+  .toggle-knob{
+    width:18px;height:18px;
+    background:var(--text-secondary);
+    border-radius:50%;
+    position:absolute;
+    top:3px;left:3px;
+    transition:all 150ms;
+  }
+  .toggle.on .toggle-knob{
+    left:23px;
+    background:var(--cyan);
+    box-shadow:0 0 8px rgba(0,240,255,0.4);
+  }
+  .notify-target{
+    font-size:13px;
+    color:var(--text-secondary);
+    margin-top:4px;
+  }
+  .notify-target span{
+    color:var(--cyan);
+  }
+
+  /* ── Action Buttons ── */
+  .modal-footer{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding:20px 24px;
+    border-top:1px solid var(--border);
+    background:var(--bg-secondary);
+  }
+  .btn-ghost{
+    padding:10px 20px;
+    font-size:14px;
+    font-weight:500;
+    color:var(--text-secondary);
+    background:transparent;
+    border:none;
+    border-radius:var(--radius);
+    cursor:pointer;
+    transition:all 150ms;
+    font-family:inherit;
+  }
+  .btn-ghost:hover{
+    color:var(--text-primary);
+    background:var(--bg-hover);
+  }
+  .btn-primary{
+    padding:10px 24px;
+    font-size:14px;
+    font-weight:600;
+    color:var(--bg-primary);
+    background:var(--cyan);
+    border:none;
+    border-radius:var(--radius);
+    cursor:pointer;
+    transition:all 180ms;
+    font-family:inherit;
+  }
+  .btn-primary:hover{
+    box-shadow:0 0 20px rgba(0,240,255,0.3),0 0 40px rgba(0,240,255,0.1);
+    transform:translateY(-1px);
+  }
+  .btn-primary:active{
+    transform:translateY(0);
+  }
+
+  /* ── Once Controls ── */
+  .once-controls{
+    display:flex;
+    gap:12px;
+    align-items:center;
+  }
+  .date-input{
+    background:var(--bg-tertiary);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:10px 14px;
+    font-size:14px;
+    color:var(--text-primary);
+    font-family:inherit;
+    outline:none;
+    transition:border-color 150ms;
+  }
+  .date-input:focus{
+    border-color:var(--cyan);
+    box-shadow:0 0 0 2px rgba(0,240,255,0.1);
+  }
+
+  /* ── Responsive ── */
+  @media(max-width:540px){
+    .summary-next-row{
+      grid-template-columns:1fr;
+    }
+    .settings-grid{
+      grid-template-columns:1fr;
+    }
+    .when-cards{
+      grid-template-columns:1fr;
+    }
+  }
+</style>
+</head>
+<body>
+
+<div class="overlay" id="overlay">
+  <div class="modal">
+    <!-- Header -->
+    <div class="modal-header">
+      <div class="modal-title">Edit Recurring Schedule</div>
+      <button class="btn-close" title="Close">&#x2715;</button>
+    </div>
+
+    <div class="modal-body">
+      <!-- 1. Job Header -->
+      <div class="job-header">
+        <input class="job-name-input" type="text" value="Scheduler health check" />
+        <div class="job-meta">Created 3 weeks ago &middot; Last edited today</div>
+      </div>
+
+      <!-- 2. When Section -->
+      <div class="when-section">
+        <div class="section-label">When should this run?</div>
+        <div class="when-cards">
+          <div class="when-card" data-mode="now" onclick="selectMode('now')">
+            <div class="when-card-icon">&#9889;</div>
+            <div class="when-card-label">Now</div>
+            <div class="when-card-desc">Run immediately, once</div>
+          </div>
+          <div class="when-card" data-mode="once" onclick="selectMode('once')">
+            <div class="when-card-icon">&#128197;</div>
+            <div class="when-card-label">Once</div>
+            <div class="when-card-desc">Pick a specific date and time</div>
+          </div>
+          <div class="when-card active" data-mode="repeats" onclick="selectMode('repeats')">
+            <div class="when-card-icon">&#128260;</div>
+            <div class="when-card-label">Repeats</div>
+            <div class="when-card-desc">Set a recurring schedule</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Pattern Picker (visible when Repeats selected) -->
+      <div class="pattern-section" id="patternSection">
+        <div class="pattern-tabs">
+          <button class="pattern-tab active" data-pattern="daily" onclick="selectPattern('daily')">Daily</button>
+          <button class="pattern-tab" data-pattern="weekly" onclick="selectPattern('weekly')">Weekly</button>
+          <button class="pattern-tab" data-pattern="monthly" onclick="selectPattern('monthly')">Monthly</button>
+          <button class="pattern-tab" data-pattern="custom" onclick="selectPattern('custom')">Custom</button>
+        </div>
+      </div>
+
+      <!-- 4. Schedule Controls -->
+      <div class="controls-section" id="controlsSection">
+        <!-- Daily Controls (default) -->
+        <div id="dailyControls">
+          <div class="control-row">
+            <span class="control-label">Run every day at</span>
+            <input class="time-input" type="time" value="09:00" onchange="updateSummary()" />
+          </div>
+        </div>
+
+        <!-- Weekly Controls (hidden) -->
+        <div id="weeklyControls" style="display:none">
+          <div class="control-row" style="margin-bottom:14px">
+            <span class="control-label">Run on</span>
+          </div>
+          <div class="weekday-chips" id="weekdayChips">
+            <div class="weekday-chip" data-day="Mon" onclick="toggleDay(this)">Mon</div>
+            <div class="weekday-chip active" data-day="Tue" onclick="toggleDay(this)">Tue</div>
+            <div class="weekday-chip" data-day="Wed" onclick="toggleDay(this)">Wed</div>
+            <div class="weekday-chip active" data-day="Thu" onclick="toggleDay(this)">Thu</div>
+            <div class="weekday-chip" data-day="Fri" onclick="toggleDay(this)">Fri</div>
+            <div class="weekday-chip" data-day="Sat" onclick="toggleDay(this)">Sat</div>
+            <div class="weekday-chip" data-day="Sun" onclick="toggleDay(this)">Sun</div>
+          </div>
+          <div class="control-row" style="margin-top:14px">
+            <span class="control-label">at</span>
+            <input class="time-input" type="time" value="09:00" onchange="updateSummary()" />
+          </div>
+        </div>
+
+        <!-- Monthly Controls (hidden) -->
+        <div id="monthlyControls" style="display:none">
+          <div class="monthly-controls">
+            <div class="monthly-option">
+              <input type="radio" name="monthlyType" value="day" checked onchange="updateSummary()" />
+              <span class="control-label">On day</span>
+              <input class="day-input" type="number" min="1" max="31" value="1" onchange="updateSummary()" />
+              <span class="control-label">of every month</span>
+            </div>
+            <div class="monthly-option">
+              <input type="radio" name="monthlyType" value="weekday" onchange="updateSummary()" />
+              <span class="control-label">First Monday of every month</span>
+            </div>
+          </div>
+          <div class="control-row" style="margin-top:14px">
+            <span class="control-label">at</span>
+            <input class="time-input" type="time" value="09:00" onchange="updateSummary()" />
+          </div>
+        </div>
+
+        <!-- Custom Controls (hidden) -->
+        <div id="customControls" style="display:none">
+          <div class="control-row">
+            <span class="control-label">Cron expression</span>
+          </div>
+          <input class="cron-input" type="text" value="0 9 * * *" placeholder="* * * * *" onchange="updateSummary()" />
+          <div class="cron-helper">Format: minute hour day month weekday &mdash; e.g. <code style="color:var(--cyan)">0 9 * * 1-5</code> = weekdays at 09:00</div>
+        </div>
+      </div>
+
+      <!-- Once Controls (hidden) -->
+      <div id="onceControls" style="display:none">
+        <div class="control-row">
+          <span class="control-label">Run on</span>
+          <input class="date-input" type="date" value="2026-04-15" />
+          <span class="control-label">at</span>
+          <input class="time-input" type="time" value="09:00" />
+        </div>
+      </div>
+
+      <!-- 5. Summary + Next Runs -->
+      <div class="summary-next-row" id="summarySection">
+        <div class="summary-card">
+          <div class="summary-text" id="summaryText">Runs every day at 09:00</div>
+        </div>
+        <div class="next-runs" id="nextRunsCard">
+          <div class="next-runs-title">Next runs</div>
+          <div id="nextRunsList">
+            <div class="next-run-item">Tue, Apr 8 at 09:00</div>
+            <div class="next-run-item">Wed, Apr 9 at 09:00</div>
+            <div class="next-run-item">Thu, Apr 10 at 09:00</div>
+            <div class="next-run-item">Fri, Apr 11 at 09:00</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Settings -->
+      <div class="divider"></div>
+      <div class="settings-grid">
+        <div class="setting-group">
+          <div class="setting-group-label">Model</div>
+          <div class="model-pills">
+            <div class="model-pill" onclick="selectModel(this)">haiku</div>
+            <div class="model-pill active" onclick="selectModel(this)">sonnet</div>
+            <div class="model-pill" onclick="selectModel(this)">opus</div>
+          </div>
+        </div>
+        <div class="setting-group">
+          <div class="setting-group-label">Notifications</div>
+          <div class="toggle-row">
+            <span class="toggle-label">Notify on completion</span>
+            <button class="toggle on" onclick="toggleNotify(this)">
+              <div class="toggle-knob"></div>
+            </button>
+          </div>
+          <div class="notify-target">&rarr; <span>Slack</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="modal-footer">
+      <button class="btn-ghost">Cancel</button>
+      <button class="btn-primary" id="actionBtn">Update Schedule</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ── Mode Selection (Now / Once / Repeats) ──
+  var currentMode = 'repeats';
+  var currentPattern = 'daily';
+
+  function selectMode(mode) {
+    currentMode = mode;
+    document.querySelectorAll('.when-card').forEach(function(c) {
+      c.classList.toggle('active', c.dataset.mode === mode);
+    });
+
+    var patternSection = document.getElementById('patternSection');
+    var controlsSection = document.getElementById('controlsSection');
+    var summarySection = document.getElementById('summarySection');
+    var onceControls = document.getElementById('onceControls');
+    var actionBtn = document.getElementById('actionBtn');
+
+    if (mode === 'now') {
+      patternSection.style.display = 'none';
+      controlsSection.style.display = 'none';
+      onceControls.style.display = 'none';
+      summarySection.style.display = 'none';
+      actionBtn.textContent = 'Run Now';
+    } else if (mode === 'once') {
+      patternSection.style.display = 'none';
+      controlsSection.style.display = 'none';
+      onceControls.style.display = 'flex';
+      summarySection.style.display = 'grid';
+      actionBtn.textContent = 'Schedule Run';
+      document.getElementById('summaryText').textContent = 'Runs once on Apr 15, 2026 at 09:00';
+      document.getElementById('nextRunsList').innerHTML = '<div class="next-run-item">Wed, Apr 15 at 09:00</div>';
+    } else {
+      patternSection.style.display = '';
+      controlsSection.style.display = '';
+      onceControls.style.display = 'none';
+      summarySection.style.display = 'grid';
+      actionBtn.textContent = 'Update Schedule';
+      selectPattern(currentPattern);
+    }
+  }
+
+  // ── Pattern Selection ──
+  function selectPattern(pattern) {
+    currentPattern = pattern;
+    document.querySelectorAll('.pattern-tab').forEach(function(t) {
+      t.classList.toggle('active', t.dataset.pattern === pattern);
+    });
+
+    document.getElementById('dailyControls').style.display = pattern === 'daily' ? '' : 'none';
+    document.getElementById('weeklyControls').style.display = pattern === 'weekly' ? '' : 'none';
+    document.getElementById('monthlyControls').style.display = pattern === 'monthly' ? '' : 'none';
+    document.getElementById('customControls').style.display = pattern === 'custom' ? '' : 'none';
+
+    updateSummary();
+  }
+
+  // ── Weekday Toggle ──
+  function toggleDay(el) {
+    el.classList.toggle('active');
+    updateSummary();
+  }
+
+  // ── Model Selection ──
+  function selectModel(el) {
+    document.querySelectorAll('.model-pill').forEach(function(p) {
+      p.classList.remove('active');
+    });
+    el.classList.add('active');
+  }
+
+  // ── Notification Toggle ──
+  function toggleNotify(el) {
+    el.classList.toggle('on');
+  }
+
+  // ── Update Summary + Next Runs ──
+  var dayNames = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  function getTimeValue() {
+    var inputs = document.querySelectorAll('.time-input');
+    for (var i = 0; i < inputs.length; i++) {
+      if (inputs[i].offsetParent !== null) return inputs[i].value || '09:00';
+    }
+    return '09:00';
+  }
+
+  function formatDate(d, time) {
+    return dayNames[d.getDay()] + ', ' + monthNames[d.getMonth()] + ' ' + d.getDate() + ' at ' + time;
+  }
+
+  function updateSummary() {
+    var time = getTimeValue();
+    var summaryEl = document.getElementById('summaryText');
+    var listEl = document.getElementById('nextRunsList');
+    var baseDate = new Date(2026, 3, 7); // Apr 7, 2026
+
+    if (currentMode === 'once') return;
+
+    if (currentPattern === 'daily') {
+      summaryEl.textContent = 'Runs every day at ' + time;
+      var html = '';
+      for (var i = 1; i <= 4; i++) {
+        var d = new Date(baseDate);
+        d.setDate(d.getDate() + i);
+        html += '<div class="next-run-item">' + formatDate(d, time) + '</div>';
+      }
+      listEl.innerHTML = html;
+
+    } else if (currentPattern === 'weekly') {
+      var activeDays = [];
+      document.querySelectorAll('.weekday-chip.active').forEach(function(c) {
+        activeDays.push(c.dataset.day);
+      });
+      if (activeDays.length === 0) {
+        summaryEl.textContent = 'Select at least one day';
+        listEl.innerHTML = '';
+        return;
+      }
+      summaryEl.textContent = 'Runs every ' + activeDays.join(', ') + ' at ' + time;
+      var dayMap = {Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6};
+      var targetDays = activeDays.map(function(d){return dayMap[d]});
+      var html = '';
+      var count = 0;
+      for (var i = 1; i <= 14 && count < 4; i++) {
+        var d = new Date(baseDate);
+        d.setDate(d.getDate() + i);
+        if (targetDays.indexOf(d.getDay()) !== -1) {
+          html += '<div class="next-run-item">' + formatDate(d, time) + '</div>';
+          count++;
+        }
+      }
+      listEl.innerHTML = html;
+
+    } else if (currentPattern === 'monthly') {
+      var dayInput = document.querySelector('.day-input');
+      var dayNum = dayInput ? parseInt(dayInput.value) || 1 : 1;
+      var isWeekday = document.querySelector('input[name="monthlyType"][value="weekday"]').checked;
+      if (isWeekday) {
+        summaryEl.textContent = 'Runs first Monday of every month at ' + time;
+        var html = '';
+        var count = 0;
+        var month = 3; // April
+        var year = 2026;
+        for (var m = 0; m < 4; m++) {
+          var cm = month + m;
+          var cy = year + Math.floor(cm / 12);
+          cm = cm % 12;
+          var first = new Date(cy, cm, 1);
+          var dayOfWeek = first.getDay();
+          var mondayDate = dayOfWeek <= 1 ? 1 + (1 - dayOfWeek) : 1 + (8 - dayOfWeek);
+          var d = new Date(cy, cm, mondayDate);
+          if (d > baseDate) {
+            html += '<div class="next-run-item">' + formatDate(d, time) + '</div>';
+            count++;
+          }
+        }
+        listEl.innerHTML = html;
+      } else {
+        summaryEl.textContent = 'Runs on day ' + dayNum + ' of every month at ' + time;
+        var html = '';
+        for (var m = 0; m < 4; m++) {
+          var cm = 3 + m;
+          var cy = 2026 + Math.floor(cm / 12);
+          cm = cm % 12;
+          var d = new Date(cy, cm, dayNum);
+          if (d > baseDate) {
+            html += '<div class="next-run-item">' + formatDate(d, time) + '</div>';
+          }
+        }
+        listEl.innerHTML = html;
+      }
+
+    } else if (currentPattern === 'custom') {
+      var cronVal = document.querySelector('.cron-input').value || '0 9 * * *';
+      summaryEl.textContent = 'Custom: ' + cronVal;
+      listEl.innerHTML =
+        '<div class="next-run-item">Tue, Apr 8 at ' + time + '</div>' +
+        '<div class="next-run-item">Wed, Apr 9 at ' + time + '</div>' +
+        '<div class="next-run-item">Thu, Apr 10 at ' + time + '</div>' +
+        '<div class="next-run-item">Fri, Apr 11 at ' + time + '</div>';
+    }
+  }
+</script>
+</body>
+</html>

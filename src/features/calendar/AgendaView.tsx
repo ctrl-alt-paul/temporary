@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
-import { getAgendaGroups, getJobColour, getModelShort, type AgendaGroup } from './calendarUtils'
+import { getAgendaGroups, getJobColour, getModelShort, getJobKey, type AgendaGroup } from './calendarUtils'
 import { JobDetailPanel } from './JobDetailPanel'
 
 interface AgendaViewProps {
@@ -35,7 +35,7 @@ export function AgendaView({ jobs }: AgendaViewProps) {
         <div>
           <button
             onClick={() => setShowCompleted(!showCompleted)}
-            className="flex items-center gap-2 text-xs font-medium text-text-tertiary hover:text-text-secondary mb-2"
+            className="flex items-center gap-2 min-h-[44px] text-xs font-medium text-text-tertiary hover:text-text-secondary mb-2"
           >
             {showCompleted ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
             {completedJobs.length} completed
@@ -67,19 +67,19 @@ function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
           const colour = getJobColour(job)
           const modelShort = getModelShort(job.model_override)
           const time = job.scheduled_at ?? job.next_run_at ?? job.created_at
-          const isExpanded = expandedJob === job.id
+          const isExpanded = expandedJob === getJobKey(job)
 
           return (
-            <div key={job.id}>
+            <div key={getJobKey(job)}>
               <div
-                onClick={() => onToggleExpand(isExpanded ? null : job.id)}
+                onClick={() => onToggleExpand(isExpanded ? null : getJobKey(job))}
                 className={cn(
                   'flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-bg-hover transition-colors',
                   job.status === 'completed' && 'opacity-50'
                 )}
               >
                 {/* Time */}
-                <span className="text-xs text-text-tertiary w-16 flex-shrink-0">
+                <span className="text-xs text-text-tertiary w-auto sm:w-16 flex-shrink-0">
                   {new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                 </span>
 
@@ -92,7 +92,7 @@ function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
 
                 {/* Project */}
                 {job.project_id && (
-                  <span className="text-[10px] text-text-tertiary truncate max-w-[100px] hidden sm:block">{job.project_id}</span>
+                  <span className="text-[10px] text-text-tertiary truncate max-w-[140px] hidden md:block">{job.project_id}</span>
                 )}
 
                 {/* Badges */}
@@ -100,7 +100,7 @@ function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
                 {modelShort && <Badge className="text-[9px] flex-shrink-0">{modelShort}</Badge>}
 
                 {/* Duration */}
-                <span className="text-[10px] text-text-tertiary flex-shrink-0 w-12 text-right">~{job.estimated_duration_min}m</span>
+                <span className="text-[10px] text-text-tertiary flex-shrink-0 w-auto sm:w-12 sm:text-right">~{job.estimated_duration_min}m</span>
               </div>
 
               {/* Inline expand */}

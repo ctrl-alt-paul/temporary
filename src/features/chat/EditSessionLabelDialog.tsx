@@ -15,7 +15,6 @@ interface EditSessionLabelDialogProps {
 export function EditSessionLabelDialog({
   open,
   onClose,
-  sessionKey,
   currentLabel,
   onSave,
   isPending = false,

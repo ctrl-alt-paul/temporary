@@ -10,8 +10,8 @@ import type { ProjectChatSession } from '@/services/ProjectChatService'
 /** Session history dropdown for project chat — shows archived sessions. */
 export function SessionHistoryDropdown({
   sessions,
-  activeSessionId,
-  projectId,
+  activeSessionId: _activeSessionId,
+  projectId: _projectId,
   onViewSession,
   onDeleteSession,
   onClose,

@@ -1,11 +1,18 @@
-import { forwardRef, type ButtonHTMLAttributes } from 'react'
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { cn } from '@/lib/utils'
 
-interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+// Omit HTML drag/animation handlers that conflict with framer-motion's types
+type SafeButtonHTML = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'onAnimationStart' | 'onDrag' | 'onDragEnd' | 'onDragStart' | 'onDragOver'
+>
+
+interface ButtonProps extends SafeButtonHTML {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger'
   size?: 'sm' | 'md' | 'lg'
   isLoading?: boolean
+  children?: ReactNode
 }
 
 const variants = {
@@ -16,9 +23,9 @@ const variants = {
 }
 
 const sizes = {
-  sm: 'h-8 px-3 text-sm',
-  md: 'h-10 px-4 text-sm',
-  lg: 'h-12 px-6 text-base',
+  sm: 'min-h-[44px] px-3 text-sm',
+  md: 'min-h-[44px] px-4 text-sm',
+  lg: 'min-h-[48px] px-6 text-base',
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(

@@ -241,7 +241,7 @@ export function getUpcoming(startDate, endDate) {
   const db = getDb()
   // Return ALL jobs relevant to the date range (any status) for calendar display.
   // Includes: scheduled in range, completed in range, and past-due queued/running jobs.
-  return db.prepare(
+  const jobs = db.prepare(
     `SELECT * FROM work_queue
      WHERE (
        (next_run_at >= ? AND next_run_at <= ?)
@@ -249,9 +249,102 @@ export function getUpcoming(startDate, endDate) {
        OR (completed_at >= ? AND completed_at <= ?)
        OR (last_run_at >= ? AND last_run_at <= ?)
        OR (status IN ('queued', 'running') AND next_run_at <= ?)
+       OR (schedule_type = 'recurring' AND status IN ('scheduled', 'queued', 'running'))
      )
      ORDER BY COALESCE(next_run_at, scheduled_at, created_at) ASC`
   ).all(startDate, endDate, startDate, endDate, startDate, endDate, startDate, endDate, endDate)
+
+  return expandRecurringJobs(jobs, startDate, endDate)
+}
+
+/**
+ * Expand recurring jobs into virtual occurrences for a calendar date range.
+ * Non-recurring jobs pass through unchanged. Each occurrence carries:
+ *   - occurrence_id: stable key for React rendering
+ *   - _parent_job_id: the real job id (same as id, kept explicit)
+ *   - _virtual: true for generated future occurrences
+ */
+export function expandRecurringJobs(jobs, startDate, endDate) {
+  const result = []
+  const rangeStart = new Date(startDate)
+  const rangeEnd = new Date(endDate)
+
+  for (const job of jobs) {
+    if (job.schedule_type !== 'recurring' || !job.cron_expression) {
+      // Non-recurring: pass through with stable occurrence_id
+      result.push({ ...job, occurrence_id: job.id, _parent_job_id: null, _virtual: false })
+      continue
+    }
+
+    // For recurring jobs that are cancelled/completed/failed/paused — show as-is (no expansion)
+    if (!['scheduled', 'queued', 'running'].includes(job.status)) {
+      result.push({ ...job, occurrence_id: job.id, _parent_job_id: null, _virtual: false })
+      continue
+    }
+
+    // The "real" occurrence at next_run_at — always include if it falls in range
+    const realTime = job.next_run_at ? new Date(job.next_run_at) : null
+    if (realTime && realTime >= rangeStart && realTime <= rangeEnd) {
+      result.push({ ...job, occurrence_id: job.id, _parent_job_id: null, _virtual: false })
+    } else if (realTime && realTime < rangeStart) {
+      // Past-due real occurrence (running/queued) — still show it
+      result.push({ ...job, occurrence_id: job.id, _parent_job_id: null, _virtual: false })
+    }
+
+    // Generate virtual future occurrences from cron within the range
+    try {
+      const interval = CronExpressionParser.parse(job.cron_expression, {
+        tz: job.timezone || 'Australia/Brisbane',
+        currentDate: rangeStart,
+      })
+
+      let count = 0
+      const maxOccurrences = 200 // safety cap
+      while (count < maxOccurrences) {
+        let next
+        try { next = interval.next() } catch { break }
+        const nextDate = next.toDate()
+        if (nextDate > rangeEnd) break
+
+        // Skip the "real" next_run_at — already added above
+        if (realTime && Math.abs(nextDate.getTime() - realTime.getTime()) < 60_000) {
+          count++
+          continue
+        }
+
+        const occurrenceIso = nextDate.toISOString()
+        result.push({
+          ...job,
+          occurrence_id: `${job.id}::occ::${occurrenceIso}`,
+          _parent_job_id: job.id,
+          _virtual: true,
+          // Override time fields to place this occurrence correctly
+          next_run_at: occurrenceIso,
+          scheduled_at: null,
+          // Virtual occurrences are always "scheduled" — not running/completed
+          status: 'scheduled',
+          // Clear ephemeral fields that belong to the real instance
+          last_run_at: null,
+          completed_at: null,
+          result_json: null,
+          error: null,
+          actual_cost_usd: 0,
+        })
+        count++
+      }
+    } catch {
+      // If cron parsing fails, just show the real occurrence (already added above)
+    }
+  }
+
+  // Sort by occurrence time
+  result.sort((a, b) => {
+    const timeA = a.next_run_at || a.scheduled_at || a.created_at
+    const timeB = b.next_run_at || b.scheduled_at || b.created_at
+    return (timeA || '').localeCompare(timeB || '')
+  })
+
+  return result
 }
 
 export function getRunning() {

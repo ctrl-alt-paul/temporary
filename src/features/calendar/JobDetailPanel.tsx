@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2 } from 'lucide-react'
-import { Badge } from '@/components/ui'
+import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain } from 'lucide-react'
+import { Badge, Modal } from '@/components/ui'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import {
   type WorkQueueJob, type JobRunLog,
-  getJobLogs, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
+  getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
 } from '@/services/WorkQueueService'
 import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
 
@@ -22,10 +22,13 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
   const isDesktop = useIsDesktop()
   const qc = useQueryClient()
 
+  // For virtual occurrences, use the parent job id for API calls
+  const realJobId = job?._parent_job_id || job?.id || null
+
   const logsQ = useQuery({
-    queryKey: ['work-queue-logs', job?.id],
-    queryFn: () => getJobLogs(job!.id),
-    enabled: !!job,
+    queryKey: ['work-queue-logs', realJobId],
+    queryFn: () => getJobLogs(realJobId!),
+    enabled: !!realJobId,
   })
 
   // Escape to close
@@ -42,15 +45,17 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
     qc.invalidateQueries({ queryKey: ['work-queue-jobs'] })
   }
 
-  const runNowMut = useMutation({ mutationFn: () => runJobNow(job!.id), onSuccess: invalidate })
-  const pauseMut = useMutation({ mutationFn: () => pauseJob(job!.id), onSuccess: invalidate })
-  const resumeMut = useMutation({ mutationFn: () => resumeJob(job!.id), onSuccess: invalidate })
-  const stopMut = useMutation({ mutationFn: () => stopJob(job!.id), onSuccess: invalidate })
-  const cancelMut = useMutation({ mutationFn: () => deleteJob(job!.id), onSuccess: invalidate })
+  const runNowMut = useMutation({ mutationFn: () => runJobNow(realJobId!), onSuccess: invalidate })
+  const pauseMut = useMutation({ mutationFn: () => pauseJob(realJobId!), onSuccess: invalidate })
+  const resumeMut = useMutation({ mutationFn: () => resumeJob(realJobId!), onSuccess: invalidate })
+  const stopMut = useMutation({ mutationFn: () => stopJob(realJobId!), onSuccess: invalidate })
+  const cancelMut = useMutation({ mutationFn: () => deleteJob(realJobId!), onSuccess: invalidate })
   const deleteMut = useMutation({
-    mutationFn: () => deleteJob(job!.id),
+    mutationFn: () => deleteJob(realJobId!),
     onSuccess: () => { invalidate(); onClose() },
   })
+
+  const [memoryOpen, setMemoryOpen] = useState(false)
 
   const handleDelete = () => {
     if (window.confirm(`Delete job "${job?.title}"? This cannot be undone.`)) {
@@ -92,7 +97,7 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
             {/* Header */}
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h3 className="text-sm font-semibold text-text-primary truncate">{job.title}</h3>
-              <button onClick={onClose} className="text-text-tertiary hover:text-text-primary p-1">
+              <button onClick={onClose} className="text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] p-1 flex items-center justify-center">
                 <X size={16} />
               </button>
             </div>
@@ -101,7 +106,7 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
               <DetailContent job={job} logs={logsQ.data?.logs ?? []} />
 
               {/* Actions */}
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-border">
+              <div className="flex flex-col sm:flex-row sm:flex-wrap gap-2 pt-2 border-t border-border">
                 {(job.status === 'scheduled' || job.status === 'queued') && (
                   <>
                     <ActionBtn label="Run Now" icon={Play} onClick={() => runNowMut.mutate()} loading={runNowMut.isPending} />
@@ -125,10 +130,17 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
                   </>
                 )}
                 <ActionBtn label="Edit Schedule" icon={Pencil} onClick={handleEditSchedule} loading={false} />
+                {job.type === 'general' && (
+                  <ActionBtn label="View Memory" icon={Brain} onClick={() => setMemoryOpen(true)} loading={false} />
+                )}
                 <ActionBtn label="Delete" icon={Trash2} onClick={handleDelete} loading={deleteMut.isPending} variant="danger" />
               </div>
             </div>
           </motion.div>
+
+          {job.type === 'general' && realJobId && (
+            <JobMemoryDialog jobId={realJobId} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+          )}
         </>
       )}
     </AnimatePresence>
@@ -289,7 +301,7 @@ function ActionBtn({ label, icon: Icon, onClick, loading, variant = 'default' }:
     <button
       onClick={onClick}
       disabled={loading}
-      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors disabled:opacity-50
+      className={`flex items-center gap-1.5 px-3 min-h-[44px] rounded-md text-xs font-medium transition-colors disabled:opacity-50
         ${variant === 'danger'
           ? 'bg-accent-red/10 text-accent-red hover:bg-accent-red/20'
           : 'bg-bg-tertiary text-text-secondary hover:text-text-primary hover:bg-bg-hover'
@@ -315,6 +327,38 @@ function NotifyBadge({ value }: { value: string }) {
     <span className="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-medium bg-accent-cyan/10 text-accent-cyan border border-accent-cyan/20">
       {label}
     </span>
+  )
+}
+
+function JobMemoryDialog({ jobId, open, onClose }: { jobId: string; open: boolean; onClose: () => void }) {
+  const memoryQ = useQuery({
+    queryKey: ['job-memory', jobId],
+    queryFn: () => getJobMemory(jobId),
+    enabled: open,
+  })
+
+  return (
+    <Modal open={open} onClose={onClose} title="Job Memory" size="md">
+      {memoryQ.isLoading && (
+        <p className="text-xs text-text-tertiary">Loading...</p>
+      )}
+      {memoryQ.isError && (
+        <p className="text-xs text-accent-red">Failed to load memory file.</p>
+      )}
+      {memoryQ.data && !memoryQ.data.exists && (
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <Brain size={24} className="text-text-tertiary mb-2" />
+          <p className="text-sm text-text-secondary">No memory file yet.</p>
+          <p className="text-xs text-text-tertiary mt-1">A memory file will be created on the first run.</p>
+        </div>
+      )}
+      {memoryQ.data?.exists && (
+        <pre className="text-xs text-text-secondary whitespace-pre-wrap bg-bg-tertiary rounded-lg p-3 border border-border-subtle overflow-y-auto max-h-[60vh]">
+          {memoryQ.data.content}
+        </pre>
+      )}
+      <p className="text-[10px] text-text-tertiary mt-2 truncate">{memoryQ.data?.path}</p>
+    </Modal>
   )
 }
 

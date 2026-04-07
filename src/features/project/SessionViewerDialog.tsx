@@ -8,14 +8,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getChatHistory } from '@/services/ChatService'
 import { listSessions } from '@/services/SessionService'
 import { gateway } from '@/services'
-import { renderAssistantMarkdown } from '@/lib/markdown'
 import { formatTokens } from '@/lib/format'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import { formatTimeShort } from '@/services/dateTimeFormat'
 import { useAutoScroll } from '@/hooks/useAutoScroll'
-import type { ChatMessage, ContentBlock } from '@/types'
+import type { ChatMessage } from '@/types'
 import {
   Bot, User, Loader2, Copy, Check, AlertCircle,
 } from 'lucide-react'
@@ -183,7 +182,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
     : null
 
   const messages = data?.messages ?? []
-  const { scrollRef, autoScroll, handleScroll } = useAutoScroll(messages.length)
+  const { scrollRef, autoScroll: _autoScroll, handleScroll } = useAutoScroll(messages.length)
 
   // Listen for gateway events to refresh
   useEffect(() => {
@@ -207,7 +206,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
   return (
     <Modal open onClose={onClose} title={sessionTitle} size="xl" className="bg-bg-primary border-accent-cyan/30 shadow-[0_0_40px_rgba(0,255,255,0.1)]">
       {/* Sub-header: session ID + running indicator */}
-      <div className="flex items-center gap-3 -mt-2 mb-2 shrink-0">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2 -mt-2 mb-2 shrink-0">
         <CopyableSessionId sessionKey={sessionKey} />
         {isRunning && (
           <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-accent-cyan/10 border border-accent-cyan/20 shrink-0">
@@ -261,7 +260,7 @@ export function SessionViewerDialog({ sessionKey, taskTitle, isRunning: isRunnin
               <Bot className="w-3.5 h-3.5 text-accent-cyan" />
             </div>
             <div className="rounded-xl px-3.5 py-2.5 bg-bg-secondary border border-border/50 rounded-tl-sm">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 text-accent-cyan animate-spin" />
                 <span className="text-xs text-text-tertiary">Thinking...</span>
               </div>

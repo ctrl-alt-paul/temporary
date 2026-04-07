@@ -41,6 +41,12 @@ export interface WorkQueueJob {
   created_at: string
   updated_at: string
   created_by: string
+  /** Stable key for calendar rendering — equals id for real jobs, composite for virtual occurrences */
+  occurrence_id: string
+  /** Set to the parent job id for virtual recurring occurrences, null otherwise */
+  _parent_job_id: string | null
+  /** True for generated future occurrences of recurring jobs */
+  _virtual: boolean
 }
 
 export interface JobRunLog {
@@ -176,6 +182,16 @@ export async function deleteJob(id: string) {
 
 export async function getJobLogs(id: string) {
   return fetchJson<{ logs: JobRunLog[] }>(`/work-queue/${id}/logs`)
+}
+
+export interface JobMemory {
+  exists: boolean
+  content: string | null
+  path: string
+}
+
+export async function getJobMemory(id: string) {
+  return fetchJson<JobMemory>(`/work-queue/${id}/memory`)
 }
 
 // ─── Scheduler API ─────────────────────────────────────────────────────────

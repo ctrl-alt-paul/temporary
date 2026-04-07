@@ -336,7 +336,7 @@ export function RunScanModal({ open, onClose, onSubmit, isSubmitting }: RunScanM
             onClick={handleSubmit}
             disabled={!isValid || isSubmitting}
             isLoading={isSubmitting}
-            className="w-full sm:w-auto"
+            className="w-full md:w-auto"
           >
             {isSubmitting ? 'Starting...' : 'Run Scan'}
           </Button>

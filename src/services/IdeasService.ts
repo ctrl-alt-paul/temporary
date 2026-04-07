@@ -119,7 +119,7 @@ export async function createIdea(name: string): Promise<Idea> {
   return data.idea
 }
 
-export async function getIdea(id: string): Promise<{ idea: Idea; messages: IdeaMessage[]; canvas: CanvasState }> {
+export async function getIdea(id: string): Promise<{ idea: Idea; messages: IdeaMessage[]; canvas: CanvasState; brief?: Brief | null }> {
   return fetchJson(`/ideas/${id}`)
 }
 

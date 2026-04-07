@@ -1,45 +1,95 @@
-import { useState, useMemo, useCallback } from 'react'
+/**
+ * CalendarPage — responsive calendar container with breakpoint-aware default views.
+ *
+ * Breakpoint strategy:
+ *   <500px  → Day view (single-day agenda cards)
+ *   500–768px → 4-Day view (4-column time grid)
+ *   >768px → Week view (7-day time grid with side panel)
+ *   Month view available across all breakpoints.
+ *
+ * @module features/calendar/CalendarPage
+ */
+import { useState, useMemo, useCallback, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, Plus } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
 import { EmptyState } from '@/components/ui'
 import { getUpcoming, getRunningJobs, type WorkQueueJob } from '@/services/WorkQueueService'
 import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
+import { useViewportClass } from '@/hooks/useMediaQuery'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
 import { CalendarStats } from './CalendarStats'
 import { ColourLegend } from './ColourLegend'
+import { DayView } from './DayView'
+import { FourDayView } from './FourDayView'
 import { WeekView } from './WeekView'
 import { MonthView } from './MonthView'
-import { AgendaView } from './AgendaView'
 import { JobDetailPanel } from './JobDetailPanel'
-import { startOfWeek, endOfWeek, getWeekDays } from './calendarUtils'
+import { startOfWeek, endOfWeek, endOfNDays, getWeekDays } from './calendarUtils'
+
+/** Choose default view based on viewport class */
+function defaultViewForViewport(vc: 'narrow-mobile' | 'wide-mobile' | 'desktop'): CalendarView {
+  if (vc === 'narrow-mobile') return 'day'
+  if (vc === 'wide-mobile') return '4day'
+  return 'week'
+}
+
+/** Compute date anchor for a view — ensures consistent anchor shape per view */
+function anchorForView(view: CalendarView, date: Date): Date {
+  if (view === 'week') return startOfWeek(date)
+  const d = new Date(date)
+  d.setHours(0, 0, 0, 0)
+  return d
+}
 
 function getDateRange(view: CalendarView, anchor: Date): [string, string] {
+  if (view === 'day') {
+    // Fetch 14-day window for day picker strip
+    const start = new Date(anchor)
+    start.setDate(start.getDate() - 3)
+    const end = new Date(anchor)
+    end.setDate(end.getDate() + 10)
+    end.setHours(23, 59, 59, 999)
+    return [start.toISOString(), end.toISOString()]
+  }
+  if (view === '4day') {
+    return [anchor.toISOString(), endOfNDays(anchor, 4).toISOString()]
+  }
   if (view === 'week') {
     return [anchor.toISOString(), endOfWeek(anchor).toISOString()]
   }
-  if (view === 'month') {
-    const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
-    const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0, 23, 59, 59)
-    // Include padding days
-    first.setDate(first.getDate() - 7)
-    last.setDate(last.getDate() + 7)
-    return [first.toISOString(), last.toISOString()]
-  }
-  // Agenda: next 30 days
-  const end = new Date(anchor)
-  end.setDate(end.getDate() + 30)
-  return [new Date().toISOString(), end.toISOString()]
+  // Month: include padding days
+  const first = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
+  const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0, 23, 59, 59)
+  first.setDate(first.getDate() - 7)
+  last.setDate(last.getDate() + 7)
+  return [first.toISOString(), last.toISOString()]
 }
 
 export default function CalendarPage() {
-  const [view, setView] = useState<CalendarView>('week')
-  const [dateAnchor, setDateAnchor] = useState(() => startOfWeek(new Date()))
+  const viewportClass = useViewportClass()
+  const hasSetDefault = useRef(false)
+
+  const [view, setView] = useState<CalendarView>(() => defaultViewForViewport(viewportClass))
+  const [dateAnchor, setDateAnchor] = useState(() => anchorForView(defaultViewForViewport(viewportClass), new Date()))
   const [legendOpen, setLegendOpen] = useState(false)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
   const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [scheduleTime, setScheduleTime] = useState<Date | undefined>(undefined)
+
+  // On first viewport detection, override default if SSR guess was wrong
+  if (!hasSetDefault.current && typeof window !== 'undefined') {
+    hasSetDefault.current = true
+    const correctDefault = defaultViewForViewport(viewportClass)
+    if (view !== correctDefault) {
+      // Defer to avoid state update during render
+      Promise.resolve().then(() => {
+        setView(correctDefault)
+        setDateAnchor(anchorForView(correctDefault, new Date()))
+      })
+    }
+  }
 
   const [rangeStart, rangeEnd] = useMemo(() => getDateRange(view, dateAnchor), [view, dateAnchor])
 
@@ -65,25 +115,29 @@ export default function CalendarPage() {
 
   // Date label
   const dateLabel = useMemo(() => {
+    const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
+    if (view === 'day') {
+      return dateAnchor.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+    }
+    if (view === '4day') {
+      const end = new Date(dateAnchor)
+      end.setDate(end.getDate() + 3)
+      return `${dateAnchor.toLocaleDateString(undefined, opts)} – ${end.toLocaleDateString(undefined, opts)}, ${end.getFullYear()}`
+    }
     if (view === 'week') {
       const days = getWeekDays(dateAnchor)
-      const first = days[0]
-      const last = days[6]
-      const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }
-      return `${first.toLocaleDateString(undefined, opts)} – ${last.toLocaleDateString(undefined, opts)}, ${last.getFullYear()}`
+      return `${days[0].toLocaleDateString(undefined, opts)} – ${days[6].toLocaleDateString(undefined, opts)}, ${days[6].getFullYear()}`
     }
-    if (view === 'month') {
-      return dateAnchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-    }
-    return 'Upcoming'
+    return dateAnchor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   }, [view, dateAnchor])
 
   const navigatePrev = useCallback(() => {
     setDateAnchor((prev) => {
       const d = new Date(prev)
-      if (view === 'week') d.setDate(d.getDate() - 7)
-      else if (view === 'month') d.setMonth(d.getMonth() - 1)
-      else d.setDate(d.getDate() - 7)
+      if (view === 'day') d.setDate(d.getDate() - 1)
+      else if (view === '4day') d.setDate(d.getDate() - 4)
+      else if (view === 'week') d.setDate(d.getDate() - 7)
+      else d.setMonth(d.getMonth() - 1)
       return d
     })
   }, [view])
@@ -91,25 +145,34 @@ export default function CalendarPage() {
   const navigateNext = useCallback(() => {
     setDateAnchor((prev) => {
       const d = new Date(prev)
-      if (view === 'week') d.setDate(d.getDate() + 7)
-      else if (view === 'month') d.setMonth(d.getMonth() + 1)
-      else d.setDate(d.getDate() + 7)
+      if (view === 'day') d.setDate(d.getDate() + 1)
+      else if (view === '4day') d.setDate(d.getDate() + 4)
+      else if (view === 'week') d.setDate(d.getDate() + 7)
+      else d.setMonth(d.getMonth() + 1)
       return d
     })
   }, [view])
 
   const goToday = useCallback(() => {
-    setDateAnchor(startOfWeek(new Date()))
-  }, [])
+    setDateAnchor(anchorForView(view, new Date()))
+  }, [view])
 
   const handleViewChange = useCallback((v: CalendarView) => {
     setView(v)
-    if (v === 'week') setDateAnchor(startOfWeek(dateAnchor))
+    setDateAnchor(anchorForView(v, dateAnchor))
   }, [dateAnchor])
 
-  const handleDayClick = useCallback((date: Date) => {
-    setView('week')
-    setDateAnchor(startOfWeek(date))
+  /** DayView callback when user picks a different day in the strip */
+  const handleDayChange = useCallback((date: Date) => {
+    const d = new Date(date)
+    d.setHours(0, 0, 0, 0)
+    setDateAnchor(d)
+  }, [])
+
+  /** MonthView day click → switch to day view for that date */
+  const handleMonthDayClick = useCallback((date: Date) => {
+    setView('day')
+    setDateAnchor(anchorForView('day', date))
   }, [])
 
   const onSchedule = useCallback(() => {
@@ -158,14 +221,17 @@ export default function CalendarPage() {
         />
       ) : (
         <>
+          {view === 'day' && (
+            <DayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onDayChange={handleDayChange} />
+          )}
+          {view === '4day' && (
+            <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
+          )}
           {view === 'week' && (
             <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
           )}
           {view === 'month' && (
-            <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleDayClick} onSelectJob={setSelectedJob} />
-          )}
-          {view === 'agenda' && (
-            <AgendaView jobs={allJobs} />
+            <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleMonthDayClick} onSelectJob={setSelectedJob} />
           )}
         </>
       )}

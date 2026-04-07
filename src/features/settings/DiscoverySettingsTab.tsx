@@ -110,7 +110,7 @@ export default function DiscoverySettingsTab() {
                 onUpdate={(data) => updateMut.mutate({ id: p.id, data })}
                 onDelete={() => deleteMut.mutate(p.id)}
                 onRun={() => runMut.mutate(p.id)}
-                isRunning={runMut.isPending}
+                isRunning={runMut.isPending && false}
               />
             ))
           )}
@@ -179,8 +179,8 @@ function GlobalSettings({
       </CardHeader>
       <CardContent className="space-y-4">
         {/* Scheduler status */}
-        <div className="flex items-center justify-between p-3 bg-bg-tertiary rounded-lg">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 bg-bg-tertiary rounded-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className={`w-2.5 h-2.5 rounded-full ${scheduler?.running ? 'bg-accent-cyan animate-pulse' : 'bg-text-tertiary'}`} />
             <div>
               <p className="text-sm font-medium text-text-primary">
@@ -205,7 +205,7 @@ function GlobalSettings({
         </div>
 
         {/* Monthly budget */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
           <div className="flex-1">
             <Input
               label="Monthly Scan Budget ($)"
@@ -277,7 +277,7 @@ function ProfileCard({
   return (
     <div className={`p-4 rounded-xl border border-border border-l-4 ${borderColor[profile.mode] ?? 'border-l-border'} bg-bg-secondary space-y-3`}>
       {/* Header row */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-sm font-medium text-text-primary truncate">{profile.name}</span>
           <Badge variant={mode.variant}>{mode.label}</Badge>
@@ -295,13 +295,13 @@ function ProfileCard({
       </div>
 
       {/* Schedule + budget row */}
-      <div className="flex items-center gap-4 flex-wrap">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 flex-wrap">
         <div className="flex items-center gap-2">
           <Clock className="w-3.5 h-3.5 text-text-tertiary" />
           <select
             value={profile.schedule ?? ''}
             onChange={(e) => onUpdate({ schedule: e.target.value || null } as Partial<ScanProfile>)}
-            className="bg-bg-tertiary text-text-primary text-xs rounded-lg px-3 py-1.5 border border-border focus:outline-none focus:border-accent-cyan focus:ring-1 focus:ring-accent-cyan/30 appearance-none cursor-pointer pr-7 bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_6px_center]"
+            className="bg-bg-tertiary text-text-primary text-xs rounded-lg px-3 py-1.5 min-h-[44px] border border-border focus:outline-none focus:border-accent-cyan focus:ring-1 focus:ring-accent-cyan/30 appearance-none cursor-pointer pr-7 bg-[url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%238888aa%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M7%2010l5%205%205-5z%22%2F%3E%3C%2Fsvg%3E')] bg-no-repeat bg-[right_6px_center]"
           >
             {SCHEDULE_OPTIONS.map((o) => (
               <option key={o.value} value={o.value}>{o.label}</option>
@@ -316,7 +316,7 @@ function ProfileCard({
             step={0.1}
             value={profile.budget_cap_usd}
             onChange={(e) => onUpdate({ budget_cap_usd: parseFloat(e.target.value) || 0 })}
-            className="w-20 bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1 border border-border focus:outline-none focus:border-accent-cyan"
+            className="w-20 min-h-[44px] bg-bg-tertiary text-text-primary text-xs rounded-md px-2 py-1 border border-border focus:outline-none focus:border-accent-cyan"
           />
           <span className="text-xs text-text-tertiary">/mo cap</span>
         </div>
@@ -331,7 +331,7 @@ function ProfileCard({
       )}
 
       {/* Actions */}
-      <div className="flex items-center gap-2 pt-1">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
         <Button variant="primary" size="sm" onClick={onRun} isLoading={isRunning}>
           <Play className="w-3.5 h-3.5" />
           Run Now

@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getProjectFileTree, getProjectFileContent } from '@/services/ProjectService'
 import type { FileTreeNode } from '@/services/ProjectService'
+import { useExpandedFolders } from '@/hooks/useExpandedFolders'
 import { Modal } from '@/components/ui/Modal'
 import { cn } from '@/lib/utils'
 import {
@@ -51,14 +52,14 @@ function getLanguage(name: string): string {
 
 // ─── Tree Node ───────────────────────────────────────────────────────
 
-function TreeNode({ node, depth, selectedPath, onSelect }: {
+function TreeNode({ node, depth, selectedPath, onSelect, isExpanded, onToggle }: {
   node: FileTreeNode
   depth: number
   selectedPath: string | null
   onSelect: (path: string) => void
+  isExpanded: (path: string) => boolean
+  onToggle: (path: string) => void
 }) {
-  const [expanded, setExpanded] = useState(depth < 2)
-
   if (node.type === 'file') {
     const isSelected = selectedPath === node.path
     return (
@@ -84,11 +85,12 @@ function TreeNode({ node, depth, selectedPath, onSelect }: {
   }
 
   // Directory
+  const expanded = isExpanded(node.path)
   const hasChildren = (node.children?.length ?? 0) > 0
   return (
     <div>
       <button
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => onToggle(node.path)}
         className="flex items-center gap-1 w-full text-left py-1 px-1.5 rounded-md transition-colors text-[11px] text-text-primary hover:bg-bg-tertiary"
         style={{ paddingLeft: `${depth * 14 + 2}px` }}
       >
@@ -102,7 +104,7 @@ function TreeNode({ node, depth, selectedPath, onSelect }: {
         )}
       </button>
       {expanded && node.children?.map(child => (
-        <TreeNode key={child.path} node={child} depth={depth + 1} selectedPath={selectedPath} onSelect={onSelect} />
+        <TreeNode key={child.path} node={child} depth={depth + 1} selectedPath={selectedPath} onSelect={onSelect} isExpanded={isExpanded} onToggle={onToggle} />
       ))}
     </div>
   )
@@ -150,8 +152,8 @@ function FileContentViewer({ projectId, filePath }: { projectId: string; filePat
   return (
     <div className="h-full flex flex-col">
       {/* File header */}
-      <div className="flex items-center justify-between px-4 py-2 border-b border-border/50 bg-bg-tertiary/50 shrink-0">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-2 border-b border-border/50 bg-bg-tertiary/50 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2">
           {getFileIcon(fileName)}
           <span className="text-xs text-text-primary font-mono">{filePath}</span>
         </div>
@@ -216,6 +218,7 @@ function renderMarkdownBasic(md: string): string {
 
 export function FileExplorerDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const [selectedFile, setSelectedFile] = useState<string | null>(null)
+  const { isExpanded, toggle } = useExpandedFolders(`file-explorer-${projectId}`, selectedFile)
 
   const { data: tree, isLoading } = useQuery({
     queryKey: ['file-tree', projectId],
@@ -226,15 +229,15 @@ export function FileExplorerDialog({ projectId, onClose }: { projectId: string; 
   return (
     <Modal open onClose={onClose} title="Project Files" size="xl" className="bg-bg-primary border-accent-cyan/30 shadow-[0_0_40px_rgba(0,255,255,0.1)]">
       {/* Body — split panels */}
-      <div className="flex-1 flex overflow-hidden -m-4">
+      <div className="flex-1 flex flex-col md:flex-row overflow-hidden -m-4">
         {/* Left: Tree */}
-        <div className="w-64 border-r border-border/50 bg-bg-secondary/40 overflow-y-auto p-2 shrink-0">
+        <div className="w-full md:w-64 border-b md:border-b-0 md:border-r border-border/50 bg-bg-secondary/40 overflow-y-auto p-2 shrink-0 max-h-[30vh] md:max-h-none">
           {isLoading ? (
             <div className="flex items-center justify-center h-32 text-text-tertiary text-xs animate-pulse">
               Loading tree...
             </div>
           ) : tree ? (
-            <TreeNode node={tree} depth={0} selectedPath={selectedFile} onSelect={setSelectedFile} />
+            <TreeNode node={tree} depth={0} selectedPath={selectedFile} onSelect={setSelectedFile} isExpanded={isExpanded} onToggle={toggle} />
           ) : (
             <div className="flex items-center justify-center h-32 text-text-tertiary text-xs">
               No project directory found

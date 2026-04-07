@@ -7,7 +7,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical, History } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectCanvasItem, ProjectCanvasState, ProjectChatSection } from '@/services/ProjectChatService'
-import { CANVAS_SECTIONS, SECTION_LABELS, ACTIONABLE_SECTIONS } from '@/services/ProjectChatService'
+import { CANVAS_SECTIONS, SECTION_LABELS } from '@/services/ProjectChatService'
 import { formatDateTimeShort } from '@/services/dateTimeFormat'
 
 // ─── Section icons (emoji labels matching phase doc) ────────────────────────
@@ -400,7 +400,7 @@ export function ProjectChatCanvas({
   }
 
   /** Handle drag end — reorder items and persist */
-  const handleDragEnd = (section: ProjectChatSection, items: ProjectCanvasItem[]) => {
+  const handleDragEnd = (_section: ProjectChatSection, items: ProjectCanvasItem[]) => {
     if (dragIdx === null || dragOverIdx === null || dragIdx === dragOverIdx) {
       setDragIdx(null)
       setDragOverIdx(null)

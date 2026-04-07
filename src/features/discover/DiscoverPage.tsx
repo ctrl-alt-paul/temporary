@@ -1,7 +1,7 @@
 /**
  * DiscoverPage — dedicated page for managing discovery scans, profiles, and history.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Button, Badge, EmptyState } from '@/components/ui'
@@ -26,6 +26,8 @@ export default function DiscoverPage() {
   const [editProfile, setEditProfile] = useState<ScanProfile | null>(null)
   const [editModalOpen, setEditModalOpen] = useState(false)
   const [budgetInput, setBudgetInput] = useState('')
+  const [startingProfileId, setStartingProfileId] = useState<string | null>(null)
+  const [activeProfileRuns, setActiveProfileRuns] = useState<Record<string, string>>({})
 
   // ─── Queries ───────────────────────────────────────────────────────────
   const schedulerQ = useQuery<SchedulerStatus>({
@@ -59,8 +61,21 @@ export default function DiscoverPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['scan-profiles'] }),
   })
   const runProfileMut = useMutation({
-    mutationFn: runProfile,
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['scan-profiles'] }); qc.invalidateQueries({ queryKey: ['scans'] }) },
+    mutationFn: async (profileId: string) => {
+      setStartingProfileId(profileId)
+      const scan = await runProfile(profileId)
+      return { profileId, scan }
+    },
+    onSuccess: ({ profileId, scan }) => {
+      if (scan?.id) {
+        setActiveProfileRuns((prev) => ({ ...prev, [profileId]: scan.id }))
+      }
+      qc.invalidateQueries({ queryKey: ['scan-profiles'] })
+      qc.invalidateQueries({ queryKey: ['scans'] })
+    },
+    onSettled: () => {
+      setStartingProfileId(null)
+    },
   })
   const runScanMut = useMutation({
     mutationFn: ({ mode, depth, config, model }: { mode: string; depth: string; config: Record<string, unknown>; model?: string | null }) =>
@@ -71,6 +86,16 @@ export default function DiscoverPage() {
   const scheduler = schedulerQ.data
   const profiles = profilesQ.data ?? []
   const scans = scansQ.data ?? []
+
+  const activeScanIds = useMemo(() => new Set(scans.filter((s: any) => s.status === 'queued' || s.status === 'running').map((s: any) => s.id)), [scans])
+
+  const effectiveActiveProfileRuns = useMemo(() => {
+    const next: Record<string, string> = {}
+    for (const [profileId, scanId] of Object.entries(activeProfileRuns)) {
+      if (activeScanIds.has(scanId)) next[profileId] = scanId
+    }
+    return next
+  }, [activeProfileRuns, activeScanIds])
 
   const handleBudgetSave = () => {
     const val = parseFloat(budgetInput)
@@ -171,7 +196,7 @@ export default function DiscoverPage() {
                 onEdit={() => { setEditProfile(p); setEditModalOpen(true) }}
                 onDelete={() => deleteMut.mutate(p.id)}
                 onToggle={() => updateMut.mutate({ id: p.id, data: { enabled: p.enabled ? 0 : 1 } as Partial<ScanProfile> })}
-                isRunning={runProfileMut.isPending}
+                isRunning={startingProfileId === p.id || !!effectiveActiveProfileRuns[p.id]}
               />
             ))}
 

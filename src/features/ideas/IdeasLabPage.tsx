@@ -316,14 +316,14 @@ export default function IdeasLab() {
     })
   }
 
-  const handleManualPin = async (section: CanvasSection) => {
+  const handleManualPin = async (section: string) => {
     if (!pinMenu || !selectedIdeaId) return
     await addCanvasItem(selectedIdeaId, {
-      section,
+      section: section as CanvasSection,
       content: pinMenu.text.slice(0, 500),
       sourceMessageId: pinMenu.messageId,
     })
-    flashSection([section])
+    flashSection([section as CanvasSection])
     queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
     setPinMenu(null)
   }

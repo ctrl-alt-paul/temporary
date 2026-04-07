@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Badge, Button, ErrorCard, EmptyState, ListSkeleton } from '@/components/ui'
+import { Card, CardContent, Badge, ErrorCard, EmptyState, ListSkeleton } from '@/components/ui'
 import { tailLogs, formatDate, formatDateTime } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import type { LogEntry } from '@/types'

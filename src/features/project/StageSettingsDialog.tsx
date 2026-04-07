@@ -14,9 +14,8 @@ import {
   getStageSettings, updateStageSettings, getQaBugRouting, setQaBugRouting,
   getBuildEngine, setBuildEngine, getEngineModels,
   getExecutionSettings, updateExecutionSettings,
-  getProjectDetail,
 } from '@/services/ProjectService'
-import type { StageSettingsMap, BuildEngine, BuildEngineConfig, EngineModelsMap, EngineModel, ExecutionSettings } from '@/services/ProjectService'
+import type { StageSettingsMap, BuildEngine, EngineModelsMap, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, MessageSquare } from 'lucide-react'
@@ -302,7 +301,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">{engineOption.desc}</p>
                   {/* Project default model dropdown — persisted immediately */}
-                  <div className="flex items-center gap-2 mt-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 mt-1">
                     <span className="text-[10px] text-text-tertiary shrink-0">Default model:</span>
                     <select
                       value={defaultModel || ''}
@@ -312,7 +311,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         modelMutation.mutate(model)
                       }}
                       disabled={modelMutation.isPending}
-                      className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
+                      className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
                       <option value="">
                         {buildEngine === 'claude-code' ? 'Subscription default' :
@@ -333,7 +332,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   <p className="text-[10px] text-text-tertiary leading-relaxed">
                     Claude model used for Project Chat sessions via CLI. Defaults to Sonnet.
                   </p>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
                     <select
                       value={chatModel || ''}
@@ -343,7 +342,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         chatModelMutation.mutate(model)
                       }}
                       disabled={chatModelMutation.isPending}
-                      className="flex-1 text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
+                      className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
                       <option value="">Sonnet (default)</option>
                       <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
@@ -390,14 +389,14 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                           </div>
                           <div className="grid grid-cols-2 gap-2">
                             <select value={stageEngine || ''} onChange={e => handleStageEngineChange(stage.key, e.target.value)}
-                              className={cn('text-[11px] rounded-md px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                              className={cn('min-h-[44px] text-[11px] rounded-md px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
                                 hasEngineOverride ? 'bg-accent-purple/10 border border-accent-purple/30 text-accent-purple' : 'bg-bg-primary border border-border text-text-tertiary'
                               )}>
                               <option value="">Default</option>
                               {ENGINE_OPTIONS.map(e => <option key={e.value} value={e.value}>{e.icon} {e.label}</option>)}
                             </select>
                             <select value={modelValue} onChange={e => handleStageModelChange(stage.key, e.target.value)}
-                              className={cn('text-[11px] rounded-md px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                              className={cn('min-h-[44px] text-[11px] rounded-md px-2 py-1.5 cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
                                 hasModelOverride ? 'bg-accent-purple/10 border border-accent-purple/30 text-accent-purple' : 'bg-bg-primary border border-border text-text-tertiary'
                               )}>
                               <option value="">{stageEngine === 'claude-code' ? 'Sub default' : stageEngine === 'cursor' ? 'Engine default' : 'Default'}</option>
@@ -414,7 +413,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                           </div>
                           <div className="w-[140px] shrink-0">
                             <select value={stageEngine || ''} onChange={e => handleStageEngineChange(stage.key, e.target.value)}
-                              className={cn('w-full text-xs rounded-md px-sm py-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                              className={cn('w-full min-h-[44px] text-xs rounded-md px-sm py-xs cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
                                 hasEngineOverride ? 'bg-accent-purple/5 border border-accent-purple/30 text-accent-purple' : 'bg-bg-primary border border-border text-text-tertiary'
                               )}>
                               <option value="">Default{autoHint ? ` (${autoHint})` : ''}</option>
@@ -423,7 +422,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                           </div>
                           <div className="flex-1 min-w-0">
                             <select value={modelValue} onChange={e => handleStageModelChange(stage.key, e.target.value)}
-                              className={cn('w-full text-xs rounded-md px-sm py-xs cursor-pointer min-w-[140px] focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                              className={cn('w-full min-h-[44px] text-xs rounded-md px-sm py-xs cursor-pointer min-w-[140px] focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
                                 hasModelOverride ? 'bg-accent-purple/5 border border-accent-purple/30 text-accent-purple' : 'bg-bg-primary border border-border text-text-tertiary'
                               )}>
                               <option value="">{stageEngine === 'claude-code' ? 'Subscription default' : stageEngine === 'cursor' ? 'Engine default' : 'Department default'}</option>
@@ -576,7 +575,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                           setExecSettings(prev => ({ ...prev, timeout_minutes: v }))
                         }}
                         onBlur={() => execMutation.mutate(execSettings)}
-                        className="w-16 text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
+                        className="w-16 min-h-[44px] text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
                       />
                       <span className="text-xs text-text-secondary">minutes</span>
                       <span className="text-[10px] text-text-quaternary">(min 5, max 120)</span>
@@ -616,7 +615,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                           setExecSettings(prev => ({ ...prev, auto_retry_max: v }))
                         }}
                         onBlur={() => execMutation.mutate(execSettings)}
-                        className="w-14 text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
+                        className="w-14 min-h-[44px] text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
                       />
                       <span className="text-[10px] text-text-quaternary">(1–5)</span>
                     </div>
@@ -640,7 +639,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
       </div>
 
       {/* Sticky footer */}
-      <div className="flex items-center justify-between pt-3 mt-3 border-t border-border shrink-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-3 mt-3 border-t border-border shrink-0">
         <AnimatePresence mode="wait">
           {saved && (
             <motion.div initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -8 }}
@@ -653,7 +652,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
           )}
           {!saved && !saveMutation.isError && <div />}
         </AnimatePresence>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
           <Button variant="primary" size="sm"
             onClick={() => { saveMutation.mutate(); if (activeTab === 'execution') execMutation.mutate(execSettings) }}

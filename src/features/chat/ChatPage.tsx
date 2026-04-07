@@ -2,14 +2,14 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Badge, Skeleton, Modal, StatusBadge } from '@/components/ui'
+import { Card, CardContent, Button, Skeleton, Modal, StatusBadge } from '@/components/ui'
 import { EditSessionLabelDialog } from '@/features/chat/EditSessionLabelDialog'
 import { NewSessionDialog } from '@/features/chat/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { saveDraft, loadDraft } from '@/services/ChatService'
-import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload, ChatMessage } from '@/types'
+import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
 import { formatTokens } from '@/lib/format'
 import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, BookOpen, MoreVertical, Pencil, Check, Mic, Volume2, VolumeX } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
@@ -214,7 +214,7 @@ export default function Chat() {
       sessionKey,
       message,
       attachments: att,
-      fromQueue,
+      fromQueue: _fromQueue,
     }: {
       sessionKey: string
       message: string
@@ -564,9 +564,17 @@ export default function Chat() {
   }
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
+    if (e.key === 'Enter') {
+      if (e.metaKey || e.ctrlKey) {
+        // Ctrl/Cmd+Enter always sends (all viewports)
+        e.preventDefault()
+        handleSend()
+      } else if (isDesktop && !e.shiftKey) {
+        // Desktop: plain Enter sends; Shift+Enter inserts newline
+        e.preventDefault()
+        handleSend()
+      }
+      // Mobile: plain Enter inserts newline (default textarea behavior)
     }
   }
 
@@ -1036,7 +1044,7 @@ export default function Chat() {
               onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={voice.isListening ? 'Listening…' : isStreaming ? 'Type to queue…' : 'Message…'}
+              placeholder={voice.isListening ? 'Listening…' : isDesktop ? (isStreaming ? 'Message… (Enter = queue, Shift+Enter = newline)' : 'Message… (Enter = send, Shift+Enter = newline)') : (isStreaming ? 'Message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Message… (Enter = newline, Ctrl/Cmd+Enter = send)')}
               disabled={!selectedSession}
               rows={1}
               className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
@@ -1247,8 +1255,8 @@ export default function Chat() {
         isPending={patchSessionMutation.isPending}
       />
 
-      <div className="flex gap-6 h-[calc(100vh-180px)]">
-        <div className="w-64 flex-shrink-0 space-y-4">
+      <div className="flex gap-4 lg:gap-6 h-[calc(100vh-180px)]">
+        <div className="w-72 flex-shrink-0 space-y-4">
           <Card>
             <CardContent className="p-3">
               <label className="text-xs text-text-tertiary mb-2 block">Agent</label>
@@ -1265,7 +1273,7 @@ export default function Chat() {
                     setSelectedSession('')
                     updateUrl(v, '')
                   }}
-                  className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
                 >
                   {agents.map((agent) => (
                     <option key={agent.id ?? agent.name} value={agent.id ?? ''}>
@@ -1295,7 +1303,7 @@ export default function Chat() {
                     }
                   }}
                   disabled={!selectedSession || patchSessionMutation.isPending}
-                  className="w-full bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
+                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
                   aria-label="Model"
                 >
                   {models.length === 0 && <option value="">No models</option>}
@@ -1334,7 +1342,7 @@ export default function Chat() {
                         setSelectedSession(session.key)
                         updateUrl(selectedAgent, session.key)
                       }}
-                      className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
+                      className={`w-full min-h-[44px] text-left px-3 py-2 rounded-md text-sm transition-colors ${
                         selectedSession === session.key
                           ? 'bg-bg-tertiary text-text-primary'
                           : 'text-text-secondary hover:bg-bg-tertiary/50'
@@ -1474,7 +1482,7 @@ export default function Chat() {
                 <button
                   type="button"
                   onClick={scrollToBottom}
-                  className="w-full flex items-center justify-center gap-2 py-2 text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors"
+                  className="w-full flex items-center justify-center gap-2 min-h-[44px] py-2 text-sm text-accent-cyan hover:bg-bg-tertiary/50 transition-colors"
                 >
                   <MessageSquare className="w-4 h-4" />
                   New messages
@@ -1489,7 +1497,7 @@ export default function Chat() {
                 <select
                   value={selectedPromptId}
                   onChange={(e) => setSelectedPromptId(e.target.value)}
-                  className="min-w-0 flex-1 max-w-md min-h-[36px] rounded-md bg-bg-tertiary border border-border px-3 py-1.5 text-sm text-text-primary"
+                  className="min-w-0 flex-1 max-w-md min-h-[44px] rounded-md bg-bg-tertiary border border-border px-3 py-1.5 text-sm text-text-primary"
                   aria-label="Choose prompt"
                   disabled={promptsLoading}
                 >
@@ -1598,7 +1606,7 @@ export default function Chat() {
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
-                  placeholder={isStreaming ? 'Type to queue (sends when reply finishes)...' : 'Type a message... (paste image to attach)'}
+                  placeholder={isStreaming ? 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = send, paste image to attach)'}
                   disabled={!selectedSession}
                   rows={1}
                   className="flex-1 min-w-0 min-h-[40px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"

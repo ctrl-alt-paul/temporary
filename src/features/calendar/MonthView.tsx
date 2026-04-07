@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
-import { getMonthGrid, isToday, getJobTime, getJobColour } from './calendarUtils'
+import { getMonthGrid, isToday, getJobTime, getJobColour, getJobKey } from './calendarUtils'
 
 interface MonthViewProps {
   dateAnchor: Date
@@ -92,7 +92,7 @@ export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthVi
                   const colour = getJobColour(job)
                   return (
                     <button
-                      key={job.id}
+                      key={getJobKey(job)}
                       onClick={(e) => { e.stopPropagation(); onSelectJob(job) }}
                       className={cn(
                         'text-[10px] font-medium px-1.5 py-px rounded-full truncate text-left leading-snug',

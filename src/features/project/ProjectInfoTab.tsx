@@ -7,10 +7,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import {
-  FileText, RefreshCw, Loader2, ExternalLink, Code2,
-  AlertTriangle, CheckCircle2, Github, Pencil, ChevronDown
+  FileText, RefreshCw, Loader2, Code2,
+  Github, Pencil, ChevronDown
 } from 'lucide-react'
-import { getProjectFileContent, updatePipelineProject, createGithubRepo } from '@/services/ProjectService'
+import { getProjectFileContent, updatePipelineProject } from '@/services/ProjectService'
 import { renderAssistantMarkdown } from '@/lib/markdown'
 import { cn } from '@/lib/utils'
 import { formatDate } from '@/services/dateTimeFormat'
@@ -115,7 +115,7 @@ export function ProjectInfoTab({ projectId, project, onCreateReadmeTask }: Props
       <div className="space-y-3">
         {/* Description */}
         <div>
-          <div className="flex items-center justify-between mb-1">
+          <div className="flex items-center justify-between gap-2 mb-1">
             <label className="text-[11px] text-text-tertiary font-medium uppercase tracking-wider">Description</label>
             {!editingDesc && (
               <button
@@ -135,7 +135,7 @@ export function ProjectInfoTab({ projectId, project, onCreateReadmeTask }: Props
                 className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-xs text-text-primary focus:outline-none focus:border-accent-cyan/50 resize-none"
                 autoFocus
               />
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <Button variant="primary" size="sm" onClick={() => updateMut.mutate({ description: descDraft })} disabled={updateMut.isPending}>
                   Save
                 </Button>
@@ -193,7 +193,7 @@ export function ProjectInfoTab({ projectId, project, onCreateReadmeTask }: Props
 
       {/* README */}
       <div className="rounded-xl border border-border bg-bg-secondary/50 overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2.5 border-b border-border/50 bg-bg-tertiary/30">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-4 py-2.5 border-b border-border/50 bg-bg-tertiary/30">
           <div className="flex items-center gap-2">
             <FileText className="w-3.5 h-3.5 text-text-tertiary" />
             <span className="text-xs font-medium text-text-primary">README.md</span>

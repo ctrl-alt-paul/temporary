@@ -13,7 +13,7 @@ import { Modal } from '@/components/ui/Modal'
 import {
   ArrowLeft, AlertCircle, RefreshCw,
   Play, Loader2, CheckCircle2,
-  FolderOpen, Plus, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
+  FolderOpen, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
   MessageSquare, BarChart3, Calendar,
 } from 'lucide-react'
 import { formatDate } from '@/services/dateTimeFormat'
@@ -21,6 +21,7 @@ import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProje
 import { createTask, resetTask } from '@/services/TaskService'
 import { checkBriefStaleness, getActiveAssessment } from '@/services/ImpactService'
 import { cn } from '@/lib/utils'
+import { useViewportClass } from '@/hooks/useMediaQuery'
 import { usePipelineRunner } from '@/hooks/usePipelineRunner'
 import { PROJECT_STAGES, STATUS_CONFIG } from '@/constants/projectStages'
 import { StageBreadcrumb } from '@/features/project/StageBreadcrumb'
@@ -28,8 +29,6 @@ import { StageContent } from '@/features/project/StageContent'
 import { ImpactBanner } from '@/features/project/ImpactBanner'
 import { CostsFooter } from '@/features/project/CostsFooter'
 import { FileExplorerDialog } from '@/features/project/FileExplorerDialog'
-import { SessionViewerDialog } from '@/features/project/SessionViewerDialog'
-import { CliSessionDialog } from '@/features/project/CliSessionDialog'
 import { ProjectReport } from '@/features/project/ProjectReport'
 import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
 import { PipelineLogDialog } from '@/features/project/PipelineLogDialog'
@@ -41,6 +40,8 @@ import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>()
   const [searchParams] = useSearchParams()
+  const viewportClass = useViewportClass()
+  const isNarrowMobile = viewportClass === 'narrow-mobile'
   const initialStage = searchParams.get('stage')
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(initialStage)
@@ -50,7 +51,7 @@ export default function ProjectDetail() {
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
   const [resetTaskConfirm, setResetTaskConfirm] = useState<{ id: string; title: string; department_id: string | null } | null>(null)
-  const [errorNotice, setErrorNotice] = useState<string | null>(null)
+  const [, setErrorNotice] = useState<string | null>(null)
   const pipeline = usePipelineRunner(id || '')
 
   // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
@@ -205,7 +206,7 @@ export default function ProjectDetail() {
   return (
     <PageContainer>
       {/* Header */}
-      <div className="flex items-center gap-3 mb-5">
+      <div className="flex flex-col gap-3 mb-5 lg:flex-row lg:items-start">
         <button onClick={() => navigate('/projects')}
           className="p-1.5 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors">
           <ArrowLeft className="w-4 h-4" />
@@ -284,15 +285,16 @@ export default function ProjectDetail() {
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {formatDate(project.created_at)}
           </p>
         </div>
+        <div className={cn('flex flex-wrap w-full lg:w-auto lg:items-center lg:justify-end', isNarrowMobile ? 'gap-1.5' : 'gap-2')}>
         <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${project.id}/chat`)}
-          className="shrink-0">
-          <MessageSquare className="w-3.5 h-3.5 mr-1.5" />
-          Project Chat
+          className={cn('shrink-0', isNarrowMobile ? 'px-3 text-xs' : 'px-4')}>
+          <MessageSquare className={cn('w-3.5 h-3.5', !isNarrowMobile && 'mr-1.5')} />
+          {isNarrowMobile ? 'Chat' : 'Project Chat'}
         </Button>
         <Button variant="secondary" size="sm" onClick={() => setShowMarketAnalysis(prev => !prev)}
-          className={cn('shrink-0', showMarketAnalysis && 'border-accent-cyan/50 bg-accent-cyan/5')}>
-          <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
-          Market Analysis
+          className={cn('shrink-0', isNarrowMobile ? 'px-3 text-xs' : 'px-4', showMarketAnalysis && 'border-accent-cyan/50 bg-accent-cyan/5')}>
+          <BarChart3 className={cn('w-3.5 h-3.5', !isNarrowMobile && 'mr-1.5')} />
+          {isNarrowMobile ? 'Market' : 'Market Analysis'}
         </Button>
         {pipeline.isRunning ? (
           <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
@@ -300,7 +302,7 @@ export default function ProjectDetail() {
             Stop Pipeline
           </Button>
         ) : pipeline.resumeFromStage ? (
-          <div className="flex gap-1.5 shrink-0">
+          <div className="flex flex-wrap gap-1.5 shrink-0">
             <Button variant="primary" size="sm"
               onClick={() => {
                 setShowPipelineLog(true)
@@ -319,7 +321,7 @@ export default function ProjectDetail() {
             </Button>
           </div>
         ) : (
-          <div className="flex shrink-0 relative">
+          <div className="flex shrink-0 relative w-fit max-w-full">
             <Button variant="primary" size="sm"
               onClick={() => {
                 setShowPipelineLog(true)
@@ -336,13 +338,13 @@ export default function ProjectDetail() {
                 const projectStageIdx = stageKeys.indexOf(project.stage)
                 return taskStageIdx >= projectStageIdx
               }) && !pipeline.resumeFromStage}
-              className="rounded-r-none">
-              <Play className="w-3.5 h-3.5 mr-1.5 fill-current" />
-              Run Pipeline
+              className={cn('rounded-r-none', isNarrowMobile ? 'px-3 text-xs' : 'px-4')}>
+              <Play className={cn('w-3.5 h-3.5 fill-current', !isNarrowMobile && 'mr-1.5')} />
+              {isNarrowMobile ? 'Run' : 'Run Pipeline'}
             </Button>
             <button type="button"
               onClick={() => setPipelineScheduleMenu(!pipelineScheduleMenu)}
-              className="px-1.5 rounded-r-lg bg-accent-cyan hover:bg-accent-cyan/80 text-bg-primary border-l border-accent-cyan/50 transition-colors">
+              className={cn('rounded-r-lg bg-accent-cyan hover:bg-accent-cyan/80 text-bg-primary border-l border-accent-cyan/50 transition-colors min-h-[44px]', isNarrowMobile ? 'px-2' : 'px-2.5')}>
               <ChevronDown className="w-3 h-3" />
             </button>
             {pipelineScheduleMenu && (
@@ -369,11 +371,12 @@ export default function ProjectDetail() {
             )}
           </div>
         )}
+        </div>
       </div>
 
       {/* Stage breadcrumb — tappable navigation */}
-      <div className="mb-4 bg-bg-tertiary/80 rounded-xl p-2 border border-border">
-        <div className="flex items-center gap-2">
+      <div className={cn('mb-4 bg-bg-tertiary/80 border border-border', isNarrowMobile ? 'rounded-lg p-1.5' : 'rounded-xl p-2')}>
+        <div className={cn(viewportClass === 'desktop' ? 'flex items-center gap-2' : 'flex flex-col gap-2')}>
           <div className="flex-1 overflow-x-auto">
             <StageBreadcrumb
               currentStage={project.stage}
@@ -383,36 +386,48 @@ export default function ProjectDetail() {
               stagesWithQueuedTasks={new Set((project.tasks ?? []).filter((t: any) => t.status !== 'done' && t.status !== 'skipped').map((t: any) => t.stage))}
             />
           </div>
+          <div className={cn(
+            'flex items-center overflow-x-auto shrink-0',
+            viewportClass === 'desktop' ? 'gap-1' : 'justify-center pb-1',
+            isNarrowMobile ? 'gap-1.5' : 'gap-2 sm:gap-3',
+          )}>
           <button
             onClick={() => setShowFileExplorer(true)}
             className={cn(
-              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              viewportClass === 'desktop'
+                ? 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all shrink-0'
+                : isNarrowMobile ? 'flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-lg text-center min-w-[64px] min-h-[58px] transition-all shrink-0' : 'flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl text-center min-w-[84px] min-h-[76px] transition-all shrink-0',
               'hover:bg-accent-cyan/5 opacity-80 hover:opacity-100',
             )}
           >
-            <FolderOpen className="w-5 h-5 text-accent-cyan/70" />
-            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Files</span>
+            <FolderOpen className={cn(isNarrowMobile ? 'w-4 h-4' : viewportClass === 'desktop' ? 'w-4 h-4' : 'w-5 h-5', 'text-accent-cyan/70')} />
+            <span className={cn(viewportClass === 'desktop' ? 'text-xs' : isNarrowMobile ? 'text-[7px]' : 'text-[8px] sm:text-[9px]', 'font-medium leading-tight text-text-secondary')}>Files</span>
           </button>
           <button
             onClick={() => setShowStageSettings(true)}
             className={cn(
-              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              viewportClass === 'desktop'
+                ? 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all shrink-0'
+                : isNarrowMobile ? 'flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-lg text-center min-w-[64px] min-h-[58px] transition-all shrink-0' : 'flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl text-center min-w-[84px] min-h-[76px] transition-all shrink-0',
               'hover:bg-accent-cyan/5 opacity-80 hover:opacity-100',
             )}
           >
-            <Settings className="w-5 h-5 text-accent-cyan/70" />
-            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Settings</span>
+            <Settings className={cn(isNarrowMobile ? 'w-4 h-4' : viewportClass === 'desktop' ? 'w-4 h-4' : 'w-5 h-5', 'text-accent-cyan/70')} />
+            <span className={cn(viewportClass === 'desktop' ? 'text-xs' : isNarrowMobile ? 'text-[7px]' : 'text-[8px] sm:text-[9px]', 'font-medium leading-tight text-text-secondary')}>Settings</span>
           </button>
           <button
             onClick={() => setShowPipelineLogDialog(true)}
             className={cn(
-              'flex flex-col items-center gap-1 px-2 sm:px-3 py-2 rounded-xl text-center min-w-[44px] sm:min-w-[56px] transition-all shrink-0',
+              viewportClass === 'desktop'
+                ? 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all shrink-0'
+                : isNarrowMobile ? 'flex flex-col items-center justify-center gap-0.5 px-2 py-1.5 rounded-lg text-center min-w-[64px] min-h-[58px] transition-all shrink-0' : 'flex flex-col items-center justify-center gap-1 px-3 py-2 rounded-xl text-center min-w-[84px] min-h-[76px] transition-all shrink-0',
               'hover:bg-accent-purple/5 opacity-80 hover:opacity-100',
             )}
           >
-            <ScrollText className="w-5 h-5 text-accent-purple/70" />
-            <span className="text-[8px] sm:text-[9px] font-medium leading-tight text-text-secondary">Log</span>
+            <ScrollText className={cn(isNarrowMobile ? 'w-4 h-4' : viewportClass === 'desktop' ? 'w-4 h-4' : 'w-5 h-5', 'text-accent-purple/70')} />
+            <span className={cn(viewportClass === 'desktop' ? 'text-xs' : isNarrowMobile ? 'text-[7px]' : 'text-[8px] sm:text-[9px]', 'font-medium leading-tight text-text-secondary')}>Log</span>
           </button>
+          </div>
         </div>
       </div>
 
@@ -468,8 +483,8 @@ export default function ProjectDetail() {
 
       {/* Market Analysis Panel */}
       {showMarketAnalysis && (
-        <Card className="p-5 mb-4 bg-bg-tertiary/60 backdrop-blur-sm border-accent-cyan/30">
-          <div className="flex items-center gap-2 mb-3">
+        <Card className={cn('mb-4 bg-bg-tertiary/60 backdrop-blur-sm border-accent-cyan/30', isNarrowMobile ? 'p-2.5 rounded-lg' : 'p-3 sm:p-5')}>
+          <div className="flex flex-wrap items-center gap-2 mb-3">
             <BarChart3 className="w-4 h-4 text-accent-cyan" />
             <h2 className="text-sm font-semibold text-text-primary">Market Analysis</h2>
           </div>
@@ -496,13 +511,13 @@ export default function ProjectDetail() {
 
       {/* Stage content card */}
       <Card className={cn(
-        'p-5 bg-bg-tertiary/60 backdrop-blur-sm',
+        isNarrowMobile ? 'p-2.5 rounded-lg bg-bg-tertiary/60 backdrop-blur-sm' : 'p-3 sm:p-5 bg-bg-tertiary/60 backdrop-blur-sm',
         (effectiveStage === 'report' || effectiveStage === 'info') && 'border-accent-purple/40 shadow-[0_0_20px_rgba(168,85,247,0.08)]',
         effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx === currentIdx && 'border-accent-cyan/50 shadow-[0_0_24px_rgba(0,255,255,0.08)]',
         effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx < currentIdx && 'border-accent-green/30',
         effectiveStage !== 'report' && effectiveStage !== 'info' && selectedIdx > currentIdx && 'border-border/40',
       )}>
-        <div className="flex items-center gap-2 mb-3">
+        <div className="flex flex-wrap items-center gap-2 mb-3">
           <span className="text-xl">{selectedStageInfo?.emoji}</span>
           <h2 className="text-base font-semibold text-text-primary">{selectedStageInfo?.label}</h2>
           {effectiveStage === 'report' && <Badge variant="default" className="text-[9px] border-accent-purple/30 text-accent-purple">Analytics</Badge>}

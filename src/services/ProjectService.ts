@@ -19,12 +19,12 @@ export type {
 } from '@/types/project'
 
 import type {
-  BuildEngine, BuildEngineConfig,
+  BuildEngine, BuildEngineConfig, EngineModelsMap,
   DashboardStats, PendingApproval, ActivityItem,
   StageDefinition, PipelineProject, ProjectDetail,
   FileTreeNode, FileContent,
   StageSettingsMap, ExecutionSettings,
-  AnalyticsSummary, ProjectAnalytics,
+  ProjectAnalytics,
   DexReview, ImportAssessment, ManualCommit,
 } from '@/types/project'
 

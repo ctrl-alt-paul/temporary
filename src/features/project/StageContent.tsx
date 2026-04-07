@@ -5,7 +5,6 @@
  */
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
 import {
   ListTodo, Lock, Play, Loader2, Square, ChevronDown,
   Plus, Trash2, RotateCcw, CheckCircle2, Undo2,
@@ -18,6 +17,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { InputDialog } from '@/components/ui/InputDialog'
 import { NoticeDialog } from '@/components/ui/NoticeDialog'
 import { cn } from '@/lib/utils'
+import { useViewportClass } from '@/hooks/useMediaQuery'
 import { TASK_STATUS_CONFIG, TASK_TRANSITIONS } from '@/constants/projectStages'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, runTask, abortTask } from '@/services/TaskService'
 import { reviewDeliverable, approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes } from '@/services/OrchestratorService'
@@ -58,9 +58,10 @@ interface StageContentProps {
  * Renders the content for a single project stage — task list with actions,
  * gate validation panel, add-task form, and session viewer dialogs.
  */
-export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, currentStage, stages, tasks, briefExists, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, resetTaskConfirm, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity, onClearResumeStage }: StageContentProps) {
+export function StageContent({ projectId, stageKey, currentStage, stages, tasks, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity, onClearResumeStage }: StageContentProps) {
   const queryClient = useQueryClient()
-  const navigate = useNavigate()
+  const viewportClass = useViewportClass()
+  const isNarrowMobile = viewportClass === 'narrow-mobile'
   const currentIdx = stages.findIndex(s => s.key === currentStage)
   const stageIdx = stages.findIndex(s => s.key === stageKey)
   const isCurrent = stageKey === currentStage
@@ -277,7 +278,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
             {stageTasks.map(task => (
               <div key={task.id} className="rounded-lg border border-border/30 bg-bg-secondary/60 p-2.5">
                 <p className="text-xs text-text-secondary">{task.title}</p>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
                   <span className={cn('text-[9px] font-medium px-1.5 py-0.5 rounded',
                     task.priority === 'critical' ? 'text-accent-red bg-accent-red/10' :
@@ -306,7 +307,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
       )}
 
       {stageTasks.length > 0 && (
-        <div className="flex items-center justify-between">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap gap-2">
             {['in_progress', 'validating', 'pending_review', 'review', 'queued', 'done', 'blocked'].map(status => {
               const count = stageTasks.filter(t => t.status === status).length
@@ -320,7 +321,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
               )
             })}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex flex-wrap items-center gap-1 shrink-0">
             {isCurrent && stageTasks.filter(t => t.status === 'queued').length > 1 && (
               <button onClick={() => setBulkScheduleOpen(true)}
                 className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium text-text-tertiary hover:text-accent-cyan hover:bg-accent-cyan/10 transition-colors">
@@ -336,23 +337,23 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
       )}
 
       {addingTask && (
-        <div className="rounded-lg border border-accent-cyan/30 bg-bg-secondary p-3 space-y-2">
+        <div className={cn('rounded-lg border border-accent-cyan/30 bg-bg-secondary space-y-2', isNarrowMobile ? 'p-2.5' : 'p-3')}>
           <input type="text" placeholder="Task title" value={newTask.title}
             onChange={e => setNewTask({ ...newTask, title: e.target.value })}
-            className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50" autoFocus />
+            className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded px-3 py-1.5 text-sm text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50" autoFocus />
           <textarea placeholder="Description (optional)" value={newTask.description}
             onChange={e => setNewTask({ ...newTask, description: e.target.value })} rows={2}
-            className="w-full bg-bg-tertiary border border-border rounded px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50 resize-none" />
-          <div className="flex items-center gap-2">
+            className="w-full min-h-[88px] bg-bg-tertiary border border-border rounded px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/50 focus:outline-none focus:border-accent-cyan/50 resize-none" />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
             <select value={newTask.priority} onChange={e => setNewTask({ ...newTask, priority: e.target.value })}
-              className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
+              className="min-h-[44px] bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
               <option value="critical">Critical</option>
               <option value="high">High</option>
               <option value="medium">Medium</option>
               <option value="low">Low</option>
             </select>
             <select value={newTask.department_id} onChange={e => setNewTask({ ...newTask, department_id: e.target.value })}
-              className="bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
+              className="min-h-[44px] bg-bg-tertiary border border-border rounded px-2 py-1 text-xs text-text-primary focus:outline-none">
               <option value="">No department</option>
               <option value="product">Product</option>
               <option value="design">Design</option>
@@ -361,14 +362,16 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
               <option value="ops">Ops</option>
               <option value="marketing">Marketing</option>
             </select>
-            <div className="flex-1" />
+            <div className="flex-1 hidden md:block" />
+            <div className="flex flex-col sm:flex-row gap-2 w-full md:w-auto">
             <button onClick={() => { setAddingTask(false); setNewTask({ title: '', description: '', priority: 'medium', department_id: '' }) }}
-              className="px-2 py-1 rounded text-xs text-text-tertiary hover:text-text-primary transition-colors">Cancel</button>
+              className="px-2 py-1 min-h-[44px] rounded text-xs text-text-tertiary hover:text-text-primary transition-colors">Cancel</button>
             <button onClick={() => newTask.title.trim() && createMut.mutate(newTask)}
               disabled={!newTask.title.trim() || createMut.isPending}
-              className="px-3 py-1 rounded-md text-xs font-medium bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 disabled:opacity-50 transition-all">
+              className="px-3 py-1 min-h-[44px] rounded-md text-xs font-medium bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 disabled:opacity-50 transition-all">
               {createMut.isPending ? 'Adding…' : 'Add'}
             </button>
+            </div>
           </div>
         </div>
       )}
@@ -402,17 +405,17 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                 : 'border-border'
             )}>
             <div
-              className="p-3 flex items-center gap-3 cursor-pointer hover:bg-bg-tertiary/30 transition-colors"
+className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer hover:bg-bg-tertiary/30 transition-colors"
               onClick={() => setExpandedTask(isExpanded ? null : task.id)}
             >
               <div className={cn('w-2 h-2 rounded-full shrink-0', cfg.dot)} />
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <p className="text-xs font-medium text-text-primary truncate">{task.title}</p>
                   {task.status === 'review' && <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-accent-yellow/10 text-accent-yellow shrink-0">Review</span>}
                   {task.status === 'manual_in_progress' && <span className="text-[9px] font-medium px-1.5 py-0.5 rounded bg-accent-purple/10 text-accent-purple shrink-0">👤 Manual</span>}
                 </div>
-                <div className="flex items-center gap-2 mt-0.5">
+                <div className="flex flex-wrap items-center gap-2 mt-0.5">
                   {task.department_name && <span className="text-[10px] text-text-tertiary">{task.department_name}</span>}
                   <span className={cn('text-[9px] font-medium px-1.5 py-0.5 rounded',
                     task.priority === 'critical' ? 'text-accent-red bg-accent-red/10' :
@@ -444,7 +447,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                   )}
                 </div>
               </div>
-              <div className="flex gap-1 shrink-0" onClick={e => e.stopPropagation()}>
+              <div className={cn('flex flex-wrap shrink-0 w-full sm:w-auto', isNarrowMobile ? 'gap-0.5' : 'gap-1')} onClick={e => e.stopPropagation()}>
                 {canRun && task.status !== 'in_progress' && !precedingIncomplete && (
                   <button type="button" onClick={() => handleRunTask(task.id)} disabled={running === task.id || !!pipelineRunning}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-cyan/20 text-accent-cyan hover:bg-accent-cyan/30 ring-1 ring-accent-cyan/30 transition-all disabled:opacity-50">
@@ -556,10 +559,10 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
                   </button>
                 )}
               </div>
-              <ChevronDown className={cn('w-3 h-3 text-text-tertiary transition-transform shrink-0', isExpanded && 'rotate-180')} />
+              <ChevronDown className={cn(isNarrowMobile ? 'w-3.5 h-3.5' : 'w-3 h-3', 'text-text-tertiary transition-transform shrink-0', isExpanded && 'rotate-180')} />
             </div>
             {isExpanded && (
-              <div className="px-3 pb-3 space-y-3">
+              <div className={cn(isNarrowMobile ? 'px-2.5 pb-2.5 space-y-2.5' : 'px-3 pb-3 space-y-3')}>
                 <TaskExpandedDetails task={task} projectId={projectId} isCurrent={isCurrent} />
                 {hasDeliverable && (
                   <DeliverablePanel taskId={task.id} taskStatus={task.status}
@@ -591,15 +594,15 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
           {showScheduled && (
             <div className="divide-y divide-border-subtle">
               {scheduledJobs.map(job => (
-                <div key={job.id} className="flex items-center justify-between px-4 py-3 text-sm">
-                  <div className="flex items-center gap-3">
+                <div key={job.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between px-4 py-3 text-sm">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     <span className="text-text-tertiary text-xs">
                       {new Date(job.scheduled_at || job.next_run_at || job.created_at).toLocaleString([], { hour: 'numeric', minute: '2-digit', month: 'short', day: 'numeric' })}
                     </span>
                     <span className="text-text-primary">{job.title}</span>
                     {job.model_override && <Badge variant="info" className="text-[9px]">{job.model_override.split('/').pop()}</Badge>}
                   </div>
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-1">
                     {job.status === 'running'
                       ? <Button size="sm" variant="danger" onClick={() => { stopJob(job.id).then(() => queryClient.invalidateQueries({ queryKey: ['project-scheduled-jobs', projectId] })) }}>Stop</Button>
                       : <>
@@ -630,7 +633,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
               {gate.doneCount} / {gate.taskCount} tasks completed
             </div>
           )}
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <Button variant="primary" size="sm"
               onClick={() => advanceMut.mutate()}
               disabled={advanceMut.isPending || !gate.ok}>
@@ -699,7 +702,7 @@ export function StageContent({ projectId, stageKey, stageLabel, stageEmoji, curr
               />
             </div>
             {sendBackMut.error && <p className="text-xs text-accent-red">{(sendBackMut.error as Error).message}</p>}
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-col-reverse sm:flex-row justify-end gap-2">
               <Button variant="secondary" size="sm" onClick={() => { setSendBackDialog(false); setSendBackReason('') }}>Cancel</Button>
               <Button variant="danger" size="sm"
                 onClick={() => { if (sendBackReason.trim().length >= 5) { sendBackMut.mutate(sendBackReason); setSendBackDialog(false); setSendBackReason('') } }}

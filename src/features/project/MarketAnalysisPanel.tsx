@@ -165,7 +165,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
           completedAt={report.completed_at}
         />
 
-        <div className="flex flex-wrap items-center gap-2 pt-2">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 pt-2">
           <Button variant="secondary" size="sm" onClick={() => navigate(`/projects/${projectId}/chat`)} className="gap-1.5 w-full sm:w-auto min-h-[44px] sm:min-h-0">
             <MessageSquare size={14} />
             Discuss with Dex
@@ -174,7 +174,7 @@ export function MarketAnalysisPanel({ projectId }: MarketAnalysisPanelProps) {
             {triggering ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
             Re-run Analysis
           </Button>
-          <Badge variant="default" className="sm:ml-auto text-[10px]">
+          <Badge variant="default" className="sm:ml-auto text-[10px] w-fit">
             {report.depth === 'deep' ? 'Deep' : 'Standard'}
           </Badge>
         </div>

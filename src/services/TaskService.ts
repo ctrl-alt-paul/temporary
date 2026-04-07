@@ -37,6 +37,9 @@ export interface GateValidation {
   gateName?: string
   gateNumber?: number | null
   checks?: Array<{ name: string; ok: boolean; reason?: string }>
+  requirementText?: string
+  taskCount?: number
+  doneCount?: number
 }
 
 export interface PendingGate {
@@ -59,6 +62,9 @@ export async function createTask(params: {
   description?: string
   stage: string
   priority?: string
+  status?: string
+  department_id?: string
+  task_type?: string
 }): Promise<Task> {
   return fetchJson('/tasks', { method: 'POST', body: JSON.stringify(params) })
 }
@@ -71,7 +77,7 @@ export async function transitionTask(id: string, status: string): Promise<Task> 
   return fetchJson(`/tasks/${id}/transition`, { method: 'POST', body: JSON.stringify({ status }) })
 }
 
-export async function resetTask(id: string): Promise<{ ok: boolean; reason?: string; gitReverted?: boolean; filesRenamed?: boolean }> {
+export async function resetTask(id: string): Promise<{ ok: boolean; reason?: string; gitReverted?: boolean; filesRenamed?: boolean; gitSkipReason?: string }> {
   return fetchJson(`/tasks/${id}/reset`, { method: 'POST' })
 }
 

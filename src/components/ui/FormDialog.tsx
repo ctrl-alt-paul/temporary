@@ -2,6 +2,7 @@
 
 import { Modal } from './Modal'
 import { Button } from './Button'
+import { useViewportClass } from '@/hooks/useMediaQuery'
 
 interface FormDialogProps {
   open: boolean
@@ -21,15 +22,18 @@ export function FormDialog({
   submitLabel = 'Save', cancelLabel = 'Cancel',
   loading = false, disabled = false, children,
 }: FormDialogProps) {
+  const viewportClass = useViewportClass()
+  const isDesktop = viewportClass === 'desktop'
+
   return (
     <Modal open={open} onClose={onClose} title={title}>
       <div className="space-y-4">
         {children}
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose} disabled={loading}>
+        <div className={isDesktop ? 'flex justify-end gap-2 pt-2' : 'flex flex-col-reverse gap-2 pt-2'}>
+          <Button variant="secondary" size="sm" onClick={onClose} disabled={loading} className={!isDesktop ? 'w-full' : ''}>
             {cancelLabel}
           </Button>
-          <Button variant="primary" size="sm" onClick={onSubmit} disabled={loading || disabled}>
+          <Button variant="primary" size="sm" onClick={onSubmit} disabled={loading || disabled} className={!isDesktop ? 'w-full' : ''}>
             {submitLabel}
           </Button>
         </div>

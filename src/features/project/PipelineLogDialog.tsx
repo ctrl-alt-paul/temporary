@@ -143,7 +143,7 @@ function RunRow({ run, defaultOpen }: { run: PipelineRun; defaultOpen: boolean }
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-center gap-3 px-4 py-3 hover:bg-bg-hover/40 transition-colors text-left"
+        className="w-full flex items-center gap-3 px-4 py-3 min-h-[44px] hover:bg-bg-hover/40 transition-colors text-left"
       >
         <div className="shrink-0">
           {open

@@ -7,7 +7,6 @@ import { stripThinkingTags } from "./format";
 marked.setOptions({
   gfm: true,
   breaks: true,
-  tables: true,
 });
 
 // Render assistant-visible markdown to HTML, after stripping internal tags.

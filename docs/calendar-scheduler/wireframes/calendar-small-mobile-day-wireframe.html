@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calendar Day View — Small Mobile Wireframe</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-tertiary: #1a1a28;
+    --bg-hover: #222235;
+    --bg-active: #2a2a40;
+    --cyan: #00f0ff;
+    --magenta: #ff00e5;
+    --green: #00ff88;
+    --amber: #ffaa00;
+    --red: #ff3355;
+    --purple: #aa55ff;
+    --blue: #4488ff;
+    --text-primary: #e8e8f0;
+    --text-secondary: #8888aa;
+    --text-tertiary: #555570;
+    --border-default: #2a2a40;
+    --border-subtle: #1a1a28;
+    --radius: 8px;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    font-family: var(--font);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .phone-frame {
+    width: 100%;
+    max-width: 500px;
+    min-height: 100vh;
+    background: var(--bg-primary);
+    position: relative;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 16px 12px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--bg-primary);
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .header-title {
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .btn-add {
+    width: 36px;
+    height: 36px;
+    border-radius: var(--radius);
+    border: 1px solid var(--cyan);
+    background: rgba(0, 240, 255, 0.08);
+    color: var(--cyan);
+    font-size: 20px;
+    font-weight: 400;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s ease;
+    line-height: 1;
+  }
+  .btn-add:hover {
+    background: rgba(0, 240, 255, 0.15);
+    box-shadow: 0 0 12px rgba(0, 240, 255, 0.2);
+  }
+
+  /* ── View Toggle ── */
+  .view-toggle {
+    display: flex;
+    background: var(--bg-tertiary);
+    border-radius: 20px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .view-toggle button {
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 14px;
+    border: none;
+    border-radius: 16px;
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .view-toggle button.active {
+    background: var(--cyan);
+    color: var(--bg-primary);
+    font-weight: 600;
+    box-shadow: 0 0 10px rgba(0, 240, 255, 0.3);
+  }
+  .view-toggle button:not(.active):hover {
+    color: var(--text-primary);
+    background: var(--bg-hover);
+  }
+
+  /* ── Day Picker ── */
+  .day-picker-wrapper {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .day-picker {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 0 16px;
+    scroll-snap-type: x mandatory;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .day-picker::-webkit-scrollbar { display: none; }
+
+  .day-pill {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 14px 6px;
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    cursor: pointer;
+    transition: all 0.25s ease;
+    scroll-snap-align: center;
+    position: relative;
+    min-width: 52px;
+  }
+  .day-pill .day-abbr {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .day-pill .day-num {
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1;
+  }
+  .day-pill .day-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: transparent;
+    transition: background 0.25s ease;
+  }
+  .day-pill:hover {
+    background: var(--bg-hover);
+    border-color: var(--border-default);
+  }
+  .day-pill.active {
+    background: rgba(0, 240, 255, 0.08);
+    border-color: var(--cyan);
+    box-shadow: 0 0 16px rgba(0, 240, 255, 0.15), inset 0 0 12px rgba(0, 240, 255, 0.05);
+  }
+  .day-pill.active .day-abbr { color: var(--cyan); }
+  .day-pill.active .day-num { color: #fff; }
+  .day-pill.active .day-dot { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+
+  .day-pill.has-jobs .day-dot { background: var(--text-tertiary); }
+  .day-pill.active.has-jobs .day-dot { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+
+  /* ── Day Summary ── */
+  .day-summary {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .day-summary-date {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+  }
+  .day-summary-stats {
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .day-summary-stats .stat-sep { color: var(--text-tertiary); }
+  .stat-running { color: var(--green); }
+  .stat-attention { color: var(--amber); }
+
+  /* ── Job Cards ── */
+  .jobs-list {
+    padding: 8px 16px 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
+  .job-card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius);
+    padding: 14px 14px 14px 17px;
+    position: relative;
+    overflow: hidden;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    margin-bottom: 8px;
+  }
+  .job-card::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--accent-color);
+    border-radius: 3px 0 0 3px;
+  }
+  .job-card:hover {
+    background: var(--bg-hover);
+    border-color: #333350;
+  }
+  .job-card.expanded {
+    background: var(--bg-hover);
+    border-color: #333350;
+  }
+
+  .job-card.warning-pulse {
+    animation: warningPulse 3s ease-in-out infinite;
+  }
+  @keyframes warningPulse {
+    0%, 100% { box-shadow: 0 0 0 rgba(255, 170, 0, 0); }
+    50% { box-shadow: 0 0 16px rgba(255, 170, 0, 0.12), inset 0 0 8px rgba(255, 170, 0, 0.03); }
+  }
+
+  .job-top {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .job-time {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    min-width: 44px;
+    padding-top: 1px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .job-content {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .job-title {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+    line-height: 1.3;
+  }
+
+  .job-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Status badges */
+  .badge {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 12px;
+    letter-spacing: 0.3px;
+    text-transform: uppercase;
+    line-height: 1;
+  }
+  .badge-running {
+    background: rgba(0, 255, 136, 0.12);
+    color: var(--green);
+  }
+  .badge-scheduled {
+    background: rgba(0, 240, 255, 0.12);
+    color: var(--cyan);
+  }
+  .badge-completed {
+    background: rgba(0, 255, 136, 0.08);
+    color: rgba(0, 255, 136, 0.5);
+  }
+  .badge-warning {
+    background: rgba(255, 170, 0, 0.12);
+    color: var(--amber);
+  }
+
+  /* Model badges */
+  .badge-model {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 3px 8px;
+    border-radius: 12px;
+    background: rgba(170, 85, 255, 0.1);
+    color: var(--purple);
+    letter-spacing: 0.3px;
+  }
+
+  /* Notify target */
+  .notify-target {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .notify-target .arrow { font-size: 10px; }
+
+  /* Expanded details */
+  .job-details {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.3s ease, opacity 0.3s ease, margin-top 0.3s ease;
+    opacity: 0;
+    margin-top: 0;
+  }
+  .job-card.expanded .job-details {
+    max-height: 120px;
+    opacity: 1;
+    margin-top: 12px;
+  }
+
+  .job-details-inner {
+    padding: 10px 0 2px 56px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .job-desc {
+    font-size: 13px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+    margin-bottom: 8px;
+  }
+  .job-timing {
+    display: flex;
+    gap: 16px;
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+  .job-timing span {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .job-timing .label { color: var(--text-tertiary); }
+  .job-timing .value { color: var(--text-secondary); }
+
+  /* Running indicator dot */
+  .running-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--green);
+    box-shadow: 0 0 6px var(--green);
+    display: inline-block;
+    animation: runPulse 2s ease-in-out infinite;
+  }
+  @keyframes runPulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+
+  /* ── Scrollbar (Firefox) ── */
+  * { scrollbar-width: thin; scrollbar-color: var(--border-default) transparent; }
+</style>
+</head>
+<body>
+
+<div class="phone-frame">
+
+  <!-- Header -->
+  <div class="header">
+    <span class="header-title">Calendar</span>
+    <div class="header-right">
+      <div class="view-toggle">
+        <button class="active" data-view="day">Day</button>
+        <button data-view="week">Week</button>
+        <button data-view="month">Month</button>
+      </div>
+      <button class="btn-add" title="Schedule job">+</button>
+    </div>
+  </div>
+
+  <!-- Day Picker -->
+  <div class="day-picker-wrapper">
+    <div class="day-picker" id="dayPicker">
+      <!-- Generated by JS -->
+    </div>
+  </div>
+
+  <!-- Day Summary -->
+  <div class="day-summary">
+    <div class="day-summary-date" id="summaryDate">Tuesday, April 7</div>
+    <div class="day-summary-stats" id="summaryStats">
+      <span>5 jobs scheduled</span>
+      <span class="stat-sep">&middot;</span>
+      <span class="stat-running">2 running</span>
+      <span class="stat-sep">&middot;</span>
+      <span class="stat-attention">1 needs attention</span>
+    </div>
+  </div>
+
+  <!-- Job Cards -->
+  <div class="jobs-list" id="jobsList">
+    <!-- Generated by JS -->
+  </div>
+
+</div>
+
+<script>
+(function() {
+
+  // ── Data ──
+
+  const JOBS_BY_DATE = {
+    '2026-04-04': [
+      { time: '09:00', title: 'Weekend deploy prep', status: 'completed', model: 'sonnet', notify: null, desc: 'Pre-weekend deployment verification and rollback plan check.', lastRun: '2d ago', next: 'Mon 09:00' },
+      { time: '15:00', title: 'Backlog triage', status: 'completed', model: 'haiku', notify: 'Slack', desc: 'Automated backlog grooming and priority shuffling.', lastRun: '3d ago', next: 'Next Sat' },
+    ],
+    '2026-04-05': [
+      { time: '10:00', title: 'Infra cost report', status: 'completed', model: 'sonnet', notify: 'Telegram', desc: 'Weekly cloud spend analysis and anomaly detection.', lastRun: '2d ago', next: 'Next Sun' },
+    ],
+    '2026-04-06': [
+      { time: '07:00', title: 'Morning sync digest', status: 'completed', model: 'haiku', notify: 'Telegram', desc: 'Overnight activity summary across all projects.', lastRun: '1d ago', next: 'Tomorrow 07:00' },
+      { time: '12:00', title: 'API latency audit', status: 'completed', model: 'sonnet', notify: 'Slack', desc: 'Hourly p95/p99 latency check across endpoints.', lastRun: '18h ago', next: 'Tomorrow 12:00' },
+      { time: '18:00', title: 'PR review roundup', status: 'completed', model: 'opus', notify: 'Telegram', desc: 'End of day pull request status summary.', lastRun: '12h ago', next: 'Tomorrow 18:00' },
+    ],
+    '2026-04-07': [
+      { time: '06:00', title: 'OpenClaw release watch', status: 'running', model: 'opus', notify: 'Telegram', desc: 'Monitoring upstream releases and changelog diffs for OpenClaw dependencies.', lastRun: '2m ago', next: 'in 4h' },
+      { time: '08:30', title: 'Bankaroo nightly sync audit', status: 'completed', model: 'sonnet', notify: null, desc: 'Verified overnight data sync between staging and production databases.', lastRun: '35m ago', next: 'Tomorrow 08:30' },
+      { time: '09:00', title: 'Mission Control branch cleanup', status: 'scheduled', model: 'haiku', notify: null, desc: 'Prune stale feature branches older than 14 days with no recent activity.', lastRun: '1d ago', next: 'in 25m' },
+      { time: '11:00', title: 'Scheduler health check', status: 'running', model: 'sonnet', notify: 'Slack', desc: 'Validating cron execution reliability and job queue depth across all schedulers.', lastRun: '8m ago', next: 'in 1h 52m' },
+      { time: '14:00', title: 'Proposal review block', status: 'warning', model: 'opus', notify: 'Telegram', desc: 'Blocked — upstream API returned 503. Retry queued. Manual review may be needed.', lastRun: '4h ago', next: 'in 4h 52m' },
+      { time: '17:30', title: 'Telegram digest', status: 'scheduled', model: 'haiku', notify: 'Telegram', desc: 'End-of-day summary of all job outcomes posted to the team Telegram channel.', lastRun: '1d ago', next: 'in 8h 22m' },
+    ],
+    '2026-04-08': [
+      { time: '06:00', title: 'OpenClaw release watch', status: 'scheduled', model: 'opus', notify: 'Telegram', desc: 'Monitoring upstream releases and changelog diffs.', lastRun: 'Today 06:00', next: 'Tomorrow 06:00' },
+      { time: '09:00', title: 'Sprint standup prep', status: 'scheduled', model: 'sonnet', notify: 'Slack', desc: 'Generate standup notes from recent commits and PRs.', lastRun: '1d ago', next: 'Tomorrow 09:00' },
+      { time: '13:00', title: 'Dependency audit', status: 'scheduled', model: 'haiku', notify: null, desc: 'Check for outdated or vulnerable dependencies across all repos.', lastRun: '7d ago', next: 'Wed 13:00' },
+    ],
+    '2026-04-09': [
+      { time: '06:00', title: 'OpenClaw release watch', status: 'scheduled', model: 'opus', notify: 'Telegram', desc: 'Monitoring upstream releases and changelog diffs.', lastRun: 'Today 06:00', next: 'Thu 06:00' },
+      { time: '10:00', title: 'Client report generation', status: 'scheduled', model: 'opus', notify: 'Telegram', desc: 'Compile weekly client-facing progress reports.', lastRun: '7d ago', next: 'Next Wed' },
+      { time: '14:00', title: 'Proposal review block', status: 'scheduled', model: 'opus', notify: 'Telegram', desc: 'Review pending proposals and generate summaries.', lastRun: 'Today 14:00', next: 'Wed 14:00' },
+      { time: '17:30', title: 'Telegram digest', status: 'scheduled', model: 'haiku', notify: 'Telegram', desc: 'End-of-day summary of all job outcomes.', lastRun: 'Today 17:30', next: 'Wed 17:30' },
+    ],
+    '2026-04-10': [
+      { time: '08:00', title: 'Staging env refresh', status: 'scheduled', model: 'sonnet', notify: 'Slack', desc: 'Reset staging environment with fresh production snapshot.', lastRun: '7d ago', next: 'Next Thu' },
+      { time: '16:00', title: 'Security scan', status: 'scheduled', model: 'opus', notify: 'Telegram', desc: 'Run SAST/DAST scans and report findings.', lastRun: '7d ago', next: 'Next Thu' },
+    ],
+  };
+
+  const STATUS_COLORS = {
+    running: 'var(--green)',
+    completed: 'rgba(0, 255, 136, 0.35)',
+    scheduled: 'var(--cyan)',
+    warning: 'var(--amber)',
+  };
+
+  const STATUS_BADGE_CLASS = {
+    running: 'badge-running',
+    completed: 'badge-completed',
+    scheduled: 'badge-scheduled',
+    warning: 'badge-warning',
+  };
+
+  const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const DAY_FULL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+  const TODAY = new Date(2026, 3, 7); // April 7, 2026
+
+  // ── Day Picker ──
+
+  function buildDayPicker() {
+    const picker = document.getElementById('dayPicker');
+    picker.innerHTML = '';
+
+    // Show 14 days: 3 before today, today, 10 after
+    for (let i = -3; i <= 10; i++) {
+      const d = new Date(TODAY);
+      d.setDate(d.getDate() + i);
+      const key = formatDateKey(d);
+      const hasJobs = JOBS_BY_DATE[key] && JOBS_BY_DATE[key].length > 0;
+
+      const pill = document.createElement('div');
+      pill.className = 'day-pill' + (i === 0 ? ' active' : '') + (hasJobs ? ' has-jobs' : '');
+      pill.dataset.date = key;
+      pill.dataset.offset = i;
+      pill.innerHTML = `
+        <span class="day-abbr">${DAY_NAMES[d.getDay()]}</span>
+        <span class="day-num">${d.getDate()}</span>
+        <span class="day-dot"></span>
+      `;
+      pill.addEventListener('click', () => selectDay(pill, d));
+      picker.appendChild(pill);
+    }
+
+    // Scroll to active pill
+    requestAnimationFrame(() => {
+      const active = picker.querySelector('.active');
+      if (active) {
+        active.scrollIntoView({ inline: 'center', behavior: 'instant' });
+      }
+    });
+  }
+
+  function formatDateKey(d) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${dd}`;
+  }
+
+  function selectDay(pill, date) {
+    document.querySelectorAll('.day-pill').forEach(p => p.classList.remove('active'));
+    pill.classList.add('active');
+    updateSummary(date);
+    renderJobs(date);
+  }
+
+  // ── Summary ──
+
+  function updateSummary(date) {
+    const key = formatDateKey(date);
+    const jobs = JOBS_BY_DATE[key] || [];
+
+    const dateStr = `${DAY_FULL[date.getDay()]}, ${MONTH_NAMES[date.getMonth()]} ${date.getDate()}`;
+    document.getElementById('summaryDate').textContent = dateStr;
+
+    const total = jobs.length;
+    const running = jobs.filter(j => j.status === 'running').length;
+    const attention = jobs.filter(j => j.status === 'warning').length;
+
+    let statsHtml = `<span>${total} job${total !== 1 ? 's' : ''} scheduled</span>`;
+    if (running > 0) {
+      statsHtml += `<span class="stat-sep">&middot;</span><span class="stat-running">${running} running</span>`;
+    }
+    if (attention > 0) {
+      statsHtml += `<span class="stat-sep">&middot;</span><span class="stat-attention">${attention} needs attention</span>`;
+    }
+    if (total === 0) {
+      statsHtml = `<span style="color: var(--text-tertiary)">No jobs scheduled</span>`;
+    }
+    document.getElementById('summaryStats').innerHTML = statsHtml;
+  }
+
+  // ── Job Cards ──
+
+  function renderJobs(date, expandFirst) {
+    const key = formatDateKey(date);
+    const jobs = JOBS_BY_DATE[key] || [];
+    const list = document.getElementById('jobsList');
+    list.innerHTML = '';
+
+    if (jobs.length === 0) {
+      list.innerHTML = `
+        <div style="text-align: center; padding: 48px 16px; color: var(--text-tertiary);">
+          <div style="font-size: 32px; margin-bottom: 12px; opacity: 0.4;">&#128197;</div>
+          <div style="font-size: 14px;">No jobs scheduled for this day</div>
+        </div>
+      `;
+      return;
+    }
+
+    jobs.forEach((job, idx) => {
+      const card = document.createElement('div');
+      const isWarning = job.status === 'warning';
+      const isExpanded = expandFirst && idx === 0;
+
+      card.className = 'job-card' + (isWarning ? ' warning-pulse' : '') + (isExpanded ? ' expanded' : '');
+      card.style.setProperty('--accent-color', STATUS_COLORS[job.status]);
+
+      let metaHtml = `<span class="badge ${STATUS_BADGE_CLASS[job.status]}">${job.status === 'running' ? '<span class="running-dot"></span> ' : ''}${job.status}</span>`;
+      metaHtml += `<span class="badge-model">${job.model}</span>`;
+      if (job.notify) {
+        metaHtml += `<span class="notify-target"><span class="arrow">&rarr;</span> ${job.notify}</span>`;
+      }
+
+      card.innerHTML = `
+        <div class="job-top">
+          <div class="job-time">${job.time}</div>
+          <div class="job-content">
+            <div class="job-title">${job.title}</div>
+            <div class="job-meta">${metaHtml}</div>
+          </div>
+        </div>
+        <div class="job-details">
+          <div class="job-details-inner">
+            <div class="job-desc">${job.desc}</div>
+            <div class="job-timing">
+              <span><span class="label">Last run:</span> <span class="value">${job.lastRun}</span></span>
+              <span><span class="label">Next:</span> <span class="value">${job.next}</span></span>
+            </div>
+          </div>
+        </div>
+      `;
+
+      card.addEventListener('click', () => {
+        card.classList.toggle('expanded');
+      });
+
+      list.appendChild(card);
+    });
+  }
+
+  // ── View Toggle ──
+
+  document.querySelectorAll('.view-toggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.view-toggle button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+
+  // ── Init ──
+
+  buildDayPicker();
+  updateSummary(TODAY);
+  renderJobs(TODAY, true);
+
+})();
+</script>
+
+</body>
+</html>

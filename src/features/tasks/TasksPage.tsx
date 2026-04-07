@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, Badge } from '@/components/ui'
+import { Card } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import {
   Plus, ListTodo, Play, Eye, CheckCircle2, AlertTriangle,
@@ -18,7 +18,7 @@ import {
 } from '@/services/TaskService'
 import { listPipelineProjects } from '@/services/ProjectService'
 import { listDepartments } from '@/services/DepartmentService'
-import type { Task, KanbanData } from '@/services/TaskService'
+import type { Task } from '@/services/TaskService'
 
 // ─── Column Config ──────────────────────────────────────────────────────
 
@@ -59,7 +59,7 @@ function TaskCard({ task, onTransition, onDelete }: {
   return (
     <div className="rounded-lg border border-border bg-bg-secondary p-3 space-y-2 hover:border-border/80 transition-colors">
       {/* Title + priority */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <p className="text-xs font-medium text-text-primary leading-snug flex-1">{task.title}</p>
         <span className={cn('text-[10px] font-medium shrink-0', priority.colour)}>{priority.label}</span>
       </div>
@@ -85,13 +85,13 @@ function TaskCard({ task, onTransition, onDelete }: {
 
       {/* Actions */}
       {transitions.length > 0 && (
-        <div className="flex items-center gap-1 pt-1 border-t border-border/50">
+        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-border/50">
           {transitions.map(t => (
             <button
               key={t.to}
               type="button"
               onClick={() => onTransition(task.id, t.to)}
-              className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+              className="flex items-center gap-1 px-2 py-1 min-h-[44px] rounded text-[10px] font-medium text-text-secondary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
             >
               <t.icon className="w-3 h-3" />
               {t.label}
@@ -101,7 +101,7 @@ function TaskCard({ task, onTransition, onDelete }: {
             <button
               type="button"
               onClick={() => onDelete(task.id)}
-              className="ml-auto p-1 rounded text-text-tertiary/30 hover:text-accent-red transition-colors"
+              className="ml-auto min-h-[44px] min-w-[44px] p-1 rounded text-text-tertiary/30 hover:text-accent-red transition-colors flex items-center justify-center"
               title="Delete task"
             >
               <Trash2 className="w-3 h-3" />
@@ -173,15 +173,13 @@ function CreateTaskForm({ onClose, projects, departments }: {
     },
   })
 
-  const selectedProject = projects.find(p => p.id === form.project_id)
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
-      <Card className="relative z-10 w-full max-w-md p-5 space-y-4">
+      <Card className="relative z-10 w-full sm:max-w-md p-4 sm:p-5 space-y-4 rounded-t-2xl sm:rounded-xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-text-primary">New Task</h3>
-          <button onClick={onClose} className="p-1 text-text-tertiary hover:text-text-primary"><X className="w-4 h-4" /></button>
+          <button onClick={onClose} className="min-h-[44px] min-w-[44px] p-1 text-text-tertiary hover:text-text-primary flex items-center justify-center"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="space-y-3">
@@ -209,7 +207,7 @@ function CreateTaskForm({ onClose, projects, departments }: {
               className="w-full bg-bg-tertiary border border-border rounded-lg px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary resize-none focus:outline-none focus:border-accent-cyan" />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="text-xs font-medium text-text-secondary block mb-1">Department</label>
               <select value={form.department_id} onChange={e => setForm({ ...form, department_id: e.target.value })}
@@ -231,7 +229,7 @@ function CreateTaskForm({ onClose, projects, departments }: {
           </div>
         </div>
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-col-reverse sm:flex-row gap-2 pt-1">
           <Button variant="primary" size="sm" onClick={() => mutation.mutate()} disabled={!form.title.trim() || !form.project_id || mutation.isPending}>
             {mutation.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Plus className="w-3.5 h-3.5 mr-1.5" />}
             Create Task
@@ -309,14 +307,14 @@ export default function Tasks() {
         <div className="flex flex-wrap gap-2 mb-5">
           {projects.length > 1 && (
             <select value={projectFilter} onChange={e => setProjectFilter(e.target.value)}
-              className="bg-bg-tertiary border border-border rounded-lg px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent-cyan">
+              className="bg-bg-tertiary border border-border rounded-lg px-2.5 py-1.5 min-h-[44px] text-xs text-text-primary focus:outline-none focus:border-accent-cyan">
               <option value="">All projects</option>
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           )}
           {departments.length > 0 && (
             <select value={deptFilter} onChange={e => setDeptFilter(e.target.value)}
-              className="bg-bg-tertiary border border-border rounded-lg px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-accent-cyan">
+              className="bg-bg-tertiary border border-border rounded-lg px-2.5 py-1.5 min-h-[44px] text-xs text-text-primary focus:outline-none focus:border-accent-cyan">
               <option value="">All departments</option>
               {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>

@@ -10,7 +10,7 @@ import { PageContainer } from '@/components/layout'
 import { Card, EmptyState } from '@/components/ui'
 import { ProjectReport } from '@/features/project/ProjectReport'
 import {
-  Loader2, BarChart3, DollarSign, Zap, Clock, Target, FolderKanban,
+  Loader2, BarChart3, DollarSign, Zap, Clock, Target,
   ChevronDown, ExternalLink, Trophy, TrendingUp,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'

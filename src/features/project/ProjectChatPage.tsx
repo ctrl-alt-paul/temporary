@@ -23,10 +23,10 @@ import { OverflowMenu } from '@/features/project/OverflowMenu'
 import { ChatInputBar } from '@/features/chat/ChatInputBar'
 import { PinToCanvasMenu } from '@/features/chat/PinToCanvasMenu'
 import {
-  getProjectChatData, addMessage, getPromptState,
+  getProjectChatData, addMessage,
   addCanvasItem, updateCanvasItem as updateCanvasItemApi, deleteCanvasItem,
   applyCanvasItems, triggerAnalysis, getChatModelInfo, resolveEffectiveChatModel,
-  ensureSession, createSession, updateSession, getSessionHistory,
+  ensureSession, createSession, updateSession,
   deleteSession, clearNeedsAssessment, setChatModel,
   streamChatMessage, getSyncContext, getPostApplyContext,
   CANVAS_SECTIONS, SECTION_LABELS,
@@ -427,14 +427,14 @@ export default function ProjectChat() {
     })
   }
 
-  const handleManualPin = async (section: ProjectChatSection) => {
+  const handleManualPin = async (section: string) => {
     if (!pinMenu || !projectId) return
     await addCanvasItem(projectId, {
-      section,
+      section: section as ProjectChatSection,
       content: pinMenu.text.slice(0, 500),
       sourceMessageId: pinMenu.messageId,
     })
-    flashSection([section])
+    flashSection([section as ProjectChatSection])
     queryClient.invalidateQueries({ queryKey: ['project-chat', projectId] })
     setPinMenu(null)
   }

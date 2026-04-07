@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Schedule Job Dialog — Small Mobile Wireframe</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg-primary: #0a0a0f;
+    --bg-secondary: #12121a;
+    --bg-tertiary: #1a1a28;
+    --bg-hover: #222235;
+    --bg-active: #2a2a40;
+    --cyan: #00f0ff;
+    --magenta: #ff00e5;
+    --green: #00ff88;
+    --amber: #ffaa00;
+    --red: #ff3355;
+    --purple: #aa55ff;
+    --blue: #4488ff;
+    --text-primary: #e8e8f0;
+    --text-secondary: #8888aa;
+    --text-tertiary: #555570;
+    --border-default: #2a2a40;
+    --border-subtle: #1a1a28;
+    --radius: 8px;
+    --font: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    font-family: var(--font);
+    background: #000006;
+    color: var(--text-primary);
+    display: flex;
+    justify-content: center;
+    align-items: flex-end;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  /* ── Phone Frame / Bottom Sheet ── */
+  .phone-frame {
+    width: 100%;
+    max-width: 500px;
+    min-height: 100vh;
+    background: var(--bg-primary);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Sticky Header ── */
+  .sheet-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg-primary);
+    padding: 12px 16px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .drag-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--text-tertiary);
+    margin: 0 auto 14px;
+  }
+
+  .header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .header-title {
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .btn-close {
+    width: 40px;
+    height: 40px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 18px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.15s ease;
+  }
+  .btn-close:hover {
+    background: var(--bg-hover);
+    color: var(--text-primary);
+  }
+
+  /* ── Scrollable Content ── */
+  .sheet-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 20px 16px 120px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* ── Section Labels ── */
+  .section-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 8px;
+  }
+
+  /* ── Job Name Input ── */
+  .input-field {
+    width: 100%;
+    height: 48px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 16px;
+    font-weight: 400;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .input-field::placeholder {
+    color: var(--text-tertiary);
+  }
+  .input-field:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
+  }
+
+  /* ── When Section — Segmented Cards ── */
+  .when-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+  }
+
+  .when-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 8px;
+    min-height: 44px;
+    border-radius: var(--radius);
+    border: 1.5px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .when-card .card-icon {
+    font-size: 22px;
+    line-height: 1;
+    transition: color 0.18s ease;
+  }
+  .when-card:hover {
+    background: var(--bg-hover);
+  }
+  .when-card.selected {
+    border-color: var(--cyan);
+    background: rgba(0, 240, 255, 0.06);
+    color: var(--cyan);
+    box-shadow: 0 0 16px rgba(0, 240, 255, 0.12), inset 0 0 12px rgba(0, 240, 255, 0.04);
+  }
+  .when-card.selected .card-icon {
+    color: var(--cyan);
+  }
+
+  /* ── Pattern Picker Pills ── */
+  .pattern-pills {
+    display: flex;
+    gap: 8px;
+  }
+  .pattern-pill {
+    flex: 1;
+    padding: 10px 4px;
+    min-height: 44px;
+    border-radius: 20px;
+    border: none;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    text-align: center;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .pattern-pill:hover {
+    background: var(--bg-hover);
+  }
+  .pattern-pill.selected {
+    background: var(--cyan);
+    color: #0a0a0f;
+    font-weight: 600;
+    box-shadow: 0 0 14px rgba(0, 240, 255, 0.25);
+  }
+
+  /* ── Schedule Controls ── */
+  .controls-section {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .control-label {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--text-secondary);
+    margin-bottom: 6px;
+  }
+
+  /* Weekday Chips */
+  .weekday-chips {
+    display: flex;
+    gap: 6px;
+  }
+  .weekday-chip {
+    flex: 1;
+    padding: 10px 0;
+    min-height: 44px;
+    border-radius: var(--radius);
+    border: 1.5px solid var(--border-default);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s ease;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .weekday-chip:hover {
+    background: var(--bg-hover);
+  }
+  .weekday-chip.selected {
+    border-color: var(--cyan);
+    background: rgba(0, 240, 255, 0.12);
+    color: var(--cyan);
+    font-weight: 600;
+  }
+
+  /* Time Input */
+  .time-input-wrapper {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  input[type="time"] {
+    width: 100%;
+    height: 48px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    -webkit-appearance: none;
+  }
+  input[type="time"]:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
+  }
+  input[type="time"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.7);
+  }
+
+  /* Date Input */
+  input[type="date"] {
+    width: 100%;
+    height: 48px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 16px;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    -webkit-appearance: none;
+  }
+  input[type="date"]:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
+  }
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.7);
+  }
+
+  /* Number Input */
+  input[type="number"] {
+    width: 80px;
+    height: 48px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font);
+    font-size: 16px;
+    outline: none;
+    text-align: center;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    -webkit-appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  input[type="number"]:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+  }
+
+  /* Text Input (cron) */
+  input[type="text"].cron-input {
+    width: 100%;
+    height: 48px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border-default);
+    background: var(--bg-secondary);
+    color: var(--cyan);
+    font-family: 'Courier New', monospace;
+    font-size: 15px;
+    font-weight: 500;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  input[type="text"].cron-input::placeholder {
+    color: var(--text-tertiary);
+  }
+  input[type="text"].cron-input:focus {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 3px rgba(0, 240, 255, 0.1);
+  }
+
+  .cron-hint {
+    font-size: 12px;
+    color: var(--text-tertiary);
+    margin-top: 4px;
+  }
+
+  /* Monthly Controls */
+  .monthly-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .monthly-row span {
+    font-size: 14px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  /* ── Summary Card ── */
+  .summary-card {
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: var(--bg-tertiary);
+    border-left: 3px solid var(--cyan);
+    transition: opacity 0.2s ease;
+  }
+  .summary-text {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--text-primary);
+    line-height: 1.5;
+  }
+  .summary-icon {
+    color: var(--cyan);
+    margin-right: 6px;
+  }
+
+  /* ── Next Runs ── */
+  .next-runs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .next-run-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+  .next-run-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--cyan);
+    flex-shrink: 0;
+    box-shadow: 0 0 6px rgba(0, 240, 255, 0.4);
+  }
+  .next-run-text {
+    font-size: 14px;
+    color: var(--text-secondary);
+  }
+
+  /* ── Settings Section ── */
+  .divider {
+    height: 1px;
+    background: var(--border-default);
+    margin: 4px 0;
+  }
+
+  .settings-group {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .setting-row {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .model-pills {
+    display: flex;
+    gap: 8px;
+  }
+  .model-pill {
+    flex: 1;
+    padding: 10px 4px;
+    min-height: 44px;
+    border-radius: 20px;
+    border: 1.5px solid var(--border-default);
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.18s ease;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .model-pill:hover {
+    background: var(--bg-hover);
+  }
+  .model-pill.selected {
+    border-color: var(--cyan);
+    background: rgba(0, 240, 255, 0.1);
+    color: var(--cyan);
+    font-weight: 600;
+  }
+
+  .notification-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-default);
+  }
+  .notification-label {
+    font-size: 14px;
+    color: var(--text-primary);
+  }
+  .notification-target {
+    font-size: 13px;
+    color: var(--cyan);
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  /* ── Sticky Action Buttons ── */
+  .action-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    padding: 16px;
+    background: linear-gradient(to top, var(--bg-primary) 70%, transparent);
+    flex-shrink: 0;
+  }
+  .action-bar-inner {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .btn-primary {
+    width: 100%;
+    height: 52px;
+    min-height: 44px;
+    border-radius: var(--radius);
+    border: none;
+    background: var(--cyan);
+    color: #0a0a0f;
+    font-family: var(--font);
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-primary:hover {
+    box-shadow: 0 0 24px rgba(0, 240, 255, 0.35), 0 0 8px rgba(0, 240, 255, 0.2);
+    transform: translateY(-1px);
+  }
+  .btn-primary:active {
+    transform: translateY(0);
+  }
+
+  .btn-ghost {
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    border-radius: var(--radius);
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .btn-ghost:hover {
+    color: var(--text-primary);
+  }
+
+  /* ── Animated Sections ── */
+  .collapsible {
+    overflow: hidden;
+    transition: max-height 0.2s ease, opacity 0.18s ease;
+    max-height: 800px;
+    opacity: 1;
+  }
+  .collapsible.hidden {
+    max-height: 0;
+    opacity: 0;
+    margin: 0;
+    padding: 0;
+  }
+</style>
+</head>
+<body>
+
+<div class="phone-frame">
+  <!-- Sticky Header -->
+  <div class="sheet-header">
+    <div class="drag-handle"></div>
+    <div class="header-row">
+      <span class="header-title">Edit Schedule</span>
+      <button class="btn-close" aria-label="Close">✕</button>
+    </div>
+  </div>
+
+  <!-- Scrollable Content -->
+  <div class="sheet-content">
+
+    <!-- 1. Job Name -->
+    <div>
+      <div class="section-label">Job name</div>
+      <input class="input-field" type="text" value="OpenClaw release watch" placeholder="Job name...">
+    </div>
+
+    <!-- 2. When Section -->
+    <div>
+      <div class="section-label">When should this run?</div>
+      <div class="when-cards">
+        <button class="when-card" data-when="now">
+          <span class="card-icon">⚡</span>
+          <span>Now</span>
+        </button>
+        <button class="when-card" data-when="once">
+          <span class="card-icon">📅</span>
+          <span>Once</span>
+        </button>
+        <button class="when-card selected" data-when="repeats">
+          <span class="card-icon">🔄</span>
+          <span>Repeats</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. Pattern Picker (Repeats) -->
+    <div id="pattern-section" class="collapsible">
+      <div class="pattern-pills">
+        <button class="pattern-pill" data-pattern="daily">Daily</button>
+        <button class="pattern-pill selected" data-pattern="weekly">Weekly</button>
+        <button class="pattern-pill" data-pattern="monthly">Monthly</button>
+        <button class="pattern-pill" data-pattern="custom">Custom</button>
+      </div>
+    </div>
+
+    <!-- 4. Schedule Controls -->
+    <div id="controls-section" class="collapsible">
+      <div class="controls-section">
+        <!-- Weekly: Weekday chips -->
+        <div id="weekday-controls">
+          <div class="control-label">Select days</div>
+          <div class="weekday-chips">
+            <button class="weekday-chip selected" data-day="Mon">Mon</button>
+            <button class="weekday-chip" data-day="Tue">Tue</button>
+            <button class="weekday-chip selected" data-day="Wed">Wed</button>
+            <button class="weekday-chip" data-day="Thu">Thu</button>
+            <button class="weekday-chip selected" data-day="Fri">Fri</button>
+            <button class="weekday-chip" data-day="Sat">Sat</button>
+            <button class="weekday-chip" data-day="Sun">Sun</button>
+          </div>
+        </div>
+
+        <!-- Once: Date picker -->
+        <div id="date-control" class="collapsible hidden">
+          <div class="control-label">Date</div>
+          <input type="date" id="once-date" value="2026-04-10">
+        </div>
+
+        <!-- Monthly: Day of month -->
+        <div id="monthly-control" class="collapsible hidden">
+          <div class="control-label">Day of month</div>
+          <div class="monthly-row">
+            <span>On the</span>
+            <input type="number" id="month-day" value="15" min="1" max="31">
+            <span>of each month</span>
+          </div>
+        </div>
+
+        <!-- Custom: Cron input -->
+        <div id="custom-control" class="collapsible hidden">
+          <div class="control-label">Cron expression</div>
+          <input type="text" class="cron-input" id="cron-input" placeholder="*/5 * * * *" value="">
+          <div class="cron-hint">Advanced: enter a standard 5-field cron expression</div>
+        </div>
+
+        <!-- Time (always visible for non-custom) -->
+        <div id="time-control" class="time-input-wrapper">
+          <div class="control-label">At time</div>
+          <input type="time" id="time-input" value="06:00">
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Summary -->
+    <div id="summary-section" class="collapsible">
+      <div class="summary-card">
+        <span class="summary-text"><span class="summary-icon">✦</span> <span id="summary-text">Runs every Monday, Wednesday, and Friday at 06:00</span></span>
+      </div>
+    </div>
+
+    <!-- 6. Next Runs Preview -->
+    <div id="next-runs-section" class="collapsible">
+      <div class="section-label">Next runs</div>
+      <div class="next-runs-list" id="next-runs-list">
+        <div class="next-run-item"><div class="next-run-dot"></div><span class="next-run-text">Wed, Apr 8 at 06:00</span></div>
+        <div class="next-run-item"><div class="next-run-dot"></div><span class="next-run-text">Fri, Apr 10 at 06:00</span></div>
+        <div class="next-run-item"><div class="next-run-dot"></div><span class="next-run-text">Mon, Apr 13 at 06:00</span></div>
+        <div class="next-run-item"><div class="next-run-dot"></div><span class="next-run-text">Wed, Apr 15 at 06:00</span></div>
+      </div>
+    </div>
+
+    <!-- 7. Settings -->
+    <div>
+      <div class="divider"></div>
+    </div>
+    <div>
+      <div class="section-label">Settings</div>
+      <div class="settings-group">
+        <div class="setting-row">
+          <div class="control-label">Model</div>
+          <div class="model-pills">
+            <button class="model-pill" data-model="haiku">Haiku</button>
+            <button class="model-pill" data-model="sonnet">Sonnet</button>
+            <button class="model-pill selected" data-model="opus">Opus</button>
+          </div>
+        </div>
+        <div class="notification-row">
+          <span class="notification-label">Notify on completion</span>
+          <span class="notification-target">→ Telegram</span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Sticky Action Buttons -->
+  <div class="action-bar">
+    <div class="action-bar-inner">
+      <button class="btn-primary">Save Schedule</button>
+      <button class="btn-ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  // State
+  let whenMode = 'repeats'; // now | once | repeats
+  let pattern = 'weekly';   // daily | weekly | monthly | custom
+  let selectedDays = new Set(['Mon', 'Wed', 'Fri']);
+  let selectedModel = 'opus';
+
+  // Elements
+  const whenCards = document.querySelectorAll('.when-card');
+  const patternSection = document.getElementById('pattern-section');
+  const patternPills = document.querySelectorAll('.pattern-pill');
+  const controlsSection = document.getElementById('controls-section');
+  const weekdayControls = document.getElementById('weekday-controls');
+  const dateControl = document.getElementById('date-control');
+  const monthlyControl = document.getElementById('monthly-control');
+  const customControl = document.getElementById('custom-control');
+  const timeControl = document.getElementById('time-control');
+  const summarySection = document.getElementById('summary-section');
+  const summaryText = document.getElementById('summary-text');
+  const nextRunsSection = document.getElementById('next-runs-section');
+  const nextRunsList = document.getElementById('next-runs-list');
+  const weekdayChips = document.querySelectorAll('.weekday-chip');
+  const modelPills = document.querySelectorAll('.model-pill');
+  const timeInput = document.getElementById('time-input');
+  const onceDate = document.getElementById('once-date');
+  const monthDay = document.getElementById('month-day');
+  const cronInput = document.getElementById('cron-input');
+
+  // Day ordering
+  const dayOrder = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const dayFull = { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' };
+
+  // When card clicks
+  whenCards.forEach(function(card) {
+    card.addEventListener('click', function() {
+      whenMode = this.dataset.when;
+      whenCards.forEach(function(c) { c.classList.remove('selected'); });
+      this.classList.add('selected');
+      updateVisibility();
+      updateSummary();
+    });
+  });
+
+  // Pattern pill clicks
+  patternPills.forEach(function(pill) {
+    pill.addEventListener('click', function() {
+      pattern = this.dataset.pattern;
+      patternPills.forEach(function(p) { p.classList.remove('selected'); });
+      this.classList.add('selected');
+      updateVisibility();
+      updateSummary();
+    });
+  });
+
+  // Weekday chip toggles
+  weekdayChips.forEach(function(chip) {
+    chip.addEventListener('click', function() {
+      var day = this.dataset.day;
+      if (selectedDays.has(day)) {
+        if (selectedDays.size > 1) {
+          selectedDays.delete(day);
+          this.classList.remove('selected');
+        }
+      } else {
+        selectedDays.add(day);
+        this.classList.add('selected');
+      }
+      updateSummary();
+    });
+  });
+
+  // Model pill clicks
+  modelPills.forEach(function(pill) {
+    pill.addEventListener('click', function() {
+      selectedModel = this.dataset.model;
+      modelPills.forEach(function(p) { p.classList.remove('selected'); });
+      this.classList.add('selected');
+    });
+  });
+
+  // Input change listeners
+  timeInput.addEventListener('input', updateSummary);
+  onceDate.addEventListener('input', updateSummary);
+  monthDay.addEventListener('input', updateSummary);
+  cronInput.addEventListener('input', updateSummary);
+
+  function updateVisibility() {
+    if (whenMode === 'now') {
+      patternSection.classList.add('hidden');
+      controlsSection.classList.add('hidden');
+      summarySection.classList.add('hidden');
+      nextRunsSection.classList.add('hidden');
+    } else if (whenMode === 'once') {
+      patternSection.classList.add('hidden');
+      controlsSection.classList.remove('hidden');
+      summarySection.classList.remove('hidden');
+      nextRunsSection.classList.add('hidden');
+      weekdayControls.classList.add('hidden');
+      dateControl.classList.remove('hidden');
+      monthlyControl.classList.add('hidden');
+      customControl.classList.add('hidden');
+      timeControl.classList.remove('hidden');
+      timeControl.style.display = '';
+    } else {
+      patternSection.classList.remove('hidden');
+      controlsSection.classList.remove('hidden');
+      summarySection.classList.remove('hidden');
+      nextRunsSection.classList.remove('hidden');
+      updatePatternControls();
+    }
+  }
+
+  function updatePatternControls() {
+    weekdayControls.classList.add('hidden');
+    dateControl.classList.add('hidden');
+    monthlyControl.classList.add('hidden');
+    customControl.classList.add('hidden');
+    timeControl.style.display = '';
+
+    if (pattern === 'daily') {
+      // Just time
+    } else if (pattern === 'weekly') {
+      weekdayControls.classList.remove('hidden');
+    } else if (pattern === 'monthly') {
+      monthlyControl.classList.remove('hidden');
+    } else if (pattern === 'custom') {
+      customControl.classList.remove('hidden');
+      timeControl.style.display = 'none';
+    }
+  }
+
+  function formatTime(val) {
+    if (!val) return '06:00';
+    return val;
+  }
+
+  function formatDate(val) {
+    if (!val) return 'a selected date';
+    var d = new Date(val + 'T00:00:00');
+    var opts = { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' };
+    return d.toLocaleDateString('en-US', opts);
+  }
+
+  function ordinal(n) {
+    var s = ['th','st','nd','rd'];
+    var v = n % 100;
+    return n + (s[(v - 20) % 10] || s[v] || s[0]);
+  }
+
+  function updateSummary() {
+    var time = formatTime(timeInput.value);
+    var text = '';
+
+    if (whenMode === 'now') {
+      return;
+    } else if (whenMode === 'once') {
+      text = 'Runs once on ' + formatDate(onceDate.value) + ' at ' + time;
+      nextRunsSection.classList.add('hidden');
+    } else {
+      if (pattern === 'daily') {
+        text = 'Runs daily at ' + time;
+      } else if (pattern === 'weekly') {
+        var sorted = dayOrder.filter(function(d) { return selectedDays.has(d); });
+        if (sorted.length === 7) {
+          text = 'Runs every day at ' + time;
+        } else if (sorted.length === 0) {
+          text = 'No days selected';
+        } else {
+          var names = sorted.map(function(d) { return dayFull[d]; });
+          if (names.length === 1) {
+            text = 'Runs every ' + names[0] + ' at ' + time;
+          } else {
+            text = 'Runs every ' + names.slice(0, -1).join(', ') + ', and ' + names[names.length - 1] + ' at ' + time;
+          }
+        }
+      } else if (pattern === 'monthly') {
+        var day = parseInt(monthDay.value) || 15;
+        text = 'Runs on the ' + ordinal(day) + ' of each month at ' + time;
+      } else if (pattern === 'custom') {
+        var expr = cronInput.value || '*/5 * * * *';
+        text = 'Custom schedule: ' + expr;
+      }
+      updateNextRuns();
+    }
+
+    summaryText.textContent = text;
+  }
+
+  function updateNextRuns() {
+    var time = timeInput.value || '06:00';
+    var parts = time.split(':');
+    var h = parseInt(parts[0]) || 6;
+    var m = parseInt(parts[1]) || 0;
+    var runs = [];
+    var base = new Date(2026, 3, 7, h, m); // Apr 7, 2026
+
+    if (pattern === 'daily') {
+      for (var i = 1; i <= 4; i++) {
+        var d = new Date(base);
+        d.setDate(d.getDate() + i);
+        runs.push(d);
+      }
+    } else if (pattern === 'weekly') {
+      var jsMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+      var targetDays = dayOrder.filter(function(d) { return selectedDays.has(d); }).map(function(d) { return jsMap[d]; });
+      if (targetDays.length === 0) targetDays = [1];
+      var cursor = new Date(base);
+      cursor.setDate(cursor.getDate() + 1);
+      while (runs.length < 4) {
+        if (targetDays.indexOf(cursor.getDay()) !== -1) {
+          runs.push(new Date(cursor));
+        }
+        cursor.setDate(cursor.getDate() + 1);
+        if (runs.length === 0 && cursor - base > 30 * 86400000) break;
+      }
+    } else if (pattern === 'monthly') {
+      var dayNum = parseInt(monthDay.value) || 15;
+      for (var mo = 0; mo < 4; mo++) {
+        var d = new Date(2026, 3 + mo, dayNum, h, m);
+        if (d > base) runs.push(d);
+        if (runs.length >= 4) break;
+      }
+      // Fill if needed
+      if (runs.length < 4) {
+        for (var mo2 = 4; mo2 < 8 && runs.length < 4; mo2++) {
+          runs.push(new Date(2026, 3 + mo2, dayNum, h, m));
+        }
+      }
+    } else if (pattern === 'custom') {
+      nextRunsSection.classList.add('hidden');
+      return;
+    }
+
+    nextRunsSection.classList.remove('hidden');
+    var opts = { weekday: 'short', month: 'short', day: 'numeric' };
+    var html = '';
+    runs.forEach(function(d) {
+      var dateStr = d.toLocaleDateString('en-US', opts);
+      var tStr = ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      html += '<div class="next-run-item"><div class="next-run-dot"></div><span class="next-run-text">' + dateStr + ' at ' + tStr + '</span></div>';
+    });
+    nextRunsList.innerHTML = html;
+  }
+
+  // Initialize
+  updateVisibility();
+  updateSummary();
+})();
+</script>
+
+</body>
+</html>

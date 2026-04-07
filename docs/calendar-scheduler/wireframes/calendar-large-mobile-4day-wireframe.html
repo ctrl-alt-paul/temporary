@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Project Studio — Calendar 4-Day View (Large Mobile)</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+  :root{
+    --bg-primary:#0a0a0f;
+    --bg-secondary:#12121a;
+    --bg-tertiary:#1a1a28;
+    --bg-hover:#222235;
+    --bg-active:#2a2a40;
+    --border:#2a2a40;
+    --border-subtle:#1a1a28;
+    --text-primary:#e8e8f0;
+    --text-secondary:#8888aa;
+    --text-tertiary:#555570;
+    --cyan:#00f0ff;
+    --magenta:#ff00e5;
+    --green:#00ff88;
+    --amber:#ffaa00;
+    --red:#ff3355;
+    --purple:#aa55ff;
+    --blue:#4488ff;
+    --hour-height:60px;
+  }
+
+  body{
+    font-family:'Inter',system-ui,-apple-system,BlinkMacSystemFont,sans-serif;
+    background:var(--bg-primary);
+    color:var(--text-primary);
+    font-size:14px;
+    line-height:1.5;
+    overflow-x:hidden;
+    max-width:768px;
+    margin:0 auto;
+  }
+
+  /* ── Sticky Header ── */
+  .header{
+    position:sticky;top:0;z-index:50;
+    background:var(--bg-primary);
+    border-bottom:1px solid var(--border);
+    padding:16px 16px 0;
+  }
+  .header-top{
+    display:flex;align-items:center;justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .header-title{
+    font-size:24px;font-weight:600;
+    color:var(--text-primary);
+    letter-spacing:-0.3px;
+  }
+  .btn-schedule{
+    display:flex;align-items:center;gap:6px;
+    background:rgba(0,240,255,0.12);
+    color:var(--cyan);
+    border:1px solid rgba(0,240,255,0.25);
+    border-radius:8px;
+    padding:8px 14px;
+    font-size:14px;font-weight:500;
+    cursor:pointer;
+    transition:all 0.2s;
+    font-family:inherit;
+  }
+  .btn-schedule:hover{
+    background:rgba(0,240,255,0.2);
+    box-shadow:0 0 12px rgba(0,240,255,0.15);
+  }
+  .btn-schedule svg{width:16px;height:16px;}
+
+  /* ── View Tabs ── */
+  .view-tabs{
+    display:flex;gap:2px;
+    background:var(--bg-tertiary);
+    border-radius:8px;
+    padding:3px;
+    margin-bottom:12px;
+  }
+  .view-tab{
+    flex:1;
+    padding:7px 0;
+    text-align:center;
+    font-size:13px;font-weight:500;
+    color:var(--text-secondary);
+    border-radius:6px;
+    cursor:pointer;
+    transition:all 0.2s;
+    border:none;background:none;
+    font-family:inherit;
+  }
+  .view-tab:hover{color:var(--text-primary);background:var(--bg-hover);}
+  .view-tab.active{
+    color:var(--cyan);
+    background:var(--bg-secondary);
+    box-shadow:0 0 8px rgba(0,240,255,0.15);
+  }
+
+  /* ── Stats Strip ── */
+  .stats-strip{
+    display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+    padding:10px 16px;
+    background:var(--bg-secondary);
+    border-bottom:1px solid var(--border);
+    font-size:12px;
+    color:var(--text-secondary);
+  }
+  .stat-label{font-weight:500;color:var(--text-tertiary);}
+  .stat-dot{
+    width:6px;height:6px;border-radius:50%;
+    display:inline-block;margin-right:2px;
+    vertical-align:middle;
+  }
+  .stat-dot.green{background:var(--green);}
+  .stat-dot.amber{background:var(--amber);}
+  .stat-dot.cyan{background:var(--cyan);}
+  .stat-sep{color:var(--text-tertiary);margin:0 2px;}
+
+  /* ── Grid Container ── */
+  .grid-wrapper{
+    position:relative;
+    overflow-y:auto;
+    overflow-x:hidden;
+    height:calc(100vh - 200px);
+    padding-bottom:180px; /* room for bottom tray */
+  }
+
+  /* ── Day Headers ── */
+  .day-headers{
+    display:grid;
+    grid-template-columns:40px repeat(4,1fr);
+    position:sticky;top:0;z-index:20;
+    background:var(--bg-primary);
+    border-bottom:1px solid var(--border);
+  }
+  .day-header-spacer{
+    width:40px;
+    background:var(--bg-primary);
+  }
+  .day-header{
+    text-align:center;
+    padding:10px 4px 8px;
+    border-left:1px solid var(--border-subtle);
+  }
+  .day-header .day-name{
+    font-size:11px;font-weight:500;
+    color:var(--text-tertiary);
+    text-transform:uppercase;
+    letter-spacing:0.5px;
+  }
+  .day-header .day-num{
+    font-size:20px;font-weight:600;
+    color:var(--text-primary);
+    margin-top:2px;
+    line-height:1.2;
+  }
+  .day-header.today .day-name{color:var(--cyan);}
+  .day-header.today .day-num{
+    color:var(--cyan);
+    text-shadow:0 0 12px rgba(0,240,255,0.4);
+  }
+
+  /* ── Time Grid ── */
+  .time-grid{
+    display:grid;
+    grid-template-columns:40px repeat(4,1fr);
+    position:relative;
+  }
+
+  /* Time rail */
+  .time-rail{
+    position:relative;
+  }
+  .time-label{
+    position:absolute;
+    right:6px;
+    font-size:10px;
+    font-weight:500;
+    color:var(--text-tertiary);
+    transform:translateY(-50%);
+    white-space:nowrap;
+  }
+
+  /* Day columns */
+  .day-col{
+    position:relative;
+    border-left:1px solid var(--border-subtle);
+    min-height:calc(var(--hour-height) * 15); /* 06:00-20:00 = 14h + 1 */
+  }
+  .day-col.today-col{
+    background:rgba(0,240,255,0.02);
+  }
+
+  /* Hour lines */
+  .hour-line{
+    position:absolute;
+    left:0;right:0;
+    height:1px;
+    background:var(--border-subtle);
+  }
+
+  /* Now line */
+  .now-line{
+    position:absolute;
+    left:0;right:0;
+    height:2px;
+    background:var(--cyan);
+    z-index:10;
+    box-shadow:0 0 8px rgba(0,240,255,0.5),0 0 20px rgba(0,240,255,0.2);
+  }
+  .now-line::before{
+    content:'';
+    position:absolute;left:-4px;top:-3px;
+    width:8px;height:8px;
+    background:var(--cyan);
+    border-radius:50%;
+    box-shadow:0 0 6px rgba(0,240,255,0.6);
+  }
+
+  /* ── Job Blocks ── */
+  .job-block{
+    position:absolute;
+    left:3px;right:3px;
+    border-radius:4px;
+    padding:4px 6px;
+    cursor:pointer;
+    transition:all 0.15s;
+    overflow:hidden;
+    z-index:5;
+    border-left:3px solid;
+  }
+  .job-block:hover{
+    z-index:6;
+    transform:scale(1.02);
+    filter:brightness(1.15);
+  }
+  .job-block.selected{
+    z-index:7;
+    transform:scale(1.03);
+    box-shadow:0 0 12px rgba(0,240,255,0.3);
+    outline:1px solid rgba(255,255,255,0.15);
+  }
+  .job-block .job-title{
+    font-size:11px;
+    font-weight:500;
+    color:var(--text-primary);
+    line-height:1.3;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+  .job-block .job-time{
+    font-size:9px;
+    color:var(--text-secondary);
+    margin-top:1px;
+  }
+
+  /* Status colors */
+  .job-block.running{
+    background:rgba(0,255,136,0.12);
+    border-left-color:var(--green);
+  }
+  .job-block.completed{
+    background:rgba(0,255,136,0.06);
+    border-left-color:rgba(0,255,136,0.4);
+  }
+  .job-block.completed .job-title{color:var(--text-secondary);}
+  .job-block.scheduled{
+    background:rgba(0,240,255,0.10);
+    border-left-color:var(--cyan);
+  }
+  .job-block.warning{
+    background:rgba(255,170,0,0.12);
+    border-left-color:var(--amber);
+  }
+  .job-block.paused{
+    background:rgba(170,85,255,0.10);
+    border-left-color:var(--purple);
+  }
+
+  /* ── Bottom Detail Tray ── */
+  .tray-overlay{
+    position:fixed;
+    bottom:0;left:0;right:0;
+    z-index:100;
+    pointer-events:none;
+    max-width:768px;
+    margin:0 auto;
+  }
+  .bottom-tray{
+    pointer-events:auto;
+    background:var(--bg-secondary);
+    border-top:1px solid var(--border);
+    border-radius:16px 16px 0 0;
+    padding:0 20px 24px;
+    transform:translateY(100%);
+    transition:transform 0.35s cubic-bezier(0.16,1,0.3,1);
+    box-shadow:0 -4px 30px rgba(0,0,0,0.5),0 -1px 0 var(--border);
+    max-height:50vh;
+    overflow-y:auto;
+  }
+  .bottom-tray.open{
+    transform:translateY(0);
+  }
+
+  .tray-handle{
+    display:flex;justify-content:center;
+    padding:10px 0 8px;
+    cursor:grab;
+  }
+  .tray-handle-bar{
+    width:36px;height:4px;
+    background:var(--text-tertiary);
+    border-radius:2px;
+  }
+
+  .tray-header{
+    display:flex;align-items:flex-start;justify-content:space-between;
+    margin-bottom:12px;
+  }
+  .tray-title{
+    font-size:16px;font-weight:600;
+    color:var(--text-primary);
+    line-height:1.3;
+  }
+  .tray-time{
+    font-size:13px;color:var(--text-secondary);
+    margin-top:2px;
+  }
+  .tray-badges{
+    display:flex;gap:6px;margin-top:6px;
+    flex-wrap:wrap;
+  }
+  .badge{
+    display:inline-flex;align-items:center;
+    padding:3px 8px;
+    border-radius:100px;
+    font-size:11px;font-weight:500;
+    letter-spacing:0.2px;
+  }
+  .badge.running{background:rgba(0,255,136,0.15);color:var(--green);}
+  .badge.completed{background:rgba(0,255,136,0.10);color:rgba(0,255,136,0.6);}
+  .badge.scheduled{background:rgba(0,240,255,0.15);color:var(--cyan);}
+  .badge.warning{background:rgba(255,170,0,0.15);color:var(--amber);}
+  .badge.paused{background:rgba(170,85,255,0.15);color:var(--purple);}
+  .badge.model{background:rgba(68,136,255,0.15);color:var(--blue);}
+
+  .tray-desc{
+    font-size:13px;
+    color:var(--text-secondary);
+    line-height:1.5;
+    margin-bottom:14px;
+    padding-bottom:14px;
+    border-bottom:1px solid var(--border-subtle);
+  }
+
+  .tray-meta{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:10px;
+  }
+  .tray-meta-item{
+    font-size:12px;
+  }
+  .tray-meta-label{
+    color:var(--text-tertiary);
+    font-weight:500;
+    margin-bottom:2px;
+  }
+  .tray-meta-value{
+    color:var(--text-secondary);
+  }
+
+  /* ── Responsive frame indicator ── */
+  .frame-badge{
+    position:fixed;top:8px;right:8px;z-index:200;
+    background:rgba(170,85,255,0.15);
+    color:var(--purple);
+    font-size:10px;font-weight:600;
+    padding:4px 10px;border-radius:100px;
+    letter-spacing:0.3px;
+    pointer-events:none;
+  }
+
+  /* scrollbar */
+  .grid-wrapper::-webkit-scrollbar{width:4px;}
+  .grid-wrapper::-webkit-scrollbar-track{background:transparent;}
+  .grid-wrapper::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px;}
+</style>
+</head>
+<body>
+
+<div class="frame-badge">WIREFRAME 500-768px</div>
+
+<!-- ── Header ── -->
+<div class="header">
+  <div class="header-top">
+    <div class="header-title">Calendar</div>
+    <button class="btn-schedule">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/>
+      </svg>
+      Schedule
+    </button>
+  </div>
+  <div class="view-tabs">
+    <button class="view-tab" data-view="day">Day</button>
+    <button class="view-tab active" data-view="4day">4-Day</button>
+    <button class="view-tab" data-view="week">Week</button>
+    <button class="view-tab" data-view="month">Month</button>
+  </div>
+</div>
+
+<!-- ── Stats Strip ── -->
+<div class="stats-strip">
+  <span class="stat-label">This week:</span>
+  <span>18 jobs</span>
+  <span class="stat-sep">&middot;</span>
+  <span><span class="stat-dot green"></span>14 healthy</span>
+  <span class="stat-sep">&middot;</span>
+  <span><span class="stat-dot amber"></span>2 warning</span>
+  <span class="stat-sep">&middot;</span>
+  <span><span class="stat-dot cyan"></span>2 running now</span>
+</div>
+
+<!-- ── Grid ── -->
+<div class="grid-wrapper" id="gridWrapper">
+  <!-- Day headers -->
+  <div class="day-headers">
+    <div class="day-header-spacer"></div>
+    <div class="day-header today">
+      <div class="day-name">Tue</div>
+      <div class="day-num">7</div>
+    </div>
+    <div class="day-header">
+      <div class="day-name">Wed</div>
+      <div class="day-num">8</div>
+    </div>
+    <div class="day-header">
+      <div class="day-name">Thu</div>
+      <div class="day-num">9</div>
+    </div>
+    <div class="day-header">
+      <div class="day-name">Fri</div>
+      <div class="day-num">10</div>
+    </div>
+  </div>
+
+  <!-- Time grid -->
+  <div class="time-grid" id="timeGrid">
+    <!-- Time rail -->
+    <div class="time-rail" id="timeRail"></div>
+    <!-- Day columns filled by JS -->
+    <div class="day-col today-col" id="col-0"></div>
+    <div class="day-col" id="col-1"></div>
+    <div class="day-col" id="col-2"></div>
+    <div class="day-col" id="col-3"></div>
+  </div>
+</div>
+
+<!-- ── Bottom Detail Tray ── -->
+<div class="tray-overlay">
+  <div class="bottom-tray" id="bottomTray">
+    <div class="tray-handle"><div class="tray-handle-bar"></div></div>
+    <div class="tray-header">
+      <div>
+        <div class="tray-title" id="trayTitle">OpenClaw release watch</div>
+        <div class="tray-time" id="trayTime">Tue Apr 7 &middot; 06:00 &ndash; 06:30</div>
+        <div class="tray-badges" id="trayBadges">
+          <span class="badge running">Running</span>
+          <span class="badge model">opus</span>
+        </div>
+      </div>
+    </div>
+    <div class="tray-desc" id="trayDesc">Monitors OpenClaw GitHub releases and posts updates to Telegram.</div>
+    <div class="tray-meta" id="trayMeta">
+      <div class="tray-meta-item">
+        <div class="tray-meta-label">Last run</div>
+        <div class="tray-meta-value">Today 06:00</div>
+      </div>
+      <div class="tray-meta-item">
+        <div class="tray-meta-label">Next run</div>
+        <div class="tray-meta-value">Wed Apr 8 06:00</div>
+      </div>
+      <div class="tray-meta-item">
+        <div class="tray-meta-label">Notify</div>
+        <div class="tray-meta-value">Telegram, Email</div>
+      </div>
+      <div class="tray-meta-item">
+        <div class="tray-meta-label">Duration</div>
+        <div class="tray-meta-value">~30 min</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  // ── Config ──
+  const HOUR_HEIGHT = 60;
+  const START_HOUR = 6;
+  const END_HOUR = 20;
+  const TOTAL_HOURS = END_HOUR - START_HOUR;
+  const GRID_HEIGHT = TOTAL_HOURS * HOUR_HEIGHT;
+
+  // ── Job data ──
+  const jobs = [
+    // Tue Apr 7 (col 0)
+    { col:0, hour:6, min:0, duration:30, title:'OpenClaw release watch', status:'running', model:'opus',
+      desc:'Monitors OpenClaw GitHub releases and posts updates to Telegram.',
+      lastRun:'Today 06:00', nextRun:'Wed Apr 8 06:00', notify:'Telegram, Email', dayLabel:'Tue Apr 7' },
+    { col:0, hour:8, min:30, duration:45, title:'Bankaroo nightly sync audit', status:'completed', model:'sonnet',
+      desc:'Audits nightly data sync between Bankaroo staging and production databases.',
+      lastRun:'Today 08:30', nextRun:'Fri Apr 10 08:30', notify:'Slack', dayLabel:'Tue Apr 7' },
+    { col:0, hour:9, min:0, duration:30, title:'MC branch cleanup', status:'scheduled', model:'haiku',
+      desc:'Cleans up stale branches in Mission Control repository.',
+      lastRun:'Mon Apr 6 09:00', nextRun:'Today 09:00', notify:'GitHub', dayLabel:'Tue Apr 7' },
+    { col:0, hour:11, min:0, duration:45, title:'Scheduler health check', status:'running', model:'sonnet',
+      desc:'Runs comprehensive health checks on the job scheduler subsystem.',
+      lastRun:'Today 11:00', nextRun:'Thu Apr 9 09:00', notify:'Telegram', dayLabel:'Tue Apr 7' },
+    { col:0, hour:14, min:0, duration:60, title:'Proposal review block', status:'warning', model:'opus',
+      desc:'Automated proposal review and scoring for incoming client RFPs.',
+      lastRun:'Mon Apr 6 14:00', nextRun:'Today 14:00', notify:'Email, Slack', dayLabel:'Tue Apr 7' },
+    { col:0, hour:17, min:30, duration:20, title:'Telegram digest', status:'scheduled', model:'haiku',
+      desc:'Compiles and sends daily activity digest to Telegram channels.',
+      lastRun:'Mon Apr 6 17:30', nextRun:'Today 17:30', notify:'Telegram', dayLabel:'Tue Apr 7' },
+
+    // Wed Apr 8 (col 1)
+    { col:1, hour:6, min:0, duration:30, title:'OpenClaw release watch', status:'scheduled', model:'opus',
+      desc:'Monitors OpenClaw GitHub releases and posts updates to Telegram.',
+      lastRun:'Tue Apr 7 06:00', nextRun:'Wed Apr 8 06:00', notify:'Telegram, Email', dayLabel:'Wed Apr 8' },
+    { col:1, hour:10, min:0, duration:60, title:'Bankaroo weekly report', status:'scheduled', model:'sonnet',
+      desc:'Generates weekly financial summary report for Bankaroo stakeholders.',
+      lastRun:'Wed Apr 1 10:00', nextRun:'Wed Apr 8 10:00', notify:'Email, Slack', dayLabel:'Wed Apr 8' },
+    { col:1, hour:15, min:0, duration:45, title:'Infra cost review', status:'paused', model:'opus',
+      desc:'Reviews cloud infrastructure costs and flags anomalies.',
+      lastRun:'Wed Apr 1 15:00', nextRun:'Paused', notify:'Email', dayLabel:'Wed Apr 8' },
+
+    // Thu Apr 9 (col 2)
+    { col:2, hour:6, min:0, duration:30, title:'OpenClaw release watch', status:'scheduled', model:'opus',
+      desc:'Monitors OpenClaw GitHub releases and posts updates to Telegram.',
+      lastRun:'Wed Apr 8 06:00', nextRun:'Thu Apr 9 06:00', notify:'Telegram, Email', dayLabel:'Thu Apr 9' },
+    { col:2, hour:9, min:0, duration:45, title:'Scheduler health check', status:'scheduled', model:'sonnet',
+      desc:'Runs comprehensive health checks on the job scheduler subsystem.',
+      lastRun:'Tue Apr 7 11:00', nextRun:'Thu Apr 9 09:00', notify:'Telegram', dayLabel:'Thu Apr 9' },
+    { col:2, hour:13, min:0, duration:60, title:'Sprint planning prep', status:'scheduled', model:'haiku',
+      desc:'Prepares sprint planning materials from backlog and recent velocity data.',
+      lastRun:'Thu Apr 2 13:00', nextRun:'Thu Apr 9 13:00', notify:'Slack', dayLabel:'Thu Apr 9' },
+
+    // Fri Apr 10 (col 3)
+    { col:3, hour:6, min:0, duration:30, title:'OpenClaw release watch', status:'scheduled', model:'opus',
+      desc:'Monitors OpenClaw GitHub releases and posts updates to Telegram.',
+      lastRun:'Thu Apr 9 06:00', nextRun:'Fri Apr 10 06:00', notify:'Telegram, Email', dayLabel:'Fri Apr 10' },
+    { col:3, hour:8, min:30, duration:45, title:'Bankaroo nightly sync audit', status:'scheduled', model:'sonnet',
+      desc:'Audits nightly data sync between Bankaroo staging and production databases.',
+      lastRun:'Tue Apr 7 08:30', nextRun:'Fri Apr 10 08:30', notify:'Slack', dayLabel:'Fri Apr 10' },
+    { col:3, hour:12, min:0, duration:30, title:'Weekly Telegram digest', status:'scheduled', model:'haiku',
+      desc:'Compiles weekly summary and sends to all Telegram channels.',
+      lastRun:'Fri Apr 3 12:00', nextRun:'Fri Apr 10 12:00', notify:'Telegram', dayLabel:'Fri Apr 10' },
+    { col:3, hour:16, min:0, duration:45, title:'End-of-week cleanup', status:'scheduled', model:'haiku',
+      desc:'Performs end-of-week maintenance: prunes logs, archives completed jobs, resets counters.',
+      lastRun:'Fri Apr 3 16:00', nextRun:'Fri Apr 10 16:00', notify:'Slack, Email', dayLabel:'Fri Apr 10' },
+  ];
+
+  // ── Build time rail + hour lines ──
+  const timeRail = document.getElementById('timeRail');
+  const cols = [0,1,2,3].map(i => document.getElementById('col-' + i));
+
+  timeRail.style.height = GRID_HEIGHT + 'px';
+  cols.forEach(c => c.style.height = GRID_HEIGHT + 'px');
+
+  for(let h = START_HOUR; h <= END_HOUR; h++){
+    const y = (h - START_HOUR) * HOUR_HEIGHT;
+
+    // Time label
+    const lbl = document.createElement('div');
+    lbl.className = 'time-label';
+    lbl.style.top = y + 'px';
+    lbl.textContent = String(h).padStart(2,'0') + ':00';
+    timeRail.appendChild(lbl);
+
+    // Hour lines on each column
+    if(h < END_HOUR){
+      cols.forEach(col => {
+        const line = document.createElement('div');
+        line.className = 'hour-line';
+        line.style.top = y + 'px';
+        col.appendChild(line);
+      });
+    }
+  }
+
+  // ── Now line (simulate ~10:15 AM on Tue) ──
+  const nowHour = 10.25;
+  const nowY = (nowHour - START_HOUR) * HOUR_HEIGHT;
+  const nowLine = document.createElement('div');
+  nowLine.className = 'now-line';
+  nowLine.style.top = nowY + 'px';
+  cols[0].appendChild(nowLine);
+
+  // ── Render job blocks ──
+  let selectedJob = null;
+  const blockEls = [];
+
+  function timeToY(hour, min){
+    return ((hour - START_HOUR) + min / 60) * HOUR_HEIGHT;
+  }
+
+  jobs.forEach((job, idx) => {
+    const el = document.createElement('div');
+    el.className = 'job-block ' + job.status;
+    el.style.top = timeToY(job.hour, job.min) + 'px';
+    el.style.height = Math.max((job.duration / 60) * HOUR_HEIGHT, 24) + 'px';
+
+    const hh = String(job.hour).padStart(2,'0');
+    const mm = String(job.min).padStart(2,'0');
+
+    el.innerHTML =
+      '<div class="job-title">' + job.title + '</div>' +
+      '<div class="job-time">' + hh + ':' + mm + '</div>';
+
+    el.addEventListener('click', function(e){
+      e.stopPropagation();
+      selectJob(idx);
+    });
+
+    cols[job.col].appendChild(el);
+    blockEls.push(el);
+  });
+
+  // ── Selection + Tray logic ──
+  const tray = document.getElementById('bottomTray');
+  const trayTitle = document.getElementById('trayTitle');
+  const trayTime = document.getElementById('trayTime');
+  const trayBadges = document.getElementById('trayBadges');
+  const trayDesc = document.getElementById('trayDesc');
+  const trayMeta = document.getElementById('trayMeta');
+
+  function statusLabel(s){
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
+  function formatTimeRange(job){
+    const sh = String(job.hour).padStart(2,'0');
+    const sm = String(job.min).padStart(2,'0');
+    const endMin = job.min + job.duration;
+    const eh = String(job.hour + Math.floor(endMin / 60)).padStart(2,'0');
+    const em = String(endMin % 60).padStart(2,'0');
+    return job.dayLabel + ' \u00b7 ' + sh + ':' + sm + ' \u2013 ' + eh + ':' + em;
+  }
+
+  function selectJob(idx){
+    // Deselect previous
+    blockEls.forEach(el => el.classList.remove('selected'));
+
+    if(selectedJob === idx){
+      // Toggle off
+      selectedJob = null;
+      tray.classList.remove('open');
+      return;
+    }
+
+    selectedJob = idx;
+    const job = jobs[idx];
+    blockEls[idx].classList.add('selected');
+
+    trayTitle.textContent = job.title;
+    trayTime.innerHTML = formatTimeRange(job);
+    trayBadges.innerHTML =
+      '<span class="badge ' + job.status + '">' + statusLabel(job.status) + '</span>' +
+      '<span class="badge model">' + job.model + '</span>';
+    trayDesc.textContent = job.desc;
+    trayMeta.innerHTML =
+      '<div class="tray-meta-item"><div class="tray-meta-label">Last run</div><div class="tray-meta-value">' + job.lastRun + '</div></div>' +
+      '<div class="tray-meta-item"><div class="tray-meta-label">Next run</div><div class="tray-meta-value">' + job.nextRun + '</div></div>' +
+      '<div class="tray-meta-item"><div class="tray-meta-label">Notify</div><div class="tray-meta-value">' + job.notify + '</div></div>' +
+      '<div class="tray-meta-item"><div class="tray-meta-label">Duration</div><div class="tray-meta-value">~' + job.duration + ' min</div></div>';
+
+    tray.classList.add('open');
+  }
+
+  // Close tray on background click
+  document.addEventListener('click', function(){
+    if(selectedJob !== null){
+      blockEls[selectedJob].classList.remove('selected');
+      selectedJob = null;
+      tray.classList.remove('open');
+    }
+  });
+
+  // Prevent tray clicks from closing
+  tray.addEventListener('click', function(e){ e.stopPropagation(); });
+
+  // ── Initial state: select first job, scroll to 06:00 ──
+  selectJob(0);
+
+  // Scroll grid so the now-line area is visible
+  const gridWrapper = document.getElementById('gridWrapper');
+  gridWrapper.scrollTop = Math.max(0, nowY - 120);
+
+  // ── View tab clicks (visual only) ──
+  document.querySelectorAll('.view-tab').forEach(tab => {
+    tab.addEventListener('click', function(){
+      document.querySelectorAll('.view-tab').forEach(t => t.classList.remove('active'));
+      this.classList.add('active');
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -5,6 +5,9 @@
  */
 
 import crypto from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as workQueueService from './workQueueService.js'
 import * as jobRunLogService from './jobRunLogService.js'
 import * as taskRunner from './taskRunnerService.js'
@@ -12,6 +15,10 @@ import { createAndExecuteScan } from './scanRunService.js'
 import * as gatewayHttpClient from './gatewayHttpClient.js'
 import * as scanProfileRepo from '../repos/scanProfileRepo.js'
 import { setSessionLabel } from './gatewayWsUtil.js'
+import { ensureMemoryFile, getMemoryPath } from './jobMemoryService.js'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const MEMORY_PROMPT_TEMPLATE = readFileSync(join(__dirname, '..', 'prompts', 'scheduled-job-memory.md'), 'utf-8')
 
 // ─── State ──────────────────────────────────────────────────────────────────
 
@@ -242,7 +249,12 @@ async function dispatch(job) {
 
     case 'general': {
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
-      const prompt = config.prompt || job.description || job.title
+      let prompt = config.prompt || job.description || job.title
+
+      // Inject persistent memory for general jobs
+      const memoryPath = ensureMemoryFile(job.id)
+      prompt = `${MEMORY_PROMPT_TEMPLATE}\n\nMemory file path: ${memoryPath}\n\n---\n\n${prompt}`
+
       // Use same session key format as task runner so the Chat/Sessions page recognises it
       const runId = crypto.randomUUID().slice(0, 8)
       const sessionKey = config.sessionKey || `agent:main:scheduled:job-${job.id.slice(0, 8)}:run-${runId}`

@@ -29,7 +29,7 @@ export function ModelSelector({ value, onChange, label, className }: ModelSelect
       ...models.map(m => ({
         value: m.id,
         label: m.name ?? m.id,
-        group: m.provider ?? undefined,
+        group: typeof m.provider === 'string' ? m.provider : undefined,
       })),
     ]
   }, [data])

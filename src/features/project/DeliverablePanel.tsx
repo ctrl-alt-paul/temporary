@@ -32,7 +32,7 @@ interface DeliverablePanelProps {
  * Displays a task's deliverable content with tabbed attempt history,
  * validation results, file manifest, and review action buttons.
  */
-export function DeliverablePanel({ taskId, taskStatus, isEngineering, onReview, onReject, onEngineeringApprove, onEngineeringRejectRevert, onEngineeringRejectNotes, reviewing }: DeliverablePanelProps) {
+export function DeliverablePanel({ taskId, taskStatus: _taskStatus, isEngineering, onReview, onReject, onEngineeringApprove, onEngineeringRejectRevert, onEngineeringRejectNotes, reviewing }: DeliverablePanelProps) {
   const [activeTab, setActiveTab] = useState<'summary' | number>('summary')
 
   const delQuery = useQuery({

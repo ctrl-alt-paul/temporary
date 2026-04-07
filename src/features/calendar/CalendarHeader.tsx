@@ -1,8 +1,9 @@
 import { ChevronLeft, ChevronRight, Palette, Plus } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { cn } from '@/lib/utils'
+import { useViewportClass } from '@/hooks/useMediaQuery'
 
-export type CalendarView = 'week' | 'month' | 'agenda'
+export type CalendarView = 'day' | '4day' | 'week' | 'month'
 
 interface CalendarHeaderProps {
   view: CalendarView
@@ -17,29 +18,32 @@ interface CalendarHeaderProps {
 }
 
 const views: { value: CalendarView; label: string }[] = [
+  { value: 'day', label: 'Day' },
+  { value: '4day', label: '4-Day' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
-  { value: 'agenda', label: 'Agenda' },
 ]
 
 export function CalendarHeader({
   view, onViewChange, dateLabel, onPrev, onNext, onToday, legendOpen, onToggleLegend, onSchedule,
 }: CalendarHeaderProps) {
+  const viewportClass = useViewportClass()
+  const isNarrowMobile = viewportClass === 'narrow-mobile'
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-      <div className="flex items-center gap-4 flex-wrap">
+    <div className="flex flex-col gap-3 mb-5">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <h1 className="text-2xl font-semibold text-text-primary flex items-center gap-2">
           <span>Calendar</span>
         </h1>
 
         {/* View tabs */}
-        <div className="flex bg-bg-secondary border border-border-subtle rounded-lg p-0.5">
+        <div className={cn('flex bg-bg-secondary border border-border-subtle rounded-lg p-0.5', isNarrowMobile && 'w-full')}>
           {views.map((v) => (
             <button
               key={v.value}
               onClick={() => onViewChange(v.value)}
               className={cn(
-                'px-4 py-1.5 rounded-md text-[13px] font-medium transition-all border border-transparent',
+                isNarrowMobile ? 'flex-1 px-2 py-2 rounded-md text-xs font-medium transition-all border border-transparent' : 'px-4 py-1.5 rounded-md text-[13px] font-medium transition-all border border-transparent',
                 view === v.value
                   ? 'bg-bg-tertiary text-accent-cyan border-accent-cyan/30 shadow-[0_0_8px_rgba(34,211,238,0.12)]'
                   : 'text-text-tertiary hover:text-text-secondary'
@@ -51,15 +55,15 @@ export function CalendarHeader({
         </div>
 
         {/* Date navigation */}
-        <div className="flex items-center gap-2">
-          <button onClick={onPrev} className="w-8 h-8 flex items-center justify-center rounded-lg bg-bg-secondary border border-border-subtle text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors">
+        <div className={cn('flex items-center gap-2', isNarrowMobile && 'flex-wrap')}>
+          <button onClick={onPrev} className="w-10 h-10 flex items-center justify-center rounded-lg bg-bg-secondary border border-border-subtle text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors">
             <ChevronLeft size={16} />
           </button>
-          <span className="text-sm font-semibold text-text-primary min-w-[140px] text-center">{dateLabel}</span>
-          <button onClick={onNext} className="w-8 h-8 flex items-center justify-center rounded-lg bg-bg-secondary border border-border-subtle text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors">
+          <span className={cn('text-sm font-semibold text-text-primary text-center', isNarrowMobile ? 'order-first w-full' : 'min-w-[140px]')}>{dateLabel}</span>
+          <button onClick={onNext} className="w-10 h-10 flex items-center justify-center rounded-lg bg-bg-secondary border border-border-subtle text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors">
             <ChevronRight size={16} />
           </button>
-          <button onClick={onToday} className="px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary bg-bg-secondary border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors">
+          <button onClick={onToday} className="px-3 min-h-[44px] text-xs font-medium text-text-secondary hover:text-text-primary bg-bg-secondary border border-border-subtle rounded-lg hover:bg-bg-hover transition-colors">
             Today
           </button>
         </div>
@@ -68,7 +72,7 @@ export function CalendarHeader({
         <button
           onClick={onToggleLegend}
           className={cn(
-            'w-8 h-8 flex items-center justify-center rounded-lg border transition-colors',
+            'w-10 h-10 flex items-center justify-center rounded-lg border transition-colors',
             legendOpen
               ? 'bg-accent-cyan/10 border-accent-cyan/30 text-accent-cyan'
               : 'bg-bg-secondary border-border-subtle text-text-tertiary hover:text-text-secondary hover:bg-bg-hover'
@@ -79,7 +83,7 @@ export function CalendarHeader({
         </button>
       </div>
 
-      <Button onClick={onSchedule} className="gap-1.5 w-full sm:w-auto">
+      <Button onClick={onSchedule} className={cn('gap-1.5', isNarrowMobile ? 'w-full' : 'w-full sm:w-auto self-start')}>
         <Plus size={16} />
         Schedule
       </Button>

@@ -56,7 +56,7 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
     setContextMenu({ x: clientX, y: clientY })
   }
 
-  const actions = getActions(job.status)
+  const actions = job._virtual ? [] : getActions(job.status)
   const modelShort = getModelShort(job.model_override)
 
   return (
@@ -66,6 +66,7 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           'relative rounded-lg border border-border-subtle cursor-pointer transition-transform duration-100 overflow-hidden group',
           colour.bg,
           `border-l-[3px] ${colour.border}`,
+          job._virtual && 'border-dashed opacity-60',
           job.status === 'running' && 'animate-pulse',
           job.status === 'completed' && 'opacity-50',
           job.status === 'failed' && 'opacity-75',

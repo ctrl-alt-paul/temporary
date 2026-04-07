@@ -354,9 +354,9 @@ export function ProfileEditModal({ open, onClose, onSave, profile, isSaving }: P
           </div>
         )}
 
-        <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-2">
-          <Button variant="secondary" size="sm" onClick={onClose} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">Cancel</Button>
-          <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!name.trim() || isSaving} isLoading={isSaving} className="w-full sm:w-auto min-h-[44px] sm:min-h-0">
+        <div className="flex flex-col-reverse md:flex-row md:justify-end gap-2 pt-2">
+          <Button variant="secondary" size="sm" onClick={onClose} className="w-full md:w-auto">Cancel</Button>
+          <Button variant="primary" size="sm" onClick={handleSubmit} disabled={!name.trim() || isSaving} isLoading={isSaving} className="w-full md:w-auto">
             {profile ? 'Update' : 'Create'}
           </Button>
         </div>

@@ -88,6 +88,34 @@ export function getAgendaGroups(jobs: WorkQueueJob[]): Record<AgendaGroup, WorkQ
   return groups
 }
 
+/** Get N consecutive days starting from anchor */
+export function getNDays(anchor: Date, count: number): Date[] {
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(anchor)
+    d.setDate(d.getDate() + i)
+    d.setHours(0, 0, 0, 0)
+    return d
+  })
+}
+
+/** End of a date range spanning N days from anchor */
+export function endOfNDays(anchor: Date, count: number): Date {
+  const d = new Date(anchor)
+  d.setDate(d.getDate() + count - 1)
+  d.setHours(23, 59, 59, 999)
+  return d
+}
+
+/** Get a 14-day window around a date for the day-picker strip (-3 to +10) */
+export function getDayPickerRange(anchor: Date): Date[] {
+  return Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(anchor)
+    d.setDate(d.getDate() + (i - 3))
+    d.setHours(0, 0, 0, 0)
+    return d
+  })
+}
+
 const HOUR_HEIGHT = 60
 
 export function jobTimeToPixels(scheduledAt: string, startHour: number): number {
@@ -139,6 +167,11 @@ export function isToday(d: Date): boolean {
 
 export function getJobTime(job: WorkQueueJob): Date {
   return new Date(job.scheduled_at ?? job.next_run_at ?? job.created_at)
+}
+
+/** Stable unique key for React rendering — uses occurrence_id when available */
+export function getJobKey(job: WorkQueueJob): string {
+  return job.occurrence_id || job.id
 }
 
 export function getModelShort(model: string | null): string {

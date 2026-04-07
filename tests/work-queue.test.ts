@@ -440,3 +440,163 @@ describe('workQueueService.scheduleNextRun()', () => {
     expect(after.status).toBe(before.status)
   })
 })
+
+// ─── expandRecurringJobs() ─────────────────────────────────────────────────
+
+describe('workQueueService.expandRecurringJobs()', () => {
+  it('passes non-recurring jobs through with occurrence_id = id', () => {
+    const jobs = [
+      { id: 'j1', schedule_type: 'once', cron_expression: null, status: 'scheduled', next_run_at: '2026-06-15T10:00:00Z', created_at: '2026-06-01T00:00:00Z' },
+    ]
+    const result = wq.expandRecurringJobs(jobs, '2026-06-01T00:00:00Z', '2026-06-30T23:59:59Z')
+    expect(result).toHaveLength(1)
+    expect(result[0].occurrence_id).toBe('j1')
+    expect(result[0]._virtual).toBe(false)
+    expect(result[0]._parent_job_id).toBeNull()
+  })
+
+  it('expands a daily recurring job into multiple virtual occurrences', () => {
+    // Daily at 9am, query a 7-day range
+    const jobs = [{
+      id: 'rec1',
+      schedule_type: 'recurring',
+      cron_expression: '0 9 * * *',
+      status: 'scheduled',
+      timezone: 'UTC',
+      next_run_at: '2026-06-15T09:00:00.000Z',
+      created_at: '2026-06-01T00:00:00Z',
+    }]
+    const result = wq.expandRecurringJobs(jobs, '2026-06-15T00:00:00Z', '2026-06-21T23:59:59Z')
+
+    // Should have 7 occurrences (June 15-21 inclusive)
+    expect(result.length).toBe(7)
+
+    // The real occurrence
+    const real = result.find(j => j.occurrence_id === 'rec1')
+    expect(real).toBeTruthy()
+    expect(real._virtual).toBe(false)
+
+    // Virtual ones
+    const virtuals = result.filter(j => j._virtual)
+    expect(virtuals.length).toBe(6)
+    for (const v of virtuals) {
+      expect(v._parent_job_id).toBe('rec1')
+      expect(v.id).toBe('rec1')
+      expect(v.occurrence_id).toMatch(/^rec1::occ::/)
+      expect(v.status).toBe('scheduled')
+      expect(v.last_run_at).toBeNull()
+      expect(v.completed_at).toBeNull()
+    }
+  })
+
+  it('does not expand cancelled/failed/completed recurring jobs', () => {
+    for (const status of ['cancelled', 'failed', 'completed']) {
+      const jobs = [{
+        id: `s-${status}`,
+        schedule_type: 'recurring',
+        cron_expression: '0 9 * * *',
+        status,
+        timezone: 'UTC',
+        next_run_at: '2026-06-15T09:00:00.000Z',
+        created_at: '2026-06-01T00:00:00Z',
+      }]
+      const result = wq.expandRecurringJobs(jobs, '2026-06-15T00:00:00Z', '2026-06-21T23:59:59Z')
+      expect(result).toHaveLength(1)
+      expect(result[0]._virtual).toBe(false)
+    }
+  })
+
+  it('does not expand jobs with invalid cron expressions', () => {
+    const jobs = [{
+      id: 'bad-cron',
+      schedule_type: 'recurring',
+      cron_expression: 'not a cron',
+      status: 'scheduled',
+      timezone: 'UTC',
+      next_run_at: '2026-06-15T09:00:00.000Z',
+      created_at: '2026-06-01T00:00:00Z',
+    }]
+    // Should not throw, just return the real occurrence (or nothing if next_run_at is out of range)
+    const result = wq.expandRecurringJobs(jobs, '2026-06-15T00:00:00Z', '2026-06-21T23:59:59Z')
+    expect(result.length).toBeGreaterThanOrEqual(1)
+    expect(result.every(j => !j._virtual)).toBe(true)
+  })
+
+  it('weekly cron produces ~4 occurrences across a month', () => {
+    // Every Monday at 9am UTC
+    const jobs = [{
+      id: 'weekly',
+      schedule_type: 'recurring',
+      cron_expression: '0 9 * * 1',
+      status: 'scheduled',
+      timezone: 'UTC',
+      next_run_at: '2026-06-01T09:00:00.000Z',
+      created_at: '2026-05-01T00:00:00Z',
+    }]
+    const result = wq.expandRecurringJobs(jobs, '2026-06-01T00:00:00Z', '2026-06-30T23:59:59Z')
+    // June 2026: Mondays are 1, 8, 15, 22, 29 = 5 occurrences
+    expect(result.length).toBe(5)
+  })
+
+  it('sorts results by occurrence time', () => {
+    const jobs = [
+      {
+        id: 'later-once',
+        schedule_type: 'once',
+        cron_expression: null,
+        status: 'scheduled',
+        next_run_at: '2026-06-15T14:00:00Z',
+        created_at: '2026-06-01T00:00:00Z',
+      },
+      {
+        id: 'daily-rec',
+        schedule_type: 'recurring',
+        cron_expression: '0 9 * * *',
+        status: 'scheduled',
+        timezone: 'UTC',
+        next_run_at: '2026-06-15T09:00:00.000Z',
+        created_at: '2026-06-01T00:00:00Z',
+      },
+    ]
+    const result = wq.expandRecurringJobs(jobs, '2026-06-15T00:00:00Z', '2026-06-16T23:59:59Z')
+    // Should be sorted: 9am Jun15, 2pm Jun15, 9am Jun16
+    expect(result.length).toBeGreaterThanOrEqual(3)
+    for (let i = 1; i < result.length; i++) {
+      const prev = result[i - 1].next_run_at || result[i - 1].created_at
+      const curr = result[i].next_run_at || result[i].created_at
+      expect(prev <= curr).toBe(true)
+    }
+  })
+
+  it('getUpcoming integrates expansion for recurring jobs', () => {
+    // Create a recurring job that spans a week
+    const job = wq.create(makeGeneral({
+      schedule_type: 'recurring',
+      cron_expression: '0 9 * * *',
+      title: 'Recurring daily',
+      timezone: 'UTC',
+    }))
+
+    // Query a 7-day window starting from today
+    const start = new Date()
+    start.setHours(0, 0, 0, 0)
+    const end = new Date(start)
+    end.setDate(end.getDate() + 7)
+
+    const upcoming = wq.getUpcoming(start.toISOString(), end.toISOString())
+
+    // Should have multiple occurrences (at least 6-7 for a 7-day range)
+    expect(upcoming.length).toBeGreaterThanOrEqual(6)
+    expect(upcoming.every(j => j.id === job.id)).toBe(true)
+
+    // All should have occurrence_id set
+    expect(upcoming.every(j => j.occurrence_id)).toBe(true)
+
+    // Virtual ones reference parent
+    const virtuals = upcoming.filter(j => j._virtual)
+    expect(virtuals.length).toBeGreaterThanOrEqual(5)
+    for (const v of virtuals) {
+      expect(v._parent_job_id).toBe(job.id)
+    }
+  })
+})

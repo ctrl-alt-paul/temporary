@@ -282,14 +282,14 @@ export function ApplyReviewDialog({
       </div>
 
       {/* Footer */}
-      <div className="flex items-center justify-between pt-3 mt-2 border-t border-border shrink-0">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pt-3 mt-2 border-t border-border shrink-0">
         <button onClick={toggleAll} className="text-xs text-text-tertiary hover:text-text-secondary transition-colors">
           {selected.size === actionableItems.length ? 'Deselect all' : 'Select all'}
           <span className="ml-1 text-text-tertiary">
             ({selected.size}/{actionableItems.length})
           </span>
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <button
             onClick={onClose}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs text-text-secondary hover:bg-bg-tertiary transition-colors"

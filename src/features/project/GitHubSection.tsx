@@ -75,7 +75,7 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
     // Not connected — show connect options
     return (
       <div className="p-4 rounded-xl border border-border bg-bg-secondary/50 space-y-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Github className="w-4 h-4 text-text-tertiary" />
           <h4 className="text-xs font-semibold text-text-primary">GitHub</h4>
           <Badge variant="default" className="text-[9px]">Not connected</Badge>
@@ -85,7 +85,7 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
           <div className="p-2 rounded-lg bg-accent-red/10 border border-accent-red/20 text-xs text-accent-red">{error}</div>
         )}
 
-        <div className="flex gap-2">
+        <div className="flex flex-col sm:flex-row gap-2">
           <Button variant="primary" size="sm" onClick={() => createMut.mutate()} disabled={createMut.isPending} className="flex-1">
             {createMut.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Github className="w-3 h-3 mr-1" />}
             Create Repo
@@ -96,13 +96,13 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
         </div>
 
         {showLink && (
-          <div className="flex gap-2">
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="text"
               value={linkUrl}
               onChange={e => setLinkUrl(e.target.value)}
               placeholder="owner/repo or GitHub URL"
-              className="flex-1 bg-bg-tertiary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/40 focus:outline-none focus:border-accent-cyan/50"
+              className="flex-1 min-h-[44px] bg-bg-tertiary border border-border rounded-lg px-3 py-1.5 text-xs text-text-primary placeholder:text-text-tertiary/40 focus:outline-none focus:border-accent-cyan/50"
             />
             <Button variant="primary" size="sm" onClick={() => linkMut.mutate(linkUrl)} disabled={!linkUrl.trim() || linkMut.isPending}>
               {linkMut.isPending ? <Loader2 className="w-3 h-3 animate-spin" /> : 'Link'}
@@ -116,14 +116,14 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
   // Connected — show repo info + controls
   return (
     <div className="p-4 rounded-xl border border-border bg-bg-secondary/50 space-y-3">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Github className="w-4 h-4 text-text-secondary" />
         <h4 className="text-xs font-semibold text-text-primary">GitHub</h4>
         <Badge variant="success" className="text-[9px]">Connected</Badge>
       </div>
 
       {/* Repo link */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-text-secondary font-mono">{githubRepo}</span>
         <a
           href={`https://github.com/${githubRepo}`}
@@ -162,7 +162,7 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
       )}
 
       {/* Auto-push toggle */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
         <span className="text-[11px] text-text-secondary">Auto-push on gate approval</span>
         <button
           onClick={() => toggleMut.mutate(!githubPushEnabled)}
@@ -188,7 +188,7 @@ export function GitHubSection({ projectId, githubRepo, githubPushEnabled, github
       )}
 
       {/* Actions */}
-      <div className="flex gap-2">
+      <div className="flex flex-col sm:flex-row gap-2">
         <Button variant="ghost" size="sm" onClick={() => pushMut.mutate()} disabled={pushMut.isPending} className="flex-1">
           {pushMut.isPending ? <Loader2 className="w-3 h-3 mr-1 animate-spin" /> : <Upload className="w-3 h-3 mr-1" />}
           Push Now

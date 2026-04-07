@@ -25,8 +25,8 @@ export function CostsFooter({ projectId }: { projectId: string }) {
   return (
     <div className="mt-6">
       <button onClick={() => setExpanded(!expanded)}
-        className="w-full flex items-center justify-between px-4 py-2.5 rounded-lg bg-bg-tertiary/60 border border-border hover:bg-bg-tertiary transition-colors">
-        <div className="flex items-center gap-2">
+        className="w-full flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-2.5 rounded-lg bg-bg-tertiary/60 border border-border hover:bg-bg-tertiary transition-colors">
+        <div className="flex flex-wrap items-center gap-2">
           <DollarSign className="w-3.5 h-3.5 text-accent-cyan" />
           <span className="text-xs font-medium text-text-primary">${costs.total_cost.toFixed(4)} total</span>
           <span className="text-[10px] text-text-tertiary">· {costs.deliverable_count} deliverable{costs.deliverable_count !== 1 ? 's' : ''}</span>
@@ -37,7 +37,7 @@ export function CostsFooter({ projectId }: { projectId: string }) {
       {expanded && (
         <div className="mt-2 rounded-lg border border-border bg-bg-secondary divide-y divide-border/50">
           {costs.byDepartment.map((dept: any, i: number) => (
-            <div key={i} className="px-4 py-2 flex items-center justify-between">
+            <div key={i} className="px-4 py-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs font-medium text-text-primary">{dept.department || 'Unassigned'}</p>
                 <p className="text-[10px] text-text-tertiary">{dept.deliverable_count} deliverable{dept.deliverable_count !== 1 ? 's' : ''}</p>

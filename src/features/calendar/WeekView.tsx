@@ -1,10 +1,18 @@
+/**
+ * WeekView — 7-day time grid for desktop (>768px).
+ *
+ * Full week grid with time rail, drag-and-drop rescheduling, now-line indicator,
+ * and hover actions on job blocks. For narrower viewports, use DayView or FourDayView.
+ *
+ * @module features/calendar/WeekView
+ */
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { cn } from '@/lib/utils'
-import { useIsDesktop, useMediaQuery } from '@/hooks/useMediaQuery'
+import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
-import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime } from './calendarUtils'
+import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
 
 const START_HOUR = 6
 const END_HOUR = 23
@@ -20,15 +28,9 @@ interface WeekViewProps {
 }
 
 export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekViewProps) {
-  const isDesktop = useIsDesktop()
-  const isFoldFront = useMediaQuery('(max-width: 499px)')
   const isCoarsePointer = useMediaQuery('(pointer: coarse)')
-  const canDrag = !isFoldFront && !isCoarsePointer
+  const canDrag = !isCoarsePointer
   const days = getWeekDays(dateAnchor)
-  const [selectedDayIdx, setSelectedDayIdx] = useState(() => {
-    const todayIdx = days.findIndex(isToday)
-    return todayIdx >= 0 ? todayIdx : 0
-  })
   const [nowPos, setNowPos] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const nowLineRef = useRef<HTMLDivElement>(null)
@@ -105,8 +107,6 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
     return () => clearTimeout(timer)
   }, [])
 
-  const displayDays = isFoldFront ? [days[selectedDayIdx]] : days
-
   // Group jobs by day
   const jobsByDay = useMemo(() => {
     const map = new Map<number, WorkQueueJob[]>()
@@ -129,33 +129,11 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
 
   return (
     <div>
-      {/* Fold front: day selector strip */}
-      {isFoldFront && (
-        <div className="flex gap-1 mb-3 overflow-x-auto pb-1">
-          {days.map((day, i) => (
-            <button
-              key={i}
-              onClick={() => setSelectedDayIdx(i)}
-              className={cn(
-                'flex flex-col items-center px-3 py-1.5 rounded-lg text-xs transition-colors flex-shrink-0',
-                i === selectedDayIdx
-                  ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30'
-                  : 'bg-bg-secondary text-text-secondary border border-border-subtle',
-                isToday(day) && i !== selectedDayIdx && 'text-accent-cyan'
-              )}
-            >
-              <span className="font-semibold">{dayNames[i]}</span>
-              <span className="text-[10px]">{day.getDate()}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden">
         {/* Column headers */}
-        <div className="grid border-b border-border" style={{ gridTemplateColumns: `52px repeat(${displayDays.length}, 1fr)` }}>
+        <div className="grid border-b border-border" style={{ gridTemplateColumns: `52px repeat(7, 1fr)` }}>
           <div className="p-3 border-r border-border-subtle" />
-          {displayDays.map((day, i) => {
+          {days.map((day, i) => {
             const today = isToday(day)
             return (
               <div
@@ -165,7 +143,7 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
                   today ? 'text-accent-cyan bg-accent-cyan/[0.04]' : 'text-text-secondary'
                 )}
               >
-                <div className="font-semibold">{isFoldFront ? dayNames[selectedDayIdx] : dayNames[days.indexOf(day)]}</div>
+                <div className="font-semibold">{dayNames[days.indexOf(day)]}</div>
                 <div className={cn('text-[11px]', today ? 'text-accent-cyan/70' : 'text-text-tertiary')}>
                   {day.getDate()} {day.toLocaleString('default', { month: 'short' })}
                 </div>
@@ -175,8 +153,8 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
         </div>
 
         {/* Grid body */}
-        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: isDesktop ? 'calc(100vh - 320px)' : 'calc(100vh - 380px)' }}>
-          <div className="grid relative" style={{ gridTemplateColumns: `52px repeat(${displayDays.length}, 1fr)` }}>
+        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 320px)' }}>
+          <div className="grid relative" style={{ gridTemplateColumns: '52px repeat(7, 1fr)' }}>
             {/* Time column */}
             <div className="border-r border-border-subtle">
               {Array.from({ length: TOTAL_HOURS }, (_, i) => (
@@ -187,7 +165,7 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
             </div>
 
             {/* Day columns */}
-            {displayDays.map((day, dayIdx) => {
+            {days.map((day, dayIdx) => {
               const today = isToday(day)
               const dayJobs = jobsByDay.get(day.getTime()) ?? []
 
@@ -229,10 +207,10 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
                     const top = jobTimeToPixels(scheduledAt, START_HOUR)
                     const height = jobDurationToHeight(job.estimated_duration_min)
                     if (top < 0 || top > TOTAL_HOURS * HOUR_HEIGHT) return null
-                    const isDraggable = canDrag && DRAGGABLE_STATUSES.has(job.status)
+                    const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
                     return (
                       <div
-                        key={job.id}
+                        key={getJobKey(job)}
                         draggable={isDraggable}
                         onDragStart={(e) => handleDragStart(e, job)}
                         onDragEnd={handleDragEnd}

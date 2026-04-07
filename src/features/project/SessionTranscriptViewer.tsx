@@ -3,7 +3,7 @@
  * Read-only viewer for archived project chat sessions with rename/delete.
  */
 import { useState, useEffect } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Check, X as XIcon, Trash2, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { getSessionHistory } from '@/services/ProjectChatService'
@@ -15,7 +15,6 @@ export function SessionTranscriptViewer({
 }: {
   projectId: string; sessionId: string; onBack: () => void; onDelete: () => void; onRenameSession: (title: string) => void
 }) {
-  const queryClient = useQueryClient()
   const { data, isLoading } = useQuery({
     queryKey: ['session-history', projectId, sessionId],
     queryFn: () => getSessionHistory(projectId, sessionId),

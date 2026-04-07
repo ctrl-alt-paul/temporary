@@ -5,6 +5,7 @@
 
 import * as workQueueService from '../services/workQueueService.js'
 import * as jobRunLogService from '../services/jobRunLogService.js'
+import { readMemory } from '../services/jobMemoryService.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -142,6 +143,15 @@ export default function register(router) {
       if (err.statusCode === 404) return res.json(404, { error: err.message })
       throw err
     }
+  })
+
+  // Job memory file
+  router.get('/api/work-queue/:id/memory', (req, res) => {
+    const job = workQueueService.getById(req.params.id)
+    if (!job) return res.json(404, { error: 'Job not found' })
+    if (job.type !== 'general') return res.json(400, { error: 'Memory is only available for general jobs' })
+    const memory = readMemory(req.params.id)
+    res.json(200, memory)
   })
 
   // Job run logs

@@ -21,28 +21,30 @@ import {
   Inbox,
   Radar,
   Calendar,
+  HardDrive,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ProposalsBadge } from './ProposalsBadge'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
+  { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
+  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/calendar', icon: Calendar, label: 'Calendar' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/discover', icon: Radar, label: 'Discovery' },
-  { path: '/calendar', icon: Calendar, label: 'Calendar' },
-  { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/credits', icon: DollarSign, label: 'Credits' },
+  { path: '/cli', icon: Terminal, label: 'CLI' },
+  { path: '/devops', icon: Wrench, label: 'DevOps' },
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
-  { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/activity', icon: Activity, label: 'Activity' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
+  { path: '/workspace', icon: HardDrive, label: 'Workspace' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
-  { path: '/devops', icon: Wrench, label: 'DevOps' },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
-  { path: '/credits', icon: DollarSign, label: 'Credits' },
-  { path: '/cli', icon: Terminal, label: 'CLI' },
   { path: '/settings', icon: Settings, label: 'Settings' },
 ]
 

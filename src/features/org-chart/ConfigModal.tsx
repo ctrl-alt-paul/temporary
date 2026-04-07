@@ -68,7 +68,7 @@ export function ConfigModal({ dept, onClose }: {
   useEffect(() => {
     listModels()
       .then(data => {
-        setModels(data.models || [])
+        setModels((data.models || []).map(m => ({ id: m.id, name: m.name ?? m.id })))
         setModelsLoading(false)
       })
       .catch(() => {

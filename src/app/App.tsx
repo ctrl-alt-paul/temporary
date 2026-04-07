@@ -26,6 +26,7 @@ import CliTerminalPage from '@/features/cli/CliTerminalPage'
 import ProposalsPage from '@/features/proposals/ProposalsPage'
 import DiscoverPage from '@/features/discover/DiscoverPage'
 import CalendarPage from '@/features/calendar/CalendarPage'
+import WorkspaceBrowserPage from '@/features/workspace/WorkspaceBrowserPage'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/analytics" element={<AnalyticsPage />} />
             <Route path="/credits" element={<CreditsPage />} />
+            <Route path="/workspace" element={<WorkspaceBrowserPage />} />
             <Route path="/cli" element={<CliTerminalPage />} />
           </Routes>
         </main>

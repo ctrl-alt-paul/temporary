@@ -11,7 +11,7 @@ import { Card, CardHeader, CardContent, CardTitle, CardSkeleton, StatusBadge } f
 import { getAgents, listSessions, listCronJobs, tailLogs } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { formatTokens } from '@/lib/format'
-import { enrichAgentsWithSessions, formatLogSummary } from '@/utils/dashboardUtils'
+import { enrichAgentsWithSessions } from '@/utils/dashboardUtils'
 import { StatCard } from './StatCard'
 import { LogEntryRow } from './LogEntryRow'
 import type { LogEntry } from '@/types'
@@ -24,7 +24,7 @@ export function SystemDashboard() {
   const { isConnected } = useGatewayStatus()
 
   const { data: agentsData, isLoading: agentsLoading } = useQuery({ queryKey: ['agents'], queryFn: getAgents, enabled: isConnected, refetchInterval: 60000 })
-  const { data: sessionsData, isLoading: sessionsLoading } = useQuery({ queryKey: ['sessions'], queryFn: listSessions, enabled: isConnected, refetchInterval: 60000 })
+  const { data: sessionsData, isLoading: sessionsLoading } = useQuery({ queryKey: ['sessions'], queryFn: () => listSessions(), enabled: isConnected, refetchInterval: 60000 })
   const { data: cronData, isLoading: cronLoading } = useQuery({ queryKey: ['cronJobs'], queryFn: listCronJobs, enabled: isConnected, refetchInterval: 120000 })
   const { data: logsData, isLoading: logsLoading } = useQuery({ queryKey: ['logs'], queryFn: () => tailLogs(50), enabled: isConnected, refetchInterval: 15000 })
 
