@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, Button, Skeleton, Modal, StatusBadge } from '@/components/ui'
+import { Card, CardContent, Button, Skeleton, Modal } from '@/components/ui'
 import { EditSessionLabelDialog } from '@/features/chat/EditSessionLabelDialog'
 import { NewSessionDialog } from '@/features/chat/NewSessionDialog'
 import { gateway, getAgents, listSessions, listModels, sendMessage, getChatHistory, abortChat, getPrompts, getAppState, putAppState, formatDate, formatTime, formatDateTime, patchSession } from '@/services'
@@ -11,7 +11,7 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { saveDraft, loadDraft } from '@/services/ChatService'
 import type { ContentBlock, ChatAttachmentPayload, ChatEventPayload } from '@/types'
 import { formatTokens } from '@/lib/format'
-import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, BookOpen, MoreVertical, Pencil, Check, Mic, Volume2, VolumeX } from 'lucide-react'
+import { Send, StopCircle, Loader2, User, Bot, Plus, MessageSquare, Paperclip, X, BookOpen, MoreVertical, Pencil, Check, Mic, Volume2, VolumeX, RefreshCw } from 'lucide-react'
 import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { generateId } from '@/utils/id'
@@ -120,8 +120,8 @@ export default function Chat() {
   const [selectedAgent, setSelectedAgent] = useState<string>(() => searchParams.get('agent') ?? '')
   const [selectedSession, setSelectedSession] = useState<string>(() => searchParams.get('session') ?? '')
   const [message, setMessage] = useState('')
-  const [isStreaming, setIsStreaming] = useState(false)
-  const [currentRunId, setCurrentRunId] = useState<string>('')
+  const [activeRunBySession, setActiveRunBySession] = useState<Record<string, string>>({})
+  const [pendingSendCountBySession, setPendingSendCountBySession] = useState<Record<string, number>>({})
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [attachments, setAttachments] = useState<PendingAttachment[]>([])
   const [expandedImageUrl, setExpandedImageUrl] = useState<string | null>(null)
@@ -133,9 +133,6 @@ export default function Chat() {
   // Per-session draft (unsent message + attachments); persist when switching sessions
   const draftsRef = useRef<Record<string, { message: string; attachments: PendingAttachment[] }>>({})
   const prevSessionRef = useRef<string>(selectedSession)
-  // Refs for gateway chat event handler (avoids stale closure)
-  const currentRunIdRef = useRef<string>('')
-  const selectedSessionRef = useRef<string>('')
   const drainInProgressRef = useRef(false)
   // Save to Memory & New chat: wait for "Memory Saved" then 10s then /new; alert if not found
   const [pendingLogAndNew, setPendingLogAndNew] = useState(false)
@@ -172,7 +169,7 @@ export default function Chat() {
   const agents = agentsData?.agents ?? []
   const agentsError = agentsData?.error
 
-  const { data: sessionsData, isLoading: sessionsLoading } = useQuery({
+  const { data: sessionsData, isLoading: sessionsLoading, isFetching: sessionsFetching, refetch: refetchSessions } = useQuery({
     queryKey: ['sessions', selectedAgent],
     queryFn: () => listSessions(),
     enabled: isConnected && !!selectedAgent,
@@ -189,11 +186,11 @@ export default function Chat() {
   const models = modelsData?.models ?? []
   const modelsError = modelsData?.error
 
-  const { data: messagesData, isLoading: messagesLoading, refetch: refetchMessages } = useQuery({
+  const { data: messagesData, isLoading: messagesLoading } = useQuery({
     queryKey: ['chatHistory', selectedSession],
     queryFn: () => getChatHistory(selectedSession, 200),
     enabled: isConnected && !!selectedSession,
-    refetchInterval: isStreaming ? 2000 : (selectedSession ? 5000 : false),
+    refetchInterval: selectedSession && activeRunBySession[selectedSession] ? 2000 : (selectedSession ? 5000 : false),
   })
 
   const messages = messagesData?.messages ?? []
@@ -208,6 +205,43 @@ export default function Chat() {
   })
 
   const prompts = promptsData?.prompts ?? []
+  const selectedSessionRunId = selectedSession ? activeRunBySession[selectedSession] ?? '' : ''
+  const isSelectedSessionStreaming = !!selectedSessionRunId
+  const isSelectedSessionSendPending = selectedSession ? (pendingSendCountBySession[selectedSession] ?? 0) > 0 : false
+
+  const clearActiveRun = useCallback((sessionKey: string, runId?: string) => {
+    if (!sessionKey) return
+    setActiveRunBySession((prev) => {
+      const currentRunId = prev[sessionKey]
+      if (!currentRunId) return prev
+      if (runId && currentRunId !== runId) return prev
+      const next = { ...prev }
+      delete next[sessionKey]
+      return next
+    })
+  }, [])
+
+  const markSendPending = useCallback((sessionKey: string) => {
+    if (!sessionKey) return
+    setPendingSendCountBySession((prev) => ({
+      ...prev,
+      [sessionKey]: (prev[sessionKey] ?? 0) + 1,
+    }))
+  }, [])
+
+  const clearSendPending = useCallback((sessionKey: string) => {
+    if (!sessionKey) return
+    setPendingSendCountBySession((prev) => {
+      const current = prev[sessionKey] ?? 0
+      if (current <= 1) {
+        if (!(sessionKey in prev)) return prev
+        const next = { ...prev }
+        delete next[sessionKey]
+        return next
+      }
+      return { ...prev, [sessionKey]: current - 1 }
+    })
+  }, [])
 
   const sendMutation = useMutation({
     mutationFn: ({
@@ -221,23 +255,27 @@ export default function Chat() {
       attachments?: ChatAttachmentPayload[]
       fromQueue?: boolean
     }) => sendMessage(sessionKey, message, att),
+    onMutate: (variables) => {
+      markSendPending(variables.sessionKey)
+    },
     onSuccess: (data, variables) => {
-      setCurrentRunId(data.runId)
-      setIsStreaming(true)
+      setActiveRunBySession((prev) => ({ ...prev, [variables.sessionKey]: data.runId }))
       if (variables.message === '/new') {
         queryClient.invalidateQueries({ queryKey: ['chatHistory', variables.sessionKey] })
-        setIsStreaming(false)
+        clearActiveRun(variables.sessionKey, data.runId)
       }
+    },
+    onSettled: (_data, _error, variables) => {
+      clearSendPending(variables.sessionKey)
     },
   })
 
   const abortMutation = useMutation({
     mutationFn: ({ sessionKey, runId }: { sessionKey: string; runId: string }) =>
       abortChat(sessionKey, runId),
-    onSuccess: () => {
-      setIsStreaming(false)
-      setCurrentRunId('')
-      refetchMessages()
+    onSuccess: (_data, variables) => {
+      clearActiveRun(variables.sessionKey, variables.runId)
+      queryClient.invalidateQueries({ queryKey: ['chatHistory', variables.sessionKey] })
     },
   })
 
@@ -266,31 +304,25 @@ export default function Chat() {
     },
   })
 
-  // Keep refs in sync so gateway chat handler always sees current run/session
-  currentRunIdRef.current = currentRunId
-  selectedSessionRef.current = selectedSession
-
-  // Subscribe to gateway chat events: re-enable input when agent finishes (final/aborted/error)
+  // Subscribe to gateway chat events: clear only the matching session/run when agent finishes.
   useEffect(() => {
     const unsubscribe = gateway.onEvent((ev) => {
       if (ev.event !== 'chat' || !ev.payload) return
       const payload = ev.payload as ChatEventPayload
       const done = payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error'
       if (!done) return
-      if (payload.runId !== currentRunIdRef.current || payload.sessionKey !== selectedSessionRef.current) return
-      setIsStreaming(false)
-      setCurrentRunId('')
+      clearActiveRun(payload.sessionKey, payload.runId)
       queryClient.invalidateQueries({ queryKey: ['chatHistory', payload.sessionKey] })
       if (payload.state === 'error' && payload.errorMessage) {
         console.error('[Chat] Run error:', payload.errorMessage)
       }
     })
     return unsubscribe
-  }, [queryClient])
+  }, [clearActiveRun, queryClient])
 
   // Drain queue: when run finishes and queue has items, send the first (then next when that run finishes)
   useEffect(() => {
-    if (drainInProgressRef.current || isStreaming || messageQueue.length === 0 || sendMutation.isPending || !selectedSession) return
+    if (drainInProgressRef.current || isSelectedSessionStreaming || messageQueue.length === 0 || isSelectedSessionSendPending || !selectedSession) return
     const [head, ...rest] = messageQueue
     drainInProgressRef.current = true
     setMessageQueue(rest)
@@ -328,7 +360,7 @@ export default function Chat() {
         },
       }
     )
-  }, [isStreaming, messageQueue, selectedSession, sendMutation.isPending])
+  }, [isSelectedSessionSendPending, isSelectedSessionStreaming, messageQueue, selectedSession, sendMutation])
 
   // Load queue from storage when switching session (instead of clearing)
   useEffect(() => {
@@ -403,6 +435,7 @@ export default function Chat() {
   // Per-session draft: save current draft when switching away, load draft when switching to a session
   useEffect(() => {
     const prev = prevSessionRef.current
+    let isCurrent = true
     if (prev !== selectedSession) {
       draftsRef.current[prev] = { message, attachments }
       saveDraftToStorage(prev, message)
@@ -417,10 +450,13 @@ export default function Chat() {
       setMessage('')
       setAttachments([])
       loadDraftFromStorage(selectedSession).then(stored => {
-        if (stored) setMessage(stored)
+        if (isCurrent && stored) setMessage(stored)
       })
     }
     prevSessionRef.current = selectedSession
+    return () => {
+      isCurrent = false
+    }
   }, [selectedSession])
   // Default to main agent (or first) when none selected and no URL param
   useEffect(() => {
@@ -543,7 +579,7 @@ export default function Chat() {
         ...attachments.map(({ mimeType, data }) => ({ mimeType, data })),
       ])
     }
-    const canSendNow = getSendMode(isStreaming, sendMutation.isPending) === 'send'
+    const canSendNow = getSendMode(isSelectedSessionStreaming, isSelectedSessionSendPending) === 'send'
     // Clear input immediately to prevent double-send from rapid Enter/click
     setMessage('')
     setAttachments([])
@@ -606,7 +642,7 @@ export default function Chat() {
 
   // Send selected prompt from dropdown to current session
   const handleSendPrompt = () => {
-    if (!selectedSession || sendMutation.isPending || !selectedPromptId) return
+    if (!selectedSession || isSelectedSessionSendPending || !selectedPromptId) return
     const body = getPromptBody(selectedPromptId)
     if (!body) return
     sendMutation.mutate({ sessionKey: selectedSession, message: body })
@@ -642,7 +678,7 @@ export default function Chat() {
 
   // Save to Memory only: send prompt body from server (fallback if not loaded)
   const handleSaveToMemoryOnly = () => {
-    if (!selectedSession || sendMutation.isPending) return
+    if (!selectedSession || isSelectedSessionSendPending) return
     const body = getPromptBody(PROMPT_ID_SAVE_TO_MEMORY)
     if (!body) return
     sendMutation.mutate({ sessionKey: selectedSession, message: body })
@@ -650,7 +686,7 @@ export default function Chat() {
 
   // Save to Memory & New chat: send prompt, wait for "Memory Saved", then 10s then /new
   const handleSaveToMemoryAndNewChat = () => {
-    if (!selectedSession || sendMutation.isPending || pendingLogAndNew) return
+    if (!selectedSession || isSelectedSessionSendPending || pendingLogAndNew) return
     const body = getPromptBody(PROMPT_ID_SAVE_TO_MEMORY_AND_NEW)
     if (!body) return
     setSaveToMemoryAlert(null)
@@ -768,7 +804,7 @@ export default function Chat() {
     const el = messagesScrollRef.current
     if (!el) return
     el.scrollTop = el.scrollHeight
-  }, [messages.length, isStreaming, isAtBottom])
+  }, [messages.length, isSelectedSessionStreaming, isAtBottom])
 
   const scrollToBottom = () => {
     messagesScrollRef.current?.scrollTo({ top: messagesScrollRef.current.scrollHeight, behavior: 'smooth' })
@@ -865,17 +901,17 @@ export default function Chat() {
                 <div className="fixed inset-0 z-40" aria-hidden onClick={() => setMobileMoreOpen(false)} />
                 <div className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] rounded-md border border-border bg-bg-secondary shadow-lg py-1" role="menu">
                   <button type="button" onClick={() => { setNewSessionLabelOpen(true); setMobileMoreOpen(false) }}
-                    disabled={!selectedAgent || sendMutation.isPending}
+                    disabled={!selectedAgent}
                     className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
                     <Plus className="w-4 h-4 shrink-0" /> New chat
                   </button>
                   <button type="button" onClick={() => { handleSaveToMemoryOnly(); setMobileMoreOpen(false) }}
-                    disabled={!selectedSession || sendMutation.isPending}
+                    disabled={!selectedSession || isSelectedSessionSendPending}
                     className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
                     <BookOpen className="w-4 h-4 shrink-0" /> Save to memory
                   </button>
                   <button type="button" onClick={() => { handleSaveToMemoryAndNewChat(); setMobileMoreOpen(false) }}
-                    disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+                    disabled={!selectedSession || isSelectedSessionSendPending || pendingLogAndNew}
                     className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-sm text-text-primary hover:bg-bg-tertiary disabled:opacity-50 touch-manipulation" role="menuitem">
                     <BookOpen className="w-4 h-4 shrink-0" /> Memory + new chat
                   </button>
@@ -960,7 +996,7 @@ export default function Chat() {
         </div>
 
         {/* Thinking indicator — shows while agent is processing */}
-        {isStreaming && (
+        {isSelectedSessionStreaming && (
           <div className="flex items-center gap-2 px-4 py-2">
             <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
             <span className="text-xs text-text-tertiary">Thinking...</span>
@@ -1044,10 +1080,10 @@ export default function Chat() {
               onChange={e => { setMessage(e.target.value); if (voice.isListening) voice.stop() }}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={voice.isListening ? 'Listening…' : isDesktop ? (isStreaming ? 'Message… (Enter = queue, Shift+Enter = newline)' : 'Message… (Enter = send, Shift+Enter = newline)') : (isStreaming ? 'Message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Message… (Enter = newline, Ctrl/Cmd+Enter = send)')}
+              placeholder={voice.isListening ? 'Listening…' : isDesktop ? (isSelectedSessionStreaming ? 'Message… (Enter = queue, Shift+Enter = newline)' : 'Message… (Enter = send, Shift+Enter = newline)') : (isSelectedSessionStreaming ? 'Message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Message… (Enter = newline, Ctrl/Cmd+Enter = send)')}
               disabled={!selectedSession}
               rows={1}
-              className={`flex-1 min-w-0 min-h-[40px] resize-none py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
+              className={`flex-1 w-full min-w-0 max-w-full min-h-[40px] resize-none overflow-x-hidden whitespace-pre-wrap break-words py-2 px-3 rounded-md bg-bg-tertiary border text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors disabled:opacity-50 ${voice.isListening ? 'border-accent-cyan ring-2 ring-accent-cyan/30' : 'border-border'}`}
             />
 
             {/* Mic always visible when supported — tap to start/stop */}
@@ -1077,8 +1113,8 @@ export default function Chat() {
             </button>
 
             {/* Stop (streaming) */}
-            {isStreaming && (
-              <button type="button" onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
+            {isSelectedSessionStreaming && (
+              <button type="button" onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: selectedSessionRunId })}
                 className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md bg-accent-red text-white hover:bg-accent-red/90 touch-manipulation" title="Stop">
                 <StopCircle className="w-4 h-4" />
               </button>
@@ -1087,7 +1123,7 @@ export default function Chat() {
             {/* Send */}
             <button type="button" onClick={voice.isListening ? handleVoiceSend : handleSend}
               disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-              className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md bg-accent-cyan text-bg-primary hover:bg-accent-cyan/90 disabled:opacity-40 touch-manipulation transition-colors" title={voice.isListening ? 'Send voice' : isStreaming ? 'Queue' : 'Send'}>
+              className="flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-md bg-accent-cyan text-bg-primary hover:bg-accent-cyan/90 disabled:opacity-40 touch-manipulation transition-colors" title={voice.isListening ? 'Send voice' : isSelectedSessionStreaming ? 'Queue' : 'Send'}>
               <Send className="w-4 h-4" />
             </button>
           </div>
@@ -1162,7 +1198,7 @@ export default function Chat() {
                     </button>
                   ))}
                 </div>
-                <Button type="button" onClick={() => { if (!selectedSession || !mobilePromptId || sendMutation.isPending) return; const body = getPromptBody(mobilePromptId); if (!body) return; sendMutation.mutate({ sessionKey: selectedSession, message: body }); setMobilePromptsOpen(false); setMobilePromptId('') }} disabled={!mobilePromptId || sendMutation.isPending} className="w-full">
+                <Button type="button" onClick={() => { if (!selectedSession || !mobilePromptId || isSelectedSessionSendPending) return; const body = getPromptBody(mobilePromptId); if (!body) return; sendMutation.mutate({ sessionKey: selectedSession, message: body }); setMobilePromptsOpen(false); setMobilePromptId('') }} disabled={!mobilePromptId || isSelectedSessionSendPending} className="w-full">
                   Send prompt
                 </Button>
               </>}
@@ -1193,12 +1229,72 @@ export default function Chat() {
         title="Chat"
         description="Talk to your agents"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="min-w-[12rem]">
+              <label className="sr-only" htmlFor="chat-agent-select">Agent</label>
+              {agentsLoading ? (
+                <Skeleton variant="text" />
+              ) : agentsError ? (
+                <p className="text-xs text-accent-red">Could not load agents.</p>
+              ) : (
+                <select
+                  id="chat-agent-select"
+                  value={selectedAgent}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setSelectedAgent(v)
+                    setSelectedSession('')
+                    updateUrl(v, '')
+                  }}
+                  className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+                  aria-label="Agent"
+                >
+                  {agents.map((agent) => (
+                    <option key={agent.id ?? agent.name} value={agent.id ?? ''}>
+                      {agent.name ?? 'Unnamed'}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="min-w-[14rem]">
+              <label className="sr-only" htmlFor="chat-model-select">Model</label>
+              {modelsLoading ? (
+                <Skeleton variant="text" />
+              ) : modelsError ? (
+                <p className="text-xs text-accent-red">Could not load models.</p>
+              ) : (
+                <select
+                  id="chat-model-select"
+                  value={effectiveModel}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (selectedSession && v && v !== effectiveModel) {
+                      setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
+                      patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
+                    }
+                  }}
+                  disabled={!selectedSession || patchSessionMutation.isPending}
+                  className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
+                  aria-label="Model"
+                >
+                  {models.length === 0 && <option value="">No models</option>}
+                  {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
+                    <option value={effectiveModel}>{effectiveModel}</option>
+                  )}
+                  {models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name ?? m.id}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
             <Button
               variant="secondary"
               size="sm"
               onClick={handleSaveToMemoryOnly}
-              disabled={!selectedSession || sendMutation.isPending}
+              disabled={!selectedSession || isSelectedSessionSendPending}
               title="Ask agent to log session and update memory"
             >
               <BookOpen className="w-4 h-4" />
@@ -1208,7 +1304,7 @@ export default function Chat() {
               variant="secondary"
               size="sm"
               onClick={handleSaveToMemoryAndNewChat}
-              disabled={!selectedSession || sendMutation.isPending || pendingLogAndNew}
+              disabled={!selectedSession || isSelectedSessionSendPending || pendingLogAndNew}
               title="Ask agent to log session to memory, then start a new chat after 10s"
             >
               <BookOpen className="w-4 h-4" />
@@ -1218,7 +1314,7 @@ export default function Chat() {
               variant="secondary"
               size="sm"
               onClick={() => setNewSessionLabelOpen(true)}
-              disabled={!selectedAgent || sendMutation.isPending}
+              disabled={!selectedAgent}
             >
               <Plus className="w-4 h-4" />
               New Chat
@@ -1255,77 +1351,24 @@ export default function Chat() {
         isPending={patchSessionMutation.isPending}
       />
 
-      <div className="flex gap-4 lg:gap-6 h-[calc(100vh-180px)]">
-        <div className="w-72 flex-shrink-0 space-y-4">
-          <Card>
-            <CardContent className="p-3">
-              <label className="text-xs text-text-tertiary mb-2 block">Agent</label>
-              {agentsLoading ? (
-                <Skeleton variant="text" />
-              ) : agentsError ? (
-                <p className="text-xs text-accent-red">Could not load agents. Check your connection.</p>
-              ) : (
-                <select
-                  value={selectedAgent}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    setSelectedAgent(v)
-                    setSelectedSession('')
-                    updateUrl(v, '')
-                  }}
-                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+      <div className="flex gap-4 lg:gap-6 h-[calc(100vh-180px)] min-h-0">
+        <div className="w-80 flex-shrink-0 flex flex-col min-h-0">
+          <Card className="flex-1 min-h-0">
+            <CardContent className="p-3 h-full flex flex-col min-h-0">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label className="text-xs text-text-tertiary block">Conversations</label>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => refetchSessions()}
+                  disabled={!selectedAgent || sessionsFetching}
+                  title="Refresh conversations"
+                  aria-label="Refresh conversations"
                 >
-                  {agents.map((agent) => (
-                    <option key={agent.id ?? agent.name} value={agent.id ?? ''}>
-                      {agent.name ?? 'Unnamed'}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-3">
-              <label className="text-xs text-text-tertiary mb-2 block">Model</label>
-              {modelsLoading ? (
-                <Skeleton variant="text" />
-              ) : modelsError ? (
-                <p className="text-xs text-accent-red">Could not load models.</p>
-              ) : (
-                <select
-                  value={effectiveModel}
-                  onChange={(e) => {
-                    const v = e.target.value
-                    if (selectedSession && v && v !== effectiveModel) {
-                      setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
-                      patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
-                    }
-                  }}
-                  disabled={!selectedSession || patchSessionMutation.isPending}
-                  className="w-full min-h-[44px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
-                  aria-label="Model"
-                >
-                  {models.length === 0 && <option value="">No models</option>}
-                  {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
-                    <option value={effectiveModel}>{effectiveModel}</option>
-                  )}
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name ?? m.id}
-                    </option>
-                  ))}
-                </select>
-              )}
-              {!selectedSession && (
-                <p className="text-xs text-text-tertiary mt-1.5">Select a conversation to change model.</p>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardContent className="p-3">
-              <label className="text-xs text-text-tertiary mb-2 block">Conversations</label>
+                  <RefreshCw className={`w-4 h-4 ${sessionsFetching ? 'animate-spin' : ''}`} />
+                </Button>
+              </div>
               {sessionsLoading ? (
                 <Skeleton variant="text" />
               ) : sessionsData?.error ? (
@@ -1333,7 +1376,7 @@ export default function Chat() {
               ) : agentSessions.length === 0 ? (
                 <p className="text-xs text-text-tertiary">No conversations yet. Click <strong>New chat</strong> above to start.</p>
               ) : (
-                <div className="space-y-1 max-h-[280px] overflow-y-auto">
+                <div className="flex-1 min-h-0 overflow-y-auto pr-1 space-y-1">
                   {agentSessions.map((session) => (
                     <button
                       key={session.key}
@@ -1348,11 +1391,12 @@ export default function Chat() {
                           : 'text-text-secondary hover:bg-bg-tertiary/50'
                       }`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="truncate">{getSessionDisplayName(session)}</span>
-                        <StatusBadge status={session.status} type="session" />
+                      <div className="w-full">
+                        <p className="text-sm leading-5 text-inherit whitespace-normal break-words">
+                          {getSessionDisplayName(session)}
+                        </p>
                       </div>
-                      <p className="text-xs text-text-tertiary mt-1">
+                      <p className="text-xs text-text-tertiary mt-1 whitespace-nowrap overflow-hidden text-ellipsis">
                         {formatDate(session.updatedAt) || '—'}
                       </p>
                     </button>
@@ -1404,7 +1448,7 @@ export default function Chat() {
             )}
             <div
               ref={messagesScrollRef}
-              className="flex-1 overflow-auto p-4 space-y-4 min-h-0"
+              className="flex-1 overflow-auto overflow-x-hidden p-4 space-y-4 min-h-0"
             >
               {!selectedSession ? (
                 <div className="h-full flex items-center justify-center">
@@ -1433,22 +1477,24 @@ export default function Chat() {
                         <Bot className="w-4 h-4 text-accent-purple" />
                       )}
                     </div>
-                    <div className={`flex-1 min-w-0 max-w-[70%] ${msg.role === 'user' ? 'text-right' : ''}`}>
+                    <div className={`flex-1 min-w-0 ${msg.role === 'user' ? 'flex flex-col items-end' : ''}`}>
                       <div
-                        className={`relative inline-block text-left px-4 py-2 rounded-lg ${
+                        className={`relative block w-fit max-w-full overflow-hidden text-left px-4 py-2 rounded-lg ${
                           msg.role === 'user'
                             ? 'bg-accent-cyan text-bg-primary'
                             : 'bg-bg-tertiary text-text-primary'
                         }`}
                       >
-                        <div className="absolute top-1 right-1">
+                        <div className="absolute top-1 right-1 z-10">
                           <CopyMessageButton text={getMessageCopyText(msg)} />
                         </div>
-                        {Array.isArray(msg.content)
-                          ? renderMessageBlocks(msg, setExpandedImageUrl, openWatcher, activeSessions)
-                          : (
-                            <p className="text-sm">{String(msg.content ?? '')}</p>
-                          )}
+                        <div className="pr-5 min-w-0 max-w-full [&_img]:max-w-full [&_img]:h-auto">
+                          {Array.isArray(msg.content)
+                            ? renderMessageBlocks(msg, setExpandedImageUrl, openWatcher, activeSessions)
+                            : (
+                              <p className="text-sm whitespace-pre-wrap break-words">{String(msg.content ?? '')}</p>
+                            )}
+                        </div>
                       </div>
                       {msg.role === 'assistant' ? (
                         <AssistantMessageStats
@@ -1469,7 +1515,7 @@ export default function Chat() {
             </div>
 
             {/* Thinking indicator — shows while agent is processing */}
-            {isStreaming && (
+            {isSelectedSessionStreaming && (
               <div className="flex items-center gap-2 px-4 py-2">
                 <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
                 <span className="text-xs text-text-tertiary">Thinking...</span>
@@ -1515,7 +1561,7 @@ export default function Chat() {
                   variant="secondary"
                   size="sm"
                   onClick={handleSendPrompt}
-                  disabled={!selectedPromptId || sendMutation.isPending || promptsLoading}
+                  disabled={!selectedPromptId || isSelectedSessionSendPending || promptsLoading}
                   title="Send selected prompt to this conversation"
                 >
                   Send prompt
@@ -1606,10 +1652,10 @@ export default function Chat() {
                   onChange={(e) => setMessage(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
-                  placeholder={isStreaming ? 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = send, paste image to attach)'}
+                  placeholder={isSelectedSessionStreaming ? 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = queue)' : 'Type a message… (Enter = newline, Ctrl/Cmd+Enter = send, paste image to attach)'}
                   disabled={!selectedSession}
                   rows={1}
-                  className="flex-1 min-w-0 min-h-[40px] resize-none py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
+                  className="flex-1 w-full min-w-0 max-w-full min-h-[40px] resize-none overflow-x-hidden whitespace-pre-wrap break-words py-2.5 px-3 rounded-md bg-bg-tertiary border border-border text-text-primary placeholder:text-text-tertiary focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan transition-colors duration-150 disabled:opacity-50"
                 />
                 <Button
                   type="button"
@@ -1621,10 +1667,10 @@ export default function Chat() {
                 >
                   <Paperclip className="w-4 h-4" />
                 </Button>
-                {isStreaming && (
+                {isSelectedSessionStreaming && (
                   <Button
                     variant="danger"
-                    onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: currentRunId })}
+                    onClick={() => abortMutation.mutate({ sessionKey: selectedSession, runId: selectedSessionRunId })}
                     title="Stop reply"
                   >
                     <StopCircle className="w-4 h-4" />
@@ -1633,7 +1679,7 @@ export default function Chat() {
                 <Button
                   onClick={handleSend}
                   disabled={!selectedSession || (!message.trim() && attachments.length === 0)}
-                  title={isStreaming ? 'Add to queue' : 'Send'}
+                  title={isSelectedSessionStreaming ? 'Add to queue' : 'Send'}
                 >
                   <Send className="w-4 h-4" />
                 </Button>
