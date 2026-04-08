@@ -13,7 +13,7 @@ interface UseGitDetailsReturn {
   error: string | null
   actionLog: GitActionResult[]
   refresh: () => Promise<void>
-  runAction: (action: GitActionName) => Promise<void>
+  runAction: (action: GitActionName, opts?: { targetBranch?: string }) => Promise<void>
   clearLog: () => void
 }
 
@@ -36,9 +36,9 @@ export function useGitDetails(): UseGitDetailsReturn {
     }
   }, [])
 
-  const runAction = useCallback(async (action: GitActionName) => {
+  const runAction = useCallback(async (action: GitActionName, opts?: { targetBranch?: string }) => {
     try {
-      const result = await executeGitAction(action)
+      const result = await executeGitAction(action, opts)
       setActionLog(prev => [result, ...prev])
       // Auto-refresh details after mutating actions
       if (action !== 'open_pr') {

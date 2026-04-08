@@ -3,7 +3,7 @@
  * Tests parseServiceState and action name validation without requiring shell mocks.
  */
 import { describe, it, expect } from 'vitest'
-import type { GitDetails, GitActionName, GitActionResult } from '../src/types/devops'
+import type { GitDetails, GitActionName, GitActionResult, RemoteBranch } from '../src/types/devops'
 
 describe('GitDetails type shape', () => {
   it('satisfies the GitDetails interface with all fields', () => {
@@ -25,10 +25,36 @@ describe('GitDetails type shape', () => {
       upstreamBranch: 'origin/main',
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      remoteBranches: [{ branch: 'feature/old', local: true, hasOpenPr: false, mergedIntoMain: true, lastCommitDate: '2026-04-01T10:00:00Z', lastCommitAge: '7 days ago' }],
     }
     expect(details.branch).toBe('main')
     expect(details.commitsAhead).toHaveLength(1)
     expect(details.workingTreeChanges[0].status).toBe('modified')
+    expect(details.remoteBranches).toHaveLength(1)
+  })
+
+  it('accepts RemoteBranch with recency fields', () => {
+    const rb: RemoteBranch = {
+      branch: 'feature/recent',
+      local: false,
+      hasOpenPr: false,
+      mergedIntoMain: false,
+      lastCommitDate: '2026-04-07T14:30:00Z',
+      lastCommitAge: '1 day ago',
+    }
+    expect(rb.lastCommitDate).toBe('2026-04-07T14:30:00Z')
+    expect(rb.lastCommitAge).toBe('1 day ago')
+  })
+
+  it('accepts RemoteBranch without optional recency fields', () => {
+    const rb: RemoteBranch = {
+      branch: 'feature/legacy',
+      local: true,
+      hasOpenPr: false,
+      mergedIntoMain: true,
+    }
+    expect(rb.lastCommitDate).toBeUndefined()
+    expect(rb.lastCommitAge).toBeUndefined()
   })
 
   it('accepts all valid file change statuses', () => {
@@ -42,8 +68,8 @@ describe('GitDetails type shape', () => {
 
 describe('GitActionName validation', () => {
   it('accepts all valid action names', () => {
-    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'close_branch']
-    expect(valid).toHaveLength(7)
+    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'delete_branch', 'delete_remote_branch']
+    expect(valid).toHaveLength(8)
   })
 
   it('GitActionResult has correct shape', () => {
@@ -76,6 +102,7 @@ describe('GitDetails edge cases', () => {
       upstreamBranch: null,
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      remoteBranches: [],
     }
     expect(details.branch).toBeNull()
     expect(details.upstreamBranch).toBeNull()
@@ -103,6 +130,7 @@ describe('GitDetails edge cases', () => {
       upstreamBranch: 'origin/feature/test',
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      remoteBranches: [],
     }
     expect(details.branchPR?.number).toBe(1)
     expect(details.openPRs).toHaveLength(2)

@@ -34,6 +34,18 @@ export interface GitFileChange {
   status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
 }
 
+export interface RemoteBranch {
+  branch: string
+  local: boolean
+  hasOpenPr: boolean
+  prNumber?: number
+  mergedIntoMain: boolean
+  /** ISO-8601 timestamp of the last commit on this branch. */
+  lastCommitDate?: string
+  /** Human-readable age of the last commit, e.g. "2 hours ago". */
+  lastCommitAge?: string
+}
+
 export interface GitDetails {
   branch: string | null
   lastCommitHash: string | null
@@ -52,9 +64,10 @@ export interface GitDetails {
   upstreamBranch: string | null
   upstreamAheadBy: number
   upstreamBehindBy: number
+  remoteBranches: RemoteBranch[]
 }
 
-export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'close_branch'
+export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'delete_branch' | 'delete_remote_branch'
 
 export interface GitActionResult {
   ok: boolean
