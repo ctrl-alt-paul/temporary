@@ -14,7 +14,7 @@ import { homedir } from 'node:os'
 import { VALID_ENGINES } from '../constants/engines.js'
 import * as claudeCodeEngine from '../engines/claudeCodeEngine.js'
 import * as cursorEngine from '../engines/cursorEngine.js'
-import { DEFAULT_HARD_TIMEOUT_MS } from '../engines/spawnRunner.js'
+import { DEFAULT_HARD_TIMEOUT_MS, STALL_WARN_MS, STALL_KILL_MS } from '../engines/spawnRunner.js'
 
 // ─── Re-exports from extracted modules (R33) ──────────────────────────────
 import { ensureCliLogsDir, getTranscriptPath, readTranscript, buildTranscriptSummary, deleteTaskTranscripts, CLI_LOGS_DIR } from './transcriptService.js'
@@ -176,9 +176,9 @@ export async function spawnCliEngine(engine, {
   const args = eng.buildTaskArgs({ prompt, systemPromptFile, model, resumeSessionId, mode, allowedTools })
   const cmd = eng.getCommand()
 
-  // Set up transcript file for Claude Code
+  // Set up transcript file for task attempts (Claude Code streams live; Cursor writes on completion)
   let transcriptPath = null
-  if (useStreamJson && taskId) {
+  if (taskId) {
     ensureCliLogsDir()
     transcriptPath = getTranscriptPath(taskId, attempt)
     // Truncate if exists (retry)
@@ -194,6 +194,8 @@ export async function spawnCliEngine(engine, {
     let stallWarnTimer = null
     let stallKillTimer = null
     let hardTimer = null
+    let hardTimedOut = false
+    let stalledOut = false
     let resolved = false
 
     const finish = (result) => {
@@ -228,6 +230,7 @@ export async function spawnCliEngine(engine, {
 
     // Hard timeout
     hardTimer = setTimeout(() => {
+      hardTimedOut = true
       if (onProgress) onProgress('warning', 'Engine timed out — checking for partial work...')
       child.kill('SIGTERM')
       setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
@@ -252,6 +255,7 @@ export async function spawnCliEngine(engine, {
           if (onProgress) onProgress('warning', 'No output for 90s — engine may be stalled...')
         }, effectiveStallWarnMs)
         stallKillTimer = setTimeout(() => {
+          stalledOut = true
           if (onProgress) onProgress('warning', 'Engine stalled (180s no output) — killing process...')
           child.kill('SIGTERM')
           setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
@@ -334,8 +338,7 @@ export async function spawnCliEngine(engine, {
     })
 
     child.on('close', (code) => {
-      const wasTimeout = Date.now() - lastDataTime >= STALL_KILL_MS - 1000 ||
-                          (hardTimer === null) // hardTimer was already cleared by timeout
+      const wasTimeout = hardTimedOut || stalledOut
 
       // Flush remaining stream buffer
       if (useStreamJson && streamBuffer.trim()) {
@@ -352,6 +355,13 @@ export async function spawnCliEngine(engine, {
         parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       } else if (engine === 'cursor') {
         parsed = cursorEngine.parseResult(stdout)
+        // Write synthetic transcript so CliSessionDialog can render Cursor attempts
+        if (transcriptPath) {
+          const syntheticEvents = cursorEngine.buildSyntheticTranscript(parsed, model)
+          for (const evt of syntheticEvents) {
+            appendFileSync(transcriptPath, JSON.stringify(evt) + '\n')
+          }
+        }
       } else {
         parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       }
@@ -443,6 +453,7 @@ export function spawnCliChatStream({
     let streamBuffer = ''
     let lastAssistantText = ''
     let hardTimer = null
+    let hardTimedOut = false
     let resolved = false
 
     const finish = (result) => {
@@ -475,6 +486,7 @@ export function spawnCliChatStream({
 
     // Hard timeout
     hardTimer = setTimeout(() => {
+      hardTimedOut = true
       child.kill('SIGTERM')
       setTimeout(() => { if (!child.killed) child.kill('SIGKILL') }, 5000)
     }, timeout)
@@ -530,7 +542,7 @@ export function spawnCliChatStream({
       if (isStructured) {
         // Structured mode: --output-format json produces a single JSON object
         const parsed = claudeCodeEngine.parseJsonResult(stdout)
-        const timedOut = hardTimer === null && !parsed.result && !parsed.structuredOutput
+        const timedOut = hardTimedOut && !parsed.result && !parsed.structuredOutput
         const stderrHint = stderr.trim() ? ` (stderr: ${stderr.trim().slice(0, 200)})` : ''
 
         finish({
@@ -545,7 +557,7 @@ export function spawnCliChatStream({
       } else {
         // Streaming mode: parse the NDJL stream for the final result event
         const parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
-        const timedOut = hardTimer === null && !parsed.result
+        const timedOut = hardTimedOut && !parsed.result
         const stderrHint = stderr.trim() ? ` (stderr: ${stderr.trim().slice(0, 200)})` : ''
 
         finish({
@@ -623,4 +635,3 @@ export function cleanupCliFiles(engine, taskId, projectPath) {
     eng.cleanup(taskId, projectPath)
   }
 }
-
