@@ -20,6 +20,49 @@ export interface GitStatus {
   error: string | null
 }
 
+// ── Git details (extended info for Git Operations Dialog) ──
+
+export interface GitCommitSummary {
+  hash: string
+  message: string
+  age: string
+  author: string
+}
+
+export interface GitFileChange {
+  path: string
+  status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
+}
+
+export interface GitDetails {
+  branch: string | null
+  lastCommitHash: string | null
+  lastCommitMessage: string | null
+  lastCommitAge: string | null
+  uncommitted: number
+  behindBy: number
+  aheadBy: number
+  upstreamDiverged: boolean
+  branchPR: PR | null
+  openPRs: PR[]
+  error: string | null
+  commitsAhead: GitCommitSummary[]
+  commitsBehind: GitCommitSummary[]
+  workingTreeChanges: GitFileChange[]
+  upstreamBranch: string | null
+  upstreamAheadBy: number
+  upstreamBehindBy: number
+}
+
+export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'close_branch'
+
+export interface GitActionResult {
+  ok: boolean
+  action: GitActionName
+  output: string
+  error?: string
+}
+
 export interface DevOpsProject {
   id: string
   name: string

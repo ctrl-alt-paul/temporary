@@ -7,6 +7,7 @@ import { useGitStatus } from './useGitStatus'
 import { StatusChip } from './StatusChip'
 import { GitBranchChip } from './GitBranchChip'
 import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, GatewayMiniCard } from './StatusBarCards'
+import { GitOperationsDialog } from './GitOperationsDialog'
 import { gateway } from '@/services'
 
 type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
@@ -61,6 +62,7 @@ function ExpandedPanel({ credits, todayUsd, sessionCount }: {
 
 export function StatusBar() {
   const [expanded, setExpanded] = useState(false)
+  const [gitDialogOpen, setGitDialogOpen] = useState(false)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(gateway.status)
   const isDesktop = useIsDesktop()
   const isNarrowMobile = useIsNarrowMobile()
@@ -75,6 +77,7 @@ export function StatusBar() {
   const hasCards = credits && (credits.claude || credits.cursor || credits.codex || todayUsd != null)
 
   return (
+    <>
     <button
       type="button"
       onClick={() => setExpanded((v) => !v)}
@@ -107,7 +110,7 @@ export function StatusBar() {
               ))}
             </div>
 
-            {git?.branch && <GitBranchChip git={git} />}
+            {git?.branch && <GitBranchChip git={git} onClick={(e) => { e.stopPropagation(); setGitDialogOpen(true) }} />}
 
             <span className="text-text-tertiary text-[11px] ml-1 flex-shrink-0">
               {expanded ? '▴' : '▾'}
@@ -147,7 +150,7 @@ export function StatusBar() {
             {chips.map((chip) => (
               <StatusChip key={chip.id} chip={chip} compact />
             ))}
-            {!isNarrowMobile && git?.branch && <GitBranchChip git={git} compact />}
+            {!isNarrowMobile && git?.branch && <GitBranchChip git={git} compact onClick={(e) => { e.stopPropagation(); setGitDialogOpen(true) }} />}
             <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>
@@ -168,5 +171,9 @@ export function StatusBar() {
         </div>
       )}
     </button>
+    {gitDialogOpen && (
+      <GitOperationsDialog open={gitDialogOpen} onClose={() => setGitDialogOpen(false)} />
+    )}
+  </>
   )
 }
