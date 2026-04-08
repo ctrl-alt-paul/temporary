@@ -5,7 +5,7 @@
 
 import { join } from 'node:path'
 import * as projects from '../services/projectService.js'
-import { systemctlUser, parseServiceState, isServiceEnabled, setServiceAutoStart, getGitStatus, getServiceLogs } from '../services/devopsService.js'
+import { systemctlUser, parseServiceState, isServiceEnabled, setServiceAutoStart, getGitStatus, getGitDetails, executeGitAction, getServiceLogs } from '../services/devopsService.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -61,6 +61,25 @@ export default function register(router) {
       || join(process.env.HOME || '', '.openclaw/workspace/projects/mission-control')
     const git = await getGitStatus(selfPath, 'ctrl-alt-paul/mission-control')
     res.json(200, git)
+  })
+
+  // Extended git details for the Git Operations Dialog
+  router.get('/api/devops/self/git-details', async (_req, res) => {
+    const selfPath = process.env.PS_PATH
+      || join(process.env.HOME || '', '.openclaw/workspace/projects/mission-control')
+    const details = await getGitDetails(selfPath, 'ctrl-alt-paul/mission-control')
+    res.json(200, details)
+  })
+
+  // Execute a curated git action on the PS repo
+  router.post('/api/devops/self/git-action', async (req, res) => {
+    const { action } = req.body
+    if (!action) return res.json(400, { error: 'action is required' })
+    const selfPath = process.env.PS_PATH
+      || join(process.env.HOME || '', '.openclaw/workspace/projects/mission-control')
+    const result = await executeGitAction(action, selfPath, 'ctrl-alt-paul/mission-control')
+    if (!result.ok) return res.json(400, result)
+    res.json(200, result)
   })
 
   // Toggle auto-start

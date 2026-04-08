@@ -102,6 +102,210 @@ export async function getServiceLogs(service, lines = 30) {
 }
 
 /**
+ * Get extended git details for the Git Operations Dialog.
+ * Includes commits ahead/behind, working tree changes, upstream info.
+ * @param {string} locationPath
+ * @param {string|null} repo - GitHub repo slug (e.g. "owner/repo")
+ * @returns {Promise<Object>}
+ */
+export async function getGitDetails(locationPath, repo) {
+  const base = await getGitStatus(locationPath, repo)
+  const dir = locationPath.replace(/^~/, process.env.HOME || '')
+  try {
+    const [commitsAheadRes, commitsBehindRes, changesRes, upstreamRes] = await Promise.all([
+      execAsync(
+        'git log origin/main..HEAD --format="%h|||%s|||%ar|||%an" 2>/dev/null',
+        { cwd: dir, timeout: 5000 }
+      ).catch(() => null),
+      execAsync(
+        'git log HEAD..origin/main --format="%h|||%s|||%ar|||%an" --max-count=50 2>/dev/null',
+        { cwd: dir, timeout: 5000 }
+      ).catch(() => null),
+      execAsync(
+        'git status --porcelain 2>/dev/null',
+        { cwd: dir, timeout: 3000 }
+      ).catch(() => null),
+      execAsync(
+        'git rev-parse --abbrev-ref @{upstream} 2>/dev/null',
+        { cwd: dir, timeout: 3000 }
+      ).catch(() => null),
+    ])
+
+    const parseCommits = (raw) => {
+      if (!raw?.stdout?.trim()) return []
+      return raw.stdout.trim().split('\n').filter(Boolean).map(line => {
+        const [hash, message, age, author] = line.split('|||')
+        return { hash: hash || '', message: message || '', age: age || '', author: author || '' }
+      })
+    }
+
+    const commitsAhead = parseCommits(commitsAheadRes)
+    const commitsBehind = parseCommits(commitsBehindRes)
+
+    const workingTreeChanges = []
+    if (changesRes?.stdout?.trim()) {
+      for (const line of changesRes.stdout.trim().split('\n').filter(Boolean)) {
+        const code = line.substring(0, 2)
+        const path = line.substring(3)
+        let status = 'modified'
+        if (code.includes('A')) status = 'added'
+        else if (code.includes('D')) status = 'deleted'
+        else if (code.includes('R')) status = 'renamed'
+        else if (code === '??') status = 'untracked'
+        workingTreeChanges.push({ path, status })
+      }
+    }
+
+    const upstreamBranch = upstreamRes?.stdout?.trim() || null
+
+    let upstreamAheadBy = 0
+    let upstreamBehindBy = 0
+    if (upstreamBranch) {
+      try {
+        const uRes = await execAsync(
+          `echo "$(git rev-list --count @{upstream}..HEAD 2>/dev/null || echo 0)|||$(git rev-list --count HEAD..@{upstream} 2>/dev/null || echo 0)"`,
+          { cwd: dir, timeout: 4000 }
+        )
+        const parts = (uRes.stdout?.trim() || '0|||0').split('|||')
+        upstreamAheadBy = parseInt(parts[0] || '0', 10) || 0
+        upstreamBehindBy = parseInt(parts[1] || '0', 10) || 0
+      } catch {}
+    }
+
+    return {
+      ...base,
+      commitsAhead,
+      commitsBehind,
+      workingTreeChanges,
+      upstreamBranch,
+      upstreamAheadBy,
+      upstreamBehindBy,
+    }
+  } catch {
+    return {
+      ...base,
+      commitsAhead: [],
+      commitsBehind: [],
+      workingTreeChanges: [],
+      upstreamBranch: null,
+      upstreamAheadBy: 0,
+      upstreamBehindBy: 0,
+    }
+  }
+}
+
+const ALLOWED_GIT_ACTIONS = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_close_branch']
+
+/**
+ * Execute a curated git action on the PS repo.
+ * @param {string} action - One of: refresh, fetch, push, create_pr, open_pr
+ * @param {string} locationPath - Repo path
+ * @param {string|null} repo - GitHub repo slug
+ * @returns {Promise<{ ok: boolean, action: string, output: string, error?: string }>}
+ */
+export async function executeGitAction(action, locationPath, repo) {
+  if (!ALLOWED_GIT_ACTIONS.includes(action)) {
+    return { ok: false, action, output: '', error: `Unknown action: ${action}` }
+  }
+  const dir = locationPath.replace(/^~/, process.env.HOME || '')
+
+  try {
+    switch (action) {
+      case 'refresh':
+        return { ok: true, action, output: 'Status refreshed' }
+
+      case 'fetch': {
+        const { stdout, stderr } = await execAsync('git fetch --all --prune 2>&1', { cwd: dir, timeout: 15000 })
+        return { ok: true, action, output: (stdout || stderr || 'Fetch complete').trim() }
+      }
+
+      case 'push': {
+        const branchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
+        const branch = branchRes.stdout.trim()
+        const { stdout, stderr } = await execAsync(
+          `git push -u origin ${branch} 2>&1`,
+          { cwd: dir, timeout: 20000 }
+        )
+        return { ok: true, action, output: (stdout || stderr || 'Push complete').trim() }
+      }
+
+      case 'create_pr': {
+        if (!repo) return { ok: false, action, output: '', error: 'No GitHub repo configured' }
+        const branchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
+        const branch = branchRes.stdout.trim()
+        if (branch === 'main') return { ok: false, action, output: '', error: 'Cannot create PR from main branch' }
+        // Check if PR already exists
+        const existing = await execAsync(
+          `gh pr list --repo ${repo} --state open --head "${branch}" --json number --limit 1 2>/dev/null`,
+          { cwd: dir, timeout: 5000 }
+        ).catch(() => null)
+        if (existing?.stdout?.trim()) {
+          try {
+            const prs = JSON.parse(existing.stdout.trim())
+            if (prs.length > 0) return { ok: false, action, output: '', error: `PR already exists: #${prs[0].number}` }
+          } catch {}
+        }
+        const { stdout, stderr } = await execAsync(
+          `gh pr create --repo ${repo} --head "${branch}" --fill 2>&1`,
+          { cwd: dir, timeout: 20000 }
+        )
+        return { ok: true, action, output: (stdout || stderr || 'PR created').trim() }
+      }
+
+      case 'open_pr':
+        return { ok: true, action, output: 'Open PR URL in browser (handled client-side)' }
+
+      case 'merge_close_branch': {
+        // Safety: must not be on main
+        const mcBranchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
+        const mcBranch = mcBranchRes.stdout.trim()
+        if (mcBranch === 'main' || mcBranch === 'master') {
+          return { ok: false, action, output: '', error: 'Cannot merge-close: already on main' }
+        }
+        // Safety: working tree must be clean
+        const mcStatus = await execAsync('git status --porcelain 2>/dev/null', { cwd: dir, timeout: 3000 })
+        if (mcStatus.stdout.trim()) {
+          return { ok: false, action, output: '', error: 'Cannot merge-close: uncommitted changes present. Commit or stash first.' }
+        }
+        // Safety: must have upstream and be pushed
+        try {
+          await execAsync('git rev-parse --abbrev-ref @{upstream}', { cwd: dir, timeout: 3000 })
+        } catch {
+          return { ok: false, action, output: '', error: 'Cannot merge-close: branch has no upstream. Push first.' }
+        }
+        // Fetch latest, then check if local is up-to-date with remote
+        await execAsync('git fetch origin 2>&1', { cwd: dir, timeout: 15000 })
+        const localHash = (await execAsync('git rev-parse HEAD', { cwd: dir, timeout: 3000 })).stdout.trim()
+        const remoteHash = (await execAsync(`git rev-parse origin/${mcBranch}`, { cwd: dir, timeout: 3000 })).stdout.trim()
+        if (localHash !== remoteHash) {
+          return { ok: false, action, output: '', error: 'Cannot merge-close: local branch differs from remote. Push or pull first.' }
+        }
+        // Perform the merge workflow: checkout main, pull, merge, push, delete branch
+        const steps = []
+        await execAsync('git checkout main 2>&1', { cwd: dir, timeout: 10000 })
+        steps.push('Checked out main')
+        await execAsync('git pull origin main 2>&1', { cwd: dir, timeout: 15000 })
+        steps.push('Pulled latest main')
+        const mergeRes = await execAsync(`git merge origin/${mcBranch} --no-ff -m "Merge branch '${mcBranch}'" 2>&1`, { cwd: dir, timeout: 15000 })
+        steps.push('Merged ' + mcBranch + ' into main')
+        await execAsync('git push origin main 2>&1', { cwd: dir, timeout: 20000 })
+        steps.push('Pushed main')
+        // Delete remote and local branch
+        await execAsync(`git push origin --delete ${mcBranch} 2>&1`, { cwd: dir, timeout: 15000 }).catch(() => null)
+        await execAsync(`git branch -d ${mcBranch} 2>&1`, { cwd: dir, timeout: 5000 }).catch(() => null)
+        steps.push('Deleted branch ' + mcBranch)
+        return { ok: true, action, output: steps.join(' → ') }
+      }
+
+      default:
+        return { ok: false, action, output: '', error: `Unhandled action: ${action}` }
+    }
+  } catch (err) {
+    return { ok: false, action, output: '', error: err.message }
+  }
+}
+
+/**
  * Get git status for a project by its location path.
  * @param {string} locationPath
  * @param {string|null} repo - GitHub repo slug (e.g. "owner/repo")
