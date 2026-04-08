@@ -26,7 +26,7 @@ export function _setPaths(configPath, modelsPath) {
  * Returns the full model list including any loaded_instances with their config.
  *
  * GET /api/v1/models
- * Response shape: { data: [ { id, type, max_context_length, arch, quantization, loaded_instances: [...] } ] }
+ * Response shape: { models: [ { key, display_name, type, max_context_length, architecture, quantization, loaded_instances: [...] } ] }
  *
  * @param {string} host
  * @param {number} port
@@ -36,7 +36,25 @@ export async function listModels(host, port) {
   const res = await fetch(`http://${host}:${port}/api/v1/models`)
   if (!res.ok) throw new Error(`LM Studio API error: ${res.status}`)
   const data = await res.json()
-  return data.data || []
+  const rawModels = data.models || []
+  return rawModels.map((model) => ({
+    id: model.key || model.id,
+    name: model.display_name || model.name || model.key || model.id,
+    type: model.type === 'embedding' ? 'embeddings' : (model.type || 'llm'),
+    max_context_length: model.max_context_length,
+    arch: model.architecture || model.arch,
+    quantization: model.quantization?.name || model.quantization || undefined,
+    publisher: model.publisher,
+    capabilities: model.capabilities
+      ? Object.entries(model.capabilities)
+          .filter(([, value]) => value === true)
+          .map(([key]) => key)
+      : [],
+    loaded_instances: (model.loaded_instances || []).map((inst) => ({
+      instance_id: inst.id || inst.instance_id,
+      config: inst.config || {},
+    })),
+  }))
 }
 
 /**
