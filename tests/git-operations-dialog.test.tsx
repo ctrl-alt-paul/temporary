@@ -224,20 +224,23 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows merge workflow trigger on non-main branch', async () => {
+  it('shows both merge and close workflow triggers on non-main branch', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      const trigger = screen.getByTestId('merge-trigger')
-      expect(trigger).toBeInTheDocument()
-      expect(trigger).not.toBeDisabled()
+      const mergeTrigger = screen.getByTestId('merge-trigger')
+      expect(mergeTrigger).toBeInTheDocument()
+      expect(mergeTrigger).not.toBeDisabled()
+      const closeTrigger = screen.getByTestId('close-trigger')
+      expect(closeTrigger).toBeInTheDocument()
+      expect(closeTrigger).not.toBeDisabled()
     })
   })
 
-  it('shows confirmation panel when merge trigger is clicked', async () => {
+  it('shows merge confirmation panel when merge trigger is clicked', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
@@ -251,7 +254,25 @@ describe('GitOperationsDialog', () => {
       const confirm = screen.getByTestId('merge-confirm')
       expect(confirm).toBeInTheDocument()
       expect(screen.getByText('Confirm merge')).toBeInTheDocument()
-      expect(screen.getByText('Cancel')).toBeInTheDocument()
+      expect(screen.getAllByText('Cancel').length).toBeGreaterThanOrEqual(1)
+    })
+  })
+
+  it('shows close confirmation panel when close trigger is clicked', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('close-trigger'))
+    await waitFor(() => {
+      const confirm = screen.getByTestId('close-confirm')
+      expect(confirm).toBeInTheDocument()
+      expect(screen.getByText('Confirm close')).toBeInTheDocument()
+      expect(screen.getAllByText('Cancel').length).toBeGreaterThanOrEqual(1)
     })
   })
 
@@ -268,14 +289,39 @@ describe('GitOperationsDialog', () => {
     await waitFor(() => {
       expect(screen.getByTestId('merge-confirm')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByText('Cancel'))
+    // Find the Cancel button inside the merge confirm panel
+    const mergeConfirm = screen.getByTestId('merge-confirm')
+    const cancelBtn = mergeConfirm.querySelector('button:last-child')!
+    fireEvent.click(cancelBtn)
     await waitFor(() => {
       expect(screen.queryByTestId('merge-confirm')).not.toBeInTheDocument()
       expect(screen.getByTestId('merge-trigger')).toBeInTheDocument()
     })
   })
 
-  it('calls merge action when Confirm merge is clicked', async () => {
+  it('cancels close confirmation when Cancel is clicked', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('close-trigger'))
+    await waitFor(() => {
+      expect(screen.getByTestId('close-confirm')).toBeInTheDocument()
+    })
+    const closeConfirm = screen.getByTestId('close-confirm')
+    const cancelBtn = closeConfirm.querySelector('button:last-child')!
+    fireEvent.click(cancelBtn)
+    await waitFor(() => {
+      expect(screen.queryByTestId('close-confirm')).not.toBeInTheDocument()
+      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+    })
+  })
+
+  it('calls merge_branch action when Confirm merge is clicked', async () => {
     const { executeGitAction } = await import('../src/services/GitDetailsService')
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
@@ -291,11 +337,31 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Confirm merge'))
     await waitFor(() => {
-      expect(executeGitAction).toHaveBeenCalledWith('merge_close_branch')
+      expect(executeGitAction).toHaveBeenCalledWith('merge_branch')
     })
   })
 
-  it('shows confirmation details including branch name', async () => {
+  it('calls close_branch action when Confirm close is clicked', async () => {
+    const { executeGitAction } = await import('../src/services/GitDetailsService')
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('close-trigger'))
+    await waitFor(() => {
+      expect(screen.getByText('Confirm close')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Confirm close'))
+    await waitFor(() => {
+      expect(executeGitAction).toHaveBeenCalledWith('close_branch')
+    })
+  })
+
+  it('shows merge confirmation details including branch name', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
@@ -306,11 +372,27 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByTestId('merge-trigger'))
     await waitFor(() => {
-      // The confirmation panel lists steps — branch name appears in hero + confirm
       const confirm = screen.getByTestId('merge-confirm')
       expect(confirm).toBeInTheDocument()
       expect(confirm.textContent).toContain('openclaw/feature/test-branch')
       expect(confirm.textContent).toContain('main')
+    })
+  })
+
+  it('shows close confirmation details including branch name', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('close-trigger'))
+    await waitFor(() => {
+      const confirm = screen.getByTestId('close-confirm')
+      expect(confirm).toBeInTheDocument()
+      expect(confirm.textContent).toContain('openclaw/feature/test-branch')
     })
   })
 })

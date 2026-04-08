@@ -194,7 +194,7 @@ export async function getGitDetails(locationPath, repo) {
   }
 }
 
-const ALLOWED_GIT_ACTIONS = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_close_branch']
+const ALLOWED_GIT_ACTIONS = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'close_branch']
 
 /**
  * Execute a curated git action on the PS repo.
@@ -255,46 +255,76 @@ export async function executeGitAction(action, locationPath, repo) {
       case 'open_pr':
         return { ok: true, action, output: 'Open PR URL in browser (handled client-side)' }
 
-      case 'merge_close_branch': {
+      case 'merge_branch': {
         // Safety: must not be on main
-        const mcBranchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
-        const mcBranch = mcBranchRes.stdout.trim()
-        if (mcBranch === 'main' || mcBranch === 'master') {
-          return { ok: false, action, output: '', error: 'Cannot merge-close: already on main' }
+        const mbBranchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
+        const mbBranch = mbBranchRes.stdout.trim()
+        if (mbBranch === 'main' || mbBranch === 'master') {
+          return { ok: false, action, output: '', error: 'Cannot merge: already on main' }
         }
         // Safety: working tree must be clean
-        const mcStatus = await execAsync('git status --porcelain 2>/dev/null', { cwd: dir, timeout: 3000 })
-        if (mcStatus.stdout.trim()) {
-          return { ok: false, action, output: '', error: 'Cannot merge-close: uncommitted changes present. Commit or stash first.' }
+        const mbStatus = await execAsync('git status --porcelain 2>/dev/null', { cwd: dir, timeout: 3000 })
+        if (mbStatus.stdout.trim()) {
+          return { ok: false, action, output: '', error: 'Cannot merge: uncommitted changes present. Commit or stash first.' }
         }
         // Safety: must have upstream and be pushed
         try {
           await execAsync('git rev-parse --abbrev-ref @{upstream}', { cwd: dir, timeout: 3000 })
         } catch {
-          return { ok: false, action, output: '', error: 'Cannot merge-close: branch has no upstream. Push first.' }
+          return { ok: false, action, output: '', error: 'Cannot merge: branch has no upstream. Push first.' }
         }
         // Fetch latest, then check if local is up-to-date with remote
         await execAsync('git fetch origin 2>&1', { cwd: dir, timeout: 15000 })
-        const localHash = (await execAsync('git rev-parse HEAD', { cwd: dir, timeout: 3000 })).stdout.trim()
-        const remoteHash = (await execAsync(`git rev-parse origin/${mcBranch}`, { cwd: dir, timeout: 3000 })).stdout.trim()
-        if (localHash !== remoteHash) {
-          return { ok: false, action, output: '', error: 'Cannot merge-close: local branch differs from remote. Push or pull first.' }
+        const mbLocalHash = (await execAsync('git rev-parse HEAD', { cwd: dir, timeout: 3000 })).stdout.trim()
+        const mbRemoteHash = (await execAsync(`git rev-parse origin/${mbBranch}`, { cwd: dir, timeout: 3000 })).stdout.trim()
+        if (mbLocalHash !== mbRemoteHash) {
+          return { ok: false, action, output: '', error: 'Cannot merge: local branch differs from remote. Push or pull first.' }
         }
-        // Perform the merge workflow: checkout main, pull, merge, push, delete branch
-        const steps = []
+        // Merge workflow: checkout main, pull, merge, push
+        const mbSteps = []
         await execAsync('git checkout main 2>&1', { cwd: dir, timeout: 10000 })
-        steps.push('Checked out main')
+        mbSteps.push('Checked out main')
         await execAsync('git pull origin main 2>&1', { cwd: dir, timeout: 15000 })
-        steps.push('Pulled latest main')
-        const mergeRes = await execAsync(`git merge origin/${mcBranch} --no-ff -m "Merge branch '${mcBranch}'" 2>&1`, { cwd: dir, timeout: 15000 })
-        steps.push('Merged ' + mcBranch + ' into main')
+        mbSteps.push('Pulled latest main')
+        await execAsync(`git merge origin/${mbBranch} --no-ff -m "Merge branch '${mbBranch}'" 2>&1`, { cwd: dir, timeout: 15000 })
+        mbSteps.push('Merged ' + mbBranch + ' into main')
         await execAsync('git push origin main 2>&1', { cwd: dir, timeout: 20000 })
-        steps.push('Pushed main')
-        // Delete remote and local branch
-        await execAsync(`git push origin --delete ${mcBranch} 2>&1`, { cwd: dir, timeout: 15000 }).catch(() => null)
-        await execAsync(`git branch -d ${mcBranch} 2>&1`, { cwd: dir, timeout: 5000 }).catch(() => null)
-        steps.push('Deleted branch ' + mcBranch)
-        return { ok: true, action, output: steps.join(' → ') }
+        mbSteps.push('Pushed main')
+        return { ok: true, action, output: mbSteps.join(' → ') }
+      }
+
+      case 'close_branch': {
+        // Safety: must not be on main
+        const cbBranchRes = await execAsync('git rev-parse --abbrev-ref HEAD', { cwd: dir, timeout: 3000 })
+        const cbBranch = cbBranchRes.stdout.trim()
+        if (cbBranch === 'main' || cbBranch === 'master') {
+          return { ok: false, action, output: '', error: 'Cannot close branch: already on main' }
+        }
+        // Safety: working tree must be clean
+        const cbStatus = await execAsync('git status --porcelain 2>/dev/null', { cwd: dir, timeout: 3000 })
+        if (cbStatus.stdout.trim()) {
+          return { ok: false, action, output: '', error: 'Cannot close branch: uncommitted changes present. Commit or stash first.' }
+        }
+        // Safety: branch must be fully merged into main
+        await execAsync('git fetch origin 2>&1', { cwd: dir, timeout: 15000 })
+        const unmerged = await execAsync(
+          `git log origin/main..HEAD --oneline 2>/dev/null`,
+          { cwd: dir, timeout: 5000 }
+        ).catch(() => null)
+        if (unmerged?.stdout?.trim()) {
+          return { ok: false, action, output: '', error: 'Cannot close branch: branch has unmerged commits. Merge first.' }
+        }
+        // Switch to main first (since we're on the branch being deleted)
+        const cbSteps = []
+        await execAsync('git checkout main 2>&1', { cwd: dir, timeout: 10000 })
+        cbSteps.push('Switched to main')
+        // Delete remote branch (ignore failure — may not exist)
+        await execAsync(`git push origin --delete ${cbBranch} 2>&1`, { cwd: dir, timeout: 15000 }).catch(() => null)
+        cbSteps.push('Deleted remote branch')
+        // Delete local branch
+        await execAsync(`git branch -d ${cbBranch} 2>&1`, { cwd: dir, timeout: 5000 })
+        cbSteps.push('Deleted local branch ' + cbBranch)
+        return { ok: true, action, output: cbSteps.join(' → ') }
       }
 
       default:

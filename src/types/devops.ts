@@ -54,7 +54,7 @@ export interface GitDetails {
   upstreamBehindBy: number
 }
 
-export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_close_branch'
+export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'close_branch'
 
 export interface GitActionResult {
   ok: boolean

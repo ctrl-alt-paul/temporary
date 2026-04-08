@@ -407,15 +407,27 @@ interface ActionsTabProps {
 function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: ActionsTabProps) {
   const [mergeConfirm, setMergeConfirm] = useState(false)
   const [mergeRunning, setMergeRunning] = useState(false)
+  const [closeConfirm, setCloseConfirm] = useState(false)
+  const [closeRunning, setCloseRunning] = useState(false)
   const isMain = details.branch === 'main' || details.branch === 'master'
 
   const handleMerge = async () => {
     setMergeRunning(true)
     try {
-      await onAction('merge_close_branch')
+      await onAction('merge_branch')
     } finally {
       setMergeRunning(false)
       setMergeConfirm(false)
+    }
+  }
+
+  const handleClose = async () => {
+    setCloseRunning(true)
+    try {
+      await onAction('close_branch')
+    } finally {
+      setCloseRunning(false)
+      setCloseConfirm(false)
     }
   }
 
@@ -451,16 +463,28 @@ function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: Act
         <h4 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-widest mb-2 px-0.5">
           Workflows
         </h4>
-        <MergeCloseWorkflow
-          branch={details.branch}
-          isMain={isMain}
-          uncommitted={details.uncommitted}
-          confirming={mergeConfirm}
-          running={mergeRunning}
-          onRequestConfirm={() => setMergeConfirm(true)}
-          onCancel={() => setMergeConfirm(false)}
-          onConfirm={handleMerge}
-        />
+        <div className="space-y-2">
+          <MergeBranchWorkflow
+            branch={details.branch}
+            isMain={isMain}
+            uncommitted={details.uncommitted}
+            confirming={mergeConfirm}
+            running={mergeRunning}
+            onRequestConfirm={() => setMergeConfirm(true)}
+            onCancel={() => setMergeConfirm(false)}
+            onConfirm={handleMerge}
+          />
+          <CloseBranchWorkflow
+            branch={details.branch}
+            isMain={isMain}
+            uncommitted={details.uncommitted}
+            confirming={closeConfirm}
+            running={closeRunning}
+            onRequestConfirm={() => setCloseConfirm(true)}
+            onCancel={() => setCloseConfirm(false)}
+            onConfirm={handleClose}
+          />
+        </div>
       </div>
 
       {/* Action log */}
@@ -469,9 +493,9 @@ function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: Act
   )
 }
 
-// ── Merge & Close Branch Workflow ──
+// ── Guarded Workflow Card ──
 
-interface MergeCloseWorkflowProps {
+interface GuardedWorkflowProps {
   branch: string | null
   isMain: boolean
   uncommitted: number
@@ -482,23 +506,25 @@ interface MergeCloseWorkflowProps {
   onConfirm: () => void
 }
 
-function MergeCloseWorkflow({
+// ── Merge Branch Workflow ──
+
+function MergeBranchWorkflow({
   branch, isMain, uncommitted, confirming, running,
   onRequestConfirm, onCancel, onConfirm,
-}: MergeCloseWorkflowProps) {
+}: GuardedWorkflowProps) {
   const disabled = isMain || running
   const hasWarning = uncommitted > 0
 
   if (confirming) {
     return (
       <div
-        className="rounded-lg border border-accent-amber/30 bg-accent-amber/5 p-3 space-y-3"
+        className="rounded-lg border border-accent-cyan/30 bg-accent-cyan/5 p-3 space-y-3"
         data-testid="merge-confirm"
       >
         <div className="flex items-start gap-2.5">
-          <AlertCircle size={15} className="text-accent-amber shrink-0 mt-0.5" />
+          <GitMerge size={15} className="text-accent-cyan shrink-0 mt-0.5" />
           <div className="text-xs space-y-1.5">
-            <p className="font-semibold text-text-primary">Merge &amp; close branch</p>
+            <p className="font-semibold text-text-primary">Merge branch into main</p>
             <div className="text-text-secondary space-y-0.5">
               <p>This will:</p>
               <ul className="list-none space-y-0.5 ml-1">
@@ -508,11 +534,11 @@ function MergeCloseWorkflow({
                 </li>
                 <li className="flex items-center gap-1.5">
                   <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                  Merge <code className="text-accent-cyan font-mono text-[11px]">{branch}</code> into main
+                  Merge <code className="text-accent-cyan font-mono text-[11px]">{branch}</code> into main (no-ff)
                 </li>
                 <li className="flex items-center gap-1.5">
                   <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                  Push main and delete the branch
+                  Push main to origin
                 </li>
               </ul>
             </div>
@@ -531,8 +557,8 @@ function MergeCloseWorkflow({
             disabled={running}
             className={cn(
               'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all',
-              'bg-accent-amber/15 text-accent-amber border border-accent-amber/30',
-              'hover:bg-accent-amber/25 active:scale-[0.98]',
+              'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30',
+              'hover:bg-accent-cyan/25 active:scale-[0.98]',
               running && 'opacity-60 cursor-not-allowed',
             )}
           >
@@ -564,26 +590,138 @@ function MergeCloseWorkflow({
         'w-full flex items-center gap-3 px-3 py-3 rounded-lg border transition-all text-left',
         disabled
           ? 'border-border/20 bg-bg-tertiary/15 opacity-50 cursor-not-allowed'
-          : 'border-accent-amber/20 bg-bg-tertiary/30 hover:bg-bg-hover hover:border-accent-amber/40 active:scale-[0.99]',
+          : 'border-accent-cyan/20 bg-bg-tertiary/30 hover:bg-bg-hover hover:border-accent-cyan/40 active:scale-[0.99]',
       )}
       data-testid="merge-trigger"
     >
       <div
         className={cn(
           'w-8 h-8 rounded-md flex items-center justify-center shrink-0',
-          disabled ? 'bg-bg-tertiary' : 'bg-accent-amber/10',
+          disabled ? 'bg-bg-tertiary' : 'bg-accent-cyan/10',
         )}
       >
-        <GitMerge size={16} className={disabled ? 'text-text-tertiary' : 'text-accent-amber'} />
+        <GitMerge size={16} className={disabled ? 'text-text-tertiary' : 'text-accent-cyan'} />
       </div>
       <div className="flex-1 min-w-0">
         <span className={cn('text-xs font-semibold', disabled ? 'text-text-tertiary' : 'text-text-primary')}>
-          Merge &amp; close branch
+          Merge branch
         </span>
         <p className="text-[10px] text-text-tertiary mt-0.5 truncate">
           {isMain
             ? 'Not available on main'
-            : `Merge ${branch} into main, push, and delete branch`}
+            : `Merge ${branch} into main and push`}
+        </p>
+      </div>
+      {!disabled && <ChevronRight size={14} className="text-text-tertiary shrink-0" />}
+    </button>
+  )
+}
+
+// ── Close Branch Workflow ──
+
+function CloseBranchWorkflow({
+  branch, isMain, uncommitted, confirming, running,
+  onRequestConfirm, onCancel, onConfirm,
+}: GuardedWorkflowProps) {
+  const disabled = isMain || running
+  const hasWarning = uncommitted > 0
+
+  if (confirming) {
+    return (
+      <div
+        className="rounded-lg border border-accent-red/30 bg-accent-red/5 p-3 space-y-3"
+        data-testid="close-confirm"
+      >
+        <div className="flex items-start gap-2.5">
+          <AlertCircle size={15} className="text-accent-red shrink-0 mt-0.5" />
+          <div className="text-xs space-y-1.5">
+            <p className="font-semibold text-text-primary">Close branch</p>
+            <div className="text-text-secondary space-y-0.5">
+              <p>This will:</p>
+              <ul className="list-none space-y-0.5 ml-1">
+                <li className="flex items-center gap-1.5">
+                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                  Switch to <code className="text-accent-cyan font-mono text-[11px]">main</code>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                  Delete remote branch <code className="text-accent-cyan font-mono text-[11px]">{branch}</code>
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                  Delete local branch <code className="text-accent-cyan font-mono text-[11px]">{branch}</code>
+                </li>
+              </ul>
+              <p className="text-text-tertiary mt-1">Branch must be fully merged into main.</p>
+            </div>
+            {hasWarning && (
+              <p className="text-accent-amber">
+                <AlertCircle size={11} className="inline mr-1" />
+                You have {uncommitted} uncommitted change{uncommitted !== 1 ? 's' : ''}. The server will reject this if they are not stashed.
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2 ml-6">
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onConfirm() }}
+            disabled={running}
+            className={cn(
+              'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all',
+              'bg-accent-red/15 text-accent-red border border-accent-red/30',
+              'hover:bg-accent-red/25 active:scale-[0.98]',
+              running && 'opacity-60 cursor-not-allowed',
+            )}
+          >
+            {running ? (
+              <><Loader2 size={12} className="animate-spin" /> Closing…</>
+            ) : (
+              'Confirm close'
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); onCancel() }}
+            disabled={running}
+            className="px-3 py-1.5 rounded-md text-xs text-text-tertiary hover:text-text-secondary transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={(e) => { e.stopPropagation(); onRequestConfirm() }}
+      className={cn(
+        'w-full flex items-center gap-3 px-3 py-3 rounded-lg border transition-all text-left',
+        disabled
+          ? 'border-border/20 bg-bg-tertiary/15 opacity-50 cursor-not-allowed'
+          : 'border-accent-red/20 bg-bg-tertiary/30 hover:bg-bg-hover hover:border-accent-red/40 active:scale-[0.99]',
+      )}
+      data-testid="close-trigger"
+    >
+      <div
+        className={cn(
+          'w-8 h-8 rounded-md flex items-center justify-center shrink-0',
+          disabled ? 'bg-bg-tertiary' : 'bg-accent-red/10',
+        )}
+      >
+        <GitBranch size={16} className={disabled ? 'text-text-tertiary' : 'text-accent-red'} />
+      </div>
+      <div className="flex-1 min-w-0">
+        <span className={cn('text-xs font-semibold', disabled ? 'text-text-tertiary' : 'text-text-primary')}>
+          Close branch
+        </span>
+        <p className="text-[10px] text-text-tertiary mt-0.5 truncate">
+          {isMain
+            ? 'Not available on main'
+            : `Delete ${branch} locally and on origin`}
         </p>
       </div>
       {!disabled && <ChevronRight size={14} className="text-text-tertiary shrink-0" />}

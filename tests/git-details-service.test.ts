@@ -42,8 +42,8 @@ describe('GitDetails type shape', () => {
 
 describe('GitActionName validation', () => {
   it('accepts all valid action names', () => {
-    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_close_branch']
-    expect(valid).toHaveLength(6)
+    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'close_branch']
+    expect(valid).toHaveLength(7)
   })
 
   it('GitActionResult has correct shape', () => {
