@@ -172,8 +172,8 @@ export async function getGitDetails(locationPath, repo) {
       } catch {}
     }
 
-    // Build closable branches list: merged into main, not current, not main/master
-    const closableBranches = await getClosableBranches(dir, base.branch)
+    // Build remote branches list with metadata
+    const remoteBranches = await getRemoteBranches(dir, base.branch, repo)
 
     return {
       ...base,
@@ -183,7 +183,7 @@ export async function getGitDetails(locationPath, repo) {
       upstreamBranch,
       upstreamAheadBy,
       upstreamBehindBy,
-      closableBranches,
+      remoteBranches,
     }
   } catch {
     return {
@@ -194,50 +194,78 @@ export async function getGitDetails(locationPath, repo) {
       upstreamBranch: null,
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
-      closableBranches: [],
+      remoteBranches: [],
     }
   }
 }
 
 /**
- * Find branches that are safe to delete: merged into main, not current, not main/master.
+ * List remote branches on origin with metadata: local tracking, merged status, open PRs.
+ * Excludes main/master, HEAD, and the current branch.
  * @param {string} dir - Repo directory
  * @param {string|null} currentBranch - Currently checked-out branch
- * @returns {Promise<Array<{ branch: string, local: boolean, remote: boolean, mergedIntoMain: boolean }>>}
+ * @param {string|null} repo - GitHub repo slug (e.g. "owner/repo")
+ * @returns {Promise<Array<{ branch: string, local: boolean, hasOpenPr: boolean, prNumber?: number, mergedIntoMain: boolean }>>}
  */
-async function getClosableBranches(dir, currentBranch) {
+async function getRemoteBranches(dir, currentBranch, repo) {
   const PROTECTED = ['main', 'master']
   try {
-    const [localRes, remoteRes] = await Promise.all([
-      execAsync('git branch --merged main 2>/dev/null', { cwd: dir, timeout: 5000 }).catch(() => null),
+    const [remoteRes, mergedRes, localRes, prRes] = await Promise.all([
+      // All remote branches on origin
+      execAsync('git branch -r --list "origin/*" 2>/dev/null', { cwd: dir, timeout: 5000 }).catch(() => null),
+      // Remote branches merged into origin/main
       execAsync('git branch -r --merged origin/main 2>/dev/null', { cwd: dir, timeout: 5000 }).catch(() => null),
+      // Local branches (to check if a local tracking branch exists)
+      execAsync('git branch 2>/dev/null', { cwd: dir, timeout: 5000 }).catch(() => null),
+      // Open PRs from GitHub (if repo is configured)
+      repo
+        ? execAsync(
+            `gh pr list --repo ${repo} --state open --json number,headRefName --limit 100 2>/dev/null`,
+            { cwd: dir, timeout: 10000 }
+          ).catch(() => null)
+        : Promise.resolve(null),
     ])
 
-    const localMerged = new Set(
+    const remoteBranches = (remoteRes?.stdout || '').split('\n')
+      .map(l => l.trim().replace(/^origin\//, ''))
+      .filter(b => b && !PROTECTED.includes(b) && b !== currentBranch && !b.includes('HEAD'))
+
+    const mergedSet = new Set(
+      (mergedRes?.stdout || '').split('\n')
+        .map(l => l.trim().replace(/^origin\//, ''))
+        .filter(Boolean)
+    )
+
+    const localSet = new Set(
       (localRes?.stdout || '').split('\n')
         .map(l => l.replace(/^\*?\s+/, '').trim())
-        .filter(b => b && !PROTECTED.includes(b) && b !== currentBranch)
+        .filter(Boolean)
     )
 
-    const remoteMerged = new Set(
-      (remoteRes?.stdout || '').split('\n')
-        .map(l => l.trim().replace(/^origin\//, ''))
-        .filter(b => b && !PROTECTED.includes(b) && b !== currentBranch && !b.includes('HEAD'))
-    )
+    // Parse open PRs into a map: branchName → prNumber
+    const prMap = new Map()
+    if (prRes?.stdout?.trim()) {
+      try {
+        const prs = JSON.parse(prRes.stdout.trim())
+        for (const pr of prs) {
+          if (pr.headRefName) prMap.set(pr.headRefName, pr.number)
+        }
+      } catch {}
+    }
 
-    const allBranches = new Set([...localMerged, ...remoteMerged])
-    return [...allBranches].map(branch => ({
+    return remoteBranches.map(branch => ({
       branch,
-      local: localMerged.has(branch),
-      remote: remoteMerged.has(branch),
-      mergedIntoMain: true,
+      local: localSet.has(branch),
+      hasOpenPr: prMap.has(branch),
+      ...(prMap.has(branch) ? { prNumber: prMap.get(branch) } : {}),
+      mergedIntoMain: mergedSet.has(branch),
     }))
   } catch {
     return []
   }
 }
 
-const ALLOWED_GIT_ACTIONS = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'delete_branch']
+const ALLOWED_GIT_ACTIONS = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'delete_branch', 'delete_remote_branch']
 
 /**
  * Execute a curated git action on the PS repo.
@@ -382,6 +410,33 @@ export async function executeGitAction(action, locationPath, repo, opts) {
           dbSteps.push('Deleted local branch ' + dbTarget)
         }
         return { ok: true, action, output: dbSteps.join(' → ') }
+      }
+
+      case 'delete_remote_branch': {
+        const drbTarget = opts?.targetBranch
+        if (!drbTarget) {
+          return { ok: false, action, output: '', error: 'delete_remote_branch requires a targetBranch parameter' }
+        }
+        // Safety: never delete main/master
+        if (drbTarget === 'main' || drbTarget === 'master') {
+          return { ok: false, action, output: '', error: 'Cannot delete main or master branch' }
+        }
+        // Fetch latest remote state
+        await execAsync('git fetch origin --prune 2>&1', { cwd: dir, timeout: 15000 })
+        // Verify the remote branch exists
+        const drbRemoteCheck = await execAsync(
+          `git branch -r --list "origin/${drbTarget}" 2>/dev/null`,
+          { cwd: dir, timeout: 5000 }
+        ).catch(() => null)
+        if (!drbRemoteCheck?.stdout?.trim()) {
+          return { ok: false, action, output: '', error: `Remote branch origin/${drbTarget} not found` }
+        }
+        // Delete the remote branch
+        const { stdout: drbOut, stderr: drbErr } = await execAsync(
+          `git push origin --delete ${drbTarget} 2>&1`,
+          { cwd: dir, timeout: 15000 }
+        )
+        return { ok: true, action, output: (drbOut || drbErr || `Deleted remote branch origin/${drbTarget}`).trim() }
       }
 
       default:
