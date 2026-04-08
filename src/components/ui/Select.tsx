@@ -10,6 +10,7 @@ export interface SelectOption {
   value: string
   label: string
   group?: string
+  textClassName?: string
 }
 
 interface SelectProps {
@@ -20,9 +21,19 @@ interface SelectProps {
   label?: string
   className?: string
   size?: 'sm' | 'md'
+  disabled?: boolean
 }
 
-export function Select({ value, onChange, options, placeholder = 'Select...', label, className, size = 'md' }: SelectProps) {
+export function Select({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select...',
+  label,
+  className,
+  size = 'md',
+  disabled = false,
+}: SelectProps) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
@@ -59,6 +70,7 @@ export function Select({ value, onChange, options, placeholder = 'Select...', la
   }
 
   const py = size === 'sm' ? 'py-1.5' : 'py-2'
+  const minHeight = size === 'sm' ? 'min-h-[36px]' : 'min-h-[44px]'
 
   const optionsList = (
     <ul className="max-h-[40vh] overflow-y-auto overscroll-contain">
@@ -77,8 +89,9 @@ export function Select({ value, onChange, options, placeholder = 'Select...', la
               className={cn(
                 'w-full text-left px-3 min-h-[44px] flex items-center text-sm cursor-pointer transition-colors',
                 opt.value === value
-                  ? 'text-accent-cyan bg-accent-cyan/5'
-                  : 'text-text-primary hover:bg-bg-tertiary',
+                  ? 'bg-accent-cyan/5'
+                  : 'hover:bg-bg-tertiary',
+                opt.textClassName ?? (opt.value === value ? 'text-accent-cyan' : 'text-text-primary'),
               )}
             >
               {opt.label}
@@ -97,14 +110,18 @@ export function Select({ value, onChange, options, placeholder = 'Select...', la
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
+        disabled={disabled}
         className={cn(
-          'w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-bg-tertiary px-3 min-h-[44px] text-sm text-left transition-colors cursor-pointer',
+          'w-full flex items-center justify-between gap-2 rounded-lg border border-border bg-bg-tertiary px-3 text-sm text-left transition-colors cursor-pointer',
           'focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan',
+          'disabled:cursor-not-allowed disabled:opacity-50',
+          minHeight,
           py,
-          selected ? 'text-text-primary' : 'text-text-tertiary',
         )}
       >
-        <span className="truncate">{selected?.label ?? placeholder}</span>
+        <span className={cn('truncate', selected?.textClassName ?? (selected ? 'text-text-primary' : 'text-text-tertiary'))}>
+          {selected?.label ?? placeholder}
+        </span>
         <ChevronDown size={14} className={cn('text-text-tertiary flex-shrink-0 transition-transform', open && 'rotate-180')} />
       </button>
 

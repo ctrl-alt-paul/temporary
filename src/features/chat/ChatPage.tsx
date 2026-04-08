@@ -22,6 +22,7 @@ import { useCliWatcher } from '@/hooks/useCliWatcher'
 import { CliSessionDialog } from '@/features/project/CliSessionDialog'
 import { RawLogViewer } from '@/features/chat/RawLogViewer'
 import { AssistantMessageStats } from '@/features/chat/AssistantMessageStats'
+import { ModelSelector } from '@/components/ui/ModelSelector'
 
 // Gateway accepts image attachments only (base64 + mimeType); ~5MB limit
 const ALLOWED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
@@ -1258,36 +1259,27 @@ export default function Chat() {
               )}
             </div>
             <div className="min-w-[14rem]">
-              <label className="sr-only" htmlFor="chat-model-select">Model</label>
+              <span className="sr-only">Model</span>
               {modelsLoading ? (
                 <Skeleton variant="text" />
               ) : modelsError ? (
                 <p className="text-xs text-accent-red">Could not load models.</p>
               ) : (
-                <select
-                  id="chat-model-select"
+                <ModelSelector
                   value={effectiveModel}
-                  onChange={(e) => {
-                    const v = e.target.value
+                  onChange={(v) => {
                     if (selectedSession && v && v !== effectiveModel) {
                       setModelOverrideBySession((prev) => ({ ...prev, [selectedSession]: v }))
                       patchSessionMutation.mutate({ sessionKey: selectedSession, model: v })
                     }
                   }}
                   disabled={!selectedSession || patchSessionMutation.isPending}
-                  className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary disabled:opacity-50"
-                  aria-label="Model"
-                >
-                  {models.length === 0 && <option value="">No models</option>}
-                  {effectiveModel && !models.some((m) => m.id === effectiveModel) && (
-                    <option value={effectiveModel}>{effectiveModel}</option>
-                  )}
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name ?? m.id}
-                    </option>
-                  ))}
-                </select>
+                  includeGatewayDefault={false}
+                  placeholder="No models"
+                  emptyLabel="No models"
+                  size="sm"
+                  className="w-full"
+                />
               )}
             </div>
             <Button
