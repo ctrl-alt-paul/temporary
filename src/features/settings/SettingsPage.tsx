@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import { PageContainer, PageHeader } from '@/components/layout'
-import { Card, CardContent, CardHeader, CardTitle, Button, Input } from '@/components/ui'
-import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle, Button, Input, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui'
+import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff, Cpu } from 'lucide-react'
 import { gateway } from '@/services/GatewayService'
 import { getAppState, putAppState } from '@/services/AppStateService'
+import LMStudioSettingsTab from './LMStudioSettingsTab'
 
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
@@ -95,7 +96,24 @@ export default function SettingsPage() {
         description="Configure Project Studio"
       />
 
-      <div className="space-y-6 max-w-2xl">
+      <Tabs defaultValue="general" className="space-y-6">
+        <TabsList>
+          <TabsTrigger value="general">
+            <span className="flex items-center gap-1.5">
+              <Settings className="w-3.5 h-3.5" />
+              General
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="lm-studio">
+            <span className="flex items-center gap-1.5">
+              <Cpu className="w-3.5 h-3.5" />
+              LM Studio
+            </span>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="general">
+          <div className="space-y-6 max-w-2xl">
             {/* Connection Status */}
             <Card>
               <CardHeader>
@@ -208,7 +226,13 @@ export default function SettingsPage() {
                 </div>
               </CardContent>
             </Card>
-      </div>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="lm-studio">
+          <LMStudioSettingsTab />
+        </TabsContent>
+      </Tabs>
     </PageContainer>
   )
 }
