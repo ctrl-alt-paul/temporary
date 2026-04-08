@@ -10,12 +10,12 @@ import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
 import { useGitDetails } from './useGitDetails'
-import type { GitDetails, GitActionName, GitActionResult, GitCommitSummary, GitFileChange } from '@/types/devops'
+import type { GitDetails, GitActionName, GitActionResult, GitCommitSummary, GitFileChange, ClosableBranch } from '@/types/devops'
 import {
   GitBranch, GitCommit, GitPullRequest, FolderTree, Zap,
   RefreshCw, Download, Upload, Plus, ExternalLink, Loader2,
   CheckCircle2, AlertCircle, Circle, GitMerge, ChevronRight,
-  Terminal,
+  Terminal, Trash2,
 } from 'lucide-react'
 
 interface GitOperationsDialogProps {
@@ -399,7 +399,7 @@ function FileChangeRow({ change }: { change: GitFileChange }) {
 interface ActionsTabProps {
   details: GitDetails
   actionLog: GitActionResult[]
-  onAction: (action: GitActionName) => Promise<void>
+  onAction: (action: GitActionName, opts?: { targetBranch?: string }) => Promise<void>
   onRefresh: () => Promise<void>
   onClearLog: () => void
 }
@@ -407,8 +407,6 @@ interface ActionsTabProps {
 function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: ActionsTabProps) {
   const [mergeConfirm, setMergeConfirm] = useState(false)
   const [mergeRunning, setMergeRunning] = useState(false)
-  const [closeConfirm, setCloseConfirm] = useState(false)
-  const [closeRunning, setCloseRunning] = useState(false)
   const isMain = details.branch === 'main' || details.branch === 'master'
 
   const handleMerge = async () => {
@@ -418,16 +416,6 @@ function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: Act
     } finally {
       setMergeRunning(false)
       setMergeConfirm(false)
-    }
-  }
-
-  const handleClose = async () => {
-    setCloseRunning(true)
-    try {
-      await onAction('close_branch')
-    } finally {
-      setCloseRunning(false)
-      setCloseConfirm(false)
     }
   }
 
@@ -474,18 +462,14 @@ function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: Act
             onCancel={() => setMergeConfirm(false)}
             onConfirm={handleMerge}
           />
-          <CloseBranchWorkflow
-            branch={details.branch}
-            isMain={isMain}
-            uncommitted={details.uncommitted}
-            confirming={closeConfirm}
-            running={closeRunning}
-            onRequestConfirm={() => setCloseConfirm(true)}
-            onCancel={() => setCloseConfirm(false)}
-            onConfirm={handleClose}
-          />
         </div>
       </div>
+
+      {/* Branch cleanup */}
+      <BranchCleanupSection
+        branches={details.closableBranches}
+        onDelete={(branch) => onAction('delete_branch', { targetBranch: branch })}
+      />
 
       {/* Action log */}
       <ActionLog entries={actionLog} onClear={onClearLog} />
@@ -617,115 +601,128 @@ function MergeBranchWorkflow({
   )
 }
 
-// ── Close Branch Workflow ──
+// ── Branch Cleanup Section ──
 
-function CloseBranchWorkflow({
-  branch, isMain, uncommitted, confirming, running,
-  onRequestConfirm, onCancel, onConfirm,
-}: GuardedWorkflowProps) {
-  const disabled = isMain || running
-  const hasWarning = uncommitted > 0
+interface BranchCleanupSectionProps {
+  branches: ClosableBranch[]
+  onDelete: (branch: string) => Promise<void>
+}
 
-  if (confirming) {
-    return (
-      <div
-        className="rounded-lg border border-accent-red/30 bg-accent-red/5 p-3 space-y-3"
-        data-testid="close-confirm"
-      >
-        <div className="flex items-start gap-2.5">
-          <AlertCircle size={15} className="text-accent-red shrink-0 mt-0.5" />
-          <div className="text-xs space-y-1.5">
-            <p className="font-semibold text-text-primary">Close branch</p>
-            <div className="text-text-secondary space-y-0.5">
-              <p>This will:</p>
-              <ul className="list-none space-y-0.5 ml-1">
-                <li className="flex items-center gap-1.5">
-                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                  Switch to <code className="text-accent-cyan font-mono text-[11px]">main</code>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                  Delete remote branch <code className="text-accent-cyan font-mono text-[11px]">{branch}</code>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                  Delete local branch <code className="text-accent-cyan font-mono text-[11px]">{branch}</code>
-                </li>
-              </ul>
-              <p className="text-text-tertiary mt-1">Branch must be fully merged into main.</p>
-            </div>
-            {hasWarning && (
-              <p className="text-accent-amber">
-                <AlertCircle size={11} className="inline mr-1" />
-                You have {uncommitted} uncommitted change{uncommitted !== 1 ? 's' : ''}. The server will reject this if they are not stashed.
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="flex items-center gap-2 ml-6">
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onConfirm() }}
-            disabled={running}
-            className={cn(
-              'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all',
-              'bg-accent-red/15 text-accent-red border border-accent-red/30',
-              'hover:bg-accent-red/25 active:scale-[0.98]',
-              running && 'opacity-60 cursor-not-allowed',
-            )}
-          >
-            {running ? (
-              <><Loader2 size={12} className="animate-spin" /> Closing…</>
-            ) : (
-              'Confirm close'
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={(e) => { e.stopPropagation(); onCancel() }}
-            disabled={running}
-            className="px-3 py-1.5 rounded-md text-xs text-text-tertiary hover:text-text-secondary transition-colors"
-          >
-            Cancel
-          </button>
-        </div>
-      </div>
-    )
+function BranchCleanupSection({ branches, onDelete }: BranchCleanupSectionProps) {
+  const [confirmBranch, setConfirmBranch] = useState<string | null>(null)
+  const [deletingBranch, setDeletingBranch] = useState<string | null>(null)
+
+  const handleDelete = async (branch: string) => {
+    setDeletingBranch(branch)
+    try {
+      await onDelete(branch)
+    } finally {
+      setDeletingBranch(null)
+      setConfirmBranch(null)
+    }
   }
 
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={(e) => { e.stopPropagation(); onRequestConfirm() }}
-      className={cn(
-        'w-full flex items-center gap-3 px-3 py-3 rounded-lg border transition-all text-left',
-        disabled
-          ? 'border-border/20 bg-bg-tertiary/15 opacity-50 cursor-not-allowed'
-          : 'border-accent-red/20 bg-bg-tertiary/30 hover:bg-bg-hover hover:border-accent-red/40 active:scale-[0.99]',
-      )}
-      data-testid="close-trigger"
-    >
-      <div
-        className={cn(
-          'w-8 h-8 rounded-md flex items-center justify-center shrink-0',
-          disabled ? 'bg-bg-tertiary' : 'bg-accent-red/10',
+    <div>
+      <h4 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-widest mb-2 px-0.5">
+        Branch cleanup
+      </h4>
+      <Section>
+        {branches.length === 0 ? (
+          <div className="flex items-center justify-center gap-2 py-6 px-3">
+            <CheckCircle2 size={14} className="text-text-tertiary" />
+            <p className="text-xs text-text-tertiary">No merged branches to clean up</p>
+          </div>
+        ) : (
+          <div className="divide-y divide-border/15" data-testid="cleanup-list">
+            {branches.map((b) => (
+              <div key={b.branch}>
+                {confirmBranch === b.branch ? (
+                  <div
+                    className="px-3 py-2.5 bg-accent-red/5 space-y-2"
+                    data-testid={`cleanup-confirm-${b.branch}`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertCircle size={13} className="text-accent-red shrink-0 mt-0.5" />
+                      <div className="text-xs space-y-1">
+                        <p className="font-semibold text-text-primary">
+                          Delete <code className="text-accent-cyan font-mono text-[11px]">{b.branch}</code>?
+                        </p>
+                        <div className="text-text-secondary space-y-0.5">
+                          {b.remote && (
+                            <p className="flex items-center gap-1.5">
+                              <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                              Delete remote branch on origin
+                            </p>
+                          )}
+                          {b.local && (
+                            <p className="flex items-center gap-1.5">
+                              <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                              Delete local branch
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 ml-5">
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); handleDelete(b.branch) }}
+                        disabled={deletingBranch === b.branch}
+                        className={cn(
+                          'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all',
+                          'bg-accent-red/15 text-accent-red border border-accent-red/30',
+                          'hover:bg-accent-red/25 active:scale-[0.98]',
+                          deletingBranch === b.branch && 'opacity-60 cursor-not-allowed',
+                        )}
+                      >
+                        {deletingBranch === b.branch ? (
+                          <><Loader2 size={11} className="animate-spin" /> Deleting…</>
+                        ) : (
+                          <><Trash2 size={11} /> Confirm delete</>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setConfirmBranch(null) }}
+                        disabled={deletingBranch === b.branch}
+                        className="px-2.5 py-1 rounded-md text-[11px] text-text-tertiary hover:text-text-secondary transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2.5 text-xs px-3 py-2 hover:bg-bg-hover/30 transition-colors">
+                    <GitBranch size={12} className="text-text-tertiary shrink-0" />
+                    <span className="font-mono text-[11px] text-text-primary flex-1 truncate">{b.branch}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {b.mergedIntoMain && <Badge variant="green">merged</Badge>}
+                      {b.local && <Badge variant="default">local</Badge>}
+                      {b.remote && <Badge variant="default">remote</Badge>}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => { e.stopPropagation(); setConfirmBranch(b.branch) }}
+                      disabled={deletingBranch !== null}
+                      className={cn(
+                        'p-1.5 rounded-md transition-all shrink-0',
+                        'text-text-tertiary hover:text-accent-red hover:bg-accent-red/10',
+                        deletingBranch !== null && 'opacity-40 cursor-not-allowed',
+                      )}
+                      data-testid={`cleanup-delete-${b.branch}`}
+                      title={`Delete ${b.branch}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
         )}
-      >
-        <GitBranch size={16} className={disabled ? 'text-text-tertiary' : 'text-accent-red'} />
-      </div>
-      <div className="flex-1 min-w-0">
-        <span className={cn('text-xs font-semibold', disabled ? 'text-text-tertiary' : 'text-text-primary')}>
-          Close branch
-        </span>
-        <p className="text-[10px] text-text-tertiary mt-0.5 truncate">
-          {isMain
-            ? 'Not available on main'
-            : `Delete ${branch} locally and on origin`}
-        </p>
-      </div>
-      {!disabled && <ChevronRight size={14} className="text-text-tertiary shrink-0" />}
-    </button>
+      </Section>
+    </div>
   )
 }
 

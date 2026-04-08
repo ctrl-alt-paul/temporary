@@ -3,7 +3,7 @@
  * Tests parseServiceState and action name validation without requiring shell mocks.
  */
 import { describe, it, expect } from 'vitest'
-import type { GitDetails, GitActionName, GitActionResult } from '../src/types/devops'
+import type { GitDetails, GitActionName, GitActionResult, ClosableBranch } from '../src/types/devops'
 
 describe('GitDetails type shape', () => {
   it('satisfies the GitDetails interface with all fields', () => {
@@ -25,10 +25,12 @@ describe('GitDetails type shape', () => {
       upstreamBranch: 'origin/main',
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      closableBranches: [{ branch: 'feature/old', local: true, remote: false, mergedIntoMain: true }],
     }
     expect(details.branch).toBe('main')
     expect(details.commitsAhead).toHaveLength(1)
     expect(details.workingTreeChanges[0].status).toBe('modified')
+    expect(details.closableBranches).toHaveLength(1)
   })
 
   it('accepts all valid file change statuses', () => {
@@ -42,7 +44,7 @@ describe('GitDetails type shape', () => {
 
 describe('GitActionName validation', () => {
   it('accepts all valid action names', () => {
-    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'close_branch']
+    const valid: GitActionName[] = ['refresh', 'fetch', 'push', 'create_pr', 'open_pr', 'merge_branch', 'delete_branch']
     expect(valid).toHaveLength(7)
   })
 
@@ -76,6 +78,7 @@ describe('GitDetails edge cases', () => {
       upstreamBranch: null,
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      closableBranches: [],
     }
     expect(details.branch).toBeNull()
     expect(details.upstreamBranch).toBeNull()
@@ -103,6 +106,7 @@ describe('GitDetails edge cases', () => {
       upstreamBranch: 'origin/feature/test',
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
+      closableBranches: [],
     }
     expect(details.branchPR?.number).toBe(1)
     expect(details.openPRs).toHaveLength(2)

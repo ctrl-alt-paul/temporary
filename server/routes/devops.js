@@ -73,11 +73,12 @@ export default function register(router) {
 
   // Execute a curated git action on the PS repo
   router.post('/api/devops/self/git-action', async (req, res) => {
-    const { action } = req.body
+    const { action, targetBranch } = req.body
     if (!action) return res.json(400, { error: 'action is required' })
     const selfPath = process.env.PS_PATH
       || join(process.env.HOME || '', '.openclaw/workspace/projects/mission-control')
-    const result = await executeGitAction(action, selfPath, 'ctrl-alt-paul/mission-control')
+    const opts = targetBranch ? { targetBranch } : undefined
+    const result = await executeGitAction(action, selfPath, 'ctrl-alt-paul/mission-control', opts)
     if (!result.ok) return res.json(400, result)
     res.json(200, result)
   })

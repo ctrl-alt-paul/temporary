@@ -11,10 +11,13 @@ export async function getGitDetails(): Promise<GitDetails> {
   return fetchJson<GitDetails>('/devops/self/git-details')
 }
 
-/** Execute a curated git action. */
-export async function executeGitAction(action: GitActionName): Promise<GitActionResult> {
+/** Execute a curated git action with optional parameters. */
+export async function executeGitAction(
+  action: GitActionName,
+  opts?: { targetBranch?: string },
+): Promise<GitActionResult> {
   return fetchJson<GitActionResult>('/devops/self/git-action', {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify({ action, ...opts }),
   })
 }

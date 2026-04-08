@@ -34,6 +34,13 @@ export interface GitFileChange {
   status: 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked'
 }
 
+export interface ClosableBranch {
+  branch: string
+  local: boolean
+  remote: boolean
+  mergedIntoMain: boolean
+}
+
 export interface GitDetails {
   branch: string | null
   lastCommitHash: string | null
@@ -52,9 +59,10 @@ export interface GitDetails {
   upstreamBranch: string | null
   upstreamAheadBy: number
   upstreamBehindBy: number
+  closableBranches: ClosableBranch[]
 }
 
-export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'close_branch'
+export type GitActionName = 'refresh' | 'fetch' | 'push' | 'create_pr' | 'open_pr' | 'merge_branch' | 'delete_branch'
 
 export interface GitActionResult {
   ok: boolean

@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { GitOperationsDialog } from '../src/features/status-bar/GitOperationsDialog'
 import { GitBranchChip } from '../src/features/status-bar/GitBranchChip'
-import type { GitDetails, GitStatus } from '../src/types/devops'
+import type { GitDetails, GitStatus, ClosableBranch } from '../src/types/devops'
 
 // ── Mock the service layer ──
 
@@ -39,6 +39,10 @@ const mockDetails: GitDetails = {
   upstreamBranch: 'origin/openclaw/feature/test-branch',
   upstreamAheadBy: 0,
   upstreamBehindBy: 0,
+  closableBranches: [
+    { branch: 'openclaw/feature/old-branch', local: true, remote: true, mergedIntoMain: true },
+    { branch: 'openclaw/feature/remote-only', local: false, remote: true, mergedIntoMain: true },
+  ],
 }
 
 vi.mock('../src/services/GitDetailsService', () => ({
@@ -224,7 +228,7 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows both merge and close workflow triggers on non-main branch', async () => {
+  it('shows merge workflow trigger and branch cleanup section on non-main branch', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
@@ -234,9 +238,8 @@ describe('GitOperationsDialog', () => {
       const mergeTrigger = screen.getByTestId('merge-trigger')
       expect(mergeTrigger).toBeInTheDocument()
       expect(mergeTrigger).not.toBeDisabled()
-      const closeTrigger = screen.getByTestId('close-trigger')
-      expect(closeTrigger).toBeInTheDocument()
-      expect(closeTrigger).not.toBeDisabled()
+      expect(screen.getByText('Branch cleanup')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-list')).toBeInTheDocument()
     })
   })
 
@@ -258,21 +261,16 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows close confirmation panel when close trigger is clicked', async () => {
+  it('shows branch cleanup list with closable branches and delete buttons', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
-    })
-    fireEvent.click(screen.getByTestId('close-trigger'))
-    await waitFor(() => {
-      const confirm = screen.getByTestId('close-confirm')
-      expect(confirm).toBeInTheDocument()
-      expect(screen.getByText('Confirm close')).toBeInTheDocument()
-      expect(screen.getAllByText('Cancel').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getByText('openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByText('openclaw/feature/remote-only')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
     })
   })
 
@@ -299,25 +297,43 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('cancels close confirmation when Cancel is clicked', async () => {
+  it('shows confirmation for specific branch when delete icon is clicked', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('close-trigger'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
     await waitFor(() => {
-      expect(screen.getByTestId('close-confirm')).toBeInTheDocument()
+      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
+      expect(confirm).toBeInTheDocument()
+      expect(screen.getByText('Confirm delete')).toBeInTheDocument()
+      expect(screen.getAllByText('Cancel').length).toBeGreaterThanOrEqual(1)
     })
-    const closeConfirm = screen.getByTestId('close-confirm')
-    const cancelBtn = closeConfirm.querySelector('button:last-child')!
+  })
+
+  it('cancels branch cleanup confirmation when Cancel is clicked', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
+    await waitFor(() => {
+      expect(screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')).toBeInTheDocument()
+    })
+    const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
+    const cancelBtn = confirm.querySelector('button:last-child')!
     fireEvent.click(cancelBtn)
     await waitFor(() => {
-      expect(screen.queryByTestId('close-confirm')).not.toBeInTheDocument()
-      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+      expect(screen.queryByTestId('cleanup-confirm-openclaw/feature/old-branch')).not.toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
     })
   })
 
@@ -337,11 +353,11 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Confirm merge'))
     await waitFor(() => {
-      expect(executeGitAction).toHaveBeenCalledWith('merge_branch')
+      expect(executeGitAction).toHaveBeenCalledWith('merge_branch', undefined)
     })
   })
 
-  it('calls close_branch action when Confirm close is clicked', async () => {
+  it('calls delete_branch action with targetBranch when Confirm delete is clicked', async () => {
     const { executeGitAction } = await import('../src/services/GitDetailsService')
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
@@ -349,15 +365,15 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('close-trigger'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
     await waitFor(() => {
-      expect(screen.getByText('Confirm close')).toBeInTheDocument()
+      expect(screen.getByText('Confirm delete')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByText('Confirm close'))
+    fireEvent.click(screen.getByText('Confirm delete'))
     await waitFor(() => {
-      expect(executeGitAction).toHaveBeenCalledWith('close_branch')
+      expect(executeGitAction).toHaveBeenCalledWith('delete_branch', { targetBranch: 'openclaw/feature/old-branch' })
     })
   })
 
@@ -379,20 +395,22 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows close confirmation details including branch name', async () => {
+  it('shows delete confirmation details including branch name and what will be deleted', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('close-trigger')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('close-trigger'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
     await waitFor(() => {
-      const confirm = screen.getByTestId('close-confirm')
+      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
       expect(confirm).toBeInTheDocument()
-      expect(confirm.textContent).toContain('openclaw/feature/test-branch')
+      expect(confirm.textContent).toContain('openclaw/feature/old-branch')
+      expect(confirm.textContent).toContain('Delete remote branch on origin')
+      expect(confirm.textContent).toContain('Delete local branch')
     })
   })
 })
