@@ -40,6 +40,10 @@ export interface RemoteBranch {
   hasOpenPr: boolean
   prNumber?: number
   mergedIntoMain: boolean
+  /** ISO-8601 timestamp of the last commit on this branch. */
+  lastCommitDate?: string
+  /** Human-readable age of the last commit, e.g. "2 hours ago". */
+  lastCommitAge?: string
 }
 
 export interface GitDetails {

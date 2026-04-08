@@ -25,12 +25,36 @@ describe('GitDetails type shape', () => {
       upstreamBranch: 'origin/main',
       upstreamAheadBy: 0,
       upstreamBehindBy: 0,
-      remoteBranches: [{ branch: 'feature/old', local: true, hasOpenPr: false, mergedIntoMain: true }],
+      remoteBranches: [{ branch: 'feature/old', local: true, hasOpenPr: false, mergedIntoMain: true, lastCommitDate: '2026-04-01T10:00:00Z', lastCommitAge: '7 days ago' }],
     }
     expect(details.branch).toBe('main')
     expect(details.commitsAhead).toHaveLength(1)
     expect(details.workingTreeChanges[0].status).toBe('modified')
     expect(details.remoteBranches).toHaveLength(1)
+  })
+
+  it('accepts RemoteBranch with recency fields', () => {
+    const rb: RemoteBranch = {
+      branch: 'feature/recent',
+      local: false,
+      hasOpenPr: false,
+      mergedIntoMain: false,
+      lastCommitDate: '2026-04-07T14:30:00Z',
+      lastCommitAge: '1 day ago',
+    }
+    expect(rb.lastCommitDate).toBe('2026-04-07T14:30:00Z')
+    expect(rb.lastCommitAge).toBe('1 day ago')
+  })
+
+  it('accepts RemoteBranch without optional recency fields', () => {
+    const rb: RemoteBranch = {
+      branch: 'feature/legacy',
+      local: true,
+      hasOpenPr: false,
+      mergedIntoMain: true,
+    }
+    expect(rb.lastCommitDate).toBeUndefined()
+    expect(rb.lastCommitAge).toBeUndefined()
   })
 
   it('accepts all valid file change statuses', () => {

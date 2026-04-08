@@ -40,10 +40,11 @@ const mockDetails: GitDetails = {
   upstreamAheadBy: 0,
   upstreamBehindBy: 0,
   remoteBranches: [
-    { branch: 'openclaw/feature/test-branch', local: true, hasOpenPr: true, prNumber: 42, mergedIntoMain: false },
-    { branch: 'openclaw/feature/other-pr', local: false, hasOpenPr: true, prNumber: 40, mergedIntoMain: false },
-    { branch: 'openclaw/feature/old-branch', local: true, hasOpenPr: false, mergedIntoMain: true },
-    { branch: 'openclaw/feature/remote-only', local: false, hasOpenPr: false, mergedIntoMain: true },
+    { branch: 'openclaw/feature/test-branch', local: true, hasOpenPr: true, prNumber: 42, mergedIntoMain: false, lastCommitDate: '2026-04-08T10:00:00Z', lastCommitAge: '2 hours ago' },
+    { branch: 'openclaw/feature/other-pr', local: false, hasOpenPr: true, prNumber: 40, mergedIntoMain: false, lastCommitDate: '2026-04-07T15:00:00Z', lastCommitAge: '1 day ago' },
+    { branch: 'openclaw/feature/recent-work', local: true, hasOpenPr: false, mergedIntoMain: false, lastCommitDate: '2026-04-08T08:00:00Z', lastCommitAge: '4 hours ago' },
+    { branch: 'openclaw/feature/old-branch', local: true, hasOpenPr: false, mergedIntoMain: true, lastCommitDate: '2026-03-01T12:00:00Z', lastCommitAge: '38 days ago' },
+    { branch: 'openclaw/feature/remote-only', local: false, hasOpenPr: false, mergedIntoMain: true, lastCommitDate: '2026-02-15T09:00:00Z', lastCommitAge: '52 days ago' },
   ],
 }
 
@@ -249,12 +250,12 @@ describe('GitOperationsDialog', () => {
       const mergeTrigger = screen.getByTestId('merge-trigger')
       expect(mergeTrigger).toBeInTheDocument()
       expect(mergeTrigger).not.toBeDisabled()
-      expect(screen.getByText('GitHub active branches')).toBeInTheDocument()
+      expect(screen.getByText('GitHub branches')).toBeInTheDocument()
       expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
     })
   })
 
-  it('shows active branches by default in Actions tab (open PRs + current branch)', async () => {
+  it('shows active branches by default in Actions tab (open PRs + current + recent)', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
@@ -264,10 +265,11 @@ describe('GitOperationsDialog', () => {
       expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
     })
     const list = screen.getByTestId('remote-branches-list')
-    // Active branches: test-branch (current + has PR) and other-pr (has PR)
+    // Active branches: test-branch (current + PR), other-pr (PR), recent-work (recent, not merged)
     expect(list.textContent).toContain('openclaw/feature/test-branch')
     expect(list.textContent).toContain('openclaw/feature/other-pr')
-    // Non-active branches should be hidden by default
+    expect(list.textContent).toContain('openclaw/feature/recent-work')
+    // Merged branches should be hidden by default
     expect(list.textContent).not.toContain('openclaw/feature/old-branch')
     expect(list.textContent).not.toContain('openclaw/feature/remote-only')
   })
@@ -288,6 +290,7 @@ describe('GitOperationsDialog', () => {
       expect(list.textContent).toContain('openclaw/feature/remote-only')
       expect(list.textContent).toContain('openclaw/feature/test-branch')
       expect(list.textContent).toContain('openclaw/feature/other-pr')
+      expect(list.textContent).toContain('openclaw/feature/recent-work')
     })
   })
 
@@ -300,14 +303,16 @@ describe('GitOperationsDialog', () => {
     await waitFor(() => {
       expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
     })
-    // All branches should have a GitHub badge
+    // All active branches should have a GitHub badge (3 active)
     const githubBadges = screen.getAllByText('GitHub')
-    expect(githubBadges.length).toBeGreaterThanOrEqual(2)
+    expect(githubBadges.length).toBeGreaterThanOrEqual(3)
     // Current branch should show "current" badge
     expect(screen.getByText('current')).toBeInTheDocument()
-    // local badge for test-branch (which has local: true)
+    // local badge for test-branch and recent-work (both have local: true)
     const localBadges = screen.getAllByText('local')
-    expect(localBadges.length).toBeGreaterThanOrEqual(1)
+    expect(localBadges.length).toBeGreaterThanOrEqual(2)
+    // recent-work should have a "recent" badge (not a PR, not current)
+    expect(screen.getByText('recent')).toBeInTheDocument()
   })
 
   it('shows merge confirmation panel when merge trigger is clicked', async () => {

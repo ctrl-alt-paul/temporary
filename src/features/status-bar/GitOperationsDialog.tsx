@@ -614,17 +614,32 @@ interface GitHubBranchesSectionProps {
   onDelete: (branch: string) => Promise<void>
 }
 
+/** Max number of recently-active branches to show by default (beyond PR / current). */
+const RECENT_BRANCH_CAP = 3
+
 function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBranchesSectionProps) {
   const [showAll, setShowAll] = useState(false)
   const [confirmBranch, setConfirmBranch] = useState<string | null>(null)
   const [deletingBranch, setDeletingBranch] = useState<string | null>(null)
 
-  // Active = has open PR OR matches current branch
-  const activeBranches = branches.filter(
-    b => b.hasOpenPr || b.branch === currentBranch,
+  // Sort all branches by most-recent commit first (no date = end of list).
+  const sorted = [...branches].sort((a, b) => {
+    const da = a.lastCommitDate ? new Date(a.lastCommitDate).getTime() : 0
+    const db = b.lastCommitDate ? new Date(b.lastCommitDate).getTime() : 0
+    return db - da
+  })
+
+  // Active = open PR branches + current branch + most recently updated (capped).
+  const prOrCurrent = new Set(
+    sorted.filter(b => b.hasOpenPr || b.branch === currentBranch).map(b => b.branch),
   )
-  const displayed = showAll ? branches : activeBranches
-  const hiddenCount = branches.length - activeBranches.length
+  const recentExtra = sorted
+    .filter(b => !prOrCurrent.has(b.branch) && b.lastCommitDate && !b.mergedIntoMain)
+    .slice(0, RECENT_BRANCH_CAP)
+  const activeSet = new Set([...prOrCurrent, ...recentExtra.map(b => b.branch)])
+  const activeBranches = sorted.filter(b => activeSet.has(b.branch))
+  const displayed = showAll ? sorted : activeBranches
+  const hiddenCount = sorted.length - activeBranches.length
 
   const handleDelete = async (branch: string) => {
     setDeletingBranch(branch)
@@ -638,9 +653,12 @@ function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBran
 
   return (
     <div>
-      <h4 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-widest mb-2 px-0.5">
-        GitHub active branches
-      </h4>
+      <div className="mb-2 px-0.5">
+        <h4 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-widest">
+          GitHub branches
+        </h4>
+        <p className="text-[10px] text-text-tertiary mt-0.5">Recent · PR · current</p>
+      </div>
       <Section>
         {branches.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-6 px-3">
@@ -709,6 +727,9 @@ function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBran
                     <div className="flex items-center gap-2.5 text-xs px-3 py-2 hover:bg-bg-hover/30 transition-colors">
                       <GitBranch size={12} className="text-text-tertiary shrink-0" />
                       <span className="font-mono text-[11px] text-text-primary flex-1 truncate">{b.branch}</span>
+                      {b.lastCommitAge && (
+                        <span className="text-[10px] text-text-tertiary shrink-0">{b.lastCommitAge}</span>
+                      )}
                       <div className="flex items-center gap-1.5 shrink-0">
                         <Badge variant="default">GitHub</Badge>
                         {b.local && <Badge variant="default">local</Badge>}
@@ -716,6 +737,9 @@ function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBran
                           <Badge variant="green" dot>PR #{b.prNumber}</Badge>
                         )}
                         {b.branch === currentBranch && <Badge variant="cyan">current</Badge>}
+                        {!b.hasOpenPr && b.branch !== currentBranch && activeSet.has(b.branch) && !b.mergedIntoMain && (
+                          <Badge variant="default">recent</Badge>
+                        )}
                         {b.mergedIntoMain && <Badge variant="default">merged</Badge>}
                       </div>
                       <button
@@ -746,7 +770,7 @@ function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBran
                   data-testid="remote-branches-toggle"
                 >
                   {showAll ? <EyeOff size={11} /> : <Eye size={11} />}
-                  {showAll ? 'Show active only' : `Show all ${branches.length} GitHub branches`}
+                  {showAll ? 'Show active only' : `Show all ${sorted.length} GitHub branches`}
                 </button>
               </div>
             )}
