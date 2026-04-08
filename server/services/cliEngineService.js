@@ -176,9 +176,9 @@ export async function spawnCliEngine(engine, {
   const args = eng.buildTaskArgs({ prompt, systemPromptFile, model, resumeSessionId, mode, allowedTools })
   const cmd = eng.getCommand()
 
-  // Set up transcript file for Claude Code
+  // Set up transcript file for task attempts (Claude Code streams live; Cursor writes on completion)
   let transcriptPath = null
-  if (useStreamJson && taskId) {
+  if (taskId) {
     ensureCliLogsDir()
     transcriptPath = getTranscriptPath(taskId, attempt)
     // Truncate if exists (retry)
@@ -355,6 +355,13 @@ export async function spawnCliEngine(engine, {
         parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       } else if (engine === 'cursor') {
         parsed = cursorEngine.parseResult(stdout)
+        // Write synthetic transcript so CliSessionDialog can render Cursor attempts
+        if (transcriptPath) {
+          const syntheticEvents = cursorEngine.buildSyntheticTranscript(parsed, model)
+          for (const evt of syntheticEvents) {
+            appendFileSync(transcriptPath, JSON.stringify(evt) + '\n')
+          }
+        }
       } else {
         parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       }

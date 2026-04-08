@@ -84,6 +84,48 @@ export function cleanup(taskId, projectPath) {
 }
 
 /**
+ * Build synthetic transcript events from a parsed Cursor result.
+ * Produces Claude-Code-compatible JSONL events that CliSessionDialog can render.
+ *
+ * @param {object} parsed - Output from parseResult()
+ * @param {string|null} model - Model used for the task
+ * @returns {object[]} Array of transcript event objects
+ */
+export function buildSyntheticTranscript(parsed, model) {
+  const events = []
+
+  // Init event
+  events.push({
+    type: 'system',
+    subtype: 'init',
+    model: model || 'cursor',
+    timestamp: new Date().toISOString(),
+  })
+
+  // Assistant message with result text
+  if (parsed.result) {
+    events.push({
+      type: 'assistant',
+      message: {
+        model: model || 'cursor',
+        content: [{ type: 'text', text: parsed.result }],
+      },
+    })
+  }
+
+  // Result event
+  events.push({
+    type: 'result',
+    result: parsed.error || parsed.result || '',
+    is_error: !!parsed.error,
+    duration_ms: parsed.durationMs || null,
+    session_id: parsed.sessionId || null,
+  })
+
+  return events
+}
+
+/**
  * Find the last complete JSON object in a string.
  */
 function findLastJson(text) {
