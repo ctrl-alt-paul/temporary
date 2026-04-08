@@ -13,9 +13,10 @@ import { shortenBranch } from './utils'
 interface GitBranchChipProps {
   git: GitStatus
   compact?: boolean
+  onClick?: (e: React.MouseEvent) => void
 }
 
-export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
+export function GitBranchChip({ git, compact = false, onClick }: GitBranchChipProps) {
   if (!git.branch) return null
 
   const branchLabel = compact ? shortenBranch(git.branch) : git.branch
@@ -30,9 +31,14 @@ export function GitBranchChip({ git, compact = false }: GitBranchChipProps) {
 
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (e) => { if (e.key === 'Enter' || e.key === ' ') onClick(e as any) } : undefined}
       className={cn(
         'rounded-lg border border-border/40 bg-bg-tertiary/40 px-2 py-1 flex items-center gap-1.5 flex-shrink-0',
-        compact ? 'max-w-[200px]' : 'max-w-none'
+        compact ? 'max-w-[200px]' : 'max-w-none',
+        onClick && 'cursor-pointer hover:bg-bg-hover/60 transition-colors'
       )}
       title={tooltipParts}
     >
