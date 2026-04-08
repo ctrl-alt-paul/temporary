@@ -3,7 +3,7 @@ import { Activity, RefreshCw, ShieldAlert, Wallet, Zap } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { ListSkeleton } from '@/components/ui/ListSkeleton'
 import { cn } from '@/lib/utils'
-import type { CreditsData, UsageWindow } from '@/types/credits'
+import type { CreditsData, MiniMaxModelUsage, UsageWindow } from '@/types/credits'
 import {
   formatCountdown,
   formatResetDate,
@@ -18,6 +18,12 @@ const WINDOW_BAR: Record<string, string> = {
   Sonnet: 'from-accent-blue to-accent-cyan',
   Opus: 'from-accent-amber to-accent-red',
   Review: 'from-accent-green to-accent-cyan',
+  'MiniMax-M* · 5h': 'from-accent-magenta to-accent-purple',
+  'MiniMax-M* · Week': 'from-accent-purple to-accent-cyan',
+  'speech-hd · 5h': 'from-accent-magenta to-accent-purple',
+  'speech-hd · Week': 'from-accent-purple to-accent-cyan',
+  'image-01 · 5h': 'from-accent-magenta to-accent-purple',
+  'image-01 · Week': 'from-accent-purple to-accent-cyan',
 }
 
 function ProgressRail({ value, tone }: { value: number; tone: string }) {
@@ -97,7 +103,7 @@ function HeroCard({
 }
 
 function SummaryStrip({ data }: { data: CreditsData }) {
-  const providerCount = [data.claude, data.cursor, data.codex].filter(Boolean).length
+  const providerCount = [data.claude, data.cursor, data.codex, data.minimax].filter(Boolean).length
   const allWindows = [
     ...(data.claude?.windows ?? []),
     ...(data.codex?.windows ?? []),
@@ -210,6 +216,73 @@ function CodexCard({ codex }: { codex: NonNullable<CreditsData['codex']> }) {
   )
 }
 
+
+function ModelRow({ model }: { model: MiniMaxModelUsage }) {
+  const sessionPercent = model.sessionTotal > 0 ? (model.sessionUsed / model.sessionTotal) * 100 : 0
+
+  return (
+    <div className="rounded-xl border border-border/70 bg-bg-primary/30 px-4 py-3">
+      <div className="flex items-center justify-between gap-3 mb-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-text-primary">{model.label}</div>
+          <div className="text-[11px] text-text-tertiary">{model.sessionRemaining.toLocaleString()} / {model.sessionTotal.toLocaleString()} left this window</div>
+        </div>
+        <div className={cn('text-lg font-bold tabular-nums', thresholdTone(sessionPercent))}>{Math.round(sessionPercent)}%</div>
+      </div>
+      <ProgressRail value={sessionPercent} tone={thresholdBar(sessionPercent)} />
+    </div>
+  )
+}
+
+function MiniMaxCard({ minimax }: { minimax: NonNullable<CreditsData['minimax']> }) {
+  const balance = minimax.balance
+  const symbol = balance?.currency === 'AUD' ? 'A$' : '$'
+  const accountTypeLabel = minimax.accountType === 'token-plan'
+    ? 'Token Plan'
+    : minimax.accountType === 'payg'
+      ? 'Pay-as-you-go'
+      : minimax.accountType ?? 'Connected'
+  const primaryWindow = minimax.windows[0]
+  const topModels = minimax.models.filter((m) => m.sessionTotal > 0).slice(0, 3)
+
+  return (
+    <HeroCard
+      title="MiniMax"
+      subtitle={`${accountTypeLabel} · ${minimax.plan ?? 'Plan unavailable'} · ${minimax.source} source`}
+      accentClass="from-accent-magenta via-accent-purple to-accent-cyan"
+      glowClass="bg-accent-magenta"
+      highlight={primaryWindow ? `${Math.round(primaryWindow.utilization)}%` : balance ? `${symbol}${balance.amount.toFixed(2)}` : 'Live'}
+    >
+      <div className="grid gap-3">
+        {topModels.length > 0
+          ? topModels.map((model) => <ModelRow key={model.label} model={model} />)
+          : minimax.windows.length > 0
+            ? minimax.windows.map((w) => <LimitRow key={`${w.label}-${w.resetsAt ?? 'none'}`} {...w} />)
+            : <div className="rounded-xl border border-border/70 bg-bg-primary/35 p-4 text-sm text-text-tertiary">No MiniMax quota windows exposed yet</div>}
+      </div>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <MetricChip
+          icon={Wallet}
+          label={topModels[0]?.sessionTotal ? 'Session quota left' : balance ? 'Available balance' : 'Billing signal'}
+          value={topModels[0]?.sessionTotal ? `${topModels[0].sessionRemaining}/${topModels[0].sessionTotal}` : balance ? `${symbol}${balance.amount.toFixed(2)}` : accountTypeLabel}
+          toneClass="text-accent-magenta"
+        />
+        <MetricChip
+          icon={Activity}
+          label="Account"
+          value={minimax.accountLabel ?? minimax.plan ?? 'Connected'}
+          toneClass="text-accent-purple"
+        />
+      </div>
+      {minimax.error && (
+        <div className="rounded-xl border border-accent-red/35 bg-accent-red/10 px-4 py-3 text-xs text-text-secondary">
+          MiniMax error: {minimax.error.message ?? minimax.error.body}
+        </div>
+      )}
+    </HeroCard>
+  )
+}
+
 function GatewayCard({ gateway }: { gateway: NonNullable<CreditsData['gateway']> }) {
   const tone = gateway.todayUsd > 10 ? 'text-accent-red' : gateway.todayUsd > 5 ? 'text-accent-amber' : 'text-accent-green'
 
@@ -284,6 +357,7 @@ export default function Credits() {
             {data.cursor && <CursorCard cursor={data.cursor} />}
           </div>
           {data.codex && <CodexCard codex={data.codex} />}
+          {data.minimax && <MiniMaxCard minimax={data.minimax} />}
         </div>
       )}
     </PageContainer>

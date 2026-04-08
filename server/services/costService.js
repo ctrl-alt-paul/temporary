@@ -1,8 +1,9 @@
 /**
- * Cost Service — fetches usage data from Claude, Cursor, Codex, and Gateway.
+ * Cost Service — fetches usage data from Claude, Cursor, Codex, MiniMax, and Gateway.
  * Each source is independently cached and gracefully degrades to null on failure.
  */
 import { readFile, copyFile, writeFile } from 'node:fs/promises'
+import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
@@ -14,8 +15,13 @@ const cache = {
   cursor: { data: null, lastGood: null, expiresAt: 0 },
   gateway: { data: null, lastGood: null, expiresAt: 0 },
   codex: { data: null, lastGood: null, expiresAt: 0 },
+  minimax: { data: null, lastGood: null, expiresAt: 0 },
 }
 
+const OPENCLAW_DIR = join(homedir(), '.openclaw')
+const OPENCLAW_MODELS_PATH = join(OPENCLAW_DIR, 'agents', 'main', 'agent', 'models.json')
+const OPENCLAW_AUTH_PROFILES_PATH = join(OPENCLAW_DIR, 'agents', 'main', 'agent', 'auth-profiles.json')
+const OPENCLAW_CONFIG_PATH = join(OPENCLAW_DIR, 'openclaw.json')
 const CLAUDE_CREDENTIALS_PATH = join(homedir(), '.claude', '.credentials.json')
 const CLAUDE_USAGE_OAUTH_URL = 'https://api.anthropic.com/api/oauth/usage'
 const CLAUDE_CACHE_TTL_MS = 300_000
@@ -26,7 +32,10 @@ const CURSOR_CACHE_TTL_MS = 120_000
 const CODEX_AUTH_PATH = join(homedir(), '.codex', 'auth.json')
 const CODEX_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage'
 const CODEX_CACHE_TTL_MS = 300_000
+const MINIMAX_CACHE_TTL_MS = 300_000
 const GATEWAY_CACHE_TTL_MS = 60_000
+const OC_AUTH_PROFILES_PATH = join(homedir(), '.openclaw', 'agents', 'main', 'agent', 'auth-profiles.json')
+const OC_CONFIG_PATH = join(homedir(), '.openclaw', 'openclaw.json')
 
 function parseClaudeBody(body, overageData) {
   const windowMap = [
@@ -301,6 +310,218 @@ async function fetchCodexViaCli() {
   })
 }
 
+
+/**
+ * Read MiniMax provider config from OpenClaw files.
+ */
+function readMiniMaxProviderConfig() {
+  try {
+    let provider = null
+    if (existsSync(OC_CONFIG_PATH)) {
+      const config = JSON.parse(readFileSync(OC_CONFIG_PATH, 'utf-8'))
+      provider = config?.models?.providers?.minimax ?? null
+    }
+    if (!provider && existsSync(OPENCLAW_MODELS_PATH)) {
+      const models = JSON.parse(readFileSync(OPENCLAW_MODELS_PATH, 'utf-8'))
+      provider = models?.providers?.minimax ?? null
+    }
+
+    let profile = null
+    let profileKey = 'minimax:default'
+    if (existsSync(OC_AUTH_PROFILES_PATH)) {
+      const auth = JSON.parse(readFileSync(OC_AUTH_PROFILES_PATH, 'utf-8'))
+      profileKey = auth?.lastGood?.minimax ?? 'minimax:default'
+      profile = auth?.profiles?.[profileKey] ?? auth?.profiles?.['minimax:default'] ?? null
+    }
+
+    const apiKey = provider?.apiKey ?? profile?.key ?? profile?.token ?? null
+    return {
+      apiKey,
+      profileKey,
+      baseUrl: provider?.baseUrl ?? null,
+      models: provider?.models ?? [],
+      groupId: provider?.groupId ?? provider?.groupID ?? profile?.groupId ?? profile?.groupID ?? null,
+    }
+  } catch {
+    return { apiKey: null, profileKey: null, baseUrl: null, models: [], groupId: null }
+  }
+}
+
+function detectMiniMaxRegion(baseUrl) {
+  const value = String(baseUrl || '').toLowerCase()
+  if (value.includes('minimaxi.com')) return 'china-mainland'
+  return 'global'
+}
+
+function getMiniMaxRemainsUrl(region) {
+  return region === 'china-mainland'
+    ? 'https://api.minimaxi.com/v1/api/openplatform/coding_plan/remains'
+    : 'https://api.minimax.io/v1/api/openplatform/coding_plan/remains'
+}
+
+function parseMiniMaxRemains(body) {
+  const entries = Array.isArray(body?.model_remains) ? body.model_remains : []
+  if (!entries.length) return null
+
+  const windows = []
+  const models = []
+
+  for (const entry of entries) {
+    const label = entry.model_name ?? 'MiniMax'
+    const sessionTotal = Number(entry.current_interval_total_count ?? 0)
+    const sessionRemaining = Number(entry.current_interval_usage_count ?? 0)
+    const weekTotal = Number(entry.current_weekly_total_count ?? 0)
+    const weekRemaining = Number(entry.current_weekly_usage_count ?? 0)
+    const sessionUsed = sessionTotal > 0 ? sessionTotal - sessionRemaining : 0
+    const weekUsed = weekTotal > 0 ? weekTotal - weekRemaining : 0
+    const sessionPercent = sessionTotal > 0 ? (sessionUsed / sessionTotal) * 100 : null
+    const weekPercent = weekTotal > 0 ? (weekUsed / weekTotal) * 100 : null
+    const sessionReset = entry.end_time ? new Date(Number(entry.end_time)).toISOString() : null
+    const weekReset = entry.weekly_end_time ? new Date(Number(entry.weekly_end_time)).toISOString() : null
+
+    models.push({
+      label,
+      sessionTotal,
+      sessionRemaining,
+      sessionUsed,
+      weekTotal,
+      weekRemaining,
+      weekUsed,
+      sessionReset,
+      weekReset,
+    })
+
+    if (sessionTotal > 0) {
+      windows.push({
+        label: `${label} · 5h`,
+        utilization: sessionPercent ?? 0,
+        resetsAt: sessionReset,
+      })
+    }
+    if (weekTotal > 0) {
+      windows.push({
+        label: `${label} · Week`,
+        utilization: weekPercent ?? 0,
+        resetsAt: weekReset,
+      })
+    }
+  }
+
+  return {
+    source: 'api',
+    accountType: 'token-plan',
+    plan: 'Coding Plan',
+    windows,
+    models,
+    balance: null,
+  }
+}
+
+async function fetchMiniMaxApiUsage() {
+  const config = readMiniMaxProviderConfig()
+  if (!config.apiKey) return null
+
+  const region = detectMiniMaxRegion(config.baseUrl)
+  const url = new URL(getMiniMaxRemainsUrl(region))
+  if (config.groupId) url.searchParams.set('GroupId', config.groupId)
+
+  const resp = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      'MM-API-Source': 'ProjectStudio',
+    },
+  })
+
+  const raw = await resp.text()
+  let body = null
+  try { body = JSON.parse(raw) } catch {}
+
+  if (!resp.ok) {
+    return {
+      error: {
+        status: resp.status,
+        body: raw.slice(0, 1000),
+      },
+      config,
+    }
+  }
+
+  if (body?.base_resp?.status_code && body.base_resp.status_code !== 0) {
+    return {
+      error: {
+        status: 200,
+        body: JSON.stringify(body).slice(0, 1000),
+        code: body.base_resp.status_code,
+        message: body.base_resp.status_msg ?? null,
+      },
+      config,
+    }
+  }
+
+  return {
+    data: parseMiniMaxRemains(body),
+    config,
+  }
+}
+
+/**
+ * Aggregate MiniMax usage using the actual Coding Plan remains endpoint.
+ */
+export async function getMiniMaxUsage() {
+  const now = Date.now()
+  if (cache.minimax.data && now < cache.minimax.expiresAt) return cache.minimax.data
+
+  try {
+    const apiResult = await fetchMiniMaxApiUsage()
+    if (!apiResult) {
+      cache.minimax.expiresAt = now + 60_000
+      return cache.minimax.lastGood ?? null
+    }
+
+    if (apiResult.error) {
+      const result = {
+        windows: [],
+        models: [],
+        balance: null,
+        plan: 'Coding Plan',
+        accountType: 'token-plan',
+        source: 'api',
+        authProfile: apiResult.config.profileKey ?? null,
+        error: apiResult.error,
+      }
+      cache.minimax.data = result
+      cache.minimax.lastGood = result
+      cache.minimax.expiresAt = now + 60_000
+      return result
+    }
+
+    const result = {
+      ...apiResult.data,
+      authProfile: apiResult.config.profileKey ?? null,
+    }
+    cache.minimax.data = result
+    cache.minimax.lastGood = result
+    cache.minimax.expiresAt = now + MINIMAX_CACHE_TTL_MS
+    return result
+  } catch (error) {
+    const result = {
+      windows: [],
+      models: [],
+      balance: null,
+      plan: 'Coding Plan',
+      accountType: 'token-plan',
+      source: 'api',
+      error: { status: 0, body: String(error?.message ?? error) },
+    }
+    cache.minimax.data = result
+    cache.minimax.lastGood = result
+    cache.minimax.expiresAt = now + 60_000
+    return result
+  }
+}
+
 export async function getCodexUsage() {
   const now = Date.now()
   if (cache.codex.data && now < cache.codex.expiresAt) return cache.codex.data
@@ -357,11 +578,12 @@ export async function getDailySpend() {
  * @returns {Promise<Object>}
  */
 export async function getCreditsOverview() {
-  const [claude, cursor, gateway, codex] = await Promise.all([
+  const [claude, cursor, gateway, codex, minimax] = await Promise.all([
     getClaudeUsage(),
     getCursorUsage(),
     getDailySpend(),
     getCodexUsage(),
+    getMiniMaxUsage(),
   ])
 
   const response = {}
@@ -404,6 +626,19 @@ export async function getCreditsOverview() {
       source: codex.source ?? 'oauth',
       plan: codex.plan ?? null,
       email: codex.email ?? null,
+    }
+  }
+
+  if (minimax) {
+    response.minimax = {
+      windows: minimax.windows ?? [],
+      models: minimax.models ?? [],
+      balance: minimax.balance ?? null,
+      plan: minimax.plan ?? null,
+      accountType: minimax.accountType ?? null,
+      source: minimax.source ?? 'api',
+      authProfile: minimax.authProfile ?? null,
+      error: minimax.error ?? null,
     }
   }
 

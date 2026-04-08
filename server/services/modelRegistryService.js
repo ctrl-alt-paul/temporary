@@ -68,6 +68,8 @@ export const CURSOR_MODELS_FALLBACK = [
   { id: 'grok-4-20', label: 'Grok 4.20', group: 'Other' },
   { id: 'grok-4-20-thinking', label: 'Grok 4.20 Thinking', group: 'Other' },
   { id: 'kimi-k2.5', label: 'Kimi K2.5', group: 'Other' },
+  { id: 'minimax-m2.7', label: 'MiniMax M2.7', group: 'Other' },
+  { id: 'minimax-hailuo-02', label: 'MiniMax Hailuo 02', group: 'Other' },
 ]
 
 // Cached cursor models (populated by fetchCursorModels)
@@ -112,6 +114,7 @@ export async function fetchCursorModels() {
       else if (id.startsWith('gpt-5.4-mini') || id.startsWith('gpt-5.4-nano')) group = 'GPT Mini'
       else if (id.startsWith('gpt')) group = 'GPT'
       else if (id.startsWith('gemini')) group = 'Other'
+      else if (id.startsWith('minimax')) group = 'Other'
       else if (id.startsWith('grok')) group = 'Other'
 
       models.push({ id, label, group })

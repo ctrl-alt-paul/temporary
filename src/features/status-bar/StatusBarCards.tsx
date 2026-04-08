@@ -150,3 +150,46 @@ export function GatewayMiniCard({ todayUsd, sessionCount }: { todayUsd: number; 
     </MiniProviderCard>
   )
 }
+
+
+export function MiniMaxMiniCard({ minimax }: { minimax: NonNullable<CreditsData['minimax']> }) {
+  const primaryModels = minimax.models.filter((m) => m.sessionTotal > 0).slice(0, 2)
+  const primaryWindow = minimax.windows[0]
+
+  return (
+    <MiniProviderCard
+      title="MiniMax"
+      accentClass="from-accent-magenta via-accent-purple to-accent-cyan"
+      glowColor={tokens.colors.accent.purple}
+    >
+      <div className="space-y-2">
+        {primaryModels.length > 0 ? (
+          primaryModels.map((model) => {
+            const pct = model.sessionTotal > 0 ? Math.round((model.sessionUsed / model.sessionTotal) * 100) : 0
+            return (
+              <div key={model.label} className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-text-tertiary">{model.label}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] text-text-tertiary">{model.sessionRemaining}/{model.sessionTotal}</span>
+                    <span className={cn('text-[11px] font-bold tabular-nums', thresholdTone(pct))}>{pct}%</span>
+                  </div>
+                </div>
+                <MiniProgressRail value={pct} tone={thresholdBar(pct)} />
+              </div>
+            )
+          })
+        ) : primaryWindow ? (
+          <WindowRow w={primaryWindow} />
+        ) : (
+          <div className="text-[11px] text-text-tertiary">No MiniMax quota exposed</div>
+        )}
+        <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/40">
+          <span className="text-[11px] text-text-tertiary">Plan</span>
+          <span className="text-[11px] font-semibold text-accent-purple">{minimax.plan ?? 'Connected'}</span>
+        </div>
+      </div>
+    </MiniProviderCard>
+  )
+}
+

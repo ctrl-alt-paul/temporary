@@ -6,7 +6,8 @@ import { fmtReset, thresholdTone } from './utils'
 export interface ChipData {
   id: string
   label: string
-  pct: number
+  pct?: number
+  value?: string
   resetsAt: string | null
   resetLabel: string
   toneClass: string
@@ -35,6 +36,14 @@ function chipFromWindow(id: string, label: string, w: UsageWindow): ChipData {
   }
 }
 
+function moneyTone(remaining: number, limit: number | null): string {
+  if (limit == null || limit <= 0) return 'text-accent-green'
+  const pctRemaining = (remaining / limit) * 100
+  if (pctRemaining <= 10) return 'text-accent-red'
+  if (pctRemaining <= 30) return 'text-accent-yellow'
+  return 'text-accent-green'
+}
+
 function buildChips(data: CreditsData | null): ChipData[] {
   if (!data) return []
   const chips: ChipData[] = []
@@ -46,6 +55,23 @@ function buildChips(data: CreditsData | null): ChipData[] {
 
   if (cs) chips.push(chipFromWindow('cl-s', 'CL Session', cs))
   if (cw) chips.push(chipFromWindow('cl-w', 'CL Week', cw))
+
+  const extra = data.claude?.extraUsage
+  if (extra?.isEnabled) {
+    const used = Number(extra.usedCredits ?? 0)
+    const limit = extra.monthlyLimit != null ? Number(extra.monthlyLimit) : null
+    const remaining = Math.max(0, (limit ?? 0) - used)
+    const symbol = extra.currency === 'USD' ? '$' : 'A$'
+    chips.push({
+      id: 'cl-extra',
+      label: 'CL Extra',
+      value: `${symbol}${remaining.toFixed(2)}`,
+      resetsAt: null,
+      resetLabel: '',
+      toneClass: moneyTone(remaining, limit),
+    })
+  }
+
   if (xs) chips.push(chipFromWindow('cdx-s', 'CDX Session', xs))
   if (xw) chips.push(chipFromWindow('cdx-w', 'CDX Week', xw))
 

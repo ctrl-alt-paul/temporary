@@ -10,7 +10,7 @@ export interface ExtraUsage {
   isEnabled: boolean
   usedCredits: number
   monthlyLimit: number | null
-  currency?: string  // 'AUD' or 'USD'
+  currency?: string
 }
 
 export interface CursorPlan {
@@ -30,6 +30,42 @@ export interface CursorOnDemand {
 export interface GatewaySpend {
   todayUsd: number
   sessionCount: number
+}
+
+export interface ProviderBalance {
+  amount: number
+  currency: string
+}
+
+export interface ProviderErrorState {
+  status: number
+  body: string
+  code?: number
+  message?: string | null
+}
+
+export interface MiniMaxModelUsage {
+  label: string
+  sessionTotal: number
+  sessionRemaining: number
+  sessionUsed: number
+  weekTotal: number
+  weekRemaining: number
+  weekUsed: number
+  sessionReset: string | null
+  weekReset: string | null
+}
+
+export interface MiniMaxData {
+  windows: UsageWindow[]
+  models: MiniMaxModelUsage[]
+  balance: ProviderBalance | null
+  source: 'api'
+  plan?: string | null
+  accountType?: string | null
+  accountLabel?: string | null
+  authProfile?: string | null
+  error?: ProviderErrorState | null
 }
 
 export interface CodexCredits {
@@ -64,4 +100,5 @@ export interface CreditsData {
   }
   gateway?: GatewaySpend
   codex?: CodexData
+  minimax?: MiniMaxData
 }

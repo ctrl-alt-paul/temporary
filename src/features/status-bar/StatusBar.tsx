@@ -6,7 +6,7 @@ import { useStatusData } from './useStatusData'
 import { useGitStatus } from './useGitStatus'
 import { StatusChip } from './StatusChip'
 import { GitBranchChip } from './GitBranchChip'
-import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, GatewayMiniCard } from './StatusBarCards'
+import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, MiniMaxMiniCard, GatewayMiniCard } from './StatusBarCards'
 import { GitOperationsDialog } from './GitOperationsDialog'
 import { gateway } from '@/services'
 
@@ -41,18 +41,19 @@ function ExpandedPanel({ credits, todayUsd, sessionCount }: {
   todayUsd: number | null
   sessionCount: number | null
 }) {
-  const isDesktop = useIsDesktop()
+  const isNarrowMobile = useIsNarrowMobile()
 
   return (
     <div
       className={cn(
         'grid gap-3 pt-2',
-        isDesktop ? 'grid-cols-2' : 'grid-cols-1',
+        isNarrowMobile ? 'grid-cols-1' : 'grid-cols-2',
       )}
     >
       {credits.claude && <ClaudeMiniCard claude={credits.claude} />}
       {credits.cursor && <CursorMiniCard cursor={credits.cursor} />}
       {credits.codex && <CodexMiniCard codex={credits.codex} />}
+      {credits.minimax && <MiniMaxMiniCard minimax={credits.minimax} />}
       {todayUsd != null && sessionCount != null && (
         <GatewayMiniCard todayUsd={todayUsd} sessionCount={sessionCount} />
       )}
@@ -74,7 +75,7 @@ export function StatusBar() {
     return gateway.onStatusChange((status) => setConnectionStatus(status))
   }, [])
 
-  const hasCards = credits && (credits.claude || credits.cursor || credits.codex || todayUsd != null)
+  const hasCards = credits && (credits.claude || credits.cursor || credits.codex || credits.minimax || todayUsd != null)
 
   return (
     <>
@@ -158,9 +159,12 @@ export function StatusBar() {
 
           {/* Mobile expanded panel */}
           <div
-            className="overflow-hidden transition-all duration-300 ease-in-out"
+            className={cn(
+              'transition-all duration-300 ease-in-out',
+              expanded && hasCards ? 'overflow-y-auto overscroll-contain pr-1' : 'overflow-hidden'
+            )}
             style={{
-              maxHeight: expanded && hasCards ? '600px' : '0px',
+              maxHeight: expanded && hasCards ? 'min(60vh, 600px)' : '0px',
               opacity: expanded && hasCards ? 1 : 0,
             }}
           >

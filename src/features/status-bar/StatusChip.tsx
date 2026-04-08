@@ -13,7 +13,7 @@ export function StatusChip({ chip, compact }: StatusChipProps) {
         {chip.label}
       </span>
       <span className={cn('text-[12px] font-extrabold tabular-nums whitespace-nowrap', chip.toneClass)}>
-        {chip.pct}%
+        {chip.value ?? `${chip.pct}%`}
       </span>
       {!compact && chip.resetLabel && (
         <span className="text-[10px] text-text-tertiary whitespace-nowrap">
