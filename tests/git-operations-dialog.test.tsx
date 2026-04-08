@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { GitOperationsDialog } from '../src/features/status-bar/GitOperationsDialog'
 import { GitBranchChip } from '../src/features/status-bar/GitBranchChip'
-import type { GitDetails, GitStatus, ClosableBranch } from '../src/types/devops'
+import type { GitDetails, GitStatus, RemoteBranch } from '../src/types/devops'
 
 // ── Mock the service layer ──
 
@@ -39,9 +39,11 @@ const mockDetails: GitDetails = {
   upstreamBranch: 'origin/openclaw/feature/test-branch',
   upstreamAheadBy: 0,
   upstreamBehindBy: 0,
-  closableBranches: [
-    { branch: 'openclaw/feature/old-branch', local: true, remote: true, mergedIntoMain: true },
-    { branch: 'openclaw/feature/remote-only', local: false, remote: true, mergedIntoMain: true },
+  remoteBranches: [
+    { branch: 'openclaw/feature/test-branch', local: true, hasOpenPr: true, prNumber: 42, mergedIntoMain: false },
+    { branch: 'openclaw/feature/other-pr', local: false, hasOpenPr: true, prNumber: 40, mergedIntoMain: false },
+    { branch: 'openclaw/feature/old-branch', local: true, hasOpenPr: false, mergedIntoMain: true },
+    { branch: 'openclaw/feature/remote-only', local: false, hasOpenPr: false, mergedIntoMain: true },
   ],
 }
 
@@ -157,7 +159,7 @@ describe('GitOperationsDialog', () => {
   it('shows PR number in hero summary', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
-      expect(screen.getByText('PR #42')).toBeInTheDocument()
+      expect(screen.getAllByText('PR #42').length).toBeGreaterThanOrEqual(1)
     })
   })
 
@@ -170,6 +172,15 @@ describe('GitOperationsDialog', () => {
       expect(screen.getByText('Working Tree')).toBeInTheDocument()
       expect(screen.getByText('Actions')).toBeInTheDocument()
     })
+  })
+
+  it('does not show branch list on Overview tab', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    // Branch list should NOT be on overview
+    expect(screen.queryByTestId('remote-branches-list')).not.toBeInTheDocument()
   })
 
   it('shows commits when Commits tab is clicked', async () => {
@@ -228,7 +239,7 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows merge workflow trigger and branch cleanup section on non-main branch', async () => {
+  it('shows merge workflow trigger and GitHub active branches section on non-main branch', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
@@ -238,9 +249,65 @@ describe('GitOperationsDialog', () => {
       const mergeTrigger = screen.getByTestId('merge-trigger')
       expect(mergeTrigger).toBeInTheDocument()
       expect(mergeTrigger).not.toBeDisabled()
-      expect(screen.getByText('Branch cleanup')).toBeInTheDocument()
-      expect(screen.getByTestId('cleanup-list')).toBeInTheDocument()
+      expect(screen.getByText('GitHub active branches')).toBeInTheDocument()
+      expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
     })
+  })
+
+  it('shows active branches by default in Actions tab (open PRs + current branch)', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
+    })
+    const list = screen.getByTestId('remote-branches-list')
+    // Active branches: test-branch (current + has PR) and other-pr (has PR)
+    expect(list.textContent).toContain('openclaw/feature/test-branch')
+    expect(list.textContent).toContain('openclaw/feature/other-pr')
+    // Non-active branches should be hidden by default
+    expect(list.textContent).not.toContain('openclaw/feature/old-branch')
+    expect(list.textContent).not.toContain('openclaw/feature/remote-only')
+  })
+
+  it('shows all branches when Show all toggle is clicked in Actions tab', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-branches-toggle')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByTestId('remote-branches-toggle'))
+    await waitFor(() => {
+      const list = screen.getByTestId('remote-branches-list')
+      expect(list.textContent).toContain('openclaw/feature/old-branch')
+      expect(list.textContent).toContain('openclaw/feature/remote-only')
+      expect(list.textContent).toContain('openclaw/feature/test-branch')
+      expect(list.textContent).toContain('openclaw/feature/other-pr')
+    })
+  })
+
+  it('shows correct badges per branch row in Actions tab', async () => {
+    render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
+    await waitFor(() => {
+      expect(screen.getByText('Overview')).toBeInTheDocument()
+    })
+    fireEvent.click(screen.getByText('Actions'))
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-branches-list')).toBeInTheDocument()
+    })
+    // All branches should have a GitHub badge
+    const githubBadges = screen.getAllByText('GitHub')
+    expect(githubBadges.length).toBeGreaterThanOrEqual(2)
+    // Current branch should show "current" badge
+    expect(screen.getByText('current')).toBeInTheDocument()
+    // local badge for test-branch (which has local: true)
+    const localBadges = screen.getAllByText('local')
+    expect(localBadges.length).toBeGreaterThanOrEqual(1)
   })
 
   it('shows merge confirmation panel when merge trigger is clicked', async () => {
@@ -261,16 +328,17 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('shows branch cleanup list with closable branches and delete buttons', async () => {
+  it('shows branch list with delete buttons in Actions tab', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByText('openclaw/feature/old-branch')).toBeInTheDocument()
-      expect(screen.getByText('openclaw/feature/remote-only')).toBeInTheDocument()
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      // Active branches shown by default (test-branch appears in hero too, so use getAllByText)
+      expect(screen.getAllByText('openclaw/feature/test-branch').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getAllByText('openclaw/feature/other-pr').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
   })
 
@@ -304,36 +372,36 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch'))
     await waitFor(() => {
-      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
+      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/test-branch')
       expect(confirm).toBeInTheDocument()
       expect(screen.getByText('Confirm delete')).toBeInTheDocument()
       expect(screen.getAllByText('Cancel').length).toBeGreaterThanOrEqual(1)
     })
   })
 
-  it('cancels branch cleanup confirmation when Cancel is clicked', async () => {
+  it('cancels branch delete confirmation when Cancel is clicked', async () => {
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
       expect(screen.getByText('Overview')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch'))
     await waitFor(() => {
-      expect(screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-confirm-openclaw/feature/test-branch')).toBeInTheDocument()
     })
-    const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
+    const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/test-branch')
     const cancelBtn = confirm.querySelector('button:last-child')!
     fireEvent.click(cancelBtn)
     await waitFor(() => {
-      expect(screen.queryByTestId('cleanup-confirm-openclaw/feature/old-branch')).not.toBeInTheDocument()
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.queryByTestId('cleanup-confirm-openclaw/feature/test-branch')).not.toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
   })
 
@@ -357,7 +425,7 @@ describe('GitOperationsDialog', () => {
     })
   })
 
-  it('calls delete_branch action with targetBranch when Confirm delete is clicked', async () => {
+  it('calls delete_remote_branch action with targetBranch when Confirm delete is clicked', async () => {
     const { executeGitAction } = await import('../src/services/GitDetailsService')
     render(<GitOperationsDialog open={true} onClose={vi.fn()} />)
     await waitFor(() => {
@@ -365,15 +433,15 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch'))
     await waitFor(() => {
       expect(screen.getByText('Confirm delete')).toBeInTheDocument()
     })
     fireEvent.click(screen.getByText('Confirm delete'))
     await waitFor(() => {
-      expect(executeGitAction).toHaveBeenCalledWith('delete_branch', { targetBranch: 'openclaw/feature/old-branch' })
+      expect(executeGitAction).toHaveBeenCalledWith('delete_remote_branch', { targetBranch: 'openclaw/feature/test-branch' })
     })
   })
 
@@ -402,13 +470,13 @@ describe('GitOperationsDialog', () => {
     })
     fireEvent.click(screen.getByText('Actions'))
     await waitFor(() => {
-      expect(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch')).toBeInTheDocument()
+      expect(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch')).toBeInTheDocument()
     })
-    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/old-branch'))
+    fireEvent.click(screen.getByTestId('cleanup-delete-openclaw/feature/test-branch'))
     await waitFor(() => {
-      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/old-branch')
+      const confirm = screen.getByTestId('cleanup-confirm-openclaw/feature/test-branch')
       expect(confirm).toBeInTheDocument()
-      expect(confirm.textContent).toContain('openclaw/feature/old-branch')
+      expect(confirm.textContent).toContain('openclaw/feature/test-branch')
       expect(confirm.textContent).toContain('Delete remote branch on origin')
       expect(confirm.textContent).toContain('Delete local branch')
     })

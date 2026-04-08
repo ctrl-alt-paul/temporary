@@ -10,12 +10,12 @@ import { Modal } from '@/components/ui/Modal'
 import { Badge } from '@/components/ui/Badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
 import { useGitDetails } from './useGitDetails'
-import type { GitDetails, GitActionName, GitActionResult, GitCommitSummary, GitFileChange, ClosableBranch } from '@/types/devops'
+import type { GitDetails, GitActionName, GitActionResult, GitCommitSummary, GitFileChange, RemoteBranch } from '@/types/devops'
 import {
   GitBranch, GitCommit, GitPullRequest, FolderTree, Zap,
   RefreshCw, Download, Upload, Plus, ExternalLink, Loader2,
   CheckCircle2, AlertCircle, Circle, GitMerge, ChevronRight,
-  Terminal, Trash2,
+  Terminal, Trash2, Eye, EyeOff,
 } from 'lucide-react'
 
 interface GitOperationsDialogProps {
@@ -46,7 +46,7 @@ export function GitOperationsDialog({ open, onClose }: GitOperationsDialogProps)
         <div className="flex flex-col gap-5 min-h-0 flex-1">
           <HeroSummary details={details} loading={loading} />
           <Tabs defaultValue="overview" className="flex flex-col min-h-0 flex-1">
-            <TabsList className="overflow-x-auto whitespace-nowrap flex-nowrap">
+            <TabsList className="flex-wrap">
               <TabsTrigger value="overview">
                 <span className="flex items-center gap-1.5"><GitBranch size={13} /> Overview</span>
               </TabsTrigger>
@@ -228,18 +228,22 @@ function OverviewTab({ details }: { details: GitDetails }) {
   ]
 
   return (
-    <Section>
-      <div className="divide-y divide-border/20">
-        {rows.map(([label, value]) => (
-          <div key={label} className="flex gap-3 text-xs px-3 py-2">
-            <span className="text-text-tertiary w-32 shrink-0">{label}</span>
-            <span className="text-text-primary break-all min-w-0">{value ?? '—'}</span>
-          </div>
-        ))}
-      </div>
-    </Section>
+    <div className="space-y-4">
+      <Section>
+        <div className="divide-y divide-border/20">
+          {rows.map(([label, value]) => (
+            <div key={label} className="flex gap-3 text-xs px-3 py-2">
+              <span className="text-text-tertiary w-32 shrink-0">{label}</span>
+              <span className="text-text-primary break-all min-w-0">{value ?? '—'}</span>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </div>
   )
 }
+
+// ── (RemoteBranchesCard removed — branch management lives in Actions tab) ──
 
 // ── Commits Tab ──
 
@@ -465,10 +469,11 @@ function ActionsTab({ details, actionLog, onAction, onRefresh, onClearLog }: Act
         </div>
       </div>
 
-      {/* Branch cleanup */}
-      <BranchCleanupSection
-        branches={details.closableBranches}
-        onDelete={(branch) => onAction('delete_branch', { targetBranch: branch })}
+      {/* GitHub active branches */}
+      <GitHubBranchesSection
+        branches={details.remoteBranches}
+        currentBranch={details.branch}
+        onDelete={(branch) => onAction('delete_remote_branch', { targetBranch: branch })}
       />
 
       {/* Action log */}
@@ -601,16 +606,25 @@ function MergeBranchWorkflow({
   )
 }
 
-// ── Branch Cleanup Section ──
+// ── GitHub Active Branches Section ──
 
-interface BranchCleanupSectionProps {
-  branches: ClosableBranch[]
+interface GitHubBranchesSectionProps {
+  branches: RemoteBranch[]
+  currentBranch: string | null
   onDelete: (branch: string) => Promise<void>
 }
 
-function BranchCleanupSection({ branches, onDelete }: BranchCleanupSectionProps) {
+function GitHubBranchesSection({ branches, currentBranch, onDelete }: GitHubBranchesSectionProps) {
+  const [showAll, setShowAll] = useState(false)
   const [confirmBranch, setConfirmBranch] = useState<string | null>(null)
   const [deletingBranch, setDeletingBranch] = useState<string | null>(null)
+
+  // Active = has open PR OR matches current branch
+  const activeBranches = branches.filter(
+    b => b.hasOpenPr || b.branch === currentBranch,
+  )
+  const displayed = showAll ? branches : activeBranches
+  const hiddenCount = branches.length - activeBranches.length
 
   const handleDelete = async (branch: string) => {
     setDeletingBranch(branch)
@@ -625,101 +639,118 @@ function BranchCleanupSection({ branches, onDelete }: BranchCleanupSectionProps)
   return (
     <div>
       <h4 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-widest mb-2 px-0.5">
-        Branch cleanup
+        GitHub active branches
       </h4>
       <Section>
         {branches.length === 0 ? (
           <div className="flex items-center justify-center gap-2 py-6 px-3">
             <CheckCircle2 size={14} className="text-text-tertiary" />
-            <p className="text-xs text-text-tertiary">No merged branches to clean up</p>
+            <p className="text-xs text-text-tertiary">No remote branches found</p>
           </div>
         ) : (
-          <div className="divide-y divide-border/15" data-testid="cleanup-list">
-            {branches.map((b) => (
-              <div key={b.branch}>
-                {confirmBranch === b.branch ? (
-                  <div
-                    className="px-3 py-2.5 bg-accent-red/5 space-y-2"
-                    data-testid={`cleanup-confirm-${b.branch}`}
-                  >
-                    <div className="flex items-start gap-2">
-                      <AlertCircle size={13} className="text-accent-red shrink-0 mt-0.5" />
-                      <div className="text-xs space-y-1">
-                        <p className="font-semibold text-text-primary">
-                          Delete <code className="text-accent-cyan font-mono text-[11px]">{b.branch}</code>?
-                        </p>
-                        <div className="text-text-secondary space-y-0.5">
-                          {b.remote && (
+          <>
+            <div className="divide-y divide-border/15" data-testid="remote-branches-list">
+              {displayed.map((b) => (
+                <div key={b.branch}>
+                  {confirmBranch === b.branch ? (
+                    <div
+                      className="px-3 py-2.5 bg-accent-red/5 space-y-2"
+                      data-testid={`cleanup-confirm-${b.branch}`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <AlertCircle size={13} className="text-accent-red shrink-0 mt-0.5" />
+                        <div className="text-xs space-y-1">
+                          <p className="font-semibold text-text-primary">
+                            Delete <code className="text-accent-cyan font-mono text-[11px]">{b.branch}</code> on GitHub?
+                          </p>
+                          <div className="text-text-secondary space-y-0.5">
                             <p className="flex items-center gap-1.5">
                               <ChevronRight size={10} className="text-text-tertiary shrink-0" />
                               Delete remote branch on origin
                             </p>
-                          )}
-                          {b.local && (
-                            <p className="flex items-center gap-1.5">
-                              <ChevronRight size={10} className="text-text-tertiary shrink-0" />
-                              Delete local branch
-                            </p>
-                          )}
+                            {b.local && (
+                              <p className="flex items-center gap-1.5">
+                                <ChevronRight size={10} className="text-text-tertiary shrink-0" />
+                                Delete local branch
+                              </p>
+                            )}
+                          </div>
                         </div>
                       </div>
+                      <div className="flex items-center gap-2 ml-5">
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); handleDelete(b.branch) }}
+                          disabled={deletingBranch === b.branch}
+                          className={cn(
+                            'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all',
+                            'bg-accent-red/15 text-accent-red border border-accent-red/30',
+                            'hover:bg-accent-red/25 active:scale-[0.98]',
+                            deletingBranch === b.branch && 'opacity-60 cursor-not-allowed',
+                          )}
+                        >
+                          {deletingBranch === b.branch ? (
+                            <><Loader2 size={11} className="animate-spin" /> Deleting…</>
+                          ) : (
+                            <><Trash2 size={11} /> Confirm delete</>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setConfirmBranch(null) }}
+                          disabled={deletingBranch === b.branch}
+                          className="px-2.5 py-1 rounded-md text-[11px] text-text-tertiary hover:text-text-secondary transition-colors"
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2 ml-5">
+                  ) : (
+                    <div className="flex items-center gap-2.5 text-xs px-3 py-2 hover:bg-bg-hover/30 transition-colors">
+                      <GitBranch size={12} className="text-text-tertiary shrink-0" />
+                      <span className="font-mono text-[11px] text-text-primary flex-1 truncate">{b.branch}</span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <Badge variant="default">GitHub</Badge>
+                        {b.local && <Badge variant="default">local</Badge>}
+                        {b.hasOpenPr && (
+                          <Badge variant="green" dot>PR #{b.prNumber}</Badge>
+                        )}
+                        {b.branch === currentBranch && <Badge variant="cyan">current</Badge>}
+                        {b.mergedIntoMain && <Badge variant="default">merged</Badge>}
+                      </div>
                       <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); handleDelete(b.branch) }}
-                        disabled={deletingBranch === b.branch}
+                        onClick={(e) => { e.stopPropagation(); setConfirmBranch(b.branch) }}
+                        disabled={deletingBranch !== null}
                         className={cn(
-                          'flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all',
-                          'bg-accent-red/15 text-accent-red border border-accent-red/30',
-                          'hover:bg-accent-red/25 active:scale-[0.98]',
-                          deletingBranch === b.branch && 'opacity-60 cursor-not-allowed',
+                          'p-1.5 rounded-md transition-all shrink-0',
+                          'text-text-tertiary hover:text-accent-red hover:bg-accent-red/10',
+                          deletingBranch !== null && 'opacity-40 cursor-not-allowed',
                         )}
+                        data-testid={`cleanup-delete-${b.branch}`}
+                        title={`Delete ${b.branch} on GitHub`}
                       >
-                        {deletingBranch === b.branch ? (
-                          <><Loader2 size={11} className="animate-spin" /> Deleting…</>
-                        ) : (
-                          <><Trash2 size={11} /> Confirm delete</>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setConfirmBranch(null) }}
-                        disabled={deletingBranch === b.branch}
-                        className="px-2.5 py-1 rounded-md text-[11px] text-text-tertiary hover:text-text-secondary transition-colors"
-                      >
-                        Cancel
+                        <Trash2 size={13} />
                       </button>
                     </div>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-2.5 text-xs px-3 py-2 hover:bg-bg-hover/30 transition-colors">
-                    <GitBranch size={12} className="text-text-tertiary shrink-0" />
-                    <span className="font-mono text-[11px] text-text-primary flex-1 truncate">{b.branch}</span>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {b.mergedIntoMain && <Badge variant="green">merged</Badge>}
-                      {b.local && <Badge variant="default">local</Badge>}
-                      {b.remote && <Badge variant="default">remote</Badge>}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={(e) => { e.stopPropagation(); setConfirmBranch(b.branch) }}
-                      disabled={deletingBranch !== null}
-                      className={cn(
-                        'p-1.5 rounded-md transition-all shrink-0',
-                        'text-text-tertiary hover:text-accent-red hover:bg-accent-red/10',
-                        deletingBranch !== null && 'opacity-40 cursor-not-allowed',
-                      )}
-                      data-testid={`cleanup-delete-${b.branch}`}
-                      title={`Delete ${b.branch}`}
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                )}
+                  )}
+                </div>
+              ))}
+            </div>
+            {hiddenCount > 0 && (
+              <div className="px-3 py-2 border-t border-border/20">
+                <button
+                  type="button"
+                  onClick={() => setShowAll(prev => !prev)}
+                  className="flex items-center gap-1.5 text-[11px] text-text-tertiary hover:text-text-secondary transition-colors"
+                  data-testid="remote-branches-toggle"
+                >
+                  {showAll ? <EyeOff size={11} /> : <Eye size={11} />}
+                  {showAll ? 'Show active only' : `Show all ${branches.length} GitHub branches`}
+                </button>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </Section>
     </div>
