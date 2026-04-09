@@ -103,7 +103,7 @@ describe('WorkflowsLibraryPage', () => {
     render(withProviders(<WorkflowsLibraryPage />))
     await waitFor(() => expect(screen.getByText('Engineering · Feature tasks')).toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: /Operational workflows \(1\)/ }))
+    fireEvent.click(screen.getByTestId('workflow-stat-operational'))
 
     await waitFor(() => {
       expect(screen.queryByText('Engineering · Feature tasks')).not.toBeInTheDocument()
@@ -126,14 +126,17 @@ describe('WorkflowsLibraryPage', () => {
     expect(screen.queryByText('Engineering · Feature tasks')).not.toBeInTheDocument()
   })
 
-  it('shows the missing badge when a workflow has unseeded members', async () => {
+  it('shows the missing indicator when a workflow has unseeded members', async () => {
     listMock.mockResolvedValue({
       workflows: [makeWorkflow({ missing_count: 3 })],
       counts: { task: 1, operational: 0, meta: 0 },
     })
 
     render(withProviders(<WorkflowsLibraryPage />))
-    await waitFor(() => expect(screen.getByText('3 missing')).toBeInTheDocument())
+    // The polished card surfaces the missing count via a small chip with the
+    // count and a tooltip — assert the chip is present alongside the card.
+    await waitFor(() => expect(screen.getByTestId('workflow-card-engineering-feature')).toBeInTheDocument())
+    expect(screen.getByTitle(/3 unseeded definitions/)).toBeInTheDocument()
   })
 
   it('shows an empty state when all workflows are filtered out', async () => {

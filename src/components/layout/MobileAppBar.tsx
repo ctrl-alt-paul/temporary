@@ -22,6 +22,7 @@ import {
   Radar,
   HardDrive,
   BookOpen,
+  Workflow,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ProposalsBadge } from './ProposalsBadge'
@@ -45,6 +46,7 @@ const navItems = [
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/workspace', icon: HardDrive, label: 'Workspace' },
   { path: '/prompts', icon: FileText, label: 'Prompts' },
+  { path: '/workflows', icon: Workflow, label: 'Workflows' },
   { path: '/playbooks', icon: BookOpen, label: 'Playbooks' },
   { path: '/analytics', icon: BarChart3, label: 'Analytics' },
   { path: '/settings', icon: Settings, label: 'Settings' },

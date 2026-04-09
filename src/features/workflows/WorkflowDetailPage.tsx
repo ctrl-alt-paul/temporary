@@ -99,51 +99,75 @@ export default function WorkflowDetailPage() {
 
   return (
     <PageContainer>
+      {/* Back link */}
       <Link
         to={backHref}
-        className="inline-flex items-center gap-1 text-sm text-text-tertiary hover:text-text-primary mb-3"
+        className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-text-tertiary hover:text-accent-cyan transition-colors mb-3 min-h-[32px]"
       >
         <ArrowLeft size={14} /> Back to Workflows
       </Link>
 
-      <header className="flex items-start justify-between gap-4 mb-6">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-12 h-12 rounded-lg bg-bg-tertiary flex items-center justify-center shrink-0">
-            <span className="text-2xl leading-none">{workflow.emoji}</span>
+      {/* ─── Hero header ──────────────────────────────────────────────── */}
+      <header
+        data-testid="workflow-detail-header"
+        className="relative overflow-hidden rounded-2xl border border-border bg-gradient-to-br from-bg-secondary via-bg-secondary to-bg-tertiary/40 p-4 sm:p-6 mb-5 sm:mb-6"
+      >
+        {/* Decorative accent stripe */}
+        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent-cyan/40 to-transparent" />
+
+        <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+          <div className="shrink-0 w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-br from-bg-tertiary to-bg-tertiary/40 ring-1 ring-border/60 flex items-center justify-center">
+            <span className="text-3xl sm:text-4xl leading-none">{workflow.emoji}</span>
           </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-semibold text-text-primary truncate" title={workflow.title}>
-              {workflow.title}
-            </h1>
-            <p className="text-sm text-text-tertiary mt-1">{workflow.description}</p>
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-start gap-2 flex-wrap">
+              <h1 className="text-xl sm:text-2xl font-semibold text-text-primary leading-tight" title={workflow.title}>
+                {workflow.title}
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm text-text-secondary mt-1.5 leading-relaxed max-w-3xl">
+              {workflow.description}
+            </p>
+
+            {/* Meta chips */}
+            <div className="flex flex-wrap items-center gap-1.5 mt-3">
+              <Badge variant="info" className="capitalize">{workflow.category}</Badge>
+              {workflow.department && <Badge variant="cyan" className="capitalize">{workflow.department}</Badge>}
+              {workflow.task_type && <Badge variant="purple">{workflow.task_type}</Badge>}
+              {workflow.missing_count > 0 && (
+                <Badge variant="warning">
+                  {workflow.missing_count} missing
+                </Badge>
+              )}
+              <span className="text-[11px] text-text-tertiary ml-1">
+                <span className="text-text-secondary font-medium tabular-nums">{workflow.member_count}</span> managed definitions
+              </span>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <Badge variant="info" className="capitalize">{workflow.category}</Badge>
-          {workflow.department && <Badge variant="cyan">{workflow.department}</Badge>}
-          {workflow.task_type && <Badge variant="purple">{workflow.task_type}</Badge>}
-          {workflow.missing_count > 0 && (
-            <Badge variant="warning">{workflow.missing_count} missing</Badge>
-          )}
         </div>
       </header>
 
+      {/* ─── Tabs ─────────────────────────────────────────────────────── */}
       <Tabs defaultValue="overview" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="overview">Overview ({workflow.member_count})</TabsTrigger>
+          <TabsTrigger value="overview">
+            Overview <span className="ml-1 text-[10px] text-text-tertiary tabular-nums">{workflow.member_count}</span>
+          </TabsTrigger>
           <TabsTrigger value="ai-review">AI Review</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview">
-          <div className="space-y-6">
+          <div className="space-y-6 sm:space-y-7">
             {grouped.map((group) => (
               <section key={group.title} data-testid={`workflow-group-${group.title}`}>
-                <div className="mb-2">
+                <div className="flex items-baseline gap-2 mb-2.5">
                   <h2 className="text-xs font-semibold text-text-secondary uppercase tracking-wide">
-                    {group.title} · {group.members.length}
+                    {group.title}
                   </h2>
-                  <p className="text-[11px] text-text-tertiary mt-0.5">{group.description}</p>
+                  <span className="text-[11px] text-text-tertiary tabular-nums">· {group.members.length}</span>
                 </div>
+                <p className="text-[11px] text-text-tertiary -mt-1.5 mb-2.5 leading-relaxed max-w-3xl">{group.description}</p>
                 <div className="space-y-2">
                   {group.members.map((m) => (
                     <WorkflowMemberRow key={`${m.role}-${m.key}`} member={m} />
