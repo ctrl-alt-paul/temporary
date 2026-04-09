@@ -67,6 +67,7 @@ export function DraftEditorPanel({ detail, onDiscard }: DraftEditorPanelProps) {
   const [baselineBody, setBaselineBody] = useState<string>('')
   const [showDiff, setShowDiff] = useState(false)
   const [showPublishConfirm, setShowPublishConfirm] = useState(false)
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false)
 
   // Bootstrap once versions have loaded.
   useEffect(() => {
@@ -127,6 +128,21 @@ export function DraftEditorPanel({ detail, onDiscard }: DraftEditorPanelProps) {
     updateMutation.mutate()
   }, [dirty, updateMutation])
 
+  /**
+   * Close the editor. If there are unsaved changes, open a confirmation
+   * dialog first so a misclick doesn't lose the buffer. The persisted
+   * draft is left intact in either case — only the in-memory buffer is
+   * discarded — but unsaved edits never reach the server, so this is
+   * the only chance to recover them.
+   */
+  const handleClose = useCallback(() => {
+    if (dirty) {
+      setShowDiscardConfirm(true)
+      return
+    }
+    onDiscard()
+  }, [dirty, onDiscard])
+
   if (isLoading) {
     return <Card><CardContent className="p-4"><ListSkeleton rows={4} /></CardContent></Card>
   }
@@ -173,7 +189,7 @@ export function DraftEditorPanel({ detail, onDiscard }: DraftEditorPanelProps) {
             >
               Publish
             </Button>
-            <Button variant="secondary" size="sm" onClick={onDiscard}>
+            <Button variant="secondary" size="sm" onClick={handleClose} data-testid="draft-editor-close-button">
               Close
             </Button>
           </div>
@@ -220,6 +236,19 @@ export function DraftEditorPanel({ detail, onDiscard }: DraftEditorPanelProps) {
           confirmVariant="primary"
           onCancel={() => setShowPublishConfirm(false)}
           onConfirm={() => publishMutation.mutate()}
+        />
+
+        <ConfirmDialog
+          open={showDiscardConfirm}
+          title="Discard unsaved changes?"
+          message={
+            "Your edits to this draft haven't been saved. " +
+            "Closing now will discard the in-memory buffer; the last saved draft is preserved."
+          }
+          confirmLabel="Discard changes"
+          confirmVariant="danger"
+          onCancel={() => setShowDiscardConfirm(false)}
+          onConfirm={() => { setShowDiscardConfirm(false); onDiscard() }}
         />
       </CardContent>
     </Card>

@@ -100,6 +100,20 @@ describe('DraftEditorPanel', () => {
   it('disables Publish while there are unsaved changes', () => {
     expect(src).toContain('disabled={dirty || publishMutation.isPending}')
   })
+
+  it('intercepts Close with a discard confirmation when the buffer is dirty', () => {
+    expect(src).toContain('handleClose')
+    expect(src).toContain('showDiscardConfirm')
+    expect(src).toContain('Discard unsaved changes?')
+    // The Close button must call handleClose, NOT onDiscard directly,
+    // so the dirty check is enforced.
+    expect(src).toMatch(/onClick=\{handleClose\}/)
+    expect(src).not.toMatch(/Button[^>]*onClick=\{onDiscard\}/)
+  })
+
+  it('uses the danger variant for the discard confirm dialog', () => {
+    expect(src).toMatch(/showDiscardConfirm[\s\S]*?confirmVariant="danger"/)
+  })
 })
 
 // ─── ContentEditor ─────────────────────────────────────────────────────────
