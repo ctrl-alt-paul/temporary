@@ -1,8 +1,8 @@
 /**
  * Definition detail page — tabbed inspection of a single OS definition.
- * Phase 4.1: Overview, Bindings, Versions tabs (read-only). Evidence and
- * Validation tabs arrive in Phase 4 Task 02; Draft editing arrives in
- * Phase 4 Task 03.
+ * Phase 4.1: Overview, Bindings, Versions tabs (read-only).
+ * Phase 4.2: Evidence + Validation tabs (read-only) added.
+ * Draft editing arrives in Phase 4 Task 03.
  *
  * Spec: docs/validation_playbooks_prompts_os/06-phase-4-management-ui.md
  */
@@ -17,6 +17,8 @@ import { DefinitionTypeIcon } from './components/DefinitionTypeIcon'
 import { OverviewTab } from './tabs/OverviewTab'
 import { BindingsTab } from './tabs/BindingsTab'
 import { VersionsTab } from './tabs/VersionsTab'
+import { EvidenceTab } from './tabs/EvidenceTab'
+import { ValidationTab } from './tabs/ValidationTab'
 
 export default function DefinitionDetailPage() {
   const { id } = useParams<{ id: string }>()
@@ -73,6 +75,8 @@ export default function DefinitionDetailPage() {
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="bindings">Bindings ({data.usage.binding_count})</TabsTrigger>
+          <TabsTrigger value="evidence">Evidence</TabsTrigger>
+          <TabsTrigger value="validation">Validation</TabsTrigger>
           <TabsTrigger value="versions">Versions</TabsTrigger>
         </TabsList>
 
@@ -81,6 +85,12 @@ export default function DefinitionDetailPage() {
         </TabsContent>
         <TabsContent value="bindings">
           <BindingsTab definitionId={definition.id} />
+        </TabsContent>
+        <TabsContent value="evidence">
+          <EvidenceTab definitionId={definition.id} />
+        </TabsContent>
+        <TabsContent value="validation">
+          <ValidationTab definitionId={definition.id} />
         </TabsContent>
         <TabsContent value="versions">
           <VersionsTab definitionId={definition.id} currentVersionId={definition.current_version_id} />
