@@ -64,6 +64,7 @@ describe('migration 038 — os foundation tables', () => {
       'os_definition_versions',
       'os_definitions',
       'os_parser_contracts',
+      'os_validation_results',
     ])
   })
 

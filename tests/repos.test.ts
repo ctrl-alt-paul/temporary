@@ -26,6 +26,7 @@ describe('Repository layer', () => {
       'osBindingRepo',
       'osContractRepo',
       'osDefinitionRepo',
+      'osValidationResultRepo',
       'pipelineRepo',
       'projectRepo',
       'proposalRepo',
