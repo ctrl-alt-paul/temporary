@@ -29,6 +29,7 @@ import CalendarPage from '@/features/calendar/CalendarPage'
 import WorkspaceBrowserPage from '@/features/workspace/WorkspaceBrowserPage'
 import PlaybooksLibraryPage from '@/features/playbooks/PlaybooksLibraryPage'
 import DefinitionDetailPage from '@/features/playbooks/DefinitionDetailPage'
+import WorkflowsLibraryPage from '@/features/workflows/WorkflowsLibraryPage'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -76,6 +77,7 @@ export default function App() {
             <Route path="/sessions" element={<SessionsPage />} />
             <Route path="/memory" element={<MemoryPage />} />
             <Route path="/prompts" element={<PromptsPage />} />
+            <Route path="/workflows" element={<WorkflowsLibraryPage />} />
             <Route path="/playbooks" element={<PlaybooksLibraryPage />} />
             <Route path="/playbooks/:id" element={<DefinitionDetailPage />} />
             <Route path="/settings" element={<SettingsPage />} />
