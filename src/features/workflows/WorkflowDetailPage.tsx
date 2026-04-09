@@ -23,6 +23,7 @@ import { Badge, ErrorCard, ListSkeleton } from '@/components/ui'
 import { getWorkflowDetail } from '@/services/OsWorkflowService'
 import type { OsWorkflowMember, OsWorkflowMemberRole } from '@/services/OsWorkflowService'
 import { WorkflowMemberRow } from './components/WorkflowMemberRow'
+import { WorkflowAiReviewPanel } from './components/WorkflowAiReviewPanel'
 
 const ROLE_GROUPS: Array<{ title: string; roles: OsWorkflowMemberRole[]; description: string }> = [
   {
@@ -154,9 +155,7 @@ export default function WorkflowDetailPage() {
         </TabsContent>
 
         <TabsContent value="ai-review">
-          <div className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-text-tertiary">
-            Workflow-scoped AI review lands in Piece B5.
-          </div>
+          <WorkflowAiReviewPanel workflow={workflow} />
         </TabsContent>
       </Tabs>
     </PageContainer>
