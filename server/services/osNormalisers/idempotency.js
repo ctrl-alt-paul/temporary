@@ -80,7 +80,7 @@ function create(sourceType, sourceId, fields, opts) {
     session_ref: fields.session_ref ?? null,
     summary: fields.summary ?? null,
   })
-  const post = stripImmutable(fields, { allowFinishedAt: true })
+  const post = stripImmutable(fields)
   if (Object.keys(post).length > 0) {
     evidence.updateAttempt(attempt.id, post)
   }
@@ -106,14 +106,17 @@ function applyTerminal(attemptId, terminal, fields) {
   }
 }
 
-function stripImmutable(fields, opts = {}) {
+function stripImmutable(fields) {
   const writable = {}
+  // finished_at is included so merge mode in findOrCreateAttempt can update
+  // an attempt's terminal timestamp without silently dropping it.
+  // osEvidenceService.pickWritable already accepts finished_at on updates,
+  // so this matches the underlying contract.
   const allowed = [
     'engine_type', 'engine_name', 'model_used', 'session_ref',
-    'summary', 'failure_reason', 'cost_usd',
+    'summary', 'failure_reason', 'cost_usd', 'finished_at',
     'department_id', 'stage', 'project_id',
   ]
-  if (opts.allowFinishedAt) allowed.push('finished_at')
   for (const k of allowed) {
     if (fields[k] !== undefined) writable[k] = fields[k]
   }

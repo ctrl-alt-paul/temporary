@@ -43,6 +43,8 @@ export function recordResult(input) {
   if (input.classification != null && !VALID_CLASSIFICATIONS.includes(input.classification)) {
     throw new ValidationError(`classification must be one of ${VALID_CLASSIFICATIONS.join(', ')}`)
   }
+  assertInUnitRange(input.alignment_score, 'alignment_score')
+  assertInUnitRange(input.confidence_score, 'confidence_score')
   if (!attemptRepo.findById(input.attempt_id)) {
     throw new NotFoundError('attempt', input.attempt_id)
   }
@@ -137,3 +139,21 @@ export function getClassificationBreakdown(definitionId) {
 
 export const _VALID_STATUSES = VALID_STATUSES
 export const _VALID_CLASSIFICATIONS = VALID_CLASSIFICATIONS
+
+// ─── helpers ────────────────────────────────────────────────────────────────
+
+/**
+ * Reject scores outside the [0, 1] unit range. Both `alignment_score` and
+ * `confidence_score` are documented as fractions in
+ * docs/validation_playbooks_prompts_os/09-data-model-and-storage.md;
+ * downstream UIs and aggregations assume that contract.
+ */
+function assertInUnitRange(value, fieldName) {
+  if (value == null) return
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    throw new ValidationError(`${fieldName} must be a number`)
+  }
+  if (value < 0 || value > 1) {
+    throw new ValidationError(`${fieldName} must be between 0 and 1 (got ${value})`)
+  }
+}

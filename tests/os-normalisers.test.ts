@@ -414,6 +414,20 @@ describe('idempotency helper', () => {
     expect(a2.summary).toBeNull() // not merged
   })
 
+  it('findOrCreateAttempt with merge:true propagates finished_at and other mutable fields', () => {
+    const a = normalisers.findOrCreateAttempt('task', 'sid-merge', { engine_type: 'openclaw' })
+    const merged = normalisers.findOrCreateAttempt('task', 'sid-merge', {
+      engine_type: 'openclaw',
+      summary: 'now finished',
+      cost_usd: 0.42,
+      finished_at: '2026-04-01T12:34:56Z',
+    }, { merge: true })
+    expect(merged.id).toBe(a.id)
+    expect(merged.summary).toBe('now finished')
+    expect(merged.cost_usd).toBeCloseTo(0.42)
+    expect(merged.finished_at).toBe('2026-04-01T12:34:56Z')
+  })
+
   it('findOrCreateArtifact does not duplicate by (attempt_id, artifact_type)', () => {
     const a = normalisers.findOrCreateAttempt('task', 'sid-2', { engine_type: 'openclaw' })
     const r1 = normalisers.findOrCreateArtifact(a.id, {

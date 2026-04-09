@@ -149,6 +149,39 @@ describe('osValidationResultService.recordResult', () => {
     })).toThrow(/type='validation'/)
   })
 
+  it('rejects alignment_score outside [0, 1]', () => {
+    const a = makeAttempt()
+    const def = makeValidationDef()
+    expect(() => svc.recordResult({
+      attempt_id: a.id, validation_definition_id: def.id, status: 'passed', alignment_score: 1.5,
+    })).toThrow(/alignment_score must be between 0 and 1/)
+    expect(() => svc.recordResult({
+      attempt_id: a.id, validation_definition_id: def.id, status: 'passed', alignment_score: -0.1,
+    })).toThrow(/alignment_score must be between 0 and 1/)
+  })
+
+  it('rejects confidence_score outside [0, 1] and non-numeric values', () => {
+    const a = makeAttempt()
+    const def = makeValidationDef()
+    expect(() => svc.recordResult({
+      attempt_id: a.id, validation_definition_id: def.id, status: 'passed', confidence_score: 2,
+    })).toThrow(/confidence_score must be between 0 and 1/)
+    expect(() => svc.recordResult({
+      attempt_id: a.id, validation_definition_id: def.id, status: 'passed', confidence_score: 'high' as any,
+    })).toThrow(/confidence_score must be a number/)
+  })
+
+  it('accepts boundary values 0 and 1', () => {
+    const a = makeAttempt()
+    const def = makeValidationDef()
+    const r = svc.recordResult({
+      attempt_id: a.id, validation_definition_id: def.id, status: 'passed',
+      alignment_score: 0, confidence_score: 1,
+    })
+    expect(r.alignment_score).toBe(0)
+    expect(r.confidence_score).toBe(1)
+  })
+
   it('rejects invalid status and invalid classification', () => {
     const a = makeAttempt()
     const def = makeValidationDef()
