@@ -18,6 +18,9 @@ export const PORT = 9091
 /** Absolute path to the SQLite database file */
 export const DB_PATH = join(__dirname, 'data', 'project-studio.db')
 
+/** Root directory for OS evidence artifacts (Phase 3 — see osArtifactStorage). */
+export const OS_ARTIFACTS_DIR = process.env.OS_ARTIFACTS_DIR || join(__dirname, 'data', 'os-artifacts')
+
 /** Absolute path to the DB migrations directory */
 export const MIGRATIONS_DIR = join(__dirname, 'db', 'migrations')
 

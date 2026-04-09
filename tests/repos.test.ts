@@ -21,6 +21,8 @@ describe('Repository layer', () => {
       'deliverableRepo',
       'ideaRepo',
       'impactRepo',
+      'osArtifactRepo',
+      'osAttemptRepo',
       'osBindingRepo',
       'osContractRepo',
       'osDefinitionRepo',

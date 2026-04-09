@@ -53,11 +53,13 @@ function makeDefinition(overrides: Record<string, any> = {}) {
 // ─── Migration ──────────────────────────────────────────────────────────────
 
 describe('migration 038 — os foundation tables', () => {
-  it('creates all four os_* tables', () => {
+  it('creates the os_* foundation tables (Phase 1) and evidence tables (Phase 3)', () => {
     const tableNames = db.prepare(
       "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'os_%'"
     ).all().map((r: any) => r.name).sort()
     expect(tableNames).toEqual([
+      'os_artifacts',
+      'os_attempts',
       'os_bindings',
       'os_definition_versions',
       'os_definitions',

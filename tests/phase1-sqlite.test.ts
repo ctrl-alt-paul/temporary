@@ -13,7 +13,7 @@ describe('Phase 1: SQLite migrations', () => {
 
   it('has 18 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(38)
+    expect(files).toHaveLength(39)
     expect(files[0]).toBe('001_projects.sql')
     expect(files[1]).toBe('002_ideas.sql')
     expect(files[2]).toBe('003_briefs.sql')
