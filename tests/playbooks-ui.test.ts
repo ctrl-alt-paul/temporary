@@ -207,27 +207,27 @@ describe('route + sidebar registration', () => {
   })
 })
 
-// ─── Phase 4.1 read-only invariant ─────────────────────────────────────────
+// ─── Read-only surfaces (Phase 4.1) ────────────────────────────────────────
 
-describe('read-only invariant', () => {
-  it('library + detail pages do not import any mutating service helpers', () => {
-    const files = [
-      'src/features/playbooks/PlaybooksLibraryPage.tsx',
-      'src/features/playbooks/DefinitionDetailPage.tsx',
-      'src/features/playbooks/tabs/OverviewTab.tsx',
-      'src/features/playbooks/tabs/BindingsTab.tsx',
-      'src/features/playbooks/tabs/VersionsTab.tsx',
-    ]
-    for (const f of files) {
-      const src = read(f)
-      // Mutating helpers like createDefinition / publishVersion / updateDraft
-      // belong to Phase 4.3 — they must not appear in this task's UI.
-      for (const fn of [
-        'createDefinition(', 'publishVersion(', 'updateDraft(', 'archiveDefinition(',
-        'createBinding(', 'updateBinding(', 'deleteBinding(',
-      ]) {
-        expect(src, `${f} should not import ${fn}`).not.toContain(fn)
-      }
+describe('library + read-only surfaces stay mutation-free', () => {
+  it('the library page does not import any mutating service helpers', () => {
+    const src = read('src/features/playbooks/PlaybooksLibraryPage.tsx')
+    // The library is a browse surface — mutation belongs on the detail page.
+    for (const fn of [
+      'createDraftVersion(', 'updateDraftVersion(', 'publishDraftVersion(',
+      'archiveDefinition(', 'createBinding(', 'updateBinding(', 'deleteBinding(',
+    ]) {
+      expect(src, `PlaybooksLibraryPage should not import ${fn}`).not.toContain(fn)
+    }
+  })
+
+  it('the read-only Versions tab does not import any mutating helper', () => {
+    const src = read('src/features/playbooks/tabs/VersionsTab.tsx')
+    for (const fn of [
+      'createDraftVersion(', 'updateDraftVersion(', 'publishDraftVersion(',
+      'archiveDefinition(',
+    ]) {
+      expect(src, `VersionsTab should not import ${fn}`).not.toContain(fn)
     }
   })
 

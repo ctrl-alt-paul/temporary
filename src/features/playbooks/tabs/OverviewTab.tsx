@@ -4,10 +4,15 @@
  * preformatted block; JSON content (validation/parser_contract/governance)
  * is pretty-printed.
  *
- * Phase 4.1 — read-only. No editor; that arrives in Phase 4 Task 03.
+ * Phase 4.1 — read-only viewer.
+ * Phase 4.3 — adds an Edit button that opens DraftEditorPanel for the
+ * draft → save → diff → publish flow.
  */
-import { Card, CardContent, EmptyState } from '@/components/ui'
+import { useState } from 'react'
+import { Pencil } from 'lucide-react'
+import { Card, CardContent, EmptyState, Button } from '@/components/ui'
 import type { OsDefinitionDetail } from '@/services/OsDefinitionService'
+import { DraftEditorPanel } from '../components/DraftEditorPanel'
 
 interface OverviewTabProps {
   detail: OsDefinitionDetail
@@ -15,6 +20,8 @@ interface OverviewTabProps {
 
 export function OverviewTab({ detail }: OverviewTabProps) {
   const { definition, current_version, usage } = detail
+  const [editing, setEditing] = useState(false)
+  const archived = definition.status === 'archived'
 
   return (
     <div className="space-y-4">
@@ -37,22 +44,39 @@ export function OverviewTab({ detail }: OverviewTabProps) {
         </CardContent>
       </Card>
 
-      {/* Content body */}
-      <Card>
-        <CardContent className="p-4 space-y-2">
-          <h3 className="text-sm font-semibold text-text-primary">Current published content</h3>
-          {current_version ? (
-            <pre
-              data-testid="definition-content"
-              className="text-xs text-text-secondary bg-bg-tertiary/30 rounded p-4 overflow-auto whitespace-pre-wrap font-mono"
-            >
-              {formatBody(current_version.content_format, current_version.content_body)}
-            </pre>
-          ) : (
-            <EmptyState message="No published version yet" />
-          )}
-        </CardContent>
-      </Card>
+      {/* Editor OR content viewer */}
+      {editing ? (
+        <DraftEditorPanel detail={detail} onDiscard={() => setEditing(false)} />
+      ) : (
+        <Card>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-text-primary">Current published content</h3>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setEditing(true)}
+                disabled={archived}
+                title={archived ? 'Archived definitions cannot be edited' : 'Edit this definition'}
+                data-testid="overview-edit-button"
+              >
+                <Pencil size={14} />
+                Edit
+              </Button>
+            </div>
+            {current_version ? (
+              <pre
+                data-testid="definition-content"
+                className="text-xs text-text-secondary bg-bg-tertiary/30 rounded p-4 overflow-auto whitespace-pre-wrap font-mono"
+              >
+                {formatBody(current_version.content_format, current_version.content_body)}
+              </pre>
+            ) : (
+              <EmptyState message="No published version yet" />
+            )}
+          </CardContent>
+        </Card>
+      )}
     </div>
   )
 }

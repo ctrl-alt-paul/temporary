@@ -298,3 +298,122 @@ export function getArtifactDetail(id: string): Promise<{ artifact: OsArtifactSum
 export function getValidationResultDetail(id: string): Promise<{ validation_result: OsValidationResult }> {
   return osFetch(`/os/validation-results/${encodeURIComponent(id)}`)
 }
+
+// ─── mutating endpoints (Phase 4.3) ────────────────────────────────────────
+
+export interface CreateDraftInput {
+  content_body?: string
+  content_format?: 'markdown' | 'json' | 'text'
+  metadata?: Record<string, unknown>
+  change_summary?: string
+  created_by?: string
+}
+
+export interface UpdateDraftInput {
+  content_body?: string
+  content_format?: 'markdown' | 'json' | 'text'
+  metadata?: Record<string, unknown> | null
+  change_summary?: string
+}
+
+export interface PublishVersionInput {
+  expected_current_version_id?: string | null
+}
+
+export interface CreateBindingInput {
+  binding_type: OsBindingType
+  department_id?: string | null
+  stage?: string | null
+  task_type?: string | null
+  runtime_type?: string | null
+  engine_type?: string | null
+  project_id?: string | null
+  priority?: number
+}
+
+export interface UpdateBindingInput {
+  binding_type?: OsBindingType
+  department_id?: string | null
+  stage?: string | null
+  task_type?: string | null
+  runtime_type?: string | null
+  engine_type?: string | null
+  project_id?: string | null
+  priority?: number
+  active?: boolean
+}
+
+export interface DiffOp {
+  kind: 'unchanged' | 'added' | 'removed'
+  line: string
+}
+
+export interface DiffPayload {
+  definition: { id: string; key: string; type: OsDefinitionType }
+  base: OsDefinitionVersion | null
+  head: OsDefinitionVersion
+  format: 'markdown' | 'json' | 'text'
+  same: boolean
+  lines: DiffOp[]
+  summary: { added: number; removed: number; unchanged: number }
+}
+
+/** Create a new draft version under a definition. */
+export function createDraftVersion(definitionId: string, input: CreateDraftInput = {}): Promise<{ version: OsDefinitionVersion }> {
+  return osFetch(`/os/definitions/${encodeURIComponent(definitionId)}/versions`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Edit an existing draft version. Rejects edits to published versions server-side. */
+export function updateDraftVersion(versionId: string, input: UpdateDraftInput): Promise<{ version: OsDefinitionVersion }> {
+  return osFetch(`/os/definition-versions/${encodeURIComponent(versionId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Publish a draft version, optionally guarded by expected_current_version_id. */
+export function publishDraftVersion(versionId: string, input: PublishVersionInput = {}): Promise<{ version: OsDefinitionVersion }> {
+  return osFetch(`/os/definition-versions/${encodeURIComponent(versionId)}/publish`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Archive a definition (preserves all version history). */
+export function archiveDefinition(definitionId: string): Promise<{ definition: OsDefinitionSummary }> {
+  return osFetch(`/os/definitions/${encodeURIComponent(definitionId)}/archive`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+/** Fetch a structured diff between a draft version and the published baseline. */
+export function getVersionDiff(versionId: string, against: 'published' = 'published'): Promise<DiffPayload> {
+  return osFetch(`/os/definition-versions/${encodeURIComponent(versionId)}/diff?against=${against}`)
+}
+
+/** Create a new binding for a definition. */
+export function createBinding(definitionId: string, input: CreateBindingInput): Promise<{ binding: OsBinding }> {
+  return osFetch(`/os/definitions/${encodeURIComponent(definitionId)}/bindings`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Patch an existing binding. */
+export function updateBinding(bindingId: string, input: UpdateBindingInput): Promise<{ binding: OsBinding }> {
+  return osFetch(`/os/bindings/${encodeURIComponent(bindingId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Remove a binding. */
+export function deleteBinding(bindingId: string): Promise<{ ok: true }> {
+  return osFetch(`/os/bindings/${encodeURIComponent(bindingId)}`, {
+    method: 'DELETE',
+  })
+}
