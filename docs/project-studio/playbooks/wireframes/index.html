@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbooks — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f; --bg-secondary: #12121a; --bg-tertiary: #1a1a28;
+  --bg-hover: #222235; --bg-active: #2a2a40;
+  --neon-cyan: #00f0ff; --neon-magenta: #ff00e5; --neon-green: #00ff88;
+  --neon-amber: #ffaa00; --neon-red: #ff3355; --neon-purple: #aa55ff; --neon-blue: #4488ff;
+  --text-primary: #e8e8f0; --text-secondary: #8888aa; --text-tertiary: #555570;
+  --border-default: #2a2a40; --border-subtle: #1a1a28;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);line-height:1.5;}
+.container{max-width:1100px;margin:0 auto;padding:24px;}
+.hero{text-align:center;padding:48px 16px 40px;position:relative;}
+.hero::after{content:'';position:absolute;bottom:0;left:20%;right:20%;height:1px;background:linear-gradient(90deg,transparent,var(--neon-cyan),transparent);}
+.hero h1{font-size:32px;font-weight:700;margin-bottom:8px;}
+.hero h1 span{color:var(--neon-cyan);text-shadow:0 0 20px rgba(0,240,255,0.3);}
+.hero p{font-size:16px;color:var(--text-secondary);max-width:600px;margin:0 auto 24px;}
+.hero-stat-row{display:flex;justify-content:center;gap:32px;flex-wrap:wrap;}
+.hero-stat{text-align:center;}
+.hero-stat .val{font-size:28px;font-weight:800;color:var(--neon-cyan);}
+.hero-stat .lbl{font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-tertiary);margin-top:2px;}
+.section-title{font-size:18px;font-weight:600;margin:32px 0 16px;display:flex;align-items:center;gap:8px;}
+.section-title .dot{width:8px;height:8px;border-radius:50%;background:var(--neon-cyan);box-shadow:0 0 8px var(--neon-cyan);}
+.nav-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;}
+.nav-card{background:var(--bg-secondary);border:1px solid var(--border-default);border-radius:14px;padding:20px;cursor:pointer;transition:all 0.2s;position:relative;overflow:hidden;text-decoration:none;color:inherit;display:block;}
+.nav-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;border-radius:14px 14px 0 0;}
+.nav-card:nth-child(1)::before{background:linear-gradient(90deg,var(--neon-cyan),transparent);}
+.nav-card:nth-child(2)::before{background:linear-gradient(90deg,var(--neon-purple),transparent);}
+.nav-card:nth-child(3)::before{background:linear-gradient(90deg,var(--neon-green),transparent);}
+.nav-card:nth-child(4)::before{background:linear-gradient(90deg,var(--neon-amber),transparent);}
+.nav-card:hover{border-color:var(--neon-cyan);transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,240,255,0.08);}
+.nav-card h3{font-size:16px;font-weight:600;margin-bottom:6px;}
+.nav-card p{font-size:13px;color:var(--text-secondary);margin-bottom:12px;}
+.nav-card .tag{display:inline-block;font-size:10px;padding:3px 8px;border-radius:6px;background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border-subtle);}
+.health-row{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-bottom:24px;}
+.health-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:12px;padding:16px;}
+.health-card .label{font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-tertiary);margin-bottom:4px;}
+.health-card .value{font-size:22px;font-weight:700;}
+.health-bar{height:4px;background:rgba(255,255,255,0.06);border-radius:2px;margin-top:8px;overflow:hidden;}
+.health-bar .fill{height:100%;border-radius:2px;}
+.dept-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;}
+.dept-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:14px;text-align:center;}
+.dept-card .icon{font-size:24px;margin-bottom:6px;}
+.dept-card .name{font-size:13px;font-weight:500;margin-bottom:4px;}
+.dept-card .count{font-size:11px;color:var(--text-tertiary);}
+.dept-card .status{font-size:10px;margin-top:6px;padding:2px 8px;border-radius:4px;display:inline-block;}
+.footer{text-align:center;padding:32px 0 16px;font-size:12px;color:var(--text-tertiary);}
+@media(max-width:768px){.container{padding:16px;}.hero h1{font-size:24px;}.hero-stat-row{gap:20px;}.hero-stat .val{font-size:22px;}.nav-grid{grid-template-columns:1fr;}}
+@media(max-width:500px){.hero{padding:32px 12px 28px;}.hero-stat-row{flex-direction:column;gap:12px;}.health-row{grid-template-columns:1fr 1fr;}.dept-grid{grid-template-columns:1fr 1fr;}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="hero">
+  <h1>Project Studio <span>Playbooks</span></h1>
+  <p>Central command for reviewing, editing, and AI-improving the operational playbooks that power every department pipeline.</p>
+  <div class="hero-stat-row">
+    <div class="hero-stat"><div class="val">22</div><div class="lbl">Total Playbooks</div></div>
+    <div class="hero-stat"><div class="val" style="color:var(--neon-green);">18</div><div class="lbl">Reviewed</div></div>
+    <div class="hero-stat"><div class="val" style="color:var(--neon-amber);">3</div><div class="lbl">Needs Attention</div></div>
+    <div class="hero-stat"><div class="val" style="color:var(--neon-red);">1</div><div class="lbl">Stale</div></div>
+  </div>
+</div>
+
+<div class="section-title"><span class="dot"></span> Playbook Health</div>
+<div class="health-row">
+  <div class="health-card">
+    <div class="label">Coverage</div>
+    <div class="value" style="color:var(--neon-green);">100%</div>
+    <div style="font-size:12px;color:var(--text-secondary);">All 7 departments have playbooks</div>
+    <div class="health-bar"><div class="fill" style="width:100%;background:var(--neon-green);"></div></div>
+  </div>
+  <div class="health-card">
+    <div class="label">Freshness</div>
+    <div class="value" style="color:var(--neon-amber);">82%</div>
+    <div style="font-size:12px;color:var(--text-secondary);">18 of 22 reviewed in last 30 days</div>
+    <div class="health-bar"><div class="fill" style="width:82%;background:var(--neon-amber);"></div></div>
+  </div>
+  <div class="health-card">
+    <div class="label">AI Review Score</div>
+    <div class="value" style="color:var(--neon-cyan);">8.4/10</div>
+    <div style="font-size:12px;color:var(--text-secondary);">Average quality across all playbooks</div>
+    <div class="health-bar"><div class="fill" style="width:84%;background:var(--neon-cyan);"></div></div>
+  </div>
+  <div class="health-card">
+    <div class="label">Pending Updates</div>
+    <div class="value" style="color:var(--neon-purple);">4</div>
+    <div style="font-size:12px;color:var(--text-secondary);">AI-drafted improvements awaiting review</div>
+  </div>
+</div>
+
+<div class="section-title"><span class="dot"></span> Departments</div>
+<div class="dept-grid">
+  <div class="dept-card">
+    <div class="icon">🔨</div><div class="name">Engineering</div><div class="count">7 playbooks</div>
+    <div class="status" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">All current</div>
+  </div>
+  <div class="dept-card">
+    <div class="icon">📐</div><div class="name">Product</div><div class="count">3 playbooks</div>
+    <div class="status" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">All current</div>
+  </div>
+  <div class="dept-card">
+    <div class="icon">🎨</div><div class="name">Design</div><div class="count">3 playbooks</div>
+    <div class="status" style="background:rgba(255,170,0,0.1);color:var(--neon-amber);">1 needs review</div>
+  </div>
+  <div class="dept-card">
+    <div class="icon">🧪</div><div class="name">QA</div><div class="count">2 playbooks</div>
+    <div class="status" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">All current</div>
+  </div>
+  <div class="dept-card">
+    <div class="icon">🚀</div><div class="name">Ops</div><div class="count">2 playbooks</div>
+    <div class="status" style="background:rgba(255,170,0,0.1);color:var(--neon-amber);">1 needs review</div>
+  </div>
+  <div class="dept-card">
+    <div class="icon">📣</div><div class="name">Marketing</div><div class="count">2 playbooks</div>
+    <div class="status" style="background:rgba(255,51,85,0.1);color:var(--neon-red);">1 stale</div>
+  </div>
+</div>
+
+<div class="section-title"><span class="dot"></span> Wireframe Pages</div>
+<div class="nav-grid">
+  <a class="nav-card" href="playbooks-library-wireframe.html">
+    <h3>Playbooks Library</h3>
+    <p>Browse, search, filter, and group all playbooks with status indicators and CEO-friendly summaries.</p>
+    <span class="tag">Library View</span>
+  </a>
+  <a class="nav-card" href="playbook-detail-wireframe.html">
+    <h3>Playbook Detail</h3>
+    <p>Preview, edit, and diff a single playbook. See unsaved changes, version history, and quick AI actions.</p>
+    <span class="tag">Detail + Edit</span>
+  </a>
+  <a class="nav-card" href="playbook-ai-review-wireframe.html">
+    <h3>AI Review Workflow</h3>
+    <p>Select a model, run structured review, see improvement suggestions, and preview diffs before applying.</p>
+    <span class="tag">AI-Powered</span>
+  </a>
+  <a class="nav-card" href="playbook-mobile-wireframe.html">
+    <h3>Mobile Experience</h3>
+    <p>Dedicated mobile-first layout showing how the playbooks experience adapts for phones and small tablets.</p>
+    <span class="tag">Responsive</span>
+  </a>
+</div>
+
+<div class="footer">Wireframe — Project Studio Playbooks Experience · All data is sample/placeholder</div>
+</div>
+</body>
+</html>

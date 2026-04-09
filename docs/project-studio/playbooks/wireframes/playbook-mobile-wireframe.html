@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbooks Mobile — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f; --bg-secondary: #12121a; --bg-tertiary: #1a1a28;
+  --bg-hover: #222235; --bg-active: #2a2a40;
+  --neon-cyan: #00f0ff; --neon-magenta: #ff00e5; --neon-green: #00ff88;
+  --neon-amber: #ffaa00; --neon-red: #ff3355; --neon-purple: #aa55ff; --neon-blue: #4488ff;
+  --text-primary: #e8e8f0; --text-secondary: #8888aa; --text-tertiary: #555570;
+  --border-default: #2a2a40; --border-subtle: #1a1a28;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);line-height:1.5;}
+
+/* Desktop: show mobile frames side by side */
+.frame-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,380px));gap:24px;padding:24px;justify-content:center;}
+.frame-label{text-align:center;font-size:12px;color:var(--text-tertiary);margin-bottom:8px;text-transform:uppercase;letter-spacing:0.06em;}
+.phone-frame{background:var(--bg-primary);border:2px solid var(--border-default);border-radius:24px;max-width:380px;margin:0 auto;overflow:hidden;box-shadow:0 8px 32px rgba(0,0,0,0.4);}
+.phone-frame .notch{width:120px;height:24px;background:var(--bg-primary);border-radius:0 0 12px 12px;margin:0 auto;border:1px solid var(--border-default);border-top:none;}
+
+/* Mobile header */
+.m-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border-subtle);}
+.m-header .title{font-size:18px;font-weight:700;}
+.m-header .icon-btn{width:32px;height:32px;border-radius:8px;background:var(--bg-tertiary);border:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer;}
+
+/* Mobile search */
+.m-search{padding:8px 16px;}
+.m-search input{width:100%;padding:10px 14px;border-radius:10px;background:var(--bg-tertiary);border:1px solid var(--border-subtle);color:var(--text-primary);font-size:14px;}
+.m-search input::placeholder{color:var(--text-tertiary);}
+
+/* Mobile filter chips */
+.m-chips{display:flex;gap:6px;padding:8px 16px;overflow-x:auto;-webkit-overflow-scrolling:touch;}
+.m-chips::-webkit-scrollbar{display:none;}
+.m-chip{white-space:nowrap;padding:6px 12px;border-radius:20px;font-size:12px;background:var(--bg-tertiary);border:1px solid var(--border-subtle);color:var(--text-secondary);flex-shrink:0;}
+.m-chip.active{background:rgba(0,240,255,0.1);border-color:var(--neon-cyan);color:var(--neon-cyan);}
+
+/* Mobile stat strip */
+.m-stats{display:flex;padding:12px 16px;gap:8px;}
+.m-stat{flex:1;text-align:center;background:var(--bg-secondary);border-radius:8px;padding:8px 4px;border:1px solid var(--border-subtle);}
+.m-stat .num{font-size:18px;font-weight:700;}
+.m-stat .lbl{font-size:9px;text-transform:uppercase;color:var(--text-tertiary);letter-spacing:0.04em;}
+
+/* Mobile playbook list */
+.m-list{padding:0 16px 16px;}
+.m-list-item{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:14px;margin-bottom:8px;position:relative;}
+.m-list-item .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;}
+.m-list-item .name{font-size:14px;font-weight:600;}
+.m-list-item .status-dot{width:8px;height:8px;border-radius:50%;}
+.m-list-item .summary{font-size:12px;color:var(--text-secondary);margin-bottom:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.m-list-item .meta-row{display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-tertiary);}
+.m-list-item .score{font-weight:600;}
+.m-list-item .dept{font-size:10px;padding:2px 6px;border-radius:4px;}
+
+/* Mobile bottom nav */
+.m-bottom-nav{display:flex;border-top:1px solid var(--border-subtle);background:var(--bg-secondary);}
+.m-bottom-nav .nav-item{flex:1;text-align:center;padding:10px 4px;font-size:10px;color:var(--text-tertiary);cursor:pointer;}
+.m-bottom-nav .nav-item.active{color:var(--neon-cyan);}
+.m-bottom-nav .nav-item .nav-icon{font-size:18px;margin-bottom:2px;}
+
+/* Mobile detail */
+.m-detail-header{padding:16px;border-bottom:1px solid var(--border-subtle);}
+.m-detail-header .back{font-size:12px;color:var(--neon-cyan);margin-bottom:8px;cursor:pointer;}
+.m-detail-header h2{font-size:18px;font-weight:700;margin-bottom:4px;}
+.m-detail-header .badges{display:flex;gap:6px;flex-wrap:wrap;}
+.m-detail-header .badge{font-size:10px;padding:2px 8px;border-radius:4px;}
+.m-detail-tabs{display:flex;border-bottom:1px solid var(--border-subtle);overflow-x:auto;}
+.m-detail-tabs .dtab{padding:10px 16px;font-size:13px;color:var(--text-tertiary);white-space:nowrap;border-bottom:2px solid transparent;}
+.m-detail-tabs .dtab.active{color:var(--text-primary);border-bottom-color:var(--neon-cyan);}
+.m-detail-body{padding:16px;font-size:13px;color:var(--text-secondary);line-height:1.7;}
+.m-detail-body .section{margin-bottom:12px;}
+.m-detail-body .section-title{color:var(--neon-cyan);font-weight:600;font-size:13px;margin-bottom:4px;}
+.m-detail-actions{padding:12px 16px;display:flex;gap:8px;border-top:1px solid var(--border-subtle);}
+.m-detail-actions .btn{flex:1;text-align:center;padding:10px;border-radius:8px;font-size:13px;font-weight:500;border:none;cursor:pointer;}
+.m-btn-primary{background:var(--neon-cyan);color:#0a0a0f;}
+.m-btn-secondary{background:var(--bg-tertiary);border:1px solid var(--neon-purple)!important;color:var(--neon-purple);}
+.m-btn-ghost{background:var(--bg-tertiary);border:1px solid var(--border-default)!important;color:var(--text-secondary);}
+
+/* Mobile AI review */
+.m-ai-section{padding:16px;}
+.m-model-select{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:14px;margin-bottom:8px;cursor:pointer;transition:border-color 0.2s;}
+.m-model-select.selected{border-color:var(--neon-cyan);box-shadow:0 0 12px rgba(0,240,255,0.08);}
+.m-model-select .name{font-size:14px;font-weight:600;margin-bottom:2px;}
+.m-model-select .info{font-size:11px;color:var(--text-tertiary);}
+.m-review-result{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:14px;margin-bottom:8px;}
+.m-review-result .cat{font-size:10px;text-transform:uppercase;color:var(--text-tertiary);margin-bottom:4px;}
+.m-review-result .text{font-size:13px;}
+
+.page-intro{text-align:center;padding:24px 24px 0;max-width:800px;margin:0 auto;}
+.page-intro h1{font-size:24px;font-weight:700;margin-bottom:8px;}
+.page-intro h1 span{color:var(--neon-cyan);}
+.page-intro p{font-size:14px;color:var(--text-secondary);}
+.page-intro .note{font-size:12px;color:var(--text-tertiary);margin-top:8px;}
+.footer{text-align:center;padding:24px;font-size:12px;color:var(--text-tertiary);}
+
+/* Responsive: on actual mobile, show single column and remove phone chrome */
+@media(max-width:768px){
+  .frame-grid{grid-template-columns:1fr;padding:16px;}
+  .phone-frame{border:none;border-radius:0;box-shadow:none;max-width:100%;}
+  .phone-frame .notch{display:none;}
+}
+</style>
+</head>
+<body>
+
+<div class="page-intro">
+  <h1>Mobile <span>Playbooks</span> Experience</h1>
+  <p>Three key mobile screens showing how the Playbooks UI adapts for phones and small tablets.</p>
+  <div class="note">Resize your browser below 768px to see these screens fill the viewport naturally.</div>
+</div>
+
+<div class="frame-grid">
+
+<!-- FRAME 1: Library (mobile) -->
+<div>
+  <div class="frame-label">Library View</div>
+  <div class="phone-frame">
+    <div class="notch"></div>
+    <div class="m-header">
+      <span class="title">Playbooks</span>
+      <div style="display:flex;gap:6px;">
+        <div class="icon-btn">+</div>
+        <div class="icon-btn">...</div>
+      </div>
+    </div>
+    <div class="m-search"><input type="text" placeholder="Search playbooks..."></div>
+    <div class="m-chips">
+      <div class="m-chip active">All</div>
+      <div class="m-chip">Engineering</div>
+      <div class="m-chip">Product</div>
+      <div class="m-chip">Design</div>
+      <div class="m-chip">QA</div>
+      <div class="m-chip">Ops</div>
+      <div class="m-chip">Marketing</div>
+    </div>
+    <div class="m-stats">
+      <div class="m-stat"><div class="num" style="color:var(--neon-cyan);">22</div><div class="lbl">Total</div></div>
+      <div class="m-stat"><div class="num" style="color:var(--neon-green);">18</div><div class="lbl">Current</div></div>
+      <div class="m-stat"><div class="num" style="color:var(--neon-amber);">3</div><div class="lbl">Review</div></div>
+      <div class="m-stat"><div class="num" style="color:var(--neon-red);">1</div><div class="lbl">Stale</div></div>
+    </div>
+    <div class="m-list">
+      <div class="m-list-item">
+        <div class="top">
+          <span class="name">Feature Build</span>
+          <span class="status-dot" style="background:var(--neon-green);box-shadow:0 0 6px var(--neon-green);"></span>
+        </div>
+        <div class="summary">End-to-end feature implementation from spec intake to PR merge.</div>
+        <div class="meta-row">
+          <span class="dept" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span>
+          <span class="score" style="color:var(--neon-green);">9.0</span>
+        </div>
+      </div>
+      <div class="m-list-item">
+        <div class="top">
+          <span class="name">Visual System</span>
+          <span class="status-dot" style="background:var(--neon-amber);box-shadow:0 0 6px var(--neon-amber);animation:pulse 2s infinite;"></span>
+        </div>
+        <div class="summary">Design system generation including palettes, typography, and component patterns.</div>
+        <div class="meta-row">
+          <span class="dept" style="background:rgba(170,85,255,0.1);color:var(--neon-purple);">Design</span>
+          <span class="score" style="color:var(--neon-amber);">7.4</span>
+        </div>
+      </div>
+      <div class="m-list-item">
+        <div class="top">
+          <span class="name">Launch Copy</span>
+          <span class="status-dot" style="background:var(--neon-red);box-shadow:0 0 6px var(--neon-red);animation:pulse 1.5s infinite;"></span>
+        </div>
+        <div class="summary">Marketing copy generation for product launches and campaigns.</div>
+        <div class="meta-row">
+          <span class="dept" style="background:rgba(255,51,85,0.1);color:var(--neon-red);">Marketing</span>
+          <span class="score" style="color:var(--neon-red);">5.5</span>
+        </div>
+      </div>
+      <div class="m-list-item">
+        <div class="top">
+          <span class="name">Product Spec</span>
+          <span class="status-dot" style="background:var(--neon-green);box-shadow:0 0 6px var(--neon-green);"></span>
+        </div>
+        <div class="summary">Product specification authoring with user stories and acceptance criteria.</div>
+        <div class="meta-row">
+          <span class="dept" style="background:rgba(68,136,255,0.1);color:var(--neon-blue);">Product</span>
+          <span class="score" style="color:var(--neon-green);">8.8</span>
+        </div>
+      </div>
+    </div>
+    <div class="m-bottom-nav">
+      <div class="nav-item active"><div class="nav-icon">📚</div>Library</div>
+      <div class="nav-item"><div class="nav-icon">🔍</div>Search</div>
+      <div class="nav-item"><div class="nav-icon">🤖</div>AI Review</div>
+      <div class="nav-item"><div class="nav-icon">⚙️</div>Settings</div>
+    </div>
+  </div>
+</div>
+
+<!-- FRAME 2: Detail (mobile) -->
+<div>
+  <div class="frame-label">Detail View</div>
+  <div class="phone-frame">
+    <div class="notch"></div>
+    <div class="m-detail-header">
+      <div class="back">← Back to Library</div>
+      <h2>Feature Build</h2>
+      <div class="badges">
+        <span class="badge" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">Current</span>
+        <span class="badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span>
+        <span class="badge" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">Score: 9.0</span>
+      </div>
+    </div>
+    <div class="m-detail-tabs">
+      <div class="dtab active">Preview</div>
+      <div class="dtab">Edit</div>
+      <div class="dtab">Diff</div>
+      <div class="dtab">History</div>
+    </div>
+    <div class="m-detail-body">
+      <div class="section">
+        <div class="section-title">What This Playbook Does</div>
+        <p>Guides Engineering through building features from spec intake to merged PR. Covers branching, build steps, review gates, and testing.</p>
+      </div>
+      <div class="section">
+        <div class="section-title">Steps</div>
+        <p>1. Read spec and identify chunks<br>2. Create feature branch<br>3. Scaffold if needed<br>4. Build incrementally<br>5. Write tests alongside<br>6. Full test suite before PR<br>7. Create PR with summary</p>
+      </div>
+      <div class="section">
+        <div class="section-title">Quality Gates</div>
+        <p>All tests pass · No lint errors · QA review · Spec checklist complete</p>
+      </div>
+    </div>
+    <div class="m-detail-actions">
+      <div class="btn m-btn-ghost">Edit</div>
+      <div class="btn m-btn-secondary">AI Review</div>
+    </div>
+  </div>
+</div>
+
+<!-- FRAME 3: AI Review (mobile) -->
+<div>
+  <div class="frame-label">AI Review Flow</div>
+  <div class="phone-frame">
+    <div class="notch"></div>
+    <div class="m-header">
+      <span class="title" style="font-size:16px;">AI Review</span>
+      <div class="icon-btn">✕</div>
+    </div>
+    <div style="padding:12px 16px;">
+      <div style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Select a model and review mode for <strong style="color:var(--text-primary);">Feature Build</strong></div>
+      <div style="display:flex;gap:4px;margin-bottom:16px;">
+        <div style="flex:1;height:3px;border-radius:2px;background:var(--neon-cyan);"></div>
+        <div style="flex:1;height:3px;border-radius:2px;background:var(--neon-cyan);box-shadow:0 0 6px rgba(0,240,255,0.3);"></div>
+        <div style="flex:1;height:3px;border-radius:2px;background:var(--bg-tertiary);"></div>
+      </div>
+    </div>
+    <div class="m-ai-section">
+      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;">MODEL</div>
+      <div class="m-model-select selected">
+        <div class="name">Claude Opus 4</div>
+        <div class="info">Deepest analysis · ~$0.15 · 30-60s</div>
+      </div>
+      <div class="m-model-select">
+        <div class="name">Claude Sonnet 4</div>
+        <div class="info">Fast + capable · ~$0.03 · 10-20s</div>
+      </div>
+      <div class="m-model-select">
+        <div class="name">LM Studio (Local)</div>
+        <div class="info">Free · Private · Speed varies</div>
+      </div>
+
+      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin:16px 0 8px;">MODE</div>
+      <div class="m-chips" style="padding:0;margin-bottom:16px;">
+        <div class="m-chip active" style="flex:1;text-align:center;">Review Only</div>
+        <div class="m-chip" style="flex:1;text-align:center;">Review + Draft</div>
+      </div>
+
+      <div style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:8px;">RESULTS PREVIEW</div>
+      <div class="m-review-result">
+        <div class="cat">High impact</div>
+        <div class="text" style="color:var(--neon-red);">Missing test coverage threshold — QA expects 80% minimum</div>
+      </div>
+      <div class="m-review-result">
+        <div class="cat">Medium impact</div>
+        <div class="text" style="color:var(--neon-amber);">Step 4 should specify max commit size (200 lines)</div>
+      </div>
+      <div class="m-review-result">
+        <div class="cat">Positive</div>
+        <div class="text" style="color:var(--neon-green);">Clear step ordering — easy for AI agents to follow</div>
+      </div>
+    </div>
+    <div class="m-detail-actions">
+      <div class="btn m-btn-ghost">Cancel</div>
+      <div class="btn m-btn-primary">Apply Changes</div>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<div class="footer">Wireframe — Project Studio Playbooks Mobile Experience · All data is sample/placeholder</div>
+
+<style>@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}</style>
+</body>
+</html>
