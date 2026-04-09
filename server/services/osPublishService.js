@@ -1,6 +1,6 @@
 /**
  * @module osPublishService
- * Thin wrapper around osVersionService.publishDraft that adds two safety
+ * Thin wrapper around osVersionService.publishDraft that adds three safety
  * checks before delegating to the lifecycle service:
  *
  *   1. Stale-version protection — callers can pass `expected_current_version_id`
@@ -9,15 +9,20 @@
  *   2. Validation check-spec guard — when publishing a `validation`
  *      definition whose draft content_body looks like a check spec, run the
  *      strict-mode parser. Bad JSON or malformed shape is rejected with a
- *      ValidationError so users can never publish a broken spec they meant
- *      to author. Phase 1 seeded definitions whose content_body is just
- *      metadata (no `checks` key) still publish cleanly.
+ *      ValidationError. Phase 1 seeded definitions whose content_body is
+ *      just metadata (no `checks` key) still publish cleanly.
+ *   3. Parser-contract spec guard — when publishing a `parser_contract`
+ *      definition, run the strict-mode contract spec parser. Catches missing
+ *      contract_key, missing both marker_format and pattern, malformed regex,
+ *      wrong-type schema/failure_protocol/side_effects.
  *
- * Phase 2 Task 04 (publish lifecycle) + Phase 3 fix C (spec guard).
+ * Phase 2 Task 04 (publish lifecycle) + Phase 3 fix C (validation spec guard)
+ * + Phase 4.1 follow-up fix (parser-contract spec guard).
  */
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as versionService from './osVersionService.js'
 import { parseCheckSpec } from './osValidationCheckSpec.js'
+import { parseContractSpec } from './osParserContractSpec.js'
 import { CHECK_KINDS } from './osValidationExecutor.js'
 import { NotFoundError, ConflictError } from '../utils/errors.js'
 
@@ -54,6 +59,10 @@ export function publishVersion(versionId, opts = {}) {
     // the body has no `checks` key (Phase 1 metadata-only seeds), which
     // is the tolerant case we deliberately allow through.
     parseCheckSpec(version.content_body, { validKinds: CHECK_KINDS, strict: true })
+  } else if (definition.definition_type === 'parser_contract') {
+    // Strict mode: contract specs MUST have contract_key + marker_format
+    // and/or pattern. Catches malformed regex too.
+    parseContractSpec(version.content_body, { strict: true })
   }
 
   return versionService.publishDraft(versionId)

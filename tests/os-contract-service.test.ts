@@ -116,6 +116,39 @@ describe('osContractService.publishContract', () => {
     expect(() => svc.publishContract(version.id)).toThrow(/already published/)
   })
 
+  it('rejects publishing a draft whose content has neither marker_format nor pattern', async () => {
+    const { createDefinition } = await import('../server/services/osDefinitionService.js')
+    const def = createDefinition({
+      definition_type: 'parser_contract',
+      key: 'parser-contract/empty-test',
+      title: 'empty',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({ contract_key: 'EMPTY', title: 'Empty contract' }),
+      content_format: 'json',
+    })
+    expect(() => svc.publishContract(v.id))
+      .toThrow(/must include marker_format and\/or pattern/)
+  })
+
+  it('rejects publishing a draft whose pattern is an invalid regex', async () => {
+    const { createDefinition } = await import('../server/services/osDefinitionService.js')
+    const def = createDefinition({
+      definition_type: 'parser_contract',
+      key: 'parser-contract/badregex-test',
+      title: 'bad regex',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({
+        contract_key: 'BAD_REGEX',
+        title: 'Bad regex',
+        pattern: '[unclosed',
+      }),
+      content_format: 'json',
+    })
+    expect(() => svc.publishContract(v.id)).toThrow(/not a valid regex/)
+  })
+
   it('rejects publishing a version that does not belong to a parser_contract', async () => {
     const { createDefinition } = await import('../server/services/osDefinitionService.js')
     const def = createDefinition({

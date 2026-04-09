@@ -270,6 +270,51 @@ describe('POST /api/os/definition-versions/:versionId/publish', () => {
     expect(status).toBe(200)
   })
 
+  it('rejects publishing a parser_contract definition with neither marker_format nor pattern', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'parser_contract', key: makeKey('parser-contract'), title: 'C',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({ contract_key: 'TEST', title: 'T' }),
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(400)
+    expect(body.error.message).toMatch(/must include marker_format and\/or pattern/)
+  })
+
+  it('rejects publishing a parser_contract with an invalid regex pattern', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'parser_contract', key: makeKey('parser-contract'), title: 'C',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({
+        contract_key: 'TEST', title: 'T', pattern: '[unclosed',
+      }),
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(400)
+    expect(body.error.message).toMatch(/not a valid regex/)
+  })
+
+  it('allows publishing a parser_contract definition with a valid spec', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'parser_contract', key: makeKey('parser-contract'), title: 'C',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({
+        contract_key: 'TEST', title: 'T',
+        marker_format: '<!--TEST-->',
+        pattern: '<!--TEST-->',
+      }),
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(200)
+    expect(body.version.published_at).toBeTruthy()
+  })
+
   it('allows publishing a validation definition with a valid check spec', async () => {
     const def = defService.createDefinition({
       definition_type: 'validation', key: makeKey('validation'), title: 'V',

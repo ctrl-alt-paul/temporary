@@ -199,6 +199,12 @@ describe('route + sidebar registration', () => {
     expect(src).toContain("path: '/playbooks'")
     expect(src).toContain("label: 'Playbooks'")
   })
+
+  it('adds a mobile nav entry pointing at /playbooks', () => {
+    const src = read('src/components/layout/MobileAppBar.tsx')
+    expect(src).toContain("path: '/playbooks'")
+    expect(src).toContain("label: 'Playbooks'")
+  })
 })
 
 // ─── Phase 4.1 read-only invariant ─────────────────────────────────────────

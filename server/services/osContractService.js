@@ -17,6 +17,7 @@ import * as contractRepo from '../repos/osContractRepo.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as defService from './osDefinitionService.js'
 import * as versionService from './osVersionService.js'
+import { parseContractSpec } from './osParserContractSpec.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 /**
@@ -79,6 +80,10 @@ export function publishContract(versionId) {
   if (!definition || definition.definition_type !== 'parser_contract') {
     throw new ValidationError(`version ${versionId} does not belong to a parser_contract definition`)
   }
+
+  // Strict shape validation BEFORE publishDraft so a malformed spec never
+  // touches the active row.
+  parseContractSpec(version.content_body, { strict: true })
 
   const published = versionService.publishDraft(versionId)
   const spec = parseContent(published.content_body)
