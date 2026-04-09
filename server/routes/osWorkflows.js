@@ -1,13 +1,17 @@
 /**
  * @module server/routes/osWorkflows
- * Read-only workflow routes.
+ * Workflow routes.
  *
- *   GET /api/os/workflows         — list of all workflows in display order
- *   GET /api/os/workflows/:id     — single workflow detail with full member list
+ *   GET  /api/os/workflows                       — list of all workflows
+ *   GET  /api/os/workflows/:id                   — single workflow detail
+ *   POST /api/os/workflows/:id/ai-review         — sync AI review (test path)
+ *   POST /api/os/workflows/:id/ai-review-stream  — streaming AI review (UI path)
  *
- * Phase 4 hardening Piece B1 — backs the new workflow-based library + detail UI.
+ * Phase 4 hardening Pieces B1 (read) + B2 (AI review).
  */
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
+import * as aiReviewService from '../services/osAiReviewService.js'
+import { setupSseResponse } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
 
 /** @param {import('../router.js').createRouter} router */
@@ -19,6 +23,38 @@ export default function register(router) {
   router.get('/api/os/workflows/:id', async (req, res) => {
     await handle(res, () => [200, workflowQuery.getWorkflowDetail(req.params.id)])
   })
+
+  // Sync AI review — used by tests + non-streaming clients
+  router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
+    await handle(res, async () => {
+      const result = await aiReviewService.reviewWorkflow(req.params.id, req.body ?? {})
+      return [200, result]
+    })
+  })
+
+  // Streaming AI review — emits SSE chunks during the LLM call, then a
+  // final 'done' event with the parsed envelope. Production UI path.
+  router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
+    streamWorkflowReview(req, res, req.params.id)
+  }, { sse: true })
+}
+
+async function streamWorkflowReview(req, res, workflowId) {
+  setupSseResponse(res)
+  const sseWrite = (event, data) => {
+    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
+  }
+  try {
+    const envelope = await aiReviewService.reviewWorkflowStream(
+      workflowId,
+      req.body ?? {},
+      (chunk) => sseWrite('chunk', { text: chunk }),
+    )
+    sseWrite('done', envelope)
+  } catch (err) {
+    sseWrite('error', errorBody(err))
+  }
+  res.end()
 }
 
 async function handle(res, fn) {

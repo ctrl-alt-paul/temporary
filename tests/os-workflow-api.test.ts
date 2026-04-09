@@ -285,3 +285,167 @@ describe('GET /api/os/workflows/:id', () => {
     expect(body.error.code).toBe('NOT_FOUND')
   })
 })
+
+// ─── workflow AI review (Piece B2) ────────────────────────────────────────
+
+describe('reviewWorkflow — service', () => {
+  let aiReviewService: typeof import('../server/services/osAiReviewService.js')
+  beforeAll(async () => {
+    aiReviewService = await import('../server/services/osAiReviewService.js')
+  })
+
+  function gatewayReturning(text: string, error: string | null = null) {
+    return {
+      chatCompletion: async () => ({
+        text, usage: { prompt_tokens: 200, completion_tokens: 100 }, error,
+      }),
+      sendAndStream: async (_k: string, _p: string, opts: any) => {
+        if (text && opts?.onDelta) opts.onDelta(text)
+        return { text, usage: { prompt_tokens: 200, completion_tokens: 100 }, error }
+      },
+    }
+  }
+
+  it('reviews a full workflow and returns recommendations with target_definition_id', async () => {
+    importer.runInventoryImport()
+    // Get the engineering-feature workflow's first non-missing member
+    const { workflow } = workflowQuery.getWorkflowDetail('engineering-feature')
+    const firstMember = workflow.members.find((m: any) => !m.missing)!
+    const targetId = firstMember.definition_id
+
+    const gateway = gatewayReturning(
+      `<recommendations>${JSON.stringify({
+        recommendations: [
+          { id: 'r1', target_definition_id: targetId, kind: 'edit_content', title: 'Tighten X', description: 'Y', target: 'line 1' },
+          { id: 'r2', target_definition_id: targetId, kind: 'note', title: 'Looks good', description: 'overall' },
+        ],
+      })}</recommendations>`
+    )
+    const result = await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(result.workflow_id).toBe('engineering-feature')
+    expect(result.source).toBe('llm')
+    expect(result.recommendations.length).toBe(2)
+    expect(result.recommendations[0].target_definition_id).toBe(targetId)
+    expect(result.recommendations[0].target_definition_key).toBe(firstMember.key)
+    expect(result.member_count).toBeGreaterThan(5)
+  })
+
+  it('builds a prompt that includes every member with role + content', async () => {
+    importer.runInventoryImport()
+    let capturedPrompt = ''
+    const gateway = {
+      chatCompletion: async (_k: string, msgs: any[]) => {
+        capturedPrompt = msgs.find((m) => m.role === 'user')?.content ?? ''
+        return { text: '<recommendations>{"recommendations":[]}</recommendations>', usage: null, error: null }
+      },
+    }
+    await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(capturedPrompt).toContain('Workflow Review Request')
+    expect(capturedPrompt).toContain('Engineering · Feature tasks')
+    expect(capturedPrompt).toContain('## Workflow members')
+    // Roles surface in the per-member headers
+    expect(capturedPrompt).toContain('[primary]')
+    expect(capturedPrompt).toContain('[shared_common]')
+    expect(capturedPrompt).toContain('[task_prompt]')
+    expect(capturedPrompt).toContain('[parser_contract]')
+    // target_definition_id instructions
+    expect(capturedPrompt).toContain('target_definition_id MUST match')
+  })
+
+  it('drops recommendations whose target_definition_id is unknown (hallucination guard)', async () => {
+    importer.runInventoryImport()
+    const gateway = gatewayReturning(
+      `<recommendations>${JSON.stringify({
+        recommendations: [
+          { id: 'r1', target_definition_id: 'def-not-real', kind: 'note', title: 'X', description: 'Y' },
+        ],
+      })}</recommendations>`
+    )
+    const result = await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(result.recommendations.length).toBe(0)
+  })
+
+  it('accepts recommendations that target by key instead of id', async () => {
+    importer.runInventoryImport()
+    const gateway = gatewayReturning(
+      `<recommendations>${JSON.stringify({
+        recommendations: [
+          { id: 'r1', target_definition_key: 'engineering/feature', kind: 'note', title: 'X', description: 'Y' },
+        ],
+      })}</recommendations>`
+    )
+    const result = await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(result.recommendations.length).toBe(1)
+    expect(result.recommendations[0].target_definition_key).toBe('engineering/feature')
+    expect(result.recommendations[0].target_definition_id).toBeTruthy()
+  })
+
+  it('returns workflow stub envelope when no members are seeded', async () => {
+    // Don't run the importer
+    const gateway = gatewayReturning('x')
+    const result = await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(result.source).toBe('stub')
+    expect(result.notice).toContain('no seeded members')
+  })
+
+  it('returns workflow stub envelope when the gateway errors', async () => {
+    importer.runInventoryImport()
+    const gateway = gatewayReturning('', 'gateway 503')
+    const result = await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
+    expect(result.source).toBe('stub')
+    expect(result.notice).toContain('gateway 503')
+  })
+
+  it('throws NotFoundError for unknown workflow id', async () => {
+    await expect(
+      aiReviewService.reviewWorkflow('not-a-workflow', { gateway: gatewayReturning('x') })
+    ).rejects.toThrow(/not found/)
+  })
+})
+
+describe('reviewWorkflowStream — service', () => {
+  let aiReviewService: typeof import('../server/services/osAiReviewService.js')
+  beforeAll(async () => {
+    aiReviewService = await import('../server/services/osAiReviewService.js')
+  })
+
+  it('emits chunk callbacks via onChunk and returns the parsed envelope', async () => {
+    importer.runInventoryImport()
+    const text = `<recommendations>{"recommendations":[]}</recommendations>`
+    const chunks: string[] = []
+    const gateway = {
+      sendAndStream: async (_k: string, _p: string, opts: any) => {
+        opts?.onDelta?.(text.slice(0, 20))
+        opts?.onDelta?.(text.slice(20))
+        return { text, usage: null, error: null }
+      },
+      chatCompletion: async () => ({ text, usage: null, error: null }),
+    }
+    const result = await aiReviewService.reviewWorkflowStream(
+      'engineering-feature',
+      { gateway },
+      (c: string) => chunks.push(c),
+    )
+    expect(chunks.length).toBe(2)
+    expect(result.source).toBe('llm')
+  })
+})
+
+// ─── routes ────────────────────────────────────────────────────────────────
+
+describe('POST /api/os/workflows/:id/ai-review', () => {
+  it('returns 404 for unknown workflow id', async () => {
+    const router = createRouter()
+    registerOsWorkflows(router)
+    const req = mockReq('POST', '/api/os/workflows/nope/ai-review') as any
+    // POST handlers need a body — emit a JSON one
+    req.removeAllListeners('end')
+    setTimeout(() => {
+      req.emit('data', Buffer.from('{}'))
+      req.emit('end')
+    }, 0)
+    const res = mockRes()
+    await router.handle(req, res)
+    expect(res.statusCode).toBe(404)
+  })
+})
