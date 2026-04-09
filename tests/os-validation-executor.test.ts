@@ -248,14 +248,38 @@ describe('check runners', () => {
     expect(result.classification).toBe('infra_issue')
   })
 
-  it('unknown check kind fails with a clear deviation', () => {
+  it('unknown check kind is rejected by the validator at load time', () => {
     const a = makeAttempt()
     const def = makePublishedValidationDef([
       { id: 'mystery', kind: 'no_such_kind', classification_on_fail: 'validation_gap' },
     ])
+    expect(() => executor.executeValidation(a.id, { definition_id: def.id }))
+      .toThrow(/check\[0\]\.kind must be one of/)
+  })
+
+  it('unparseable JSON content_body falls through to the adapter bridge', () => {
+    const a = makeAttempt()
+    evidence.attachArtifact(a.id, {
+      artifact_type: 'file_manifest', storage_type: 'db',
+      content: '[{"path":"x.test.js"}]',
+    })
+    evidence.attachArtifact(a.id, {
+      artifact_type: 'validation_result', storage_type: 'db', content: '{"passed":true}',
+    })
+    evidence.attachArtifact(a.id, {
+      artifact_type: 'final_message', storage_type: 'db', content: 'done',
+    })
+    const def = defService.createDefinition({
+      definition_type: 'validation', key: 'validation/task-completion', title: 'tc',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: 'not valid json {',
+      content_format: 'json',
+    })
+    versionService.publishDraft(v.id)
+    // Tolerant parser → null → adapter mode runs the four task-completion checks
     const result = executor.executeValidation(a.id, { definition_id: def.id })
-    expect(result.status).toBe('failed')
-    expect(JSON.parse(result.deviations_json)[0].detail).toContain('unknown check kind')
+    expect(result.status).toBe('passed')
   })
 })
 
@@ -426,7 +450,7 @@ describe('persistence', () => {
       artifact_type: 'final_message', storage_type: 'db', content: 'ok',
     })
     const def = makePublishedValidationDef([
-      { kind: 'artifact_present', params: { artifact_type: 'final_message' } },
+      { id: 'has_final', kind: 'artifact_present', params: { artifact_type: 'final_message' } },
     ])
     executor.executeValidation(a.id, { definition_id: def.id })
     executor.executeValidation(a.id, { definition_id: def.id })

@@ -1,14 +1,24 @@
 /**
  * @module osPublishService
- * Thin wrapper around osVersionService.publishDraft that adds stale-version
- * protection: callers can pass `expected_current_version_id` and the publish
- * is rejected with a ConflictError when the definition's current published
- * version no longer matches.
+ * Thin wrapper around osVersionService.publishDraft that adds two safety
+ * checks before delegating to the lifecycle service:
  *
- * Phase 2 Task 04 — backs the POST /api/os/definition-versions/:id/publish route.
+ *   1. Stale-version protection — callers can pass `expected_current_version_id`
+ *      and the publish is rejected with a ConflictError when the definition's
+ *      current published version no longer matches.
+ *   2. Validation check-spec guard — when publishing a `validation`
+ *      definition whose draft content_body looks like a check spec, run the
+ *      strict-mode parser. Bad JSON or malformed shape is rejected with a
+ *      ValidationError so users can never publish a broken spec they meant
+ *      to author. Phase 1 seeded definitions whose content_body is just
+ *      metadata (no `checks` key) still publish cleanly.
+ *
+ * Phase 2 Task 04 (publish lifecycle) + Phase 3 fix C (spec guard).
  */
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as versionService from './osVersionService.js'
+import { parseCheckSpec } from './osValidationCheckSpec.js'
+import { CHECK_KINDS } from './osValidationExecutor.js'
 import { NotFoundError, ConflictError } from '../utils/errors.js'
 
 /**
@@ -37,6 +47,13 @@ export function publishVersion(versionId, opts = {}) {
         `Reload and re-confirm before publishing.`
       )
     }
+  }
+
+  if (definition.definition_type === 'validation') {
+    // Strict mode: throws on bad JSON OR bad spec shape. Returns null when
+    // the body has no `checks` key (Phase 1 metadata-only seeds), which
+    // is the tolerant case we deliberately allow through.
+    parseCheckSpec(version.content_body, { validKinds: CHECK_KINDS, strict: true })
   }
 
   return versionService.publishDraft(versionId)

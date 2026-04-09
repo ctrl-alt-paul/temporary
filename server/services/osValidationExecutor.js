@@ -30,6 +30,7 @@ import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as evidence from './osEvidenceService.js'
 import * as resultService from './osValidationResultService.js'
 import * as bindingResolver from './osBindingResolver.js'
+import { parseCheckSpec } from './osValidationCheckSpec.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 const VALID_CLASSIFICATIONS = [
@@ -108,28 +109,22 @@ function resolveDefinition(attempt, opts) {
 
 /**
  * Load the checks list for a validation definition. Tries spec mode first
- * (parses the current published version's content_body); falls back to an
- * adapter when the content isn't a check spec.
+ * (parses the current published version's content_body via the validator);
+ * falls back to an adapter when the content isn't a check spec.
+ *
+ * Tolerant parse: bad/empty JSON returns null and we fall through to the
+ * adapter bridge. A malformed check spec (valid JSON but the wrong shape)
+ * propagates as a ValidationError so silent failures are caught.
  */
 function loadChecks(definition) {
   const versionId = definition.current_version_id
   const version = versionId ? defRepo.findVersionById(versionId) : null
   if (version?.content_body) {
-    const parsed = tryParseSpec(version.content_body)
-    if (parsed) return parsed
+    const spec = parseCheckSpec(version.content_body, { validKinds: CHECK_KINDS })
+    if (spec) return spec.checks
   }
   const adapter = ADAPTERS[definition.key]
   return adapter ? adapter() : []
-}
-
-function tryParseSpec(body) {
-  try {
-    const obj = JSON.parse(body)
-    if (Array.isArray(obj?.checks)) return obj.checks
-    return null
-  } catch {
-    return null
-  }
 }
 
 // ─── execution context ─────────────────────────────────────────────────────
@@ -339,7 +334,15 @@ function deepEqual(a, b) {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-// ─── exposed for tests ─────────────────────────────────────────────────────
+// ─── exposed names ────────────────────────────────────────────────────────
+
+/**
+ * The set of check kinds the executor knows how to run. Exported so the
+ * publish-time validator can reject unknown kinds before they reach the
+ * version table. Derived from CHECK_RUNNERS so the validator can never
+ * drift from the runtime set.
+ */
+export const CHECK_KINDS = Object.keys(CHECK_RUNNERS)
 
 export const _CHECK_RUNNERS = CHECK_RUNNERS
 export const _ADAPTERS = ADAPTERS

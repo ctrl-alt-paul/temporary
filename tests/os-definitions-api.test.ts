@@ -228,6 +228,64 @@ describe('POST /api/os/definition-versions/:versionId/publish', () => {
     expect(body.error.message).toContain('stale publish')
   })
 
+  it('rejects publishing a validation definition with a malformed check spec', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'validation', key: makeKey('validation'), title: 'V',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({
+        version: 1,
+        checks: [{ id: 'bad', kind: 'no_such_kind' }],
+      }),
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(400)
+    expect(body.error.code).toBe('VALIDATION_ERROR')
+    expect(body.error.message).toMatch(/check\[0\]\.kind must be one of/)
+  })
+
+  it('rejects publishing a validation definition with unparseable JSON content', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'validation', key: makeKey('validation'), title: 'V',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: 'not valid json {',
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(400)
+    expect(body.error.message).toMatch(/check spec is not valid JSON/)
+  })
+
+  it('allows publishing a validation definition whose content is metadata-only (no checks key)', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'validation', key: makeKey('validation'), title: 'V',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({ source_file: 'server/services/validationService.js' }),
+      content_format: 'json',
+    })
+    const { status } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(200)
+  })
+
+  it('allows publishing a validation definition with a valid check spec', async () => {
+    const def = defService.createDefinition({
+      definition_type: 'validation', key: makeKey('validation'), title: 'V',
+    })
+    const v = versionService.createDraft(def.id, {
+      content_body: JSON.stringify({
+        version: 1,
+        checks: [{ id: 'has_files', kind: 'artifact_present', params: { artifact_type: 'file_manifest' } }],
+      }),
+      content_format: 'json',
+    })
+    const { status, body } = await call('POST', `/api/os/definition-versions/${v.id}/publish`)
+    expect(status).toBe(200)
+    expect(body.version.published_at).toBeTruthy()
+  })
+
   it('accepts publish when expected_current_version_id matches', async () => {
     const def = defService.createDefinition({
       definition_type: 'playbook', key: makeKey(), title: 'D',
