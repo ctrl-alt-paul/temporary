@@ -1,120 +1,171 @@
 /**
  * @module osAiReviewService
- * AI review and AI draft endpoints for managed OS definitions.
+ * AI review and AI apply for managed OS definitions.
  *
- * Phase 2 Task 04 shipped as a stub returning {source:'stub', recommendations:[]}.
- * Phase 4 Task 04 (this revision) wires a real LLM call via the gateway:
+ * Phase 4.4 first cut shipped a sync review path; the Phase 4.4 hardening
+ * pass adds:
+ *   #1 — parser distinguishes "no envelope found" (null) from "envelope
+ *        found but empty" ([]) so callers can surface the right notice
+ *        and the raw model text when parsing fails.
+ *   #2 — real evidence injection: recent attempts + validation summary
+ *        for the target definition are loaded and formatted into the
+ *        review prompt so the model can ground its recommendations in
+ *        observed runtime behaviour. Scope hint controls how much.
+ *   #3 — real apply: applyRecommendations runs a SECOND LLM call asking
+ *        the model to apply the accepted recommendations to the original
+ *        content_body and return the edited body, then creates a draft
+ *        with the result. The previous flow stored the original content
+ *        verbatim, so the diff was always empty — that's now fixed.
+ *   #4 — streaming variants: reviewDefinitionStream and
+ *        applyRecommendationsStream emit chunks via a callback so the
+ *        SSE routes can pipe progress to the frontend.
  *
- *   - reviewDefinition(definitionId, { model, mode, scope })
- *       Loads the definition + current published version, builds a focused
- *       review prompt, calls gatewayHttpClient.chatCompletion, parses the
- *       structured JSON response into a list of typed recommendations.
- *       Falls back gracefully to source='stub' when the gateway is
- *       unavailable or the response can't be parsed (so the UI never
- *       silently fails — it always gets a stable envelope).
- *
- *   - createDraftFromReview(definitionId, { content_body, applied_recommendation_ids, … })
- *       Creates a draft version via osVersionService.createDraft. Records
- *       applied_recommendation_ids in the version's metadata so the audit
- *       trail shows which AI suggestions produced this draft.
- *
- * The injected `gateway` parameter allows tests to substitute a mock
- * chatCompletion without touching the real network.
+ * The original sync entry points (reviewDefinition, createDraftFromReview)
+ * remain for tests and non-streaming clients; they delegate to the same
+ * helpers internally.
  */
 import * as defService from './osDefinitionService.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as versionService from './osVersionService.js'
 import * as gatewayClient from './gatewayHttpClient.js'
+import * as evidenceQuery from './osEvidenceQueryService.js'
 
 const VALID_RECOMMENDATION_KINDS = ['edit_content', 'add_section', 'remove_section', 'note', 'rewrite']
 const RECOMMENDATION_LIMIT = 12
-const REVIEW_MODELS_DEFAULT_MAX_TOKENS = 4096
+const REVIEW_MAX_TOKENS = 4096
+const APPLY_MAX_TOKENS = 8192
+const RAW_TEXT_TRUNCATE = 2000
+const RECENT_ATTEMPTS_FOR_EVIDENCE = 5
+
+// ─── public sync API (review) ──────────────────────────────────────────────
 
 /**
- * Run an AI review against a definition.
+ * Run an AI review against a definition's current published content.
+ * Synchronous variant (test-friendly).
  *
  * @param {string} definitionId
  * @param {object} [opts]
- * @param {string} [opts.model]                model id (passed through to the gateway)
- * @param {'default'|'critique'|'tighten'} [opts.mode='default']  review style hint baked into the prompt
- * @param {string} [opts.scope='recent']      evidence scope hint (informational only at this stage)
- * @param {object} [opts.gateway]             injected gateway client (defaults to real one); used by tests
+ * @param {string} [opts.model]
+ * @param {'default'|'critique'|'tighten'} [opts.mode='default']
+ * @param {'recent'|'all'|'specific'} [opts.scope='recent']
+ * @param {object} [opts.gateway] injectable client
  */
 export async function reviewDefinition(definitionId, opts = {}) {
-  const definition = defService.getDefinition(definitionId)
-  const currentVersion = definition.current_version_id
-    ? defRepo.findVersionById(definition.current_version_id)
-    : null
+  const ctx = await prepareReviewContext(definitionId, opts)
+  if (ctx.fallback) return ctx.fallback
 
-  const model = opts.model ?? null
-  const mode = opts.mode ?? 'default'
-  const scope = opts.scope ?? 'recent'
-  const gateway = opts.gateway ?? gatewayClient
-
-  if (!currentVersion) {
-    return stubResult({ definitionId, definition, model, mode, notice: 'No published version to review yet.' })
-  }
-
-  const prompt = buildReviewPrompt(definition, currentVersion, mode)
-  const sessionKey = `os-ai-review:${definition.id}:${Date.now()}`
-
+  const sessionKey = `os-ai-review:${ctx.definition.id}:${Date.now()}`
   let llmResult
   try {
-    llmResult = await gateway.chatCompletion(
+    llmResult = await ctx.gateway.chatCompletion(
       sessionKey,
       [
         { role: 'system', content: REVIEW_SYSTEM_PROMPT },
-        { role: 'user', content: prompt },
+        { role: 'user', content: ctx.prompt },
       ],
-      { model, maxTokens: REVIEW_MODELS_DEFAULT_MAX_TOKENS },
+      { model: ctx.model, maxTokens: REVIEW_MAX_TOKENS },
     )
   } catch (err) {
     return stubResult({
-      definitionId, definition, model, mode,
+      ...ctx,
       notice: `AI review unavailable: ${(err && err.message) || 'unknown error'}`,
     })
   }
-
   if (llmResult?.error || !llmResult?.text) {
     return stubResult({
-      definitionId, definition, model, mode,
+      ...ctx,
       notice: `AI review unavailable: ${llmResult?.error || 'empty response'}`,
     })
   }
-
-  const recommendations = parseRecommendations(llmResult.text)
-  return {
-    definition_id: definition.id,
-    definition_key: definition.key,
-    model,
-    mode,
-    scope,
-    source: 'llm',
-    generated_at: new Date().toISOString(),
-    recommendations,
-    usage: llmResult.usage ?? null,
-    notice: recommendations.length === 0
-      ? 'Model returned no recommendations.'
-      : null,
-  }
+  return finaliseReviewResult(ctx, llmResult.text, llmResult.usage ?? null)
 }
 
 /**
- * Create a draft version from approved AI suggestions.
+ * Streaming variant of reviewDefinition. Emits 'chunk' callbacks during
+ * the LLM call and a final 'done' callback with the parsed envelope.
+ * Backs the SSE route POST /api/os/definitions/:id/ai-review-stream.
  *
- * Accepts either a full content_body OR a list of approved recommendation
- * ids (in which case the caller is responsible for assembling the new
- * content; this service just records the linkage).
+ * @param {string} definitionId
+ * @param {object} opts (same as reviewDefinition + onChunk callback)
+ * @param {(chunk: string) => void} onChunk
+ * @returns {Promise<object>} the final envelope (same shape as reviewDefinition)
+ */
+export async function reviewDefinitionStream(definitionId, opts, onChunk) {
+  const ctx = await prepareReviewContext(definitionId, opts)
+  if (ctx.fallback) return ctx.fallback
+
+  const sessionKey = `os-ai-review-stream:${ctx.definition.id}:${Date.now()}`
+  const compositeMessage = `${REVIEW_SYSTEM_PROMPT}\n\n${ctx.prompt}`
+  let streamResult
+  try {
+    // sendAndStream uses /v1/responses with a hardcoded 8192 max_output_tokens.
+    // No maxTokens override is supported; we pass model + onDelta only.
+    streamResult = await ctx.gateway.sendAndStream(
+      sessionKey,
+      compositeMessage,
+      {
+        model: ctx.model,
+        onDelta: (chunk) => { try { onChunk?.(chunk) } catch { /* swallow */ } },
+      },
+    )
+  } catch (err) {
+    return stubResult({
+      ...ctx,
+      notice: `AI review unavailable: ${(err && err.message) || 'unknown error'}`,
+    })
+  }
+  if (streamResult?.error || !streamResult?.text) {
+    return stubResult({
+      ...ctx,
+      notice: `AI review unavailable: ${streamResult?.error || 'empty response'}`,
+    })
+  }
+  return finaliseReviewResult(ctx, streamResult.text, streamResult.usage ?? null)
+}
+
+// ─── public sync API (apply) ───────────────────────────────────────────────
+
+/**
+ * Apply accepted recommendations to a definition's published content_body
+ * via a second LLM call, then create a draft with the resulting edited
+ * body. Returns the new draft version.
  *
  * @param {string} definitionId
  * @param {object} input
- * @param {string} [input.content_body]
- * @param {string[]} [input.applied_recommendation_ids]
+ * @param {Array<{id:string,title?:string,description?:string,target?:string|null,kind?:string}>} input.recommendations
+ * @param {string} [input.original_content]  defaults to current published version body
+ * @param {string} [input.model]
  * @param {string} [input.change_summary]
  * @param {string} [input.created_by]
+ * @param {object} [input.gateway]
+ */
+export async function applyRecommendations(definitionId, input = {}) {
+  const result = await runApply(definitionId, input)
+  return persistAppliedDraft(definitionId, input, result)
+}
+
+/**
+ * Streaming variant of applyRecommendations. Emits 'chunk' callbacks
+ * with the streaming edited content and returns the persisted draft on
+ * completion.
+ */
+export async function applyRecommendationsStream(definitionId, input, onChunk) {
+  const result = await runApply(definitionId, { ...input, onChunk })
+  return persistAppliedDraft(definitionId, input, result)
+}
+
+/**
+ * Backwards-compatible: create a draft from approved AI suggestions
+ * without re-running the model. The first-cut Phase 4.4 path; preserved
+ * so existing tests and the non-streaming sync route still work. Stores
+ * the supplied content_body verbatim and records source='ai_review' in
+ * metadata along with the applied_recommendation_ids.
+ *
+ * Callers wanting the model to actually edit the content should use
+ * applyRecommendations / applyRecommendationsStream instead.
  */
 export function createDraftFromReview(definitionId, input = {}) {
-  defService.getDefinition(definitionId) // 404 guard
+  defService.getDefinition(definitionId)
   const metadata = {
     source: 'ai_review',
     applied_recommendation_ids: input.applied_recommendation_ids ?? [],
@@ -127,7 +178,149 @@ export function createDraftFromReview(definitionId, input = {}) {
   })
 }
 
-// ─── prompt + parsing ──────────────────────────────────────────────────────
+// ─── shared review helpers ─────────────────────────────────────────────────
+
+async function prepareReviewContext(definitionId, opts = {}) {
+  const definition = defService.getDefinition(definitionId)
+  const currentVersion = definition.current_version_id
+    ? defRepo.findVersionById(definition.current_version_id)
+    : null
+
+  const model = opts.model ?? null
+  const mode = opts.mode ?? 'default'
+  const scope = opts.scope ?? 'recent'
+  const gateway = opts.gateway ?? gatewayClient
+
+  if (!currentVersion) {
+    return {
+      fallback: stubResult({
+        definitionId, definition, model, mode, scope,
+        notice: 'No published version to review yet.',
+      }),
+    }
+  }
+
+  const evidence = loadEvidenceForReview(definitionId, scope)
+  const prompt = buildReviewPrompt(definition, currentVersion, mode, evidence)
+
+  return { definition, currentVersion, model, mode, scope, gateway, prompt, evidence }
+}
+
+function finaliseReviewResult(ctx, rawText, usage) {
+  const parsed = parseRecommendations(rawText)
+  const recommendations = parsed ?? []
+
+  let notice = null
+  if (parsed === null) {
+    notice = 'Model returned text but no parseable recommendations envelope. Raw response below.'
+  } else if (recommendations.length === 0) {
+    notice = 'Model returned no recommendations.'
+  }
+
+  return {
+    definition_id: ctx.definition.id,
+    definition_key: ctx.definition.key,
+    model: ctx.model,
+    mode: ctx.mode,
+    scope: ctx.scope,
+    source: 'llm',
+    generated_at: new Date().toISOString(),
+    recommendations,
+    raw_text: parsed === null ? rawText.slice(0, RAW_TEXT_TRUNCATE) : null,
+    usage,
+    notice,
+    evidence_summary: ctx.evidence?.summary ?? null,
+  }
+}
+
+// ─── apply helpers ─────────────────────────────────────────────────────────
+
+async function runApply(definitionId, input) {
+  const definition = defService.getDefinition(definitionId)
+  const currentVersion = definition.current_version_id
+    ? defRepo.findVersionById(definition.current_version_id)
+    : null
+
+  if (!currentVersion) {
+    const err = new Error(`definition '${definition.key}' has no published version to edit`)
+    err.code = 'NO_PUBLISHED_VERSION'
+    throw err
+  }
+  const recs = Array.isArray(input.recommendations) ? input.recommendations : []
+  if (recs.length === 0) {
+    const err = new Error('apply requires at least one recommendation')
+    err.code = 'NO_RECOMMENDATIONS'
+    throw err
+  }
+
+  const original = input.original_content ?? currentVersion.content_body ?? ''
+  const gateway = input.gateway ?? gatewayClient
+  const sessionKey = `os-ai-apply:${definition.id}:${Date.now()}`
+  const prompt = buildApplyPrompt(definition, currentVersion, original, recs)
+
+  let streamResult
+  try {
+    if (typeof input.onChunk === 'function') {
+      streamResult = await gateway.sendAndStream(
+        sessionKey,
+        `${APPLY_SYSTEM_PROMPT}\n\n${prompt}`,
+        {
+          model: input.model ?? null,
+          onDelta: (chunk) => { try { input.onChunk(chunk) } catch { /* swallow */ } },
+        },
+      )
+    } else {
+      streamResult = await gateway.chatCompletion(
+        sessionKey,
+        [
+          { role: 'system', content: APPLY_SYSTEM_PROMPT },
+          { role: 'user', content: prompt },
+        ],
+        { model: input.model ?? null, maxTokens: APPLY_MAX_TOKENS },
+      )
+    }
+  } catch (err) {
+    const out = new Error(`AI apply failed: ${(err && err.message) || 'unknown error'}`)
+    out.code = 'APPLY_FAILED'
+    throw out
+  }
+  if (streamResult?.error || !streamResult?.text) {
+    const out = new Error(`AI apply failed: ${streamResult?.error || 'empty response'}`)
+    out.code = 'APPLY_FAILED'
+    throw out
+  }
+
+  const editedContent = parseAppliedContent(streamResult.text) ?? streamResult.text
+  return {
+    definition,
+    currentVersion,
+    original,
+    editedContent,
+    rawText: streamResult.text,
+    usage: streamResult.usage ?? null,
+  }
+}
+
+function persistAppliedDraft(definitionId, input, result) {
+  const acceptedIds = (input.recommendations ?? []).map((r) => r?.id).filter(Boolean)
+  const metadata = {
+    source: 'ai_review',
+    applied_recommendation_ids: acceptedIds,
+    apply_method: 'llm_reprompt',
+    apply_usage: result.usage,
+  }
+  const draft = versionService.createDraft(definitionId, {
+    content_body: result.editedContent,
+    metadata,
+    change_summary:
+      input.change_summary ??
+      `AI apply — ${acceptedIds.length} recommendation(s) applied`,
+    created_by: input.created_by ?? null,
+  })
+  return { draft, applied_count: acceptedIds.length, usage: result.usage }
+}
+
+// ─── prompts ───────────────────────────────────────────────────────────────
 
 const REVIEW_SYSTEM_PROMPT =
   `You are an editorial reviewer for a managed library of operating playbooks, ` +
@@ -140,7 +333,16 @@ const REVIEW_SYSTEM_PROMPT =
   `Return at most ${RECOMMENDATION_LIMIT} recommendations. If the content looks healthy, ` +
   `return an empty recommendations array. Do not include any other text outside the tags.`
 
-function buildReviewPrompt(definition, version, mode) {
+const APPLY_SYSTEM_PROMPT =
+  `You are a careful copy editor applying a list of pre-approved recommendations ` +
+  `to an existing definition body. Your job is to produce the edited body verbatim — ` +
+  `no commentary, no explanation, no markdown fences. Wrap the entire edited body ` +
+  `in <content>...</content> tags exactly once. Preserve every character of the ` +
+  `original that the recommendations do not touch. Apply each recommendation as ` +
+  `closely to its description as possible. If a recommendation is unclear, leave ` +
+  `that section unchanged rather than guessing.`
+
+function buildReviewPrompt(definition, version, mode, evidence) {
   const lines = []
   lines.push(`# Review request — mode: ${mode}`)
   lines.push('')
@@ -149,6 +351,27 @@ function buildReviewPrompt(definition, version, mode) {
   if (definition.owner_domain) lines.push(`**Owner domain:** ${definition.owner_domain}`)
   lines.push(`**Current version:** v${version.version_number}`)
   lines.push('')
+
+  if (evidence?.attempts?.length || evidence?.validation?.total_classified) {
+    lines.push('## Observed runtime evidence')
+    if (evidence.validation && evidence.validation.total_results > 0) {
+      const v = evidence.validation
+      lines.push(
+        `- ${v.total_results} validation result(s) recorded: ` +
+        `${v.passed} passed / ${v.failed} failed / ${v.partial} partial / ${v.not_evaluable} not_evaluable` +
+        (v.pass_rate != null ? ` (pass rate ${(v.pass_rate * 100).toFixed(0)}%)` : '')
+      )
+      if (v.classification_summary) lines.push(`- Drift breakdown: ${v.classification_summary}`)
+    }
+    if (evidence.attempts.length > 0) {
+      lines.push(`- Recent attempts:`)
+      for (const a of evidence.attempts) {
+        lines.push(`  - [${a.status}] ${a.engine_type ?? 'unknown'} · ${a.summary ?? '(no summary)'}`)
+      }
+    }
+    lines.push('')
+  }
+
   lines.push('## Current content_body')
   lines.push('```')
   lines.push(version.content_body ?? '')
@@ -158,33 +381,88 @@ function buildReviewPrompt(definition, version, mode) {
   return lines.join('\n')
 }
 
+function buildApplyPrompt(definition, version, original, recommendations) {
+  const lines = []
+  lines.push(`# Apply request`)
+  lines.push('')
+  lines.push(`**Definition:** ${definition.key} (v${version.version_number})`)
+  lines.push('')
+  lines.push('## Recommendations to apply')
+  recommendations.forEach((rec, i) => {
+    lines.push(`### ${i + 1}. [${rec.kind ?? 'note'}] ${rec.title ?? '(no title)'}`)
+    if (rec.description) lines.push(rec.description)
+    if (rec.target) lines.push(`*Target:* ${rec.target}`)
+    lines.push('')
+  })
+  lines.push('## Original content_body')
+  lines.push('```')
+  lines.push(original)
+  lines.push('```')
+  lines.push('')
+  lines.push('Return the edited body wrapped in <content>...</content> tags. Do not include anything else.')
+  return lines.join('\n')
+}
+
+// ─── parsing ───────────────────────────────────────────────────────────────
+
 /**
- * Parse the model's response into a clean recommendations list. Tolerant of
- * surrounding chat-style chatter; looks for the <recommendations>…</recommendations>
- * envelope first, then falls back to a raw JSON parse, then returns [] on
- * any failure (the caller treats an empty list as "model returned no
- * recommendations").
+ * Parse a model response into a clean recommendations list.
+ *
+ * Returns:
+ *   - null when the response contained no parseable envelope at all
+ *     (so the caller can surface "model didn't follow the format" + raw text)
+ *   - [] when the envelope was found but the model returned an empty
+ *     recommendations array (the model is genuinely happy with the content)
+ *   - [...] otherwise
  */
 export function parseRecommendations(text) {
-  if (typeof text !== 'string' || text.length === 0) return []
-  let payload = null
+  if (typeof text !== 'string' || text.length === 0) return null
 
-  const tagged = text.match(/<recommendations>([\s\S]*?)<\/recommendations>/i)
-  if (tagged) {
-    try { payload = JSON.parse(tagged[1].trim()) } catch { /* fall through */ }
+  // Try every reasonable shape the model might emit. Order matters: most
+  // specific first, then progressively more tolerant fallbacks.
+  const candidates = []
+
+  // 1) <recommendations>...</recommendations> with closing tag
+  const taggedClosed = text.match(/<recommendations>([\s\S]*?)<\/recommendations>/i)
+  if (taggedClosed) candidates.push(taggedClosed[1])
+
+  // 2) <recommendations>...EOF (no closing tag — model often forgets)
+  const taggedOpen = text.match(/<recommendations>([\s\S]*)$/i)
+  if (taggedOpen) candidates.push(taggedOpen[1])
+
+  // 3) Bare JSON object containing the whole text
+  const braceStart = text.indexOf('{')
+  const braceEnd = text.lastIndexOf('}')
+  if (braceStart !== -1 && braceEnd > braceStart) {
+    candidates.push(text.slice(braceStart, braceEnd + 1))
   }
-  if (!payload) {
-    // Try locating a bare JSON object with a `recommendations` key.
-    const braceStart = text.indexOf('{')
-    const braceEnd = text.lastIndexOf('}')
-    if (braceStart !== -1 && braceEnd > braceStart) {
-      try { payload = JSON.parse(text.slice(braceStart, braceEnd + 1)) } catch { /* fall through */ }
+
+  // 4) Bare JSON array
+  const arrStart = text.indexOf('[')
+  const arrEnd = text.lastIndexOf(']')
+  if (arrStart !== -1 && arrEnd > arrStart) {
+    candidates.push(text.slice(arrStart, arrEnd + 1))
+  }
+
+  let recList = null
+  for (const candidate of candidates) {
+    const trimmed = candidate.trim()
+    let parsed
+    try { parsed = JSON.parse(trimmed) } catch { continue }
+    // Accept either { recommendations: [...] } or a bare array
+    if (Array.isArray(parsed)) {
+      recList = parsed
+      break
+    }
+    if (parsed && Array.isArray(parsed.recommendations)) {
+      recList = parsed.recommendations
+      break
     }
   }
-  if (!payload || !Array.isArray(payload.recommendations)) return []
+  if (!recList) return null
 
   const out = []
-  payload.recommendations.slice(0, RECOMMENDATION_LIMIT).forEach((raw, i) => {
+  recList.slice(0, RECOMMENDATION_LIMIT).forEach((raw, i) => {
     if (!raw || typeof raw !== 'object') return
     const kind = VALID_RECOMMENDATION_KINDS.includes(raw.kind) ? raw.kind : 'note'
     const id = typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : `r${i + 1}`
@@ -197,20 +475,89 @@ export function parseRecommendations(text) {
   return out
 }
 
-function stubResult({ definitionId, definition, model, mode, notice }) {
+/**
+ * Extract the edited content body from the apply response. Looks for the
+ * <content>...</content> envelope first, then falls back to the raw text
+ * stripped of any leading commentary above the first triple backtick.
+ * Returns null when nothing usable is found.
+ */
+export function parseAppliedContent(text) {
+  if (typeof text !== 'string' || text.length === 0) return null
+  const tagged = text.match(/<content>([\s\S]*?)<\/content>/i)
+  if (tagged) return tagged[1]
+  return null
+}
+
+// ─── evidence injection ───────────────────────────────────────────────────
+
+function loadEvidenceForReview(definitionId, scope) {
+  // Pull a small slice of recent attempts that have validation results for
+  // this definition, plus the aggregate validation summary. Best-effort;
+  // any failure here returns an empty evidence block rather than aborting
+  // the whole review (the model can still review the prose).
+  try {
+    const attemptsResult = evidenceQuery.listAttemptsForDefinition(definitionId, {})
+    const summaryResult = evidenceQuery.getValidationSummary(definitionId)
+
+    const limit = scope === 'all' ? attemptsResult.attempts.length : RECENT_ATTEMPTS_FOR_EVIDENCE
+    const attempts = attemptsResult.attempts.slice(0, limit).map((a) => ({
+      status: a.status,
+      engine_type: a.engine_type,
+      summary: a.summary,
+    }))
+
+    const status = summaryResult.status
+    const cls = summaryResult.classification
+    const classification_summary = formatClassificationSummary(cls?.counts ?? {})
+
+    return {
+      attempts,
+      validation: {
+        total_results: status.total,
+        passed: status.counts.passed,
+        failed: status.counts.failed,
+        partial: status.counts.partial,
+        not_evaluable: status.counts.not_evaluable,
+        pass_rate: status.pass_rate,
+        classification_summary,
+        total_classified: cls?.total_classified ?? 0,
+      },
+      summary: {
+        attempts_included: attempts.length,
+        validation_total: status.total,
+      },
+    }
+  } catch {
+    return null
+  }
+}
+
+function formatClassificationSummary(counts) {
+  const entries = Object.entries(counts)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => `${k}=${v}`)
+  return entries.length > 0 ? entries.join(', ') : null
+}
+
+// ─── stub fallback ─────────────────────────────────────────────────────────
+
+function stubResult({ definitionId, definition, model, mode, scope, notice }) {
   return {
-    definition_id: definitionId,
-    definition_key: definition.key,
+    definition_id: definitionId ?? definition?.id,
+    definition_key: definition?.key,
     model,
     mode,
-    scope: null,
+    scope: scope ?? null,
     source: 'stub',
     generated_at: new Date().toISOString(),
     recommendations: [],
+    raw_text: null,
     usage: null,
     notice: notice ?? 'AI review is unavailable; returning the empty stub envelope.',
+    evidence_summary: null,
   }
 }
 
 export const _REVIEW_SYSTEM_PROMPT = REVIEW_SYSTEM_PROMPT
+export const _APPLY_SYSTEM_PROMPT = APPLY_SYSTEM_PROMPT
 export const _VALID_RECOMMENDATION_KINDS = VALID_RECOMMENDATION_KINDS

@@ -157,13 +157,24 @@ describe('osAiReviewService.reviewDefinition — fallback paths', () => {
     expect(result.notice).toContain('boom')
   })
 
-  it('returns the stub envelope when the model response is unparseable', async () => {
+  it('surfaces raw_text + parser-failure notice when the model response is unparseable', async () => {
     const def = makePublishedDef()
     const gateway = mockGateway('not JSON, just chatter')
     const result = await aiReviewService.reviewDefinition(def.id, { gateway })
-    // Unparseable response → empty recommendations but still source='llm'
+    // Unparseable response → empty recommendations but still source='llm',
+    // with raw_text surfaced and the notice flagging the parse failure.
     expect(result.source).toBe('llm')
     expect(result.recommendations).toEqual([])
+    expect(result.raw_text).toBe('not JSON, just chatter')
+    expect(result.notice).toMatch(/no parseable recommendations envelope/i)
+  })
+
+  it('does NOT set raw_text when the parser succeeds (even with empty list)', async () => {
+    const def = makePublishedDef()
+    const gateway = mockGateway('<recommendations>{"recommendations":[]}</recommendations>')
+    const result = await aiReviewService.reviewDefinition(def.id, { gateway })
+    expect(result.raw_text).toBeNull()
+    expect(result.notice).toMatch(/no recommendations/i)
   })
 
   it('returns the stub envelope when no published version exists', async () => {
@@ -185,9 +196,40 @@ describe('osAiReviewService.reviewDefinition — fallback paths', () => {
 // ─── parseRecommendations unit ─────────────────────────────────────────────
 
 describe('parseRecommendations', () => {
-  it('returns [] for empty / non-string input', () => {
-    expect(aiReviewService.parseRecommendations('')).toEqual([])
-    expect(aiReviewService.parseRecommendations(null as any)).toEqual([])
+  it('returns null for empty / non-string input (signals "no envelope found")', () => {
+    expect(aiReviewService.parseRecommendations('')).toBeNull()
+    expect(aiReviewService.parseRecommendations(null as any)).toBeNull()
+  })
+
+  it('returns null when no envelope can be parsed at all', () => {
+    expect(aiReviewService.parseRecommendations('just chatter, no JSON here')).toBeNull()
+  })
+
+  it('returns [] when the envelope is found but the recommendations array is empty', () => {
+    const text = '<recommendations>{"recommendations":[]}</recommendations>'
+    expect(aiReviewService.parseRecommendations(text)).toEqual([])
+  })
+
+  it('parses a bare JSON array inside <recommendations> (no recommendations key)', () => {
+    const text = `<recommendations>[{"id":"r1","kind":"edit_content","title":"x","description":"y"}]</recommendations>`
+    const recs = aiReviewService.parseRecommendations(text)
+    expect(recs).not.toBeNull()
+    expect(recs!.length).toBe(1)
+    expect(recs![0].id).toBe('r1')
+  })
+
+  it('parses an unclosed <recommendations> tag (model forgot the closing tag)', () => {
+    const text = `<recommendations>\n[{"id":"r1","kind":"edit_content","title":"x","description":"y"}]`
+    const recs = aiReviewService.parseRecommendations(text)
+    expect(recs).not.toBeNull()
+    expect(recs!.length).toBe(1)
+  })
+
+  it('parses a bare top-level JSON array with no envelope at all', () => {
+    const text = `[{"id":"r1","kind":"note","title":"hi","description":"ok"}]`
+    const recs = aiReviewService.parseRecommendations(text)
+    expect(recs).not.toBeNull()
+    expect(recs!.length).toBe(1)
   })
 
   it('drops items with neither title nor description', () => {
@@ -241,5 +283,236 @@ describe('osAiReviewService.createDraftFromReview', () => {
   it('throws NotFoundError for unknown definition', () => {
     expect(() => aiReviewService.createDraftFromReview('nope', { content_body: 'x' }))
       .toThrow(/not found/)
+  })
+})
+
+// ─── streaming review ─────────────────────────────────────────────────────
+
+function streamGateway(text: string, error: string | null = null) {
+  return {
+    sendAndStream: async (_sessionKey: string, _prompt: string, opts: any) => {
+      // Emit the text in chunks so the test sees the streaming surface.
+      const mid = Math.floor(text.length / 2)
+      if (text.length > 0 && opts?.onDelta) {
+        opts.onDelta(text.slice(0, mid))
+        opts.onDelta(text.slice(mid))
+      }
+      return { text, usage: { prompt_tokens: 80, completion_tokens: 40 }, error }
+    },
+    chatCompletion: async () => ({ text: '', usage: { prompt_tokens: 0, completion_tokens: 0 }, error: null }),
+  }
+}
+
+describe('osAiReviewService.reviewDefinitionStream', () => {
+  it('emits chunks via the onChunk callback and returns the parsed envelope', async () => {
+    const def = makePublishedDef()
+    const gateway = streamGateway(
+      `<recommendations>{"recommendations":[{"id":"r1","kind":"note","title":"hi","description":"d"}]}</recommendations>`
+    )
+    const chunks: string[] = []
+    const result = await aiReviewService.reviewDefinitionStream(
+      def.id,
+      { gateway },
+      (chunk: string) => chunks.push(chunk),
+    )
+    expect(chunks.length).toBe(2)
+    expect(chunks.join('')).toContain('<recommendations>')
+    expect(result.source).toBe('llm')
+    expect(result.recommendations.length).toBe(1)
+  })
+
+  it('falls back to the stub envelope when the stream errors', async () => {
+    const def = makePublishedDef()
+    const gateway = streamGateway('', 'gateway down')
+    const result = await aiReviewService.reviewDefinitionStream(def.id, { gateway }, () => {})
+    expect(result.source).toBe('stub')
+    expect(result.notice).toContain('gateway down')
+  })
+})
+
+// ─── streaming apply (real LLM-driven edit) ────────────────────────────────
+
+describe('osAiReviewService.applyRecommendations', () => {
+  function applyGateway(text: string) {
+    return {
+      sendAndStream: async (_k: string, _p: string, opts: any) => {
+        if (text && opts?.onDelta) opts.onDelta(text)
+        return { text, usage: { prompt_tokens: 200, completion_tokens: 100 }, error: null }
+      },
+      chatCompletion: async () => ({
+        text,
+        usage: { prompt_tokens: 200, completion_tokens: 100 },
+        error: null,
+      }),
+    }
+  }
+
+  const RECS = [
+    { id: 'r1', kind: 'edit_content', title: 'tighten', description: 'shorter', target: 'line 1' },
+  ]
+
+  it('runs the second LLM call and creates a draft with the edited content', async () => {
+    const def = makePublishedDef('# original heading\n\nbody')
+    const gateway = applyGateway('<content># edited heading\n\nshorter body</content>')
+    const { draft, applied_count, usage } = await aiReviewService.applyRecommendations(def.id, {
+      recommendations: RECS,
+      gateway,
+    })
+    expect(draft.content_body).toBe('# edited heading\n\nshorter body')
+    expect(draft.published_at).toBeNull()
+    expect(applied_count).toBe(1)
+    expect(usage?.prompt_tokens).toBe(200)
+    const meta = JSON.parse(draft.metadata_json)
+    expect(meta.source).toBe('ai_review')
+    expect(meta.applied_recommendation_ids).toEqual(['r1'])
+    expect(meta.apply_method).toBe('llm_reprompt')
+  })
+
+  it('falls back to raw text when the model omits the <content> tags', async () => {
+    const def = makePublishedDef('original')
+    const gateway = applyGateway('just the new content, no tags')
+    const { draft } = await aiReviewService.applyRecommendations(def.id, {
+      recommendations: RECS,
+      gateway,
+    })
+    expect(draft.content_body).toBe('just the new content, no tags')
+  })
+
+  it('rejects when no recommendations are supplied', async () => {
+    const def = makePublishedDef('x')
+    await expect(aiReviewService.applyRecommendations(def.id, {
+      recommendations: [],
+      gateway: applyGateway('x'),
+    })).rejects.toThrow(/at least one recommendation/)
+  })
+
+  it('rejects when the definition has no published version', async () => {
+    counter += 1
+    const def = defService.createDefinition({
+      definition_type: 'playbook', key: `apply/no-pub-${counter}`, title: 'no pub',
+    })
+    await expect(aiReviewService.applyRecommendations(def.id, {
+      recommendations: RECS,
+      gateway: applyGateway('x'),
+    })).rejects.toThrow(/no published version/)
+  })
+
+  it('surfaces a clean error when the model call errors', async () => {
+    const def = makePublishedDef('x')
+    const gateway = {
+      sendAndStream: async () => ({ text: '', usage: null, error: 'gateway 503' }),
+      chatCompletion: async () => ({ text: '', usage: null, error: 'gateway 503' }),
+    }
+    await expect(aiReviewService.applyRecommendations(def.id, {
+      recommendations: RECS,
+      gateway,
+    })).rejects.toThrow(/AI apply failed/)
+  })
+})
+
+describe('osAiReviewService.applyRecommendationsStream', () => {
+  it('emits chunks while producing the edited content and persists the draft', async () => {
+    const def = makePublishedDef('original')
+    const gateway = {
+      sendAndStream: async (_k: string, _p: string, opts: any) => {
+        opts?.onDelta?.('<content>')
+        opts?.onDelta?.('# new')
+        opts?.onDelta?.('</content>')
+        return { text: '<content># new</content>', usage: null, error: null }
+      },
+      chatCompletion: async () => ({ text: '', usage: null, error: null }),
+    }
+    const chunks: string[] = []
+    const { draft } = await aiReviewService.applyRecommendationsStream(
+      def.id,
+      { recommendations: [{ id: 'r1', title: 'x' }], gateway },
+      (c: string) => chunks.push(c),
+    )
+    expect(chunks.length).toBe(3)
+    expect(chunks.join('')).toBe('<content># new</content>')
+    expect(draft.content_body).toBe('# new')
+  })
+})
+
+// ─── evidence injection (#2) ───────────────────────────────────────────────
+
+describe('reviewDefinition — evidence injection', () => {
+  it('passes the evidence_summary back in the envelope when results exist', async () => {
+    const evidence = await import('../server/services/osEvidenceService.js')
+    const resultService = await import('../server/services/osValidationResultService.js')
+
+    const validationDef = defService.createDefinition({
+      definition_type: 'validation',
+      key: `validation/test-${counter}-evidence`,
+      title: 'test',
+    })
+    const v = versionService.createDraft(validationDef.id, {
+      content_body: JSON.stringify({ source_file: 'validationService.js' }),
+      content_format: 'json',
+    })
+    versionService.publishDraft(v.id)
+
+    // Record an attempt + a validation result against the validation def
+    const attempt = evidence.startAttempt({
+      source_type: 'task', source_id: 'task-evidence', engine_type: 'openclaw',
+    })
+    evidence.completeAttempt(attempt.id, { summary: 'all good' })
+    resultService.recordResult({
+      attempt_id: attempt.id,
+      validation_definition_id: validationDef.id,
+      status: 'passed',
+    })
+
+    let capturedPrompt: string | null = null
+    const gateway = {
+      chatCompletion: async (_k: string, msgs: any[]) => {
+        capturedPrompt = msgs[1]?.content ?? null
+        return {
+          text: '<recommendations>{"recommendations":[]}</recommendations>',
+          usage: { prompt_tokens: 50, completion_tokens: 10 },
+          error: null,
+        }
+      },
+    }
+
+    const result = await aiReviewService.reviewDefinition(validationDef.id, { gateway })
+    expect(result.evidence_summary).not.toBeNull()
+    expect(result.evidence_summary?.validation_total).toBe(1)
+    // The prompt should mention the recorded validation results
+    expect(capturedPrompt).toContain('validation result')
+    expect(capturedPrompt).toContain('1 passed')
+  })
+
+  it('omits the evidence section when nothing is recorded', async () => {
+    const def = makePublishedDef('# fresh playbook with no results')
+    let capturedPrompt: string | null = null
+    const gateway = {
+      chatCompletion: async (_k: string, msgs: any[]) => {
+        capturedPrompt = msgs[1]?.content ?? null
+        return {
+          text: '<recommendations>{"recommendations":[]}</recommendations>',
+          usage: null, error: null,
+        }
+      },
+    }
+    await aiReviewService.reviewDefinition(def.id, { gateway })
+    expect(capturedPrompt).not.toContain('Observed runtime evidence')
+  })
+})
+
+// ─── parseAppliedContent unit ──────────────────────────────────────────────
+
+describe('parseAppliedContent', () => {
+  it('extracts the body from <content>...</content>', () => {
+    expect(aiReviewService.parseAppliedContent('<content># hi</content>')).toBe('# hi')
+  })
+
+  it('returns null when no envelope is present', () => {
+    expect(aiReviewService.parseAppliedContent('no envelope here')).toBeNull()
+  })
+
+  it('returns null for empty / non-string input', () => {
+    expect(aiReviewService.parseAppliedContent('')).toBeNull()
+    expect(aiReviewService.parseAppliedContent(null as any)).toBeNull()
   })
 })

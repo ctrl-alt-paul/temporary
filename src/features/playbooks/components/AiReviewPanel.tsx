@@ -1,37 +1,46 @@
 /**
- * AI review panel — triggers a model-driven review of a definition's
- * current published content, displays structured recommendations with
- * per-item accept/reject affordances, and applies the approved set as a
- * new draft via createAiDraft.
+ * AI review panel — streaming, model-driven review and apply for managed
+ * OS definitions.
  *
- * Phase 4.4. Replaces the Phase 2.4 stub envelope path on the frontend.
+ * Phase 4.4 first cut shipped a sync flow with a "stub apply" that wrote
+ * the published content verbatim into a new draft. The hardening pass
+ * replaces both phases with streaming variants and a real second-call
+ * apply that asks the model to actually edit the content.
+ *
+ * Streaming UX:
+ *   - Review phase: chunks accumulate into a char counter (the model is
+ *     emitting JSON, not human prose, so the raw text isn't worth showing).
+ *     A small "Reviewing… (N chars)" indicator gives the user live feedback.
+ *   - Apply phase: chunks accumulate into a live preview pane. The CEO
+ *     watches the edited body stream in. When the stream completes the
+ *     draft is persisted server-side and the editor opens automatically.
  *
  * Constraints from the spec:
- *   - AI review must not directly mutate published definitions ✓ (ai-draft
+ *   - AI review must not directly mutate published definitions ✓ (apply
  *     creates a draft, never publishes)
  *   - results must still go through the diff/publish flow ✓ (the resulting
- *     draft is queryable via the existing Versions tab and editable via
- *     DraftEditorPanel — which Phase 4.3 wired)
+ *     draft opens in DraftEditorPanel via onDraftCreated)
  *   - if no recommendations are generated, show a clear "no suggestions"
- *     state ✓ (renders the notice or an explicit empty card)
+ *     state ✓ (renders the notice + raw text when parsing failed)
  */
-import { useState, useMemo, useCallback } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useCallback, useEffect, useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Sparkles } from 'lucide-react'
-import { Card, CardContent, Button, Select, Badge, ListSkeleton, EmptyState } from '@/components/ui'
+import { Card, CardContent, Button, Select, Badge, EmptyState } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import { reviewDefinition, createAiDraft } from '@/services/OsDefinitionService'
+import { streamAiReview, streamAiApply } from '@/services/OsDefinitionService'
 import type {
   AiReviewMode,
   AiReviewResult,
   AiRecommendation,
+  AiApplyResult,
   OsDefinitionDetail,
 } from '@/services/OsDefinitionService'
 
 interface AiReviewPanelProps {
   detail: OsDefinitionDetail
   onClose: () => void
-  /** Optional callback fired after a draft is successfully created. */
+  /** Fired with the new draft version id after a successful apply. */
   onDraftCreated?: (versionId: string) => void
 }
 
@@ -55,6 +64,8 @@ const KIND_LABEL: Record<AiRecommendation['kind'], string> = {
   note:           'Note',
 }
 
+type Phase = 'idle' | 'streaming' | 'done' | 'error'
+
 export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanelProps) {
   const queryClient = useQueryClient()
   const [model, setModel] = useState<string | null>(null)
@@ -62,33 +73,78 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
   const [scope, setScope] = useState<'recent' | 'all' | 'specific'>('recent')
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
 
-  const reviewMutation = useMutation({
-    mutationFn: () => reviewDefinition(detail.definition.id, { model, mode, scope }),
-    onSuccess: (result: AiReviewResult) => {
-      // Reset accepted set when a new review lands so old picks don't carry over.
-      setAccepted(new Set(result.recommendations.map((r) => r.id)))
-    },
-  })
+  // Review phase state
+  const [reviewPhase, setReviewPhase] = useState<Phase>('idle')
+  const [reviewResult, setReviewResult] = useState<AiReviewResult | null>(null)
+  const [reviewProgress, setReviewProgress] = useState(0)
+  const [reviewError, setReviewError] = useState<string | null>(null)
+  const reviewAbortRef = useRef<AbortController | null>(null)
 
-  const draftMutation = useMutation({
-    mutationFn: () => {
-      if (!reviewMutation.data) throw new Error('no review result')
-      return createAiDraft(detail.definition.id, {
-        content_body: detail.current_version?.content_body ?? '',
-        applied_recommendation_ids: Array.from(accepted),
-        change_summary: `AI review (${mode}) — ${accepted.size} suggestion(s) accepted`,
-      })
-    },
-    onSuccess: ({ version }) => {
-      queryClient.invalidateQueries({ queryKey: ['os-definition-versions', detail.definition.id] })
-      queryClient.invalidateQueries({ queryKey: ['os-definition-detail', detail.definition.id] })
-      onDraftCreated?.(version.id)
-      onClose()
-    },
-  })
+  // Apply phase state
+  const [applyPhase, setApplyPhase] = useState<Phase>('idle')
+  const [applyPreview, setApplyPreview] = useState('')
+  const [applyError, setApplyError] = useState<string | null>(null)
+  const applyAbortRef = useRef<AbortController | null>(null)
 
-  const result = reviewMutation.data
-  const recommendations = result?.recommendations ?? []
+  // Cancel any in-flight stream when the panel unmounts.
+  useEffect(() => () => {
+    reviewAbortRef.current?.abort()
+    applyAbortRef.current?.abort()
+  }, [])
+
+  const startReview = useCallback(() => {
+    reviewAbortRef.current?.abort()
+    setReviewPhase('streaming')
+    setReviewResult(null)
+    setReviewProgress(0)
+    setReviewError(null)
+    setAccepted(new Set())
+
+    reviewAbortRef.current = streamAiReview(
+      detail.definition.id,
+      { model, mode, scope },
+      {
+        onChunk: (text) => setReviewProgress((prev) => prev + text.length),
+        onDone: (envelope) => {
+          setReviewResult(envelope)
+          setAccepted(new Set(envelope.recommendations.map((r) => r.id)))
+          setReviewPhase('done')
+        },
+        onError: (message) => {
+          setReviewError(message)
+          setReviewPhase('error')
+        },
+      },
+    )
+  }, [detail.definition.id, model, mode, scope])
+
+  const startApply = useCallback(() => {
+    if (!reviewResult) return
+    applyAbortRef.current?.abort()
+    setApplyPhase('streaming')
+    setApplyPreview('')
+    setApplyError(null)
+
+    const acceptedRecs = reviewResult.recommendations.filter((r) => accepted.has(r.id))
+    applyAbortRef.current = streamAiApply(
+      detail.definition.id,
+      { recommendations: acceptedRecs, model },
+      {
+        onChunk: (text) => setApplyPreview((prev) => prev + text),
+        onDone: ({ version }: AiApplyResult) => {
+          setApplyPhase('done')
+          queryClient.invalidateQueries({ queryKey: ['os-definition-detail', detail.definition.id] })
+          queryClient.invalidateQueries({ queryKey: ['os-definition-versions', detail.definition.id] })
+          onDraftCreated?.(version.id)
+          onClose()
+        },
+        onError: (message) => {
+          setApplyError(message)
+          setApplyPhase('error')
+        },
+      },
+    )
+  }, [detail.definition.id, model, reviewResult, accepted, queryClient, onDraftCreated, onClose])
 
   const toggleAccepted = useCallback((id: string) => {
     setAccepted((prev) => {
@@ -99,7 +155,11 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
     })
   }, [])
 
-  const acceptedCount = useMemo(() => accepted.size, [accepted])
+  const recommendations = reviewResult?.recommendations ?? []
+  const acceptedCount = accepted.size
+  const isStreamingReview = reviewPhase === 'streaming'
+  const isStreamingApply = applyPhase === 'streaming'
+  const anyStreaming = isStreamingReview || isStreamingApply
 
   return (
     <Card>
@@ -108,14 +168,18 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-accent-magenta" />
             <h3 className="text-sm font-semibold text-text-primary">AI review</h3>
-            {result?.source === 'stub' && (
-              <Badge variant="warning">stub</Badge>
-            )}
-            {result?.source === 'llm' && (
-              <Badge variant="success">{result.model ?? 'gateway default'}</Badge>
+            {reviewResult?.source === 'stub' && <Badge variant="warning">stub</Badge>}
+            {reviewResult?.source === 'llm' && (
+              <Badge variant="success">{reviewResult.model ?? 'gateway default'}</Badge>
             )}
           </div>
-          <Button variant="secondary" size="sm" onClick={onClose} data-testid="ai-review-close">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={onClose}
+            disabled={anyStreaming}
+            data-testid="ai-review-close"
+          >
             Close
           </Button>
         </header>
@@ -137,37 +201,35 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <Button
             variant="primary"
             size="sm"
-            onClick={() => reviewMutation.mutate()}
-            disabled={reviewMutation.isPending}
+            onClick={startReview}
+            disabled={anyStreaming}
             data-testid="ai-review-run"
           >
-            {reviewMutation.isPending ? 'Reviewing…' : 'Run review'}
+            {isStreamingReview ? `Reviewing… (${reviewProgress} chars)` : 'Run review'}
           </Button>
-          {reviewMutation.error && (
+          {reviewError && (
             <span className="text-xs text-accent-red" data-testid="ai-review-error">
-              {(reviewMutation.error as Error).message}
+              {reviewError}
             </span>
           )}
         </div>
 
-        {/* Results */}
-        {reviewMutation.isPending && <ListSkeleton rows={3} />}
-
-        {result && !reviewMutation.isPending && (
-          <ResultBlock
-            result={result}
+        {/* Review results */}
+        {reviewResult && reviewPhase === 'done' && (
+          <ReviewResultBlock
+            result={reviewResult}
             recommendations={recommendations}
             accepted={accepted}
             toggleAccepted={toggleAccepted}
           />
         )}
 
-        {/* Apply controls */}
-        {result && recommendations.length > 0 && (
+        {/* Apply controls — only after a successful review */}
+        {reviewResult && reviewPhase === 'done' && recommendations.length > 0 && (
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
             <span className="text-xs text-text-tertiary">
               {acceptedCount} of {recommendations.length} accepted
@@ -177,26 +239,40 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
                 variant="secondary"
                 size="sm"
                 onClick={() => setAccepted(new Set())}
-                disabled={acceptedCount === 0}
+                disabled={acceptedCount === 0 || isStreamingApply}
               >
                 Clear
               </Button>
               <Button
                 variant="primary"
                 size="sm"
-                onClick={() => draftMutation.mutate()}
-                disabled={acceptedCount === 0 || draftMutation.isPending}
+                onClick={startApply}
+                disabled={acceptedCount === 0 || isStreamingApply}
                 data-testid="ai-review-apply"
               >
-                {draftMutation.isPending ? 'Creating draft…' : `Apply selected (${acceptedCount})`}
+                {isStreamingApply
+                  ? `Applying… (${applyPreview.length} chars)`
+                  : `Apply with AI (${acceptedCount})`}
               </Button>
             </div>
           </div>
         )}
 
-        {draftMutation.error && (
-          <p className="text-xs text-accent-red" data-testid="ai-draft-error">
-            Failed to create draft: {(draftMutation.error as Error).message}
+        {/* Apply live preview */}
+        {(isStreamingApply || applyPhase === 'error') && (
+          <div className="space-y-2" data-testid="ai-review-apply-preview">
+            <p className="text-xs text-text-tertiary uppercase tracking-wide">
+              {isStreamingApply ? 'Streaming edited body…' : 'Apply failed'}
+            </p>
+            <pre className="text-xs font-mono bg-bg-tertiary/30 rounded p-3 overflow-auto max-h-[40vh] whitespace-pre-wrap">
+              {applyPreview || '(no chunks yet)'}
+            </pre>
+          </div>
+        )}
+
+        {applyError && (
+          <p className="text-xs text-accent-red" data-testid="ai-apply-error">
+            Failed to apply: {applyError}
           </p>
         )}
       </CardContent>
@@ -204,14 +280,29 @@ export function AiReviewPanel({ detail, onClose, onDraftCreated }: AiReviewPanel
   )
 }
 
-interface ResultBlockProps {
+interface ReviewResultBlockProps {
   result: AiReviewResult
   recommendations: AiRecommendation[]
   accepted: Set<string>
   toggleAccepted: (id: string) => void
 }
 
-function ResultBlock({ result, recommendations, accepted, toggleAccepted }: ResultBlockProps) {
+function ReviewResultBlock({ result, recommendations, accepted, toggleAccepted }: ReviewResultBlockProps) {
+  // Parser failure: surface the raw model text so the user can see what
+  // the model actually said and decide whether to retry / change model.
+  if (recommendations.length === 0 && result.raw_text) {
+    return (
+      <div className="space-y-2" data-testid="ai-review-raw-text">
+        <p className="text-xs text-accent-amber">
+          {result.notice ?? 'Model returned text but no parseable recommendations envelope.'}
+        </p>
+        <pre className="text-xs font-mono bg-bg-tertiary/30 rounded p-3 overflow-auto max-h-[40vh] whitespace-pre-wrap">
+          {result.raw_text}
+        </pre>
+      </div>
+    )
+  }
+
   if (recommendations.length === 0) {
     return (
       <EmptyState

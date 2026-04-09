@@ -442,8 +442,10 @@ export interface AiReviewResult {
   source: AiReviewSource
   generated_at: string
   recommendations: AiRecommendation[]
+  raw_text: string | null
   usage: { prompt_tokens: number; completion_tokens: number } | null
   notice: string | null
+  evidence_summary: { attempts_included: number; validation_total: number } | null
 }
 
 export interface AiReviewInput {
@@ -459,7 +461,21 @@ export interface AiDraftInput {
   created_by?: string
 }
 
-/** Trigger an AI review against a definition. Returns a structured envelope. */
+export interface AiApplyInput {
+  recommendations: AiRecommendation[]
+  original_content?: string
+  model?: string | null
+  change_summary?: string
+  created_by?: string
+}
+
+export interface AiApplyResult {
+  version: OsDefinitionVersion
+  applied_count: number
+  usage: { prompt_tokens: number; completion_tokens: number } | null
+}
+
+/** Trigger an AI review against a definition. Sync — used by tests + non-streaming clients. */
 export function reviewDefinition(definitionId: string, input: AiReviewInput = {}): Promise<AiReviewResult> {
   return osFetch<AiReviewResult>(`/os/definitions/${encodeURIComponent(definitionId)}/ai-review`, {
     method: 'POST',
@@ -467,10 +483,127 @@ export function reviewDefinition(definitionId: string, input: AiReviewInput = {}
   })
 }
 
-/** Create a draft from approved AI recommendations. */
+/**
+ * Backwards-compatible: create a draft from a supplied content_body.
+ * Stores the body verbatim — no model in the loop. Use applyAiRecommendations
+ * for the real "apply these to the published content" path.
+ */
 export function createAiDraft(definitionId: string, input: AiDraftInput): Promise<{ version: OsDefinitionVersion }> {
   return osFetch(`/os/definitions/${encodeURIComponent(definitionId)}/ai-draft`, {
     method: 'POST',
     body: JSON.stringify(input),
   })
+}
+
+/** Sync apply: runs the second LLM call and creates a draft with the edited body. */
+export function applyAiRecommendations(definitionId: string, input: AiApplyInput): Promise<AiApplyResult> {
+  return osFetch<AiApplyResult>(`/os/definitions/${encodeURIComponent(definitionId)}/ai-apply`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+// ─── streaming variants ────────────────────────────────────────────────────
+
+export interface StreamHandlers<TDone> {
+  onChunk: (text: string) => void
+  onDone: (envelope: TDone) => void
+  onError: (message: string) => void
+}
+
+/**
+ * Open an SSE connection to /ai-review-stream and dispatch chunks +
+ * final envelope to the supplied handlers. Returns an AbortController
+ * the caller can use to cancel mid-stream.
+ */
+export function streamAiReview(
+  definitionId: string,
+  input: AiReviewInput,
+  handlers: StreamHandlers<AiReviewResult>,
+): AbortController {
+  return openSseStream(
+    `/os/definitions/${encodeURIComponent(definitionId)}/ai-review-stream`,
+    input,
+    handlers as StreamHandlers<unknown>,
+  ) as AbortController
+}
+
+/**
+ * Open an SSE connection to /ai-apply-stream. Chunks contain the
+ * streaming edited content; the final 'done' event carries the
+ * persisted draft.
+ */
+export function streamAiApply(
+  definitionId: string,
+  input: AiApplyInput,
+  handlers: StreamHandlers<AiApplyResult>,
+): AbortController {
+  return openSseStream(
+    `/os/definitions/${encodeURIComponent(definitionId)}/ai-apply-stream`,
+    input,
+    handlers as StreamHandlers<unknown>,
+  )
+}
+
+/**
+ * Tiny SSE consumer that POSTs JSON, reads `event:` + `data:` lines,
+ * and dispatches chunk / done / error events. Mirrors the established
+ * pattern from ProjectChatService.
+ */
+function openSseStream(
+  path: string,
+  body: object,
+  handlers: StreamHandlers<unknown>,
+): AbortController {
+  const controller = new AbortController()
+  fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null) as OsErrorEnvelope | null
+      handlers.onError(errBody?.error?.message ?? `HTTP ${res.status}`)
+      return
+    }
+    const reader = res.body?.getReader()
+    if (!reader) { handlers.onError('No response body'); return }
+
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let currentEvent = 'message'
+
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim()
+        } else if (line.startsWith('data: ')) {
+          const raw = line.slice(6)
+          let data: any
+          try { data = JSON.parse(raw) } catch { continue }
+          if (currentEvent === 'chunk') {
+            handlers.onChunk(typeof data?.text === 'string' ? data.text : '')
+          } else if (currentEvent === 'done') {
+            handlers.onDone(data)
+          } else if (currentEvent === 'error') {
+            handlers.onError(data?.error?.message ?? 'Stream error')
+          }
+        } else if (line.trim() === '') {
+          // Blank line ends an event — reset event name to default
+          currentEvent = 'message'
+        }
+      }
+    }
+  }).catch((err) => {
+    if ((err as Error).name !== 'AbortError') {
+      handlers.onError((err as Error).message ?? 'Stream failed')
+    }
+  })
+  return controller
 }
