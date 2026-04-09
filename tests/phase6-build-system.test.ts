@@ -323,7 +323,7 @@ describe('Build system scope doc', () => {
 describe('Migration count', () => {
   it('should have 18 migration files', () => {
     const files = readdirSync(MIGRATIONS_DIR).filter(f => f.endsWith('.sql')).sort()
-    expect(files).toHaveLength(37)
+    expect(files).toHaveLength(38)
     expect(files[9]).toBe('010_build_system.sql')
   })
 })
