@@ -43,7 +43,7 @@ Each playbook module becomes a versioned definition:
 - `engineering/common` → definition with scope: department=engineering, always_included=true
 - `engineering/feature` → definition with scope: department=engineering, task_type=feature
 - `engineering/testing-static` → definition with scope: runtime_type=static
-- ... (all 20 modules from Phase 1 table)
+- ... (all 21 modules from Phase 1 table)
 
 ### Prompt definitions
 Each prompt builder function becomes a template definition:

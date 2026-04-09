@@ -73,7 +73,7 @@ Note: full precedence resolution logic is Phase 2 Task 02. This task only seeds 
 - helper modules if needed for scanning playbook directory and code references
 
 ## Acceptance criteria
-- importer seeds all playbook modules listed above (20 modules across 6 departments)
+- importer seeds all playbook modules listed above (21 modules across 6 departments: engineering 9, product 3, design 3, qa 2, ops 2, marketing 2)
 - importer seeds all 10 prompt systems
 - importer seeds all 9 validation systems
 - importer seeds all 11 parser contracts with correct metadata

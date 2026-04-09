@@ -139,6 +139,25 @@ describe('attempt lifecycle', () => {
     expect(evidence.markPartial(a2.id, { summary: 'partial' }).status).toBe('partial')
   })
 
+  it('rejects a terminal-state flip (completed → failed) to protect canonical evidence', () => {
+    const a = evidence.startAttempt({ source_type: 'task' })
+    evidence.completeAttempt(a.id, { summary: 'ok' })
+    expect(() => evidence.failAttempt(a.id, { failure_reason: 'late error' }))
+      .toThrow(/already in terminal status 'completed'/)
+    // Original row is untouched
+    expect(evidence.getAttempt(a.id).status).toBe('completed')
+    expect(evidence.getAttempt(a.id).failure_reason).toBeNull()
+  })
+
+  it('allows idempotent re-call of the same terminal status (e.g. retrying caller)', () => {
+    const a = evidence.startAttempt({ source_type: 'task' })
+    evidence.completeAttempt(a.id, { summary: 'ok', cost_usd: 0.1 })
+    const second = evidence.completeAttempt(a.id, { summary: 'ok again', cost_usd: 0.2 })
+    expect(second.status).toBe('completed')
+    expect(second.summary).toBe('ok again') // updated
+    expect(second.cost_usd).toBeCloseTo(0.2)
+  })
+
   it('updateAttempt patches mutable fields without changing status', () => {
     const a = evidence.startAttempt({ source_type: 'task' })
     const updated = evidence.updateAttempt(a.id, {

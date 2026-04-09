@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import * as attemptRepo from '../repos/osAttemptRepo.js'
 import * as artifactRepo from '../repos/osArtifactRepo.js'
 import * as storage from './osArtifactStorage.js'
-import { NotFoundError, ValidationError } from '../utils/errors.js'
+import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 const VALID_SOURCE_TYPES = [
   'task', 'validation_run', 'project_chat', 'idea_chat', 'scan',
@@ -211,11 +211,29 @@ export function readArtifactContent(artifactId) {
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
+/**
+ * Status-machine guard for terminal transitions.
+ *
+ * Rules:
+ *  - running → any terminal status is allowed
+ *  - terminal → same terminal is allowed (idempotent re-call by retrying callers)
+ *  - terminal → different terminal is rejected with ConflictError, because
+ *    silently overwriting a completed attempt with a failure (or vice versa)
+ *    loses canonical evidence and masks runtime bugs
+ */
+const TERMINAL_STATUSES = new Set(['completed', 'failed', 'cancelled', 'partial'])
+
 function finishAttempt(id, status, fields) {
   if (!VALID_STATUSES.includes(status)) {
     throw new ValidationError(`invalid terminal status '${status}'`)
   }
-  getAttempt(id) // 404 guard
+  const current = getAttempt(id) // 404 guard
+  if (TERMINAL_STATUSES.has(current.status) && current.status !== status) {
+    throw new ConflictError(
+      `attempt ${id} is already in terminal status '${current.status}'; ` +
+      `refusing to overwrite with '${status}'`
+    )
+  }
   const writable = pickWritable(fields)
   writable.status = status
   if (!writable.finished_at) writable.finished_at = new Date().toISOString()
