@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "concurrently \"npm run dev:proxy\" \"npm run dev:wait-vite\"",
     "dev:wait-vite": "wait-on tcp:127.0.0.1:9091 && npm run dev:vite",
