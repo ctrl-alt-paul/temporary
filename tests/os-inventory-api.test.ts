@@ -88,8 +88,22 @@ async function callRoute(method: string, url: string) {
 describe('osInventoryQueryService.listDefinitions', () => {
   it('returns all seeded definitions with no filters', () => {
     const { definitions } = query.listDefinitions()
-    // 21 playbooks + 10 prompts + 14 validation/scheduler + 11 parser_contracts
+    // 21 playbooks + 10 prompts + 9 validations + 5 governance + 11 parser_contracts = 56
     expect(definitions.length).toBeGreaterThanOrEqual(50)
+  })
+
+  it('filters by type=validation (excludes governance/scheduler systems)', () => {
+    const { definitions } = query.listDefinitions({ type: 'validation' })
+    expect(definitions.length).toBe(9)
+    expect(definitions.every((d: any) => d.type === 'validation')).toBe(true)
+    expect(definitions.find((d: any) => d.key.startsWith('scheduler/'))).toBeUndefined()
+  })
+
+  it('filters by type=governance (returns scheduler/work-queue subsystems)', () => {
+    const { definitions } = query.listDefinitions({ type: 'governance' })
+    expect(definitions.length).toBe(5)
+    expect(definitions.every((d: any) => d.type === 'governance')).toBe(true)
+    expect(definitions.every((d: any) => d.key.startsWith('scheduler/'))).toBe(true)
   })
 
   it('filters by type=playbook', () => {
@@ -129,11 +143,14 @@ describe('osInventoryQueryService.getInventorySummary', () => {
     const { counts } = query.getInventorySummary()
     expect(counts.parser_contracts).toBe(11)
     expect(counts.prompts).toBe(10)
+    expect(counts.validations).toBe(9)
+    expect(counts.governance).toBe(5)
     expect(counts.playbooks).toBeGreaterThanOrEqual(20)
     expect(counts.active_contracts).toBe(11)
     expect(counts.bindings).toBeGreaterThan(0)
     expect(counts.definitions_total).toBe(
-      counts.playbooks + counts.prompts + counts.validations + counts.parser_contracts
+      counts.playbooks + counts.prompts + counts.validations +
+      counts.parser_contracts + counts.governance
     )
   })
 })

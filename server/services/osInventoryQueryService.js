@@ -14,7 +14,9 @@ import { NotFoundError } from '../utils/errors.js'
 /** High-level summary: counts by definition_type and contract count. */
 export function getInventorySummary() {
   const byType = defRepo.countByType()
-  const counts = { playbook: 0, prompt: 0, validation: 0, parser_contract: 0 }
+  const counts = {
+    playbook: 0, prompt: 0, validation: 0, parser_contract: 0, governance: 0,
+  }
   for (const row of byType) counts[row.definition_type] = row.count
 
   const allBindings = bindingRepo.listAll()
@@ -22,11 +24,14 @@ export function getInventorySummary() {
 
   return {
     counts: {
-      definitions_total: counts.playbook + counts.prompt + counts.validation + counts.parser_contract,
+      definitions_total:
+        counts.playbook + counts.prompt + counts.validation +
+        counts.parser_contract + counts.governance,
       playbooks: counts.playbook,
       prompts: counts.prompt,
       validations: counts.validation,
       parser_contracts: counts.parser_contract,
+      governance: counts.governance,
       bindings: allBindings.length,
       active_contracts: allContracts.length,
     },

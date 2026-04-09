@@ -3,6 +3,10 @@
  * Seeds os_definitions for the scheduler / work-queue / job-execution subsystems.
  * Per docs/validation_playbooks_prompts_os/03-phase-1-inventory-and-foundations.md:
  * job retry/budget logic is execution governance and belongs in the OS inventory.
+ *
+ * These are stored under definition_type='governance' (added in migration 040)
+ * so inventory queries can cleanly separate execution governance from
+ * validation systems instead of shoe-horning them under 'validation'.
  */
 import { upsertDefinition, tally } from './osImportUtils.js'
 
@@ -60,7 +64,7 @@ export function importSchedulerSystems() {
   for (const spec of SCHEDULER_SYSTEMS) {
     const { definition, action } = upsertDefinition({
       key: spec.key,
-      definition_type: 'validation',
+      definition_type: 'governance',
       title: spec.title,
       owner_domain: spec.owner_domain,
       content_body: JSON.stringify(spec.metadata, null, 2),

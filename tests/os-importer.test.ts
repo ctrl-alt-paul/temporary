@@ -110,15 +110,26 @@ describe('runInventoryImport — coverage', () => {
     expect(failure.timeout_ms).toBe(30 * 60 * 1000)
   })
 
-  it('seeds 9 validation systems and 5 scheduler systems (both stored as validation type)', () => {
+  it('seeds 9 validation systems under definition_type=validation', () => {
     importer.runInventoryImport()
     const all = defs.listAll({ definition_type: 'validation' })
-    // 9 validation + 5 scheduler = 14 total stored as validation type
-    expect(all.length).toBe(14)
+    expect(all.length).toBe(9)
     const keys = new Set(all.map((d: any) => d.key))
     expect(keys.has('validation/task-completion')).toBe(true)
     expect(keys.has('validation/gates')).toBe(true)
+    // scheduler systems must NOT leak into validation queries
+    expect(keys.has('scheduler/work-queue')).toBe(false)
+  })
+
+  it('seeds 5 scheduler/governance systems under definition_type=governance', () => {
+    importer.runInventoryImport()
+    const all = defs.listAll({ definition_type: 'governance' })
+    expect(all.length).toBe(5)
+    const keys = new Set(all.map((d: any) => d.key))
     expect(keys.has('scheduler/work-queue')).toBe(true)
+    expect(keys.has('scheduler/unified')).toBe(true)
+    expect(keys.has('scheduler/job-run-log')).toBe(true)
+    expect(keys.has('scheduler/job-memory')).toBe(true)
     expect(keys.has('scheduler/scan-scheduler')).toBe(true)
   })
 

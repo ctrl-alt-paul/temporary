@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
-const VALID_TYPES = ['playbook', 'prompt', 'validation', 'parser_contract']
+const VALID_TYPES = ['playbook', 'prompt', 'validation', 'parser_contract', 'governance']
 
 /**
  * Create a new managed definition shell. Starts in `draft` status with no
