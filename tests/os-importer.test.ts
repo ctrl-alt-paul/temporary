@@ -133,6 +133,68 @@ describe('runInventoryImport — coverage', () => {
     expect(keys.has('scheduler/scan-scheduler')).toBe(true)
   })
 
+  // ── Real source content (Phase 4 hardening Piece A1) ──────────────────
+
+  it('prompt definitions store the actual prompt builder source as content_body', () => {
+    importer.runInventoryImport()
+    const ideasLab = defs.findByKey('ideas-lab/system-prompt')
+    const v = defs.findVersionById(ideasLab.current_version_id)
+    // Real prompt content from server/prompts/ideasLabPromptBuilder.js
+    expect(v.content_body).toContain('Ideas Lab Mode')
+    expect(v.content_body).toContain('canvas:extract')
+    expect(v.content_body.length).toBeGreaterThan(500)
+    // metadata still records source_file + builder + notes
+    const meta = JSON.parse(v.metadata_json)
+    expect(meta.source_file).toBe('server/prompts/ideasLabPromptBuilder.js')
+    expect(meta.builder).toBe('buildIdeasLabSystemPrompt')
+  })
+
+  it('every prompt definition has non-empty content_body', () => {
+    importer.runInventoryImport()
+    for (const def of defs.listAll({ definition_type: 'prompt' })) {
+      const v = defs.findVersionById(def.current_version_id)
+      expect(v.content_body, `${def.key} should have content`).toBeTruthy()
+      expect(v.content_body.length, `${def.key} should have meaningful content`).toBeGreaterThan(50)
+    }
+  })
+
+  it('validation definitions store the actual service source as content_body', () => {
+    importer.runInventoryImport()
+    const taskCompletion = defs.findByKey('validation/task-completion')
+    const v = defs.findVersionById(taskCompletion.current_version_id)
+    // Real source content from server/services/validationService.js
+    expect(v.content_body).toContain('export ')
+    expect(v.content_body.length).toBeGreaterThan(500)
+    const meta = JSON.parse(v.metadata_json)
+    expect(meta.source_file).toBe('server/services/validationService.js')
+  })
+
+  it('governance definitions store the actual scheduler source as content_body', () => {
+    importer.runInventoryImport()
+    const wq = defs.findByKey('scheduler/work-queue')
+    const v = defs.findVersionById(wq.current_version_id)
+    // Real source content from server/services/workQueueService.js
+    expect(v.content_body).toContain('export ')
+    expect(v.content_body.length).toBeGreaterThan(500)
+    expect(v.content_format).toBe('text')
+  })
+
+  it('flags _source_missing in metadata when the source file is absent', async () => {
+    const tmpRoot = (await import('node:fs')).mkdtempSync('/tmp/os-importer-missing-')
+    try {
+      // Run a partial import using a tempdir as the repo root — none of
+      // the prompt/validation/governance source files exist there.
+      const result = importer.runInventoryImport({ repoRoot: tmpRoot })
+      expect(result.details.prompts.every((p: any) => p.source_missing)).toBe(true)
+      const promptDef = defs.findByKey('ideas-lab/system-prompt')
+      const v = defs.findVersionById(promptDef.current_version_id)
+      const meta = JSON.parse(v.metadata_json)
+      expect(meta._source_missing).toBe(true)
+    } finally {
+      ;(await import('node:fs')).rmSync(tmpRoot, { recursive: true, force: true })
+    }
+  })
+
   it('seeds basic playbook bindings (common → department, task-type → task_type, testing → runtime)', () => {
     importer.runInventoryImport()
 

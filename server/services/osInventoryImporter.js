@@ -19,20 +19,23 @@ import { importSchedulerSystems } from './osImportScheduler.js'
  *
  * @param {object} [opts]
  * @param {string} [opts.playbookRoot] override path for playbook scanning (tests use this)
+ * @param {string} [opts.repoRoot]    override repo root for source file reads
+ *                                    (tests use a tempdir; production uses cwd)
  */
 export function runInventoryImport(opts = {}) {
   const summary = {}
   const details = {}
+  const repoRoot = opts.repoRoot
 
   const playbooks = importPlaybooks(opts.playbookRoot)
   Object.assign(summary, playbooks.summary)
   details.playbooks = playbooks.modules
 
-  const prompts = importPrompts()
+  const prompts = importPrompts({ repoRoot })
   Object.assign(summary, prompts.summary)
   details.prompts = prompts.items
 
-  const validations = importValidations()
+  const validations = importValidations({ repoRoot })
   Object.assign(summary, validations.summary)
   details.validations = validations.items
 
@@ -40,7 +43,7 @@ export function runInventoryImport(opts = {}) {
   Object.assign(summary, contracts.summary)
   details.parser_contracts = contracts.items
 
-  const scheduler = importSchedulerSystems()
+  const scheduler = importSchedulerSystems({ repoRoot })
   Object.assign(summary, scheduler.summary)
   details.scheduler_systems = scheduler.items
 
