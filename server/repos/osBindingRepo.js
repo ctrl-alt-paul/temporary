@@ -64,3 +64,34 @@ export function deleteById(id, db = getDb()) {
 export function deleteByDefinitionId(definitionId, db = getDb()) {
   db.prepare('DELETE FROM os_bindings WHERE definition_id = ?').run(definitionId)
 }
+
+/**
+ * Find all active bindings whose scope dimensions are compatible with `query`.
+ *
+ * Compatibility rule per dimension:
+ *   - if `query.X` is non-null: binding matches when `binding.X IS NULL` (wildcard)
+ *     OR `binding.X = query.X`
+ *   - if `query.X` is null: binding must have `binding.X IS NULL` (a more
+ *     specific binding cannot match a less-specific query)
+ *
+ * `binding_type` is required and must match exactly. Returns rows ordered by
+ * priority desc; the resolver layer is responsible for specificity scoring.
+ */
+export function findMatchingScope(query, db = getDb()) {
+  if (!query?.binding_type) {
+    throw new Error('findMatchingScope requires binding_type')
+  }
+  const DIMENSIONS = ['department_id', 'stage', 'task_type', 'runtime_type', 'engine_type', 'project_id']
+  let sql = 'SELECT * FROM os_bindings WHERE active = 1 AND binding_type = ?'
+  const params = [query.binding_type]
+  for (const dim of DIMENSIONS) {
+    if (query[dim] != null) {
+      sql += ` AND (${dim} IS NULL OR ${dim} = ?)`
+      params.push(query[dim])
+    } else {
+      sql += ` AND ${dim} IS NULL`
+    }
+  }
+  sql += ' ORDER BY priority DESC, created_at ASC'
+  return db.prepare(sql).all(...params)
+}
