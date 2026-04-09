@@ -9,6 +9,7 @@
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as bindingRepo from '../repos/osBindingRepo.js'
 import * as contractRepo from '../repos/osContractRepo.js'
+import { formatWhereUsed } from './osWhereUsedFormatter.js'
 import { NotFoundError } from '../utils/errors.js'
 
 /** High-level summary: counts by definition_type and contract count. */
@@ -68,11 +69,20 @@ export function getDefinitionDetail(id) {
   }
 }
 
-/** Bindings for a definition. */
+/**
+ * Bindings for a definition. Returns BOTH the raw binding rows (for the
+ * existing edit form) AND a parallel `where_used` array of human-readable
+ * sentences from the Phase 4 Piece A3 formatter so the UI can render
+ * "Used by all engineering tasks" instead of jargon.
+ */
 export function listDefinitionBindings(id) {
   const def = defRepo.findById(id)
   if (!def) throw new NotFoundError('definition', id)
-  return { bindings: bindingRepo.findByDefinitionId(def.id).map(toBinding) }
+  const rows = bindingRepo.findByDefinitionId(def.id)
+  return {
+    bindings: rows.map(toBinding),
+    where_used: formatWhereUsed(rows),
+  }
 }
 
 /** Version history (newest first). */
