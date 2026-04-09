@@ -478,10 +478,14 @@ describe('GET /api/os/definition-versions/:versionId/diff', () => {
   })
 })
 
-// ─── AI review stub ─────────────────────────────────────────────────────────
+// ─── AI review routes ──────────────────────────────────────────────────────
 
-describe('AI review routes (stub)', () => {
-  it('POST /ai-review returns structured envelope flagged source=stub', async () => {
+describe('AI review routes', () => {
+  it('POST /ai-review on a definition with no published version returns the stub envelope', async () => {
+    // The route harness has no gateway configured, so when there IS a
+    // published version the LLM call falls through to the stub. We test
+    // the specific "no published version" branch here so the assertion
+    // is deterministic regardless of gateway state.
     const def = defService.createDefinition({
       definition_type: 'playbook', key: makeKey(), title: 'D',
     })
@@ -492,7 +496,7 @@ describe('AI review routes (stub)', () => {
     expect(body.source).toBe('stub')
     expect(body.recommendations).toEqual([])
     expect(body.model).toBe('claude-opus-4-6')
-    expect(body.notice).toContain('Phase 4')
+    expect(body.notice).toContain('No published version')
   })
 
   it('POST /ai-draft creates a draft via the version service', async () => {

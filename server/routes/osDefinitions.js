@@ -87,10 +87,10 @@ export default function register(router) {
     })
   })
 
-  // ── AI review (stub — real integration is Phase 4 Task 04) ───────────────
+  // ── AI review (real LLM — Phase 4 Task 04) ───────────────────────────────
   router.post('/api/os/definitions/:id/ai-review', (req, res) => {
-    handle(res, () => {
-      const result = aiReviewService.reviewDefinition(req.params.id, req.body)
+    handle(res, async () => {
+      const result = await aiReviewService.reviewDefinition(req.params.id, req.body)
       return [200, result]
     })
   })
@@ -108,9 +108,9 @@ export default function register(router) {
  * to their statusCode + machine-readable code; everything else bubbles up
  * to the global error handler as a 500.
  */
-function handle(res, fn) {
+async function handle(res, fn) {
   try {
-    const [status, body] = fn()
+    const [status, body] = await fn()
     res.json(status, body)
   } catch (err) {
     if (err instanceof AppError) {

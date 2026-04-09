@@ -417,3 +417,60 @@ export function deleteBinding(bindingId: string): Promise<{ ok: true }> {
     method: 'DELETE',
   })
 }
+
+// ─── AI review (Phase 4.4) ─────────────────────────────────────────────────
+
+export type AiReviewMode = 'default' | 'critique' | 'tighten'
+export type AiReviewSource = 'llm' | 'stub'
+export type AiRecommendationKind =
+  | 'edit_content' | 'add_section' | 'remove_section' | 'note' | 'rewrite'
+
+export interface AiRecommendation {
+  id: string
+  kind: AiRecommendationKind
+  title: string
+  description: string
+  target: string | null
+}
+
+export interface AiReviewResult {
+  definition_id: string
+  definition_key: string
+  model: string | null
+  mode: AiReviewMode
+  scope: string | null
+  source: AiReviewSource
+  generated_at: string
+  recommendations: AiRecommendation[]
+  usage: { prompt_tokens: number; completion_tokens: number } | null
+  notice: string | null
+}
+
+export interface AiReviewInput {
+  model?: string | null
+  mode?: AiReviewMode
+  scope?: 'recent' | 'all' | 'specific'
+}
+
+export interface AiDraftInput {
+  content_body?: string
+  applied_recommendation_ids?: string[]
+  change_summary?: string
+  created_by?: string
+}
+
+/** Trigger an AI review against a definition. Returns a structured envelope. */
+export function reviewDefinition(definitionId: string, input: AiReviewInput = {}): Promise<AiReviewResult> {
+  return osFetch<AiReviewResult>(`/os/definitions/${encodeURIComponent(definitionId)}/ai-review`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}
+
+/** Create a draft from approved AI recommendations. */
+export function createAiDraft(definitionId: string, input: AiDraftInput): Promise<{ version: OsDefinitionVersion }> {
+  return osFetch(`/os/definitions/${encodeURIComponent(definitionId)}/ai-draft`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  })
+}

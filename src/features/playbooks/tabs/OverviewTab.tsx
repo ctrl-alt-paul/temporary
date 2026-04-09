@@ -7,12 +7,15 @@
  * Phase 4.1 — read-only viewer.
  * Phase 4.3 — adds an Edit button that opens DraftEditorPanel for the
  * draft → save → diff → publish flow.
+ * Phase 4.4 — adds an AI Review button that opens AiReviewPanel for the
+ * model → recommendations → accept → draft flow.
  */
 import { useState } from 'react'
-import { Pencil } from 'lucide-react'
+import { Pencil, Sparkles } from 'lucide-react'
 import { Card, CardContent, EmptyState, Button } from '@/components/ui'
 import type { OsDefinitionDetail } from '@/services/OsDefinitionService'
 import { DraftEditorPanel } from '../components/DraftEditorPanel'
+import { AiReviewPanel } from '../components/AiReviewPanel'
 
 interface OverviewTabProps {
   detail: OsDefinitionDetail
@@ -21,6 +24,7 @@ interface OverviewTabProps {
 export function OverviewTab({ detail }: OverviewTabProps) {
   const { definition, current_version, usage } = detail
   const [editing, setEditing] = useState(false)
+  const [reviewing, setReviewing] = useState(false)
   const archived = definition.status === 'archived'
 
   return (
@@ -44,25 +48,50 @@ export function OverviewTab({ detail }: OverviewTabProps) {
         </CardContent>
       </Card>
 
-      {/* Editor OR content viewer */}
+      {/* Editor OR AI review OR content viewer (mutually exclusive) */}
       {editing ? (
         <DraftEditorPanel detail={detail} onDiscard={() => setEditing(false)} />
+      ) : reviewing ? (
+        <AiReviewPanel
+          detail={detail}
+          onClose={() => setReviewing(false)}
+          onDraftCreated={() => { setReviewing(false); setEditing(true) }}
+        />
       ) : (
         <Card>
           <CardContent className="p-4 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-text-primary">Current published content</h3>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => setEditing(true)}
-                disabled={archived}
-                title={archived ? 'Archived definitions cannot be edited' : 'Edit this definition'}
-                data-testid="overview-edit-button"
-              >
-                <Pencil size={14} />
-                Edit
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setReviewing(true)}
+                  disabled={archived || !current_version}
+                  title={
+                    archived
+                      ? 'Archived definitions cannot be reviewed'
+                      : !current_version
+                      ? 'Publish a version before requesting AI review'
+                      : 'Run an AI review against this definition'
+                  }
+                  data-testid="overview-ai-review-button"
+                >
+                  <Sparkles size={14} />
+                  AI Review
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setEditing(true)}
+                  disabled={archived}
+                  title={archived ? 'Archived definitions cannot be edited' : 'Edit this definition'}
+                  data-testid="overview-edit-button"
+                >
+                  <Pencil size={14} />
+                  Edit
+                </Button>
+              </div>
             </div>
             {current_version ? (
               <pre
