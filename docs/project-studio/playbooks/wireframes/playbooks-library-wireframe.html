@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbooks Library — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f; --bg-secondary: #12121a; --bg-tertiary: #1a1a28;
+  --bg-hover: #222235; --bg-active: #2a2a40;
+  --neon-cyan: #00f0ff; --neon-magenta: #ff00e5; --neon-green: #00ff88;
+  --neon-amber: #ffaa00; --neon-red: #ff3355; --neon-purple: #aa55ff; --neon-blue: #4488ff;
+  --text-primary: #e8e8f0; --text-secondary: #8888aa; --text-tertiary: #555570;
+  --border-default: #2a2a40; --border-subtle: #1a1a28;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);line-height:1.5;}
+.container{max-width:1100px;margin:0 auto;padding:24px;}
+.breadcrumb{font-size:12px;color:var(--text-tertiary);margin-bottom:16px;}
+.breadcrumb a{color:var(--neon-cyan);text-decoration:none;}
+.page-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px;}
+.page-title{font-size:24px;font-weight:700;}
+.header-actions{display:flex;gap:8px;}
+.btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all 0.2s;}
+.btn-primary{background:var(--neon-cyan);color:#0a0a0f;box-shadow:0 0 12px rgba(0,240,255,0.2);}
+.btn-primary:hover{box-shadow:0 0 20px rgba(0,240,255,0.4);}
+.btn-ghost{background:transparent;border:1px solid var(--border-default);color:var(--text-secondary);}
+.btn-ghost:hover{border-color:var(--neon-cyan);color:var(--text-primary);}
+.filter-bar{display:flex;gap:8px;margin-bottom:20px;flex-wrap:wrap;align-items:center;}
+.filter-search{background:var(--bg-tertiary);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 14px;font-size:13px;color:var(--text-primary);flex:1;min-width:200px;}
+.filter-search::placeholder{color:var(--text-tertiary);}
+.filter-select{background:var(--bg-tertiary);border:1px solid var(--border-subtle);border-radius:8px;padding:8px 28px 8px 12px;font-size:12px;color:var(--text-primary);cursor:pointer;appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='%23555570' viewBox='0 0 16 16'%3E%3Cpath d='M8 11L3 6h10z'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;}
+.view-toggle{display:flex;background:var(--bg-tertiary);border-radius:8px;border:1px solid var(--border-subtle);overflow:hidden;}
+.view-btn{padding:7px 12px;font-size:12px;cursor:pointer;color:var(--text-tertiary);border:none;background:transparent;}
+.view-btn.active{background:var(--bg-active);color:var(--text-primary);}
+.stats-bar{display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;}
+.stat-pill{display:flex;align-items:center;gap:6px;font-size:12px;padding:4px 12px;border-radius:8px;background:var(--bg-secondary);border:1px solid var(--border-subtle);}
+.stat-pill .dot{width:6px;height:6px;border-radius:50%;}
+.group-header{font-size:14px;font-weight:600;color:var(--text-secondary);margin:24px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--border-subtle);display:flex;align-items:center;gap:8px;}
+.group-header .count{font-size:11px;color:var(--text-tertiary);font-weight:400;}
+.playbook-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px;}
+.pb-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:12px;padding:16px;cursor:pointer;transition:all 0.2s;position:relative;}
+.pb-card:hover{border-color:var(--neon-cyan);transform:translateY(-1px);box-shadow:0 4px 16px rgba(0,240,255,0.06);}
+.pb-card .top-row{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px;}
+.pb-card .title{font-size:14px;font-weight:600;}
+.pb-card .dept-badge{font-size:10px;padding:2px 8px;border-radius:4px;white-space:nowrap;}
+.pb-card .summary{font-size:12px;color:var(--text-secondary);margin-bottom:10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.pb-card .meta{display:flex;gap:12px;font-size:11px;color:var(--text-tertiary);flex-wrap:wrap;}
+.pb-card .status-indicator{position:absolute;top:16px;right:16px;width:8px;height:8px;border-radius:50%;}
+.status-current{background:var(--neon-green);box-shadow:0 0 6px var(--neon-green);}
+.status-needs-review{background:var(--neon-amber);box-shadow:0 0 6px var(--neon-amber);animation:pulse 2s infinite;}
+.status-stale{background:var(--neon-red);box-shadow:0 0 6px var(--neon-red);animation:pulse 1.5s infinite;}
+.status-draft{background:var(--neon-purple);box-shadow:0 0 6px var(--neon-purple);}
+@keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
+.quality-bar{display:flex;align-items:center;gap:6px;margin-top:8px;}
+.quality-bar .bar{flex:1;height:3px;background:rgba(255,255,255,0.06);border-radius:2px;overflow:hidden;}
+.quality-bar .fill{height:100%;border-radius:2px;}
+.quality-bar .score{font-size:11px;font-weight:600;min-width:28px;text-align:right;}
+.footer{text-align:center;padding:32px 0 16px;font-size:12px;color:var(--text-tertiary);}
+@media(max-width:768px){.container{padding:16px;}.playbook-grid{grid-template-columns:1fr;}.filter-bar{flex-direction:column;}.filter-search{min-width:unset;}.page-header{flex-direction:column;align-items:flex-start;}}
+@media(max-width:500px){.stats-bar{flex-direction:column;gap:8px;}.header-actions{width:100%;}.btn{flex:1;text-align:center;}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="breadcrumb"><a href="index.html">Playbooks</a> / Library</div>
+
+<div class="page-header">
+  <h1 class="page-title">Playbooks Library</h1>
+  <div class="header-actions">
+    <button class="btn btn-ghost">Export All</button>
+    <button class="btn btn-primary">+ New Playbook</button>
+  </div>
+</div>
+
+<div class="filter-bar">
+  <input type="text" class="filter-search" placeholder="Search playbooks by name, department, or keyword...">
+  <select class="filter-select">
+    <option>All Departments</option><option>Engineering</option><option>Product</option><option>Design</option><option>QA</option><option>Ops</option><option>Marketing</option>
+  </select>
+  <select class="filter-select">
+    <option>All Statuses</option><option>Current</option><option>Needs Review</option><option>Stale</option><option>Draft Update</option>
+  </select>
+  <select class="filter-select">
+    <option>Group by Department</option><option>Group by Status</option><option>No Grouping</option>
+  </select>
+  <div class="view-toggle">
+    <button class="view-btn active">Grid</button>
+    <button class="view-btn">List</button>
+  </div>
+</div>
+
+<div class="stats-bar">
+  <div class="stat-pill"><span class="dot" style="background:var(--neon-green);"></span> 18 Current</div>
+  <div class="stat-pill"><span class="dot" style="background:var(--neon-amber);"></span> 2 Needs Review</div>
+  <div class="stat-pill"><span class="dot" style="background:var(--neon-red);"></span> 1 Stale</div>
+  <div class="stat-pill"><span class="dot" style="background:var(--neon-purple);"></span> 1 Draft Update</div>
+</div>
+
+<!-- Engineering Group -->
+<div class="group-header">🔨 Engineering <span class="count">7 playbooks</span></div>
+<div class="playbook-grid">
+  <div class="pb-card" onclick="location.href='playbook-detail-wireframe.html'">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Feature Build</div><span class="dept-badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span></div>
+    <div class="summary">End-to-end feature implementation from spec intake to PR merge. Covers branching strategy, code review gates, and integration testing.</div>
+    <div class="meta"><span>Last reviewed: 3 days ago</span><span>By: Dex Engineering</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:90%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">9.0</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Scaffolding</div><span class="dept-badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span></div>
+    <div class="summary">Project scaffolding and file structure setup. Generates boilerplate, configs, and initial directory layouts for new projects.</div>
+    <div class="meta"><span>Last reviewed: 5 days ago</span><span>By: Dex Engineering</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:85%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">8.5</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Integration</div><span class="dept-badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span></div>
+    <div class="summary">Service integration patterns for APIs, databases, and third-party tools. Handles auth, retries, and error handling standards.</div>
+    <div class="meta"><span>Last reviewed: 7 days ago</span><span>By: Dex Engineering</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:82%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">8.2</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Launch Checklist</div><span class="dept-badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Engineering</span></div>
+    <div class="summary">Pre-launch engineering verification covering build validation, dependency audit, and deployment readiness checks.</div>
+    <div class="meta"><span>Last reviewed: 2 days ago</span><span>By: Dex Engineering</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:92%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">9.2</span></div>
+  </div>
+</div>
+
+<!-- Design Group -->
+<div class="group-header">🎨 Design <span class="count">3 playbooks</span></div>
+<div class="playbook-grid">
+  <div class="pb-card">
+    <div class="status-indicator status-needs-review"></div>
+    <div class="top-row"><div class="title">Visual System</div><span class="dept-badge" style="background:rgba(170,85,255,0.1);color:var(--neon-purple);">Design</span></div>
+    <div class="summary">Design system generation including colour palettes, typography scales, spacing systems, and component patterns.</div>
+    <div class="meta"><span style="color:var(--neon-amber);">Last reviewed: 28 days ago</span><span>By: Dex Design</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:74%;background:var(--neon-amber);"></div></div><span class="score" style="color:var(--neon-amber);">7.4</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Wireframe Generation</div><span class="dept-badge" style="background:rgba(170,85,255,0.1);color:var(--neon-purple);">Design</span></div>
+    <div class="summary">Interactive HTML wireframe creation with CEO-grade polish. Covers multi-page layouts, responsive design, and dark theme standards.</div>
+    <div class="meta"><span>Last reviewed: 1 day ago</span><span>By: Dex Design</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:95%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">9.5</span></div>
+  </div>
+</div>
+
+<!-- Product Group -->
+<div class="group-header">📐 Product <span class="count">3 playbooks</span></div>
+<div class="playbook-grid">
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Product Spec</div><span class="dept-badge" style="background:rgba(68,136,255,0.1);color:var(--neon-blue);">Product</span></div>
+    <div class="summary">Product specification authoring with user stories, acceptance criteria, and technical constraints for engineering handoff.</div>
+    <div class="meta"><span>Last reviewed: 4 days ago</span><span>By: Dex Product</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:88%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">8.8</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-draft"></div>
+    <div class="top-row"><div class="title">Task Sizing</div><span class="dept-badge" style="background:rgba(68,136,255,0.1);color:var(--neon-blue);">Product</span></div>
+    <div class="summary">Task complexity estimation and scope breakdown. Helps teams right-size work and identify hidden dependencies.</div>
+    <div class="meta"><span style="color:var(--neon-purple);">AI draft update pending review</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:70%;background:var(--neon-purple);"></div></div><span class="score" style="color:var(--neon-purple);">7.0</span></div>
+  </div>
+</div>
+
+<!-- Marketing Group -->
+<div class="group-header">📣 Marketing <span class="count">2 playbooks</span></div>
+<div class="playbook-grid">
+  <div class="pb-card">
+    <div class="status-indicator status-stale"></div>
+    <div class="top-row"><div class="title">Launch Copy</div><span class="dept-badge" style="background:rgba(255,51,85,0.1);color:var(--neon-red);">Marketing</span></div>
+    <div class="summary">Marketing copy generation for product launches including landing pages, social posts, and email campaigns.</div>
+    <div class="meta"><span style="color:var(--neon-red);">Last reviewed: 45 days ago — STALE</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:55%;background:var(--neon-red);"></div></div><span class="score" style="color:var(--neon-red);">5.5</span></div>
+  </div>
+  <div class="pb-card">
+    <div class="status-indicator status-current"></div>
+    <div class="top-row"><div class="title">Common Guidelines</div><span class="dept-badge" style="background:rgba(255,51,85,0.1);color:var(--neon-red);">Marketing</span></div>
+    <div class="summary">Shared marketing standards covering brand voice, tone, formatting rules, and content approval workflows.</div>
+    <div class="meta"><span>Last reviewed: 12 days ago</span><span>By: Dex Marketing</span></div>
+    <div class="quality-bar"><div class="bar"><div class="fill" style="width:80%;background:var(--neon-green);"></div></div><span class="score" style="color:var(--neon-green);">8.0</span></div>
+  </div>
+</div>
+
+<div class="footer">Wireframe — Project Studio Playbooks Library · All data is sample/placeholder</div>
+</div>
+</body>
+</html>

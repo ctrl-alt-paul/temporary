@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Playbook Detail — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f; --bg-secondary: #12121a; --bg-tertiary: #1a1a28;
+  --bg-hover: #222235; --bg-active: #2a2a40;
+  --neon-cyan: #00f0ff; --neon-magenta: #ff00e5; --neon-green: #00ff88;
+  --neon-amber: #ffaa00; --neon-red: #ff3355; --neon-purple: #aa55ff; --neon-blue: #4488ff;
+  --text-primary: #e8e8f0; --text-secondary: #8888aa; --text-tertiary: #555570;
+  --border-default: #2a2a40; --border-subtle: #1a1a28;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);line-height:1.5;}
+.container{max-width:1100px;margin:0 auto;padding:24px;}
+.breadcrumb{font-size:12px;color:var(--text-tertiary);margin-bottom:16px;}
+.breadcrumb a{color:var(--neon-cyan);text-decoration:none;}
+.page-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;flex-wrap:wrap;gap:12px;}
+.title-block h1{font-size:24px;font-weight:700;margin-bottom:4px;}
+.title-block .meta{font-size:12px;color:var(--text-tertiary);display:flex;gap:16px;flex-wrap:wrap;}
+.title-block .meta .status{padding:2px 8px;border-radius:4px;font-size:10px;font-weight:600;}
+.header-actions{display:flex;gap:8px;flex-wrap:wrap;}
+.btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all 0.2s;}
+.btn-primary{background:var(--neon-cyan);color:#0a0a0f;box-shadow:0 0 12px rgba(0,240,255,0.2);}
+.btn-primary:hover{box-shadow:0 0 20px rgba(0,240,255,0.4);}
+.btn-secondary{background:var(--bg-tertiary);border:1px solid var(--neon-purple);color:var(--neon-purple);}
+.btn-ghost{background:transparent;border:1px solid var(--border-default);color:var(--text-secondary);}
+.btn-ghost:hover{border-color:var(--neon-cyan);color:var(--text-primary);}
+.btn-warning{background:var(--bg-tertiary);border:1px solid var(--neon-amber);color:var(--neon-amber);}
+.unsaved-banner{background:rgba(255,170,0,0.08);border:1px solid rgba(255,170,0,0.3);border-radius:10px;padding:10px 16px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--neon-amber);}
+.unsaved-banner .actions{display:flex;gap:8px;}
+.unsaved-banner .btn-sm{padding:5px 12px;border-radius:6px;font-size:12px;cursor:pointer;border:none;}
+.unsaved-banner .save{background:var(--neon-amber);color:#0a0a0f;font-weight:600;}
+.unsaved-banner .discard{background:transparent;border:1px solid var(--border-default);color:var(--text-secondary);}
+.tabs{display:flex;gap:2px;background:var(--bg-secondary);border-radius:10px;padding:3px;border:1px solid var(--border-subtle);margin-bottom:20px;}
+.tab{padding:8px 18px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;color:var(--text-tertiary);transition:all 0.2s;user-select:none;}
+.tab.active{background:var(--bg-tertiary);color:var(--text-primary);box-shadow:0 0 16px rgba(0,240,255,0.12);border:1px solid rgba(0,240,255,0.15);}
+.tab:hover:not(.active){color:var(--text-secondary);}
+.tab-content{display:none;animation:fadeIn 0.25s ease;}
+.tab-content.active{display:block;}
+@keyframes fadeIn{from{opacity:0;transform:translateY(4px);}to{opacity:1;transform:translateY(0);}}
+.summary-card{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:12px;padding:20px;margin-bottom:16px;}
+.summary-card h3{font-size:14px;font-weight:600;margin-bottom:8px;color:var(--neon-cyan);}
+.summary-card p{font-size:13px;color:var(--text-secondary);}
+.info-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:20px;}
+.info-item{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:10px;padding:14px;}
+.info-item .label{font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-tertiary);margin-bottom:4px;}
+.info-item .value{font-size:14px;font-weight:600;}
+.content-panel{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:12px;overflow:hidden;}
+.content-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--border-subtle);}
+.content-header .file-path{font-size:12px;color:var(--text-tertiary);font-family:'JetBrains Mono',monospace;}
+.content-body{padding:20px;font-size:13px;font-family:'JetBrains Mono',monospace;line-height:1.7;color:var(--text-secondary);max-height:400px;overflow-y:auto;}
+.content-body .heading{color:var(--neon-cyan);font-weight:600;font-size:14px;}
+.content-body .subheading{color:var(--text-primary);font-weight:500;margin-top:12px;}
+.content-body .rule{color:var(--text-secondary);padding-left:16px;border-left:2px solid var(--border-default);margin:8px 0;}
+.edit-area{width:100%;min-height:350px;background:var(--bg-primary);border:none;color:var(--text-primary);font-family:'JetBrains Mono',monospace;font-size:13px;line-height:1.7;padding:20px;resize:vertical;}
+.edit-area:focus{outline:none;}
+.diff-panel{padding:16px;font-size:13px;font-family:'JetBrains Mono',monospace;line-height:1.8;}
+.diff-add{background:rgba(0,255,136,0.08);color:var(--neon-green);padding:2px 0;border-left:3px solid var(--neon-green);padding-left:12px;}
+.diff-remove{background:rgba(255,51,85,0.08);color:var(--neon-red);padding:2px 0;border-left:3px solid var(--neon-red);padding-left:12px;text-decoration:line-through;}
+.diff-context{color:var(--text-tertiary);padding-left:15px;}
+.history-row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border-subtle);font-size:13px;}
+.history-row:last-child{border-bottom:none;}
+.history-row .date{color:var(--text-tertiary);min-width:120px;font-size:12px;}
+.history-row .action{flex:1;}
+.history-row .author{color:var(--text-tertiary);font-size:12px;}
+.sidebar-grid{display:grid;grid-template-columns:1fr 280px;gap:16px;}
+.footer{text-align:center;padding:32px 0 16px;font-size:12px;color:var(--text-tertiary);}
+@media(max-width:768px){.container{padding:16px;}.sidebar-grid{grid-template-columns:1fr;}.tabs{flex-wrap:wrap;}.info-grid{grid-template-columns:1fr 1fr;}.page-header{flex-direction:column;}}
+@media(max-width:500px){.info-grid{grid-template-columns:1fr;}.header-actions{width:100%;flex-direction:column;}.btn{text-align:center;}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="breadcrumb"><a href="index.html">Playbooks</a> / <a href="playbooks-library-wireframe.html">Library</a> / Feature Build</div>
+
+<div class="page-header">
+  <div class="title-block">
+    <h1>Feature Build</h1>
+    <div class="meta">
+      <span class="status" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">Current</span>
+      <span>Engineering</span>
+      <span>Last reviewed 3 days ago</span>
+      <span>AI Score: 9.0/10</span>
+    </div>
+  </div>
+  <div class="header-actions">
+    <button class="btn btn-ghost">Version History</button>
+    <a href="playbook-ai-review-wireframe.html" class="btn btn-secondary" style="text-decoration:none;">AI Review</a>
+    <button class="btn btn-primary" id="editToggle">Edit</button>
+  </div>
+</div>
+
+<!-- Unsaved changes banner (shown in edit mode) -->
+<div class="unsaved-banner" id="unsavedBanner" style="display:none;">
+  <span>You have unsaved changes to this playbook</span>
+  <div class="actions">
+    <button class="btn-sm discard" onclick="toggleEdit()">Discard</button>
+    <button class="btn-sm save">Save Changes</button>
+  </div>
+</div>
+
+<div class="tabs">
+  <div class="tab active" data-tab="preview">Preview</div>
+  <div class="tab" data-tab="edit">Edit</div>
+  <div class="tab" data-tab="diff">Diff</div>
+  <div class="tab" data-tab="history">History</div>
+</div>
+
+<!-- PREVIEW TAB -->
+<div class="tab-content active" id="tab-preview">
+  <div class="summary-card">
+    <h3>What This Playbook Does</h3>
+    <p>Guides the Engineering department through building a new feature from spec intake to merged PR. Covers branching strategy, incremental build steps, code review gates, and integration testing requirements. Used by Dex Engineering on every feature pipeline.</p>
+  </div>
+
+  <div class="info-grid">
+    <div class="info-item"><div class="label">Department</div><div class="value" style="color:var(--neon-cyan);">Engineering</div></div>
+    <div class="info-item"><div class="label">File</div><div class="value" style="font-size:12px;font-family:monospace;">engineering/feature.md</div></div>
+    <div class="info-item"><div class="label">Lines</div><div class="value">142</div></div>
+    <div class="info-item"><div class="label">Last Modified</div><div class="value">Apr 6, 2026</div></div>
+    <div class="info-item"><div class="label">Times Used</div><div class="value" style="color:var(--neon-green);">34 pipelines</div></div>
+    <div class="info-item"><div class="label">AI Quality Score</div><div class="value" style="color:var(--neon-green);">9.0 / 10</div></div>
+  </div>
+
+  <div class="content-panel">
+    <div class="content-header">
+      <span class="file-path">docs/project-studio/playbooks/engineering/feature.md</span>
+      <button class="btn btn-ghost" style="padding:4px 10px;font-size:11px;">Copy</button>
+    </div>
+    <div class="content-body">
+      <div class="heading"># Feature Build Playbook</div>
+      <br>
+      <div class="subheading">## Purpose</div>
+      <div class="rule">Build a complete, tested feature from a product spec. The output is a merged PR with passing tests, documentation, and deployment readiness.</div>
+      <br>
+      <div class="subheading">## Inputs</div>
+      <div class="rule">- Product spec (from Product department)<br>- Visual system / wireframe (from Design department)<br>- Branch name and project context</div>
+      <br>
+      <div class="subheading">## Steps</div>
+      <div class="rule">1. Read the spec and identify implementation chunks<br>2. Create feature branch from main<br>3. Scaffold project structure if new project<br>4. Build incrementally — commit after each logical chunk<br>5. Write tests alongside implementation<br>6. Run full test suite before PR<br>7. Create PR with summary referencing spec</div>
+      <br>
+      <div class="subheading">## Quality Gates</div>
+      <div class="rule">- All tests pass<br>- No lint errors<br>- Code review by QA department<br>- Spec requirements checklist complete</div>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT TAB -->
+<div class="tab-content" id="tab-edit">
+  <div class="content-panel">
+    <div class="content-header">
+      <span class="file-path">engineering/feature.md</span>
+      <span style="font-size:11px;color:var(--neon-amber);">Editing — changes are local until saved</span>
+    </div>
+    <textarea class="edit-area" oninput="document.getElementById('unsavedBanner').style.display='flex'">
+# Feature Build Playbook
+
+## Purpose
+Build a complete, tested feature from a product spec. The output is a merged PR with passing tests, documentation, and deployment readiness.
+
+## Inputs
+- Product spec (from Product department)
+- Visual system / wireframe (from Design department)
+- Branch name and project context
+
+## Steps
+1. Read the spec and identify implementation chunks
+2. Create feature branch from main
+3. Scaffold project structure if new project
+4. Build incrementally — commit after each logical chunk
+5. Write tests alongside implementation
+6. Run full test suite before PR
+7. Create PR with summary referencing spec
+
+## Quality Gates
+- All tests pass
+- No lint errors
+- Code review by QA department
+- Spec requirements checklist complete</textarea>
+  </div>
+</div>
+
+<!-- DIFF TAB -->
+<div class="tab-content" id="tab-diff">
+  <div class="content-panel">
+    <div class="content-header">
+      <span class="file-path">Comparing: saved vs. AI suggestion</span>
+      <span style="font-size:11px;color:var(--text-tertiary);">+3 added, -1 removed</span>
+    </div>
+    <div class="diff-panel">
+      <div class="diff-context">## Steps</div>
+      <div class="diff-context">1. Read the spec and identify implementation chunks</div>
+      <div class="diff-context">2. Create feature branch from main</div>
+      <div class="diff-context">3. Scaffold project structure if new project</div>
+      <div class="diff-remove">4. Build incrementally — commit after each logical chunk</div>
+      <div class="diff-add">4. Build incrementally — commit after each logical chunk (max 200 lines per commit)</div>
+      <div class="diff-context">5. Write tests alongside implementation</div>
+      <div class="diff-add">6. Validate test coverage meets 80% threshold</div>
+      <div class="diff-context">7. Run full test suite before PR</div>
+      <div class="diff-add">8. Run lint and type-check passes</div>
+      <div class="diff-context">9. Create PR with summary referencing spec</div>
+    </div>
+  </div>
+  <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;">
+    <button class="btn btn-ghost">Reject Changes</button>
+    <button class="btn btn-primary">Apply Changes</button>
+  </div>
+</div>
+
+<!-- HISTORY TAB -->
+<div class="tab-content" id="tab-history">
+  <div class="content-panel">
+    <div class="history-row">
+      <span class="date">Apr 6, 2026</span>
+      <span class="action"><span style="color:var(--neon-green);">Reviewed</span> — no changes needed</span>
+      <span class="author">Dex Engineering</span>
+    </div>
+    <div class="history-row">
+      <span class="date">Mar 28, 2026</span>
+      <span class="action"><span style="color:var(--neon-cyan);">AI Review</span> — 2 suggestions applied</span>
+      <span class="author">Claude Opus 4</span>
+    </div>
+    <div class="history-row">
+      <span class="date">Mar 15, 2026</span>
+      <span class="action"><span style="color:var(--neon-purple);">Edited</span> — added quality gate for lint checks</span>
+      <span class="author">Paul (manual edit)</span>
+    </div>
+    <div class="history-row">
+      <span class="date">Mar 1, 2026</span>
+      <span class="action"><span style="color:var(--neon-blue);">Created</span> — initial playbook</span>
+      <span class="author">Dex Product</span>
+    </div>
+  </div>
+</div>
+
+<div class="footer">Wireframe — Project Studio Playbook Detail · All data is sample/placeholder</div>
+</div>
+
+<script>
+document.querySelectorAll('.tab').forEach(tab=>{
+  tab.addEventListener('click',()=>{
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('tab-'+tab.dataset.tab).classList.add('active');
+  });
+});
+function toggleEdit(){
+  document.getElementById('unsavedBanner').style.display='none';
+}
+document.getElementById('editToggle').addEventListener('click',()=>{
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.tab-content').forEach(c=>c.classList.remove('active'));
+  document.querySelector('[data-tab="edit"]').classList.add('active');
+  document.getElementById('tab-edit').classList.add('active');
+});
+</script>
+</body>
+</html>

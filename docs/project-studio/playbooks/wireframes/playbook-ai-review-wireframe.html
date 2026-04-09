@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Review — Project Studio</title>
+<style>
+:root {
+  --bg-primary: #0a0a0f; --bg-secondary: #12121a; --bg-tertiary: #1a1a28;
+  --bg-hover: #222235; --bg-active: #2a2a40;
+  --neon-cyan: #00f0ff; --neon-magenta: #ff00e5; --neon-green: #00ff88;
+  --neon-amber: #ffaa00; --neon-red: #ff3355; --neon-purple: #aa55ff; --neon-blue: #4488ff;
+  --text-primary: #e8e8f0; --text-secondary: #8888aa; --text-tertiary: #555570;
+  --border-default: #2a2a40; --border-subtle: #1a1a28;
+}
+*{margin:0;padding:0;box-sizing:border-box;}
+body{font-family:'Inter',-apple-system,sans-serif;background:var(--bg-primary);color:var(--text-primary);line-height:1.5;}
+.container{max-width:1100px;margin:0 auto;padding:24px;}
+.breadcrumb{font-size:12px;color:var(--text-tertiary);margin-bottom:16px;}
+.breadcrumb a{color:var(--neon-cyan);text-decoration:none;}
+.page-header{margin-bottom:20px;}
+.page-header h1{font-size:24px;font-weight:700;margin-bottom:4px;}
+.page-header p{font-size:14px;color:var(--text-secondary);}
+.step-indicator{display:flex;gap:4px;margin-bottom:24px;}
+.step{flex:1;height:4px;border-radius:2px;background:var(--bg-tertiary);}
+.step.done{background:var(--neon-cyan);}
+.step.active{background:var(--neon-cyan);box-shadow:0 0 8px rgba(0,240,255,0.3);}
+.panel{background:var(--bg-secondary);border:1px solid var(--border-subtle);border-radius:12px;padding:20px;margin-bottom:16px;}
+.panel-title{font-size:14px;font-weight:600;margin-bottom:16px;display:flex;align-items:center;gap:8px;}
+.panel-title .step-num{width:24px;height:24px;border-radius:50%;background:var(--neon-cyan);color:#0a0a0f;font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
+.model-card{background:var(--bg-tertiary);border:2px solid var(--border-subtle);border-radius:10px;padding:16px;cursor:pointer;transition:all 0.2s;}
+.model-card.selected{border-color:var(--neon-cyan);box-shadow:0 0 16px rgba(0,240,255,0.1);}
+.model-card:hover:not(.selected){border-color:var(--bg-hover);}
+.model-card .name{font-size:14px;font-weight:600;margin-bottom:4px;}
+.model-card .desc{font-size:12px;color:var(--text-secondary);margin-bottom:8px;}
+.model-card .specs{display:flex;gap:12px;font-size:11px;color:var(--text-tertiary);}
+.model-card .badge{font-size:10px;padding:2px 8px;border-radius:4px;display:inline-block;margin-top:6px;}
+.mode-card{background:var(--bg-tertiary);border:2px solid var(--border-subtle);border-radius:10px;padding:16px;cursor:pointer;transition:all 0.2s;}
+.mode-card.selected{border-color:var(--neon-purple);box-shadow:0 0 16px rgba(170,85,255,0.1);}
+.mode-card .name{font-size:14px;font-weight:600;margin-bottom:4px;}
+.mode-card .desc{font-size:12px;color:var(--text-secondary);}
+.mode-card .tag{font-size:10px;padding:2px 8px;border-radius:4px;display:inline-block;margin-top:8px;}
+.btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:500;cursor:pointer;border:none;transition:all 0.2s;}
+.btn-primary{background:var(--neon-cyan);color:#0a0a0f;box-shadow:0 0 12px rgba(0,240,255,0.2);}
+.btn-primary:hover{box-shadow:0 0 20px rgba(0,240,255,0.4);}
+.btn-ghost{background:transparent;border:1px solid var(--border-default);color:var(--text-secondary);}
+.btn-lg{padding:12px 24px;font-size:14px;font-weight:600;}
+.action-row{display:flex;justify-content:space-between;align-items:center;margin-top:20px;}
+.review-progress{text-align:center;padding:40px 20px;}
+.review-progress .spinner{width:48px;height:48px;border:3px solid var(--border-default);border-top-color:var(--neon-cyan);border-radius:50%;animation:spin 1s linear infinite;margin:0 auto 16px;}
+@keyframes spin{to{transform:rotate(360deg);}}
+.review-progress .status{font-size:14px;color:var(--text-secondary);margin-bottom:8px;}
+.review-progress .model-info{font-size:12px;color:var(--text-tertiary);}
+.results-card{background:var(--bg-tertiary);border:1px solid var(--border-subtle);border-radius:10px;padding:16px;margin-bottom:12px;}
+.results-card .category{font-size:11px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-tertiary);margin-bottom:6px;}
+.results-card .finding{font-size:13px;margin-bottom:6px;}
+.results-card .severity{font-size:10px;padding:2px 8px;border-radius:4px;display:inline-block;}
+.score-row{display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;}
+.score-item{text-align:center;flex:1;min-width:100px;}
+.score-item .num{font-size:28px;font-weight:800;}
+.score-item .lbl{font-size:11px;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:0.05em;}
+.diff-preview{font-family:'JetBrains Mono',monospace;font-size:12px;line-height:1.7;padding:16px;max-height:300px;overflow-y:auto;}
+.diff-add{background:rgba(0,255,136,0.08);color:var(--neon-green);border-left:3px solid var(--neon-green);padding:2px 0 2px 12px;}
+.diff-remove{background:rgba(255,51,85,0.08);color:var(--neon-red);border-left:3px solid var(--neon-red);padding:2px 0 2px 12px;text-decoration:line-through;}
+.diff-context{color:var(--text-tertiary);padding-left:15px;}
+.footer{text-align:center;padding:32px 0 16px;font-size:12px;color:var(--text-tertiary);}
+@media(max-width:768px){.container{padding:16px;}.two-col{grid-template-columns:1fr;}.score-row{flex-direction:column;gap:12px;}}
+@media(max-width:500px){.action-row{flex-direction:column;gap:12px;}.btn-lg{width:100%;text-align:center;}}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="breadcrumb"><a href="index.html">Playbooks</a> / <a href="playbook-detail-wireframe.html">Feature Build</a> / AI Review</div>
+
+<div class="page-header">
+  <h1>AI Review: Feature Build</h1>
+  <p>Run a structured AI review to find improvements, gaps, and inconsistencies in this playbook.</p>
+</div>
+
+<div class="step-indicator">
+  <div class="step done"></div>
+  <div class="step done"></div>
+  <div class="step active"></div>
+  <div class="step"></div>
+</div>
+
+<!-- Step 1: Model Selection -->
+<div class="panel" id="step1">
+  <div class="panel-title"><span class="step-num">1</span> Select Model</div>
+  <div class="two-col">
+    <div class="model-card selected" onclick="selectModel(this)">
+      <div class="name">Claude Opus 4</div>
+      <div class="desc">Deepest reasoning, most thorough analysis. Best for complex playbooks with many dependencies.</div>
+      <div class="specs"><span>Slow (30-60s)</span><span>~$0.15/review</span><span>Highest quality</span></div>
+      <div class="badge" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Recommended</div>
+    </div>
+    <div class="model-card" onclick="selectModel(this)">
+      <div class="name">Claude Sonnet 4</div>
+      <div class="desc">Fast, capable analysis. Good balance of speed and quality for routine reviews.</div>
+      <div class="specs"><span>Fast (10-20s)</span><span>~$0.03/review</span><span>Great quality</span></div>
+    </div>
+    <div class="model-card" onclick="selectModel(this)">
+      <div class="name">Claude Haiku 4.5</div>
+      <div class="desc">Ultra-fast surface-level review. Catches formatting issues and obvious gaps quickly.</div>
+      <div class="specs"><span>Instant (3-5s)</span><span>~$0.005/review</span><span>Good quality</span></div>
+    </div>
+    <div class="model-card" onclick="selectModel(this)">
+      <div class="name">LM Studio (Local)</div>
+      <div class="desc">Run review against your local LM Studio model. No API cost, fully private.</div>
+      <div class="specs"><span>Varies</span><span>Free</span><span>Model-dependent</span></div>
+      <div class="badge" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">Local / Private</div>
+    </div>
+  </div>
+</div>
+
+<!-- Step 2: Review Mode -->
+<div class="panel" id="step2">
+  <div class="panel-title"><span class="step-num">2</span> Review Mode</div>
+  <div class="two-col">
+    <div class="mode-card selected" onclick="selectMode(this)">
+      <div class="name">Review Only</div>
+      <div class="desc">Analyse the playbook and provide structured feedback, scores, and improvement suggestions. No changes are made to the file.</div>
+      <div class="tag" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Read-only</div>
+    </div>
+    <div class="mode-card" onclick="selectMode(this)">
+      <div class="name">Review + Draft Update</div>
+      <div class="desc">Analyse the playbook, then generate a complete updated draft incorporating improvements. You review and approve the diff before applying.</div>
+      <div class="tag" style="background:rgba(170,85,255,0.1);color:var(--neon-purple);">Generates diff</div>
+    </div>
+  </div>
+</div>
+
+<!-- Step 3: Review In Progress -->
+<div class="panel" id="step3" style="display:none;">
+  <div class="review-progress">
+    <div class="spinner"></div>
+    <div class="status">Reviewing playbook with Claude Opus 4...</div>
+    <div class="model-info">Analysing structure, coverage, clarity, and consistency</div>
+  </div>
+</div>
+
+<!-- Step 4: Results -->
+<div class="panel" id="step4">
+  <div class="panel-title"><span class="step-num">3</span> Review Results</div>
+
+  <div class="score-row">
+    <div class="score-item"><div class="num" style="color:var(--neon-green);">9.0</div><div class="lbl">Overall</div></div>
+    <div class="score-item"><div class="num" style="color:var(--neon-green);">9.5</div><div class="lbl">Clarity</div></div>
+    <div class="score-item"><div class="num" style="color:var(--neon-cyan);">8.5</div><div class="lbl">Completeness</div></div>
+    <div class="score-item"><div class="num" style="color:var(--neon-green);">9.2</div><div class="lbl">Consistency</div></div>
+    <div class="score-item"><div class="num" style="color:var(--neon-amber);">8.0</div><div class="lbl">Actionability</div></div>
+  </div>
+
+  <div class="results-card">
+    <div class="category">Improvement</div>
+    <div class="finding">Step 4 should specify a maximum commit size (e.g. 200 lines) to enforce the "incremental" principle</div>
+    <div class="severity" style="background:rgba(255,170,0,0.1);color:var(--neon-amber);">Medium impact</div>
+  </div>
+
+  <div class="results-card">
+    <div class="category">Gap</div>
+    <div class="finding">Missing explicit test coverage threshold — QA department expects 80% minimum but this playbook doesn't state it</div>
+    <div class="severity" style="background:rgba(255,51,85,0.1);color:var(--neon-red);">High impact</div>
+  </div>
+
+  <div class="results-card">
+    <div class="category">Improvement</div>
+    <div class="finding">Add a lint/type-check step between testing and PR creation to catch static analysis issues early</div>
+    <div class="severity" style="background:rgba(0,240,255,0.1);color:var(--neon-cyan);">Low impact</div>
+  </div>
+
+  <div class="results-card">
+    <div class="category">Strength</div>
+    <div class="finding">Clear step ordering and input/output specification — easy for AI agents to follow without ambiguity</div>
+    <div class="severity" style="background:rgba(0,255,136,0.1);color:var(--neon-green);">Positive</div>
+  </div>
+</div>
+
+<!-- Step 5: Diff Preview (for Review + Draft mode) -->
+<div class="panel" id="step5">
+  <div class="panel-title"><span class="step-num">4</span> Proposed Changes</div>
+  <p style="font-size:13px;color:var(--text-secondary);margin-bottom:12px;">Review the AI-suggested changes below. Apply individually or all at once.</p>
+
+  <div style="background:var(--bg-tertiary);border-radius:10px;overflow:hidden;border:1px solid var(--border-subtle);">
+    <div style="padding:10px 16px;border-bottom:1px solid var(--border-subtle);font-size:12px;color:var(--text-tertiary);display:flex;justify-content:space-between;">
+      <span>engineering/feature.md</span>
+      <span>+3 lines, -1 line</span>
+    </div>
+    <div class="diff-preview">
+      <div class="diff-context"> ## Steps</div>
+      <div class="diff-context"> 1. Read the spec and identify implementation chunks</div>
+      <div class="diff-context"> 2. Create feature branch from main</div>
+      <div class="diff-context"> 3. Scaffold project structure if new project</div>
+      <div class="diff-remove">4. Build incrementally — commit after each logical chunk</div>
+      <div class="diff-add">4. Build incrementally — commit after each logical chunk (max 200 lines per commit)</div>
+      <div class="diff-context"> 5. Write tests alongside implementation</div>
+      <div class="diff-add">6. Validate test coverage meets 80% threshold</div>
+      <div class="diff-context"> 7. Run full test suite before PR</div>
+      <div class="diff-add">8. Run lint and type-check passes</div>
+      <div class="diff-context"> 9. Create PR with summary referencing spec</div>
+    </div>
+  </div>
+
+  <div class="action-row">
+    <button class="btn btn-ghost">Reject All</button>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-ghost">Save as Draft</button>
+      <button class="btn btn-primary btn-lg">Apply Changes</button>
+    </div>
+  </div>
+</div>
+
+<div class="footer">Wireframe — Project Studio AI Review Workflow · All data is sample/placeholder</div>
+</div>
+
+<script>
+function selectModel(el){
+  document.querySelectorAll('.model-card').forEach(c=>c.classList.remove('selected'));
+  el.classList.add('selected');
+}
+function selectMode(el){
+  document.querySelectorAll('.mode-card').forEach(c=>c.classList.remove('selected'));
+  el.classList.add('selected');
+}
+</script>
+</body>
+</html>

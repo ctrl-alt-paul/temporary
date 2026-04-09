@@ -48,6 +48,7 @@ import registerScheduler from './routes/scheduler.js'
 import { startScheduler } from './services/schedulerService.js'
 import registerCliWatch from './routes/cliWatch.js'
 import registerWorkspace from './routes/workspace.js'
+import registerLmStudio from './routes/lmStudio.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
@@ -98,6 +99,7 @@ registerWorkQueue(router)
 registerScheduler(router)
 registerCliWatch(router)
 registerWorkspace(router)
+registerLmStudio(router)
 
 // Auto-start the unified scheduler
 startScheduler()
