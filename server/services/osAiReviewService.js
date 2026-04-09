@@ -29,6 +29,12 @@ import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as versionService from './osVersionService.js'
 import * as gatewayClient from './gatewayHttpClient.js'
 import * as evidenceQuery from './osEvidenceQueryService.js'
+import {
+  AI_REVIEW_SYSTEM_KEY,
+  AI_APPLY_SYSTEM_KEY,
+  AI_REVIEW_SYSTEM_PROMPT_DEFAULT,
+  AI_APPLY_SYSTEM_PROMPT_DEFAULT,
+} from './osImportAiPrompts.js'
 
 const VALID_RECOMMENDATION_KINDS = ['edit_content', 'add_section', 'remove_section', 'note', 'rewrite']
 const RECOMMENDATION_LIMIT = 12
@@ -60,7 +66,7 @@ export async function reviewDefinition(definitionId, opts = {}) {
     llmResult = await ctx.gateway.chatCompletion(
       sessionKey,
       [
-        { role: 'system', content: REVIEW_SYSTEM_PROMPT },
+        { role: 'system', content: getReviewSystemPrompt() },
         { role: 'user', content: ctx.prompt },
       ],
       { model: ctx.model, maxTokens: REVIEW_MAX_TOKENS },
@@ -95,7 +101,7 @@ export async function reviewDefinitionStream(definitionId, opts, onChunk) {
   if (ctx.fallback) return ctx.fallback
 
   const sessionKey = `os-ai-review-stream:${ctx.definition.id}:${Date.now()}`
-  const compositeMessage = `${REVIEW_SYSTEM_PROMPT}\n\n${ctx.prompt}`
+  const compositeMessage = `${getReviewSystemPrompt()}\n\n${ctx.prompt}`
   let streamResult
   try {
     // sendAndStream uses /v1/responses with a hardcoded 8192 max_output_tokens.
@@ -260,10 +266,11 @@ async function runApply(definitionId, input) {
 
   let streamResult
   try {
+    const applySystemPrompt = getApplySystemPrompt()
     if (typeof input.onChunk === 'function') {
       streamResult = await gateway.sendAndStream(
         sessionKey,
-        `${APPLY_SYSTEM_PROMPT}\n\n${prompt}`,
+        `${applySystemPrompt}\n\n${prompt}`,
         {
           model: input.model ?? null,
           onDelta: (chunk) => { try { input.onChunk(chunk) } catch { /* swallow */ } },
@@ -273,7 +280,7 @@ async function runApply(definitionId, input) {
       streamResult = await gateway.chatCompletion(
         sessionKey,
         [
-          { role: 'system', content: APPLY_SYSTEM_PROMPT },
+          { role: 'system', content: applySystemPrompt },
           { role: 'user', content: prompt },
         ],
         { model: input.model ?? null, maxTokens: APPLY_MAX_TOKENS },
@@ -321,26 +328,38 @@ function persistAppliedDraft(definitionId, input, result) {
 }
 
 // ─── prompts ───────────────────────────────────────────────────────────────
+//
+// The system prompts that drive the AI review and apply flows are themselves
+// managed prompt definitions (seeded by osImportAiPrompts under the keys
+// `prompt/ai-review-system` and `prompt/ai-review-apply`). The CEO can edit
+// them through the standard Playbooks UI; the next AI Review run picks up
+// the new published version automatically.
+//
+// loadManagedPrompt looks up a prompt definition by key and returns the
+// content_body of its current published version. Any failure (missing
+// definition, missing version, repo lookup error) falls back to the
+// hardcoded default constant from osImportAiPrompts so the system stays
+// usable on a fresh DB or before the importer has been run.
 
-const REVIEW_SYSTEM_PROMPT =
-  `You are an editorial reviewer for a managed library of operating playbooks, ` +
-  `prompts, validation rules, and parser contracts. Your job is to suggest ` +
-  `concrete, narrow improvements to a single definition's content_body. ` +
-  `Always respond with a JSON object on a single line wrapped in <recommendations> ` +
-  `tags, matching this schema:\n\n` +
-  `{"recommendations":[{"id":"r1","kind":"edit_content|add_section|remove_section|note|rewrite",` +
-  `"title":"short title","description":"what to change and why","target":"section/line context"}]}\n\n` +
-  `Return at most ${RECOMMENDATION_LIMIT} recommendations. If the content looks healthy, ` +
-  `return an empty recommendations array. Do not include any other text outside the tags.`
+function loadManagedPrompt(key, fallback) {
+  try {
+    const def = defRepo.findByKey(key)
+    if (!def?.current_version_id) return fallback
+    const v = defRepo.findVersionById(def.current_version_id)
+    if (!v?.content_body) return fallback
+    return v.content_body
+  } catch {
+    return fallback
+  }
+}
 
-const APPLY_SYSTEM_PROMPT =
-  `You are a careful copy editor applying a list of pre-approved recommendations ` +
-  `to an existing definition body. Your job is to produce the edited body verbatim — ` +
-  `no commentary, no explanation, no markdown fences. Wrap the entire edited body ` +
-  `in <content>...</content> tags exactly once. Preserve every character of the ` +
-  `original that the recommendations do not touch. Apply each recommendation as ` +
-  `closely to its description as possible. If a recommendation is unclear, leave ` +
-  `that section unchanged rather than guessing.`
+function getReviewSystemPrompt() {
+  return loadManagedPrompt(AI_REVIEW_SYSTEM_KEY, AI_REVIEW_SYSTEM_PROMPT_DEFAULT)
+}
+
+function getApplySystemPrompt() {
+  return loadManagedPrompt(AI_APPLY_SYSTEM_KEY, AI_APPLY_SYSTEM_PROMPT_DEFAULT)
+}
 
 function buildReviewPrompt(definition, version, mode, evidence) {
   const lines = []
@@ -558,6 +577,6 @@ function stubResult({ definitionId, definition, model, mode, scope, notice }) {
   }
 }
 
-export const _REVIEW_SYSTEM_PROMPT = REVIEW_SYSTEM_PROMPT
-export const _APPLY_SYSTEM_PROMPT = APPLY_SYSTEM_PROMPT
+// Exposed for tests + the future "show me the active prompt" UI affordance.
+export { getReviewSystemPrompt, getApplySystemPrompt }
 export const _VALID_RECOMMENDATION_KINDS = VALID_RECOMMENDATION_KINDS

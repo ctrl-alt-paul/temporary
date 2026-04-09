@@ -516,3 +516,80 @@ describe('parseAppliedContent', () => {
     expect(aiReviewService.parseAppliedContent(null as any)).toBeNull()
   })
 })
+
+// ─── managed AI prompt loaders (Piece A2) ──────────────────────────────────
+
+describe('osAiReviewService — managed prompt loaders', () => {
+  it('falls back to the default constant when the prompt definition is not seeded', () => {
+    // beforeEach wipes os_definitions, so no prompt/ai-review-system row exists.
+    expect(aiReviewService.getReviewSystemPrompt()).toContain('editorial reviewer')
+    expect(aiReviewService.getApplySystemPrompt()).toContain('careful copy editor')
+  })
+
+  it('returns the published version content_body once the prompt is seeded', async () => {
+    const aiImporter = await import('../server/services/osImportAiPrompts.js')
+    aiImporter.importAiPrompts()
+    expect(aiReviewService.getReviewSystemPrompt()).toContain('editorial reviewer')
+    expect(aiReviewService.getApplySystemPrompt()).toContain('careful copy editor')
+
+    // Edit the seeded prompt and confirm the loader picks up the new version.
+    const seeded = defService.getDefinitionByKey('prompt/ai-review-system')
+    const draft = versionService.createDraft(seeded.id, {
+      content_body: 'CUSTOM REVIEW PROMPT for the OS',
+      content_format: 'text',
+    })
+    versionService.publishDraft(draft.id)
+    expect(aiReviewService.getReviewSystemPrompt()).toBe('CUSTOM REVIEW PROMPT for the OS')
+  })
+
+  it('reviewDefinition uses the dynamically-loaded review prompt', async () => {
+    const aiImporter = await import('../server/services/osImportAiPrompts.js')
+    aiImporter.importAiPrompts()
+    const seeded = defService.getDefinitionByKey('prompt/ai-review-system')
+    const draft = versionService.createDraft(seeded.id, {
+      content_body: 'I AM THE NEW REVIEW SYSTEM PROMPT',
+      content_format: 'text',
+    })
+    versionService.publishDraft(draft.id)
+
+    const def = makePublishedDef('# pb')
+    let capturedSystem: string | null = null
+    const gateway = {
+      chatCompletion: async (_k: string, msgs: any[]) => {
+        capturedSystem = msgs.find((m) => m.role === 'system')?.content ?? null
+        return {
+          text: '<recommendations>{"recommendations":[]}</recommendations>',
+          usage: null, error: null,
+        }
+      },
+    }
+    await aiReviewService.reviewDefinition(def.id, { gateway })
+    expect(capturedSystem).toBe('I AM THE NEW REVIEW SYSTEM PROMPT')
+  })
+
+  it('applyRecommendations uses the dynamically-loaded apply prompt', async () => {
+    const aiImporter = await import('../server/services/osImportAiPrompts.js')
+    aiImporter.importAiPrompts()
+    const seeded = defService.getDefinitionByKey('prompt/ai-review-apply')
+    const draft = versionService.createDraft(seeded.id, {
+      content_body: 'CUSTOM APPLY PROMPT',
+      content_format: 'text',
+    })
+    versionService.publishDraft(draft.id)
+
+    const def = makePublishedDef('# pb')
+    let capturedSystem: string | null = null
+    const gateway = {
+      sendAndStream: async () => ({ text: '<content>edited</content>', usage: null, error: null }),
+      chatCompletion: async (_k: string, msgs: any[]) => {
+        capturedSystem = msgs.find((m) => m.role === 'system')?.content ?? null
+        return { text: '<content>edited</content>', usage: null, error: null }
+      },
+    }
+    await aiReviewService.applyRecommendations(def.id, {
+      recommendations: [{ id: 'r1', kind: 'note', title: 't', description: 'd', target: null }],
+      gateway,
+    })
+    expect(capturedSystem).toBe('CUSTOM APPLY PROMPT')
+  })
+})

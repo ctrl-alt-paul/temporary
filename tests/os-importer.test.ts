@@ -68,15 +68,18 @@ describe('runInventoryImport — coverage', () => {
     expect(seededKeys).toEqual(expected)
   })
 
-  it('seeds 10 prompt systems', () => {
+  it('seeds 10 prompt systems + 2 AI review prompts (12 total prompt definitions)', () => {
     importer.runInventoryImport()
     const prompts = defs.listAll({ definition_type: 'prompt' })
-    expect(prompts.length).toBe(10)
+    expect(prompts.length).toBe(12)
     const keys = prompts.map((d: any) => d.key).sort()
     expect(keys).toContain('task-prompt/engineering')
     expect(keys).toContain('project-chat/system-prompt')
     expect(keys).toContain('ideas-lab/system-prompt')
     expect(keys).toContain('task-runner/nudge')
+    // Piece A2: the OS's own AI prompts are managed definitions too
+    expect(keys).toContain('prompt/ai-review-system')
+    expect(keys).toContain('prompt/ai-review-apply')
   })
 
   it('seeds all 11 parser contracts with metadata', () => {

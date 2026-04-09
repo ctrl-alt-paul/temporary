@@ -12,6 +12,7 @@ import { importPrompts } from './osImportPrompts.js'
 import { importValidations } from './osImportValidations.js'
 import { importContracts } from './osImportContracts.js'
 import { importSchedulerSystems } from './osImportScheduler.js'
+import { importAiPrompts } from './osImportAiPrompts.js'
 
 /**
  * Run the full Phase 1 inventory import. Returns a structured result with a
@@ -46,6 +47,10 @@ export function runInventoryImport(opts = {}) {
   const scheduler = importSchedulerSystems({ repoRoot })
   Object.assign(summary, scheduler.summary)
   details.scheduler_systems = scheduler.items
+
+  const aiPrompts = importAiPrompts()
+  Object.assign(summary, aiPrompts.summary)
+  details.ai_prompts = aiPrompts.items
 
   return { summary, details }
 }
