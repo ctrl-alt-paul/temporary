@@ -95,3 +95,22 @@ export function nextVersionNumber(definitionId, db = getDb()) {
   ).get(definitionId)
   return (row?.n ?? 0) + 1
 }
+
+/** Find the active draft version (published_at IS NULL) for a definition, if any. */
+export function findDraftVersion(definitionId, db = getDb()) {
+  return db.prepare(
+    'SELECT * FROM os_definition_versions WHERE definition_id = ? AND published_at IS NULL ORDER BY version_number DESC LIMIT 1'
+  ).get(definitionId)
+}
+
+/**
+ * Update mutable fields of a version row. Callers must enforce the
+ * draft-only invariant — this repo function is intentionally low-level.
+ */
+export function updateVersionFields(versionId, updates, db = getDb()) {
+  const keys = Object.keys(updates)
+  if (keys.length === 0) return
+  const sets = keys.map(k => `${k} = ?`)
+  const vals = keys.map(k => updates[k])
+  db.prepare(`UPDATE os_definition_versions SET ${sets.join(', ')} WHERE id = ?`).run(...vals, versionId)
+}
