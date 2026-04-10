@@ -331,7 +331,11 @@ async function prepareWorkflowReviewContext(workflowId, opts = {}) {
   })
 
   const aggregatedEvidence = scope === 'none' ? null : aggregateWorkflowEvidence(realMembers)
-  const prompt = buildWorkflowReviewPrompt(workflow, memberContext, mode, aggregatedEvidence)
+  let prompt = buildWorkflowReviewPrompt(workflow, memberContext, mode, aggregatedEvidence)
+  // _promptOverride prepends extra context (used by second-opinion reviews)
+  if (opts._promptOverride) {
+    prompt = opts._promptOverride + '\n\n---\n\n' + prompt
+  }
   return {
     workflow,
     workflowId,

@@ -11,7 +11,7 @@
  * Pass 3 polish — CEO-grade visual standard.
  */
 import { useState, useMemo } from 'react'
-import { CheckCircle2, Wand2, FileText, PlusSquare, Trash2, Pencil, MessageSquare } from 'lucide-react'
+import { CheckCircle2, Wand2, FileText, PlusSquare, Trash2, Pencil, MessageSquare, Scale } from 'lucide-react'
 import { Card, CardContent, Badge, EmptyState, Button } from '@/components/ui'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import type { WorkflowAiReviewResult, WorkflowAiRecommendation, OsWorkflowDetail } from '@/services/OsWorkflowService'
@@ -25,6 +25,8 @@ interface Props {
   streamText: string
   onGenerateChanges?: () => void
   isGeneratingChanges?: boolean
+  onSecondOpinion?: () => void
+  isRequestingSecondOpinion?: boolean
 }
 
 type KindFilter = 'all' | 'edit_content' | 'add_section' | 'remove_section' | 'rewrite' | 'note'
@@ -49,6 +51,7 @@ const KIND_BADGE_VARIANT: Record<string, 'cyan' | 'green' | 'red' | 'magenta' | 
 export function ReviewReportView({
   result, workflow, accepted, toggleAccepted, streamText,
   onGenerateChanges, isGeneratingChanges,
+  onSecondOpinion, isRequestingSecondOpinion,
 }: Props) {
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [showRaw, setShowRaw] = useState(false)
@@ -117,9 +120,22 @@ export function ReviewReportView({
             {result.source === 'llm' && result.model && (
               <Badge variant="success">{result.model}</Badge>
             )}
-            <div className="flex items-center gap-3 ml-auto text-[11px] text-text-tertiary">
-              <span><span className="text-text-secondary font-medium tabular-nums">{recs.length}</span> finding{recs.length !== 1 ? 's' : ''}</span>
-              <span><span className="text-accent-cyan font-medium tabular-nums">{acceptedCount}</span> accepted</span>
+            <div className="flex items-center gap-3 ml-auto">
+              <span className="text-[11px] text-text-tertiary">
+                <span className="text-text-secondary font-medium tabular-nums">{recs.length}</span> finding{recs.length !== 1 ? 's' : ''}
+                {' · '}<span className="text-accent-cyan font-medium tabular-nums">{acceptedCount}</span> accepted
+              </span>
+              {onSecondOpinion && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={onSecondOpinion}
+                  disabled={isRequestingSecondOpinion}
+                >
+                  <Scale size={14} className="mr-1" />
+                  {isRequestingSecondOpinion ? 'Requesting…' : 'Second Opinion'}
+                </Button>
+              )}
             </div>
           </div>
         </CardContent>

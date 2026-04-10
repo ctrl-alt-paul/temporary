@@ -26,6 +26,7 @@ import {
   listWorkflowReviews,
   getWorkflowReview,
   generateChanges,
+  requestSecondOpinion,
 } from '@/services/OsWorkflowService'
 import type {
   WorkflowAiReviewResult,
@@ -72,6 +73,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   // Changes state (Path A stage 2)
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
+  const [isRequestingSecondOpinion, setIsRequestingSecondOpinion] = useState(false)
 
   const streamEndRef = useRef<HTMLDivElement>(null)
 
@@ -169,6 +171,21 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     }
   }, [currentResult, accepted, model])
 
+  const handleSecondOpinion = useCallback(async () => {
+    if (!currentResult?.review_id) return
+    setIsRequestingSecondOpinion(true)
+    try {
+      const result = await requestSecondOpinion(currentResult.review_id, model)
+      setCurrentResult(result)
+      setAccepted(new Set(result.recommendations.map((r) => r.id)))
+      queryClient.invalidateQueries({ queryKey: ['os-workflow-reviews', workflow.id] })
+    } catch (err) {
+      console.error('Second opinion failed:', err)
+    } finally {
+      setIsRequestingSecondOpinion(false)
+    }
+  }, [currentResult, model, queryClient, workflow.id])
+
   const isStreaming = view === 'streaming' && !streamError && !currentResult
 
   return (
@@ -244,6 +261,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           streamText={streamText}
           onGenerateChanges={currentResult.review_id ? handleGenerateChanges : undefined}
           isGeneratingChanges={isGeneratingChanges}
+          onSecondOpinion={currentResult.review_id ? handleSecondOpinion : undefined}
+          isRequestingSecondOpinion={isRequestingSecondOpinion}
         />
       )}
 

@@ -279,6 +279,18 @@ export function generateChanges(
   )
 }
 
+// ─── second opinion ───────────────────────────────────────────────────────
+
+export function requestSecondOpinion(
+  reviewId: string,
+  model?: string | null,
+): Promise<WorkflowAiReviewResult> {
+  return osFetch<WorkflowAiReviewResult>(
+    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/second-opinion`,
+    { method: 'POST', body: JSON.stringify({ model }) },
+  )
+}
+
 // ─── AI review ────────────────────────────────────────────────────────────
 
 export interface WorkflowAiReviewInput {

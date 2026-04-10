@@ -51,6 +51,17 @@ export default function register(router) {
     await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
   })
 
+  // Second opinion — re-review with a different model
+  router.post('/api/os/workflow-reviews/:reviewId/second-opinion', async (req, res) => {
+    await handle(res, async () => {
+      const result = await reviewService.secondOpinion(
+        req.params.reviewId,
+        { model: req.body?.model ?? null },
+      )
+      return [200, result]
+    })
+  })
+
   // Generate changes from accepted recommendations (Path A stage 2)
   router.post('/api/os/workflow-reviews/:reviewId/generate-changes', async (req, res) => {
     await handle(res, async () => {

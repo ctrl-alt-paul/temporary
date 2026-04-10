@@ -271,6 +271,102 @@ export async function startReview(workflowId, opts = {}) {
   }
 }
 
+// ─── second opinion ─────────────────────────────────────────────────────
+
+/**
+ * Run a "second opinion" review that takes the original review's report
+ * and recommendations as context, and asks a (potentially different)
+ * model to verify, challenge, or refine the proposed changes.
+ *
+ * Returns a standard review result with its own recommendations.
+ */
+export async function secondOpinion(originalReviewId, opts = {}) {
+  const row = repo.findById(originalReviewId)
+  if (!row) throw new NotFoundError('workflow_review', originalReviewId)
+  if (!findWorkflowById(row.workflow_id)) throw new NotFoundError('workflow', row.workflow_id)
+
+  const originalRecs = safeParse(row.recommendations) ?? []
+  const originalReport = row.report_markdown ?? ''
+
+  const model = opts.model ?? null
+  const gateway = opts.gateway ?? undefined
+
+  // Build a prompt that shows the original findings and asks for verification
+  const prompt = buildSecondOpinionPrompt(row.workflow_id, originalReport, originalRecs)
+
+  const reviewId = randomUUID()
+  repo.create({
+    id: reviewId,
+    workflow_id: row.workflow_id,
+    model,
+    mode: 'second_opinion',
+    scope: row.scope,
+    status: 'running',
+    member_count: row.member_count,
+  })
+
+  try {
+    const result = await aiReviewService.reviewWorkflow(row.workflow_id, {
+      model,
+      mode: 'critique',
+      scope: row.scope,
+      gateway,
+      _promptOverride: prompt,
+    })
+
+    const report = generateReport({
+      ...result,
+      workflow_title: result.workflow_title + ' (Second Opinion)',
+    })
+    repo.updateFields(reviewId, {
+      status: 'completed',
+      source: result.source,
+      raw_text: result.raw_text,
+      recommendations: JSON.stringify(result.recommendations ?? []),
+      report_markdown: report,
+      member_count: result.member_count ?? 0,
+      usage: result.usage ? JSON.stringify(result.usage) : null,
+      completed_at: new Date().toISOString(),
+    })
+
+    return { ...result, review_id: reviewId, report_markdown: report }
+  } catch (err) {
+    repo.updateFields(reviewId, {
+      status: 'failed',
+      error_message: err.message ?? 'Unknown error',
+      completed_at: new Date().toISOString(),
+    })
+    throw err
+  }
+}
+
+function buildSecondOpinionPrompt(workflowId, originalReport, originalRecs) {
+  const lines = []
+  lines.push('# Second Opinion Review Request')
+  lines.push('')
+  lines.push('A previous reviewer analysed this workflow and produced the findings below.')
+  lines.push('Your job is to **verify, challenge, or refine** these findings:')
+  lines.push('- Are the identified issues real or false positives?')
+  lines.push('- Are there issues the first reviewer missed?')
+  lines.push('- Are the proposed changes appropriate, or would they introduce new problems?')
+  lines.push('- Are any recommendations too aggressive or too conservative?')
+  lines.push('')
+  lines.push('## Previous Review Report')
+  lines.push(originalReport)
+  lines.push('')
+  lines.push(`## Previous Recommendations (${originalRecs.length} total)`)
+  for (const rec of originalRecs) {
+    lines.push(`- **[${rec.kind}]** ${rec.title}`)
+    if (rec.target_definition_key) lines.push(`  Target: ${rec.target_definition_key}`)
+    if (rec.description) lines.push(`  ${rec.description.slice(0, 200)}`)
+  }
+  lines.push('')
+  lines.push('Review the full workflow content below and provide your independent assessment.')
+  lines.push('Use the same output format (recommendations JSON in <recommendations> tags).')
+  lines.push('Include a "kind": "note" recommendation for each original finding you agree with, disagree with, or want to refine.')
+  return lines.join('\n')
+}
+
 // ─── workflow apply ──────────────────────────────────────────────────────
 
 /**
