@@ -1,24 +1,34 @@
 /**
- * Workflow-scoped AI review panel — Phase 4 hardening Piece B5.
+ * Workflow-scoped AI review panel — Pass 3.4 rework.
  *
- * Mirrors the playbook AiReviewPanel UX (model selector, mode/scope,
- * streaming progress, accept toggles) but operates on the entire
- * workflow cluster via streamWorkflowReview. Recommendations are
- * grouped by `target_definition_id` so the user sees which member
- * each suggestion applies to. Apply is intentionally a per-member
- * link out to the existing /playbooks/:id surface — applying edits
- * across multiple definitions atomically is out of scope for B5.
+ * Three-state UX:
+ *   1. History view — lists past reviews with summary cards, plus
+ *      controls to start a new review.
+ *   2. Streaming view — chat-bubble style display of LLM output as
+ *      it arrives, with a thinking indicator before first chunk.
+ *   3. Report view — human-readable markdown report grouped by
+ *      member, with accept/dismiss toggles and next-step actions.
+ *
+ * Reviews are persisted server-side so history survives page
+ * reloads. The streaming display follows the ProjectChatPage
+ * pattern (markdown rendering in a bubble).
  */
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
-import { Link } from 'react-router-dom'
-import { Sparkles, ExternalLink } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Sparkles, Loader2, CheckCircle2, XCircle, ChevronRight } from 'lucide-react'
 import { Card, CardContent, Button, Select, Badge, EmptyState } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import { streamWorkflowReview } from '@/services/OsWorkflowService'
+import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
+import {
+  streamWorkflowReview,
+  listWorkflowReviews,
+  getWorkflowReview,
+} from '@/services/OsWorkflowService'
 import type {
   WorkflowAiReviewResult,
   WorkflowAiRecommendation,
   OsWorkflowDetail,
+  WorkflowReviewSummary,
 } from '@/services/OsWorkflowService'
 import type { AiReviewMode } from '@/services/OsDefinitionService'
 
@@ -38,46 +48,50 @@ const SCOPE_OPTIONS = [
   { value: 'all',    label: 'All evidence' },
 ]
 
-const KIND_LABEL: Record<WorkflowAiRecommendation['kind'], string> = {
-  edit_content:   'Edit',
-  add_section:    'Add section',
-  remove_section: 'Remove section',
-  rewrite:        'Rewrite',
-  note:           'Note',
-}
-
-type Phase = 'idle' | 'streaming' | 'done' | 'error'
-
-interface RecGroup {
-  key: string                    // definition_id or 'unattributed'
-  memberTitle: string
-  memberKey: string | null
-  definitionId: string | null
-  recs: WorkflowAiRecommendation[]
-}
+type View = 'history' | 'streaming' | 'report'
 
 export function WorkflowAiReviewPanel({ workflow }: Props) {
+  const queryClient = useQueryClient()
+  const [view, setView] = useState<View>('history')
   const [model, setModel] = useState<string | null>(null)
   const [mode, setMode] = useState<AiReviewMode>('default')
   const [scope, setScope] = useState<'none' | 'recent' | 'all'>('none')
+
+  // Streaming state
+  const [streamText, setStreamText] = useState('')
+  const [streamError, setStreamError] = useState<string | null>(null)
+  const abortRef = useRef<AbortController | null>(null)
+
+  // Current review result (from streaming or loaded from history)
+  const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string }) | null>(null)
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
   const [showRaw, setShowRaw] = useState(false)
 
-  const [phase, setPhase] = useState<Phase>('idle')
-  const [result, setResult] = useState<WorkflowAiReviewResult | null>(null)
-  const [streamText, setStreamText] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  const streamEndRef = useRef<HTMLDivElement>(null)
+
+  // Review history
+  const historyQuery = useQuery({
+    queryKey: ['os-workflow-reviews', workflow.id],
+    queryFn: () => listWorkflowReviews(workflow.id),
+  })
 
   useEffect(() => () => { abortRef.current?.abort() }, [])
 
+  // Auto-scroll during streaming
+  useEffect(() => {
+    if (view === 'streaming' && streamEndRef.current?.scrollIntoView) {
+      streamEndRef.current.scrollIntoView({ behavior: 'smooth' })
+    }
+  }, [streamText, view])
+
   const startReview = useCallback(() => {
     abortRef.current?.abort()
-    setPhase('streaming')
-    setResult(null)
+    setView('streaming')
     setStreamText('')
-    setError(null)
+    setStreamError(null)
+    setCurrentResult(null)
     setAccepted(new Set())
+    setShowRaw(false)
 
     abortRef.current = streamWorkflowReview(
       workflow.id,
@@ -85,17 +99,43 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       {
         onChunk: (text) => setStreamText((prev) => prev + text),
         onDone: (envelope) => {
-          setResult(envelope)
+          setCurrentResult(envelope)
           setAccepted(new Set(envelope.recommendations.map((r) => r.id)))
-          setPhase('done')
+          setView('report')
+          queryClient.invalidateQueries({ queryKey: ['os-workflow-reviews', workflow.id] })
         },
         onError: (message) => {
-          setError(message)
-          setPhase('error')
+          setStreamError(message)
         },
       },
     )
-  }, [workflow.id, model, mode, scope])
+  }, [workflow.id, model, mode, scope, queryClient])
+
+  const loadReview = useCallback(async (reviewId: string) => {
+    try {
+      const { review } = await getWorkflowReview(reviewId)
+      setCurrentResult({
+        workflow_id: review.workflow_id,
+        workflow_title: workflow.title,
+        model: review.model,
+        mode: review.mode as AiReviewMode,
+        source: review.source as any,
+        generated_at: review.completed_at ?? review.created_at,
+        recommendations: review.recommendations,
+        raw_text: review.raw_text,
+        usage: review.usage,
+        notice: review.error_message,
+        evidence_summary: review.evidence_summary as any,
+        review_id: review.id,
+        report_markdown: review.report_markdown ?? undefined,
+      })
+      setAccepted(new Set(review.recommendations.map((r) => r.id)))
+      setShowRaw(false)
+      setView('report')
+    } catch {
+      // ignore — could show error toast
+    }
+  }, [workflow.title])
 
   const toggleAccepted = useCallback((id: string) => {
     setAccepted((prev) => {
@@ -106,7 +146,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     })
   }, [])
 
-  // Build a lookup so we can label recommendations with their member's title.
+  // Member lookup for grouping
   const memberById = useMemo(() => {
     const byId = new Map<string, OsWorkflowDetail['members'][number]>()
     const byKey = new Map<string, OsWorkflowDetail['members'][number]>()
@@ -117,213 +157,256 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     return { byId, byKey }
   }, [workflow.members])
 
-  // Group recommendations by target definition.
-  const grouped = useMemo<RecGroup[]>(() => {
-    if (!result) return []
-    const buckets = new Map<string, RecGroup>()
-    for (const rec of result.recommendations) {
+  const grouped = useMemo(() => {
+    if (!currentResult) return []
+    const buckets = new Map<string, { key: string; title: string; defKey: string | null; defId: string | null; recs: WorkflowAiRecommendation[] }>()
+    for (const rec of currentResult.recommendations) {
       let member = rec.target_definition_id ? memberById.byId.get(rec.target_definition_id) : undefined
       if (!member && rec.target_definition_key) member = memberById.byKey.get(rec.target_definition_key)
-      const key = member?.definition_id ?? rec.target_definition_id ?? rec.target_definition_key ?? 'unattributed'
+      const key = member?.definition_id ?? rec.target_definition_id ?? 'unattributed'
       if (!buckets.has(key)) {
         buckets.set(key, {
           key,
-          memberTitle: member?.title ?? rec.target_definition_key ?? 'Unattributed',
-          memberKey: member?.key ?? rec.target_definition_key ?? null,
-          definitionId: member?.definition_id ?? rec.target_definition_id ?? null,
+          title: member?.title ?? rec.target_definition_key ?? 'Unattributed',
+          defKey: member?.key ?? rec.target_definition_key ?? null,
+          defId: member?.definition_id ?? null,
           recs: [],
         })
       }
       buckets.get(key)!.recs.push(rec)
     }
     return [...buckets.values()]
-  }, [result, memberById])
+  }, [currentResult, memberById])
 
-  const recommendations = result?.recommendations ?? []
-  const isStreaming = phase === 'streaming'
+  const isStreaming = view === 'streaming' && !streamError && !currentResult
 
   return (
-    <Card>
-      <CardContent className="p-4 space-y-4" data-testid="workflow-ai-review-panel">
-        <header className="flex items-center justify-between gap-3">
+    <div className="space-y-4" data-testid="workflow-ai-review-panel">
+      {/* ─── New review controls (always visible) ─────────────────── */}
+      <Card>
+        <CardContent className="p-4 space-y-3">
           <div className="flex items-center gap-2">
             <Sparkles size={16} className="text-accent-magenta" />
-            <h3 className="text-sm font-semibold text-text-primary">Workflow AI review</h3>
-            {result?.source === 'stub' && <Badge variant="warning">stub</Badge>}
-            {result?.source === 'llm' && (
-              <Badge variant="success">{result.model ?? 'gateway default'}</Badge>
+            <h3 className="text-sm font-semibold text-text-primary">AI Review</h3>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <ModelSelector value={model} onChange={setModel} placeholder="Gateway default" />
+            <Select value={mode} options={MODE_OPTIONS} onChange={(v) => setMode(v as AiReviewMode)} placeholder="Mode" />
+            <Select value={scope} options={SCOPE_OPTIONS} onChange={(v) => setScope(v as 'none' | 'recent' | 'all')} placeholder="Scope" />
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="primary" size="sm" onClick={startReview} disabled={isStreaming} data-testid="workflow-ai-review-run">
+              {isStreaming ? 'Reviewing…' : 'Run review'}
+            </Button>
+            {view !== 'history' && (
+              <Button variant="secondary" size="sm" onClick={() => { setView('history'); abortRef.current?.abort() }}>
+                Back to history
+              </Button>
             )}
           </div>
-        </header>
+        </CardContent>
+      </Card>
 
-        <p className="text-xs text-text-tertiary">
-          Reviews every member of <span className="font-medium text-text-secondary">{workflow.title}</span> in
-          a single LLM call. Recommendations are grouped by the constituent definition they target so
-          you can act on them one at a time from the playbooks detail page.
-        </p>
+      {/* ─── History view ──────────────────────────────────────────── */}
+      {view === 'history' && (
+        <ReviewHistoryList
+          reviews={historyQuery.data?.reviews ?? []}
+          isLoading={historyQuery.isLoading}
+          onSelect={loadReview}
+        />
+      )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <ModelSelector value={model} onChange={setModel} placeholder="Gateway default" />
-          <Select
-            value={mode}
-            options={MODE_OPTIONS}
-            onChange={(v) => setMode(v as AiReviewMode)}
-            placeholder="Review mode"
-          />
-          <Select
-            value={scope}
-            options={SCOPE_OPTIONS}
-            onChange={(v) => setScope(v as 'none' | 'recent' | 'all')}
-            placeholder="Evidence scope"
-          />
-        </div>
+      {/* ─── Streaming view (chat-style) ───────────────────────────── */}
+      {view === 'streaming' && (
+        <Card>
+          <CardContent className="p-4">
+            <div className="space-y-3 max-h-[60vh] overflow-auto">
+              {!streamText && !streamError && (
+                <div className="flex items-center gap-2 bg-bg-tertiary border border-border rounded-xl px-4 py-3">
+                  <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                  <span className="text-xs text-text-tertiary">Reviewing {workflow.title}…</span>
+                </div>
+              )}
+              {streamText && (
+                <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3">
+                  <AssistantMarkdown text={streamText} variant="secondary" />
+                </div>
+              )}
+              {streamError && (
+                <div className="bg-accent-red/10 border border-accent-red/20 rounded-xl px-4 py-3">
+                  <p className="text-sm text-accent-red">{streamError}</p>
+                </div>
+              )}
+              <div ref={streamEndRef} />
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={startReview}
-            disabled={isStreaming}
-            data-testid="workflow-ai-review-run"
-          >
-            {isStreaming ? `Reviewing… (${streamText.length} chars)` : 'Run review'}
-          </Button>
-          {error && (
-            <span className="text-xs text-accent-red" data-testid="workflow-ai-review-error">
-              {error}
-            </span>
+      {/* ─── Report view ───────────────────────────────────────────── */}
+      {view === 'report' && currentResult && (
+        <div className="space-y-4">
+          {/* Report header */}
+          <Card>
+            <CardContent className="p-4">
+              <div className="flex items-center gap-2 mb-2">
+                <CheckCircle2 size={16} className="text-accent-green" />
+                <h3 className="text-sm font-semibold text-text-primary">Review Complete</h3>
+                {currentResult.source === 'stub' && <Badge variant="warning">stub</Badge>}
+                {currentResult.source === 'llm' && currentResult.model && (
+                  <Badge variant="success">{currentResult.model}</Badge>
+                )}
+                <span className="text-[11px] text-text-tertiary ml-auto">
+                  {currentResult.recommendations.length} finding{currentResult.recommendations.length !== 1 ? 's' : ''}
+                  {' · '}{accepted.size} accepted
+                </span>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Markdown report */}
+          {currentResult.report_markdown && (
+            <Card>
+              <CardContent className="p-4">
+                <AssistantMarkdown text={currentResult.report_markdown} />
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Grouped recommendations with accept toggles */}
+          {grouped.length > 0 && (
+            <Card>
+              <CardContent className="p-4 space-y-4">
+                <h3 className="text-sm font-semibold text-text-primary">Recommendations</h3>
+                {grouped.map((group) => (
+                  <section key={group.key}>
+                    <div className="flex items-center gap-2 mb-2">
+                      <h4 className="text-xs font-semibold text-text-secondary">{group.title}</h4>
+                      {group.defKey && <span className="text-[10px] font-mono text-text-tertiary">{group.defKey}</span>}
+                      <span className="text-[10px] text-text-tertiary">· {group.recs.length}</span>
+                    </div>
+                    <ul className="space-y-2">
+                      {group.recs.map((rec) => (
+                        <li key={rec.id} className="rounded-lg border border-border bg-bg-tertiary/20 p-3">
+                          <div className="flex items-start gap-3">
+                            <input
+                              type="checkbox"
+                              checked={accepted.has(rec.id)}
+                              onChange={() => toggleAccepted(rec.id)}
+                              className="mt-1 h-4 w-4 rounded border-border bg-bg-tertiary text-accent-cyan accent-accent-cyan"
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2 mb-1 flex-wrap">
+                                <Badge variant="info">{rec.kind.replace('_', ' ')}</Badge>
+                                <span className="text-sm font-semibold text-text-primary">{rec.title}</span>
+                              </div>
+                              {rec.description && (
+                                <p className="text-xs text-text-secondary leading-relaxed">{rec.description}</p>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Raw response toggle */}
+          {(streamText || currentResult.raw_text) && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowRaw((v) => !v)}
+                className="text-[11px] text-text-tertiary hover:text-accent-cyan transition-colors"
+              >
+                {showRaw ? 'Hide raw response' : 'Show raw response'}
+              </button>
+              {showRaw && (
+                <pre className="mt-2 text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-[50vh] overflow-auto rounded-md bg-bg-tertiary/30 p-3">
+                  {streamText || currentResult.raw_text || '(no raw text)'}
+                </pre>
+              )}
+            </div>
           )}
         </div>
-
-        {/* Live streaming output */}
-        {isStreaming && streamText && (
-          <div data-testid="workflow-ai-review-stream-preview">
-            <p className="text-[11px] uppercase tracking-wide text-text-tertiary mb-1">Streaming response…</p>
-            <pre className="text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-60 overflow-auto rounded-md bg-bg-tertiary/30 p-3">
-              {streamText}
-            </pre>
-          </div>
-        )}
-
-        {result && phase === 'done' && (
-          <ResultBlock
-            result={result}
-            grouped={grouped}
-            recommendationCount={recommendations.length}
-            accepted={accepted}
-            toggleAccepted={toggleAccepted}
-          />
-        )}
-
-        {/* Raw response toggle — always available after a review completes */}
-        {result && phase === 'done' && (streamText || result.raw_text) && (
-          <div className="pt-2 border-t border-border/40">
-            <button
-              type="button"
-              onClick={() => setShowRaw((v) => !v)}
-              className="text-[11px] text-text-tertiary hover:text-accent-cyan transition-colors"
-              data-testid="workflow-ai-review-toggle-raw"
-            >
-              {showRaw ? 'Hide raw response' : 'Show raw response'}
-            </button>
-            {showRaw && (
-              <pre
-                className="mt-2 text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-[50vh] overflow-auto rounded-md bg-bg-tertiary/30 p-3"
-                data-testid="workflow-ai-review-raw-output"
-              >
-                {streamText || result.raw_text || '(no raw text captured)'}
-              </pre>
-            )}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      )}
+    </div>
   )
 }
 
-interface ResultBlockProps {
-  result: WorkflowAiReviewResult
-  grouped: RecGroup[]
-  recommendationCount: number
-  accepted: Set<string>
-  toggleAccepted: (id: string) => void
-}
+// ─── History list ────────────────────────────────────────────────────────
 
-function ResultBlock({ result, grouped, recommendationCount, accepted, toggleAccepted }: ResultBlockProps) {
-  if (recommendationCount === 0 && result.raw_text) {
+function ReviewHistoryList({
+  reviews, isLoading, onSelect,
+}: {
+  reviews: WorkflowReviewSummary[]
+  isLoading: boolean
+  onSelect: (id: string) => void
+}) {
+  if (isLoading) {
     return (
-      <div className="space-y-2" data-testid="workflow-ai-review-raw-text">
-        <p className="text-xs text-accent-amber">
-          {result.notice ?? 'Model returned text but no parseable recommendations envelope.'}
-        </p>
-        <pre className="text-xs font-mono bg-bg-tertiary/30 rounded p-3 overflow-auto max-h-[40vh] whitespace-pre-wrap">
-          {result.raw_text}
-        </pre>
-      </div>
+      <Card><CardContent className="p-4">
+        <div className="animate-pulse space-y-2">
+          {[0, 1, 2].map((i) => <div key={i} className="h-12 rounded-lg bg-bg-tertiary" />)}
+        </div>
+      </CardContent></Card>
     )
   }
 
-  if (recommendationCount === 0) {
+  if (reviews.length === 0) {
     return (
       <EmptyState
-        message={result.source === 'stub' ? 'AI review unavailable' : 'No suggestions'}
-        description={result.notice ?? 'The model returned an empty recommendation list.'}
+        icon={Sparkles}
+        message="No reviews yet"
+        description="Run your first AI review to check this workflow for logic issues, contradictions, and gaps."
       />
     )
   }
 
   return (
-    <div className="space-y-4" data-testid="workflow-ai-review-grouped">
-      {grouped.map((group) => (
-        <section key={group.key} data-testid={`workflow-rec-group-${group.key}`}>
-          <header className="flex items-center gap-2 mb-2">
-            <h4 className="text-sm font-semibold text-text-primary">{group.memberTitle}</h4>
-            {group.memberKey && (
-              <span className="text-[11px] font-mono text-text-tertiary">{group.memberKey}</span>
-            )}
-            <span className="text-[11px] text-text-tertiary">· {group.recs.length} suggestion{group.recs.length !== 1 ? 's' : ''}</span>
-            {group.definitionId && (
-              <Link
-                to={`/playbooks/${group.definitionId}`}
-                className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent-cyan hover:underline"
-              >
-                Open in playbooks <ExternalLink size={11} />
-              </Link>
-            )}
-          </header>
-          <ul className="space-y-2">
-            {group.recs.map((rec) => {
-              const isAccepted = accepted.has(rec.id)
-              return (
-                <li
-                  key={rec.id}
-                  className="rounded-lg border border-border bg-bg-tertiary/20 p-3"
-                  data-testid={`workflow-rec-${rec.id}`}
-                >
-                  <div className="flex items-start gap-3">
-                    <input
-                      type="checkbox"
-                      checked={isAccepted}
-                      onChange={() => toggleAccepted(rec.id)}
-                      aria-label={`Accept ${rec.title}`}
-                      className="mt-1 h-4 w-4 rounded border-border bg-bg-tertiary text-accent-cyan focus:ring-accent-cyan/50 focus:ring-2 accent-accent-cyan"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1 flex-wrap">
-                        <Badge variant="info">{KIND_LABEL[rec.kind]}</Badge>
-                        <span className="text-sm font-semibold text-text-primary">{rec.title}</span>
-                      </div>
-                      {rec.description && (
-                        <p className="text-xs text-text-secondary leading-relaxed">{rec.description}</p>
-                      )}
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
-    </div>
+    <Card>
+      <CardContent className="p-0 divide-y divide-border/60">
+        {reviews.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            onClick={() => onSelect(r.id)}
+            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-bg-tertiary/50 transition-colors"
+          >
+            <div className="shrink-0">
+              {r.status === 'completed' ? (
+                <CheckCircle2 size={16} className="text-accent-green" />
+              ) : r.status === 'failed' ? (
+                <XCircle size={16} className="text-accent-red" />
+              ) : (
+                <Loader2 size={16} className="text-accent-cyan animate-spin" />
+              )}
+            </div>
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-xs font-medium text-text-primary">{r.mode} review</span>
+                <Badge variant="default" className="text-[10px]">{r.scope}</Badge>
+                {r.model && <span className="text-[10px] text-text-tertiary">{r.model}</span>}
+              </div>
+              <div className="flex items-center gap-2 mt-0.5">
+                <span className="text-[10px] text-text-tertiary">
+                  {r.recommendation_count} finding{r.recommendation_count !== 1 ? 's' : ''}
+                </span>
+                <span className="text-[10px] text-text-tertiary">·</span>
+                <span className="text-[10px] text-text-tertiary">{formatDate(r.created_at)}</span>
+              </div>
+            </div>
+            <ChevronRight size={14} className="text-text-tertiary shrink-0" />
+          </button>
+        ))}
+      </CardContent>
+    </Card>
   )
+}
+
+function formatDate(iso: string): string {
+  try { return new Date(iso).toLocaleString() } catch { return iso }
 }
