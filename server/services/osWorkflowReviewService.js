@@ -404,6 +404,9 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
   const row = repo.findById(reviewId)
   if (!row) throw new NotFoundError('workflow_review', reviewId)
 
+  // Mark as generating so the UI can detect in-progress state after refresh
+  repo.updateFields(reviewId, { status: 'generating' })
+
   const allRecs = safeParse(row.recommendations) ?? []
   const verdicts = safeParse(row.verdicts_json) ?? []
   const verdictMap = new Map(verdicts.map((v) => [v.recommendation_id, v]))
@@ -458,11 +461,13 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
 
     try {
       // Preview only — NO draft created yet. Drafts are created in approveChanges.
+      // Pass onChunk so the apply LLM call uses sendAndStream (keeps proxy alive)
       const applyResult = await aiReviewService.runApplyPreview(defId, {
         recommendations: recs,
         original_content: ver.content_body,
         model,
         gateway,
+        onChunk: (chunk) => { try { onProgress({ status: 'streaming', definition_key: def.key, chunk, current: processed + 1, total: totalDefs }) } catch { /* swallow */ } },
       })
 
       const original = ver.content_body ?? ''
@@ -512,6 +517,7 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
   // Persist the changes alongside the review so they survive navigation
   repo.updateFields(reviewId, {
     changes_json: JSON.stringify(envelope),
+    status: 'completed',
   })
 
   return envelope

@@ -212,7 +212,7 @@ export interface WorkflowReviewSummary {
   model: string | null
   mode: string
   scope: string
-  status: 'running' | 'completed' | 'failed'
+  status: 'running' | 'completed' | 'failed' | 'generating'
   source: string | null
   recommendation_count: number
   member_count: number

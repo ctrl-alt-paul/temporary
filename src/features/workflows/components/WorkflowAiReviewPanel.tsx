@@ -162,7 +162,13 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         done.add('apply')
       }
       setCompletedSteps(done)
-      setCurrentStep(review.changes ? 'diffs' : 'review')
+      // If review status is 'generating', show the changes step with a note
+      if (review.status === 'generating' && !review.changes) {
+        setCurrentStep('changes')
+        setChangesProgress('Generation may still be running on the server — click Generate to retry')
+      } else {
+        setCurrentStep(review.changes ? 'diffs' : 'review')
+      }
       setHasActiveReview(true)
       setIsStreaming(false)
       setStreamText('')
