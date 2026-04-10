@@ -272,30 +272,25 @@ function MemberList({ members }: { members: OsWorkflowMember[] }) {
     <div className="space-y-2">
       {items.map((item) => {
         if (item.type === 'single') {
-          return (
-            <div key={`${item.member.role}-${item.member.key}`}>
-              {item.member.condition && item.member.condition !== 'always' && (
-                <span className="text-[10px] text-text-tertiary mb-1 block ml-7">{item.member.condition}</span>
-              )}
-              <WorkflowMemberRow member={item.member} />
-            </div>
-          )
+          return <WorkflowMemberRow key={`${item.member.role}-${item.member.key}`} member={item.member} />
         }
-        // Variant group — show as alternatives
+        // Variant group — show as alternatives with clear branching
         return (
-          <div key={item.groupId} className="rounded-xl border border-dashed border-accent-purple/30 bg-accent-purple/5 p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-[10px] text-accent-purple font-medium">
+          <div key={item.groupId} className="rounded-xl border border-dashed border-accent-purple/30 bg-accent-purple/5 overflow-hidden">
+            <div className="flex items-center gap-1.5 px-3 py-2 text-[10px] text-accent-purple font-medium border-b border-accent-purple/20">
               <GitBranch size={12} />
-              One of (selected at runtime):
+              One of — selected at runtime
             </div>
-            {item.members.map((m) => (
-              <div key={`${m.role}-${m.key}`}>
-                <span className="text-[10px] text-text-tertiary mb-1 block ml-4">
-                  {m.condition ?? m.runtime ?? m.role}
-                </span>
-                <WorkflowMemberRow member={m} />
-              </div>
-            ))}
+            <div className="divide-y divide-accent-purple/10">
+              {item.members.map((m) => (
+                <div key={`${m.role}-${m.key}`} className="px-3 py-2">
+                  <div className="text-[10px] text-accent-purple/80 font-medium mb-1.5">
+                    {m.condition ?? m.runtime ?? m.role}
+                  </div>
+                  <WorkflowMemberRow member={m} />
+                </div>
+              ))}
+            </div>
           </div>
         )
       })}
