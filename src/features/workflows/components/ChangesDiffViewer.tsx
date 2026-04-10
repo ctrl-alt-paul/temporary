@@ -16,7 +16,8 @@
 import { useState } from 'react'
 import { CheckCircle2, XCircle, AlertTriangle, FileText, Wand2 } from 'lucide-react'
 import { Card, CardContent, Badge, Button, EmptyState } from '@/components/ui'
-import type { GenerateChangesResponse, DefinitionChangeProposal } from '@/services/OsWorkflowService'
+import { VerifyChangesPanel } from './VerifyChangesPanel'
+import type { GenerateChangesResponse, DefinitionChangeProposal, VerifyChangesResult } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -27,6 +28,9 @@ interface Props {
 }
 
 export function ChangesDiffViewer({ changes, onBack, onApprove, isApproving }: Props) {
+  const [changesVerification, setChangesVerification] = useState<VerifyChangesResult | null>(null)
+  const isVerified = !!changesVerification && !changesVerification.error
+
   const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected' | null>>(() => {
     const init: Record<string, 'approved' | 'rejected' | null> = {}
     for (const c of changes.changes) init[c.definition_id] = null
@@ -63,7 +67,7 @@ export function ChangesDiffViewer({ changes, onBack, onApprove, isApproving }: P
                   <span className="text-text-tertiary">{pendingCount} pending</span>
                 )}
               </div>
-              {approvedCount > 0 && (
+              {approvedCount > 0 && isVerified && (
                 <Button
                   variant="primary"
                   size="sm"
@@ -79,6 +83,9 @@ export function ChangesDiffViewer({ changes, onBack, onApprove, isApproving }: P
                   {isApproving ? 'Applying…' : `Apply ${approvedCount} Change${approvedCount !== 1 ? 's' : ''}`}
                 </Button>
               )}
+              {approvedCount > 0 && !isVerified && (
+                <span className="text-[10px] text-text-tertiary">Verify changes before applying</span>
+              )}
               <Button variant="secondary" size="sm" onClick={onBack}>
                 Back to review
               </Button>
@@ -86,6 +93,15 @@ export function ChangesDiffViewer({ changes, onBack, onApprove, isApproving }: P
           </div>
         </CardContent>
       </Card>
+
+      {/* Verify Changes panel */}
+      {changes.review_id && (
+        <VerifyChangesPanel
+          reviewId={changes.review_id}
+          changeCount={changes.succeeded}
+          onVerificationComplete={setChangesVerification}
+        />
+      )}
 
       {/* Per-definition diffs */}
       {changes.changes.map((change) => (

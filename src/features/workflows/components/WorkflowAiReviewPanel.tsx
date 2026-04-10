@@ -27,7 +27,6 @@ import {
   getWorkflowReview,
   generateChanges,
   approveChanges,
-  requestSecondOpinion,
 } from '@/services/OsWorkflowService'
 import type {
   WorkflowAiReviewResult,
@@ -75,7 +74,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [applyModel, setApplyModel] = useState<string | null>(null)
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
-  const [isRequestingSecondOpinion, setIsRequestingSecondOpinion] = useState(false)
 
   const streamEndRef = useRef<HTMLDivElement>(null)
 
@@ -194,21 +192,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     )
   }, [currentResult, accepted, applyModel, model])
 
-  const handleSecondOpinion = useCallback(async () => {
-    if (!currentResult?.review_id) return
-    setIsRequestingSecondOpinion(true)
-    try {
-      const result = await requestSecondOpinion(currentResult.review_id, model)
-      setCurrentResult(result)
-      setAccepted(new Set(result.recommendations.map((r) => r.id)))
-      queryClient.invalidateQueries({ queryKey: ['os-workflow-reviews', workflow.id] })
-    } catch (err) {
-      console.error('Second opinion failed:', err)
-    } finally {
-      setIsRequestingSecondOpinion(false)
-    }
-  }, [currentResult, model, queryClient, workflow.id])
-
   const [isApproving, setIsApproving] = useState(false)
 
   const handleApproveChanges = useCallback(async (approvedIds: string[]) => {
@@ -301,8 +284,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           onGenerateChanges={currentResult.review_id ? handleGenerateChanges : undefined}
           isGeneratingChanges={isGeneratingChanges}
           changesProgress={changesProgress}
-          onSecondOpinion={currentResult.review_id ? handleSecondOpinion : undefined}
-          isRequestingSecondOpinion={isRequestingSecondOpinion}
           applyModel={applyModel}
           onApplyModelChange={setApplyModel}
         />
@@ -374,6 +355,7 @@ function ReviewHistoryList({
                 <span className="text-xs font-medium text-text-primary">{r.mode} review</span>
                 <Badge variant="default" className="text-[10px]">{r.scope}</Badge>
                 {r.model && <span className="text-[10px] text-text-tertiary">{r.model}</span>}
+                {r.has_changes && <Badge variant="purple" className="text-[10px]">Has changes</Badge>}
               </div>
               <div className="flex items-center gap-2 mt-0.5">
                 <span className="text-[10px] text-text-tertiary">

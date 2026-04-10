@@ -17,6 +17,7 @@
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
 import * as workflowEvidence from '../services/osWorkflowEvidenceService.js'
 import * as reviewService from '../services/osWorkflowReviewService.js'
+import * as verificationService from '../services/osVerificationService.js'
 import { setupSseResponse } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
 
@@ -56,6 +57,34 @@ export default function register(router) {
     await handle(res, () => {
       const { approved_definition_ids } = req.body ?? {}
       return [200, reviewService.approveChanges(req.params.reviewId, approved_definition_ids ?? [])]
+    })
+  })
+
+  // Verify review — fact-check recommendations against actual files
+  router.post('/api/os/workflow-reviews/:reviewId/verify-review', async (req, res) => {
+    await handle(res, async () => {
+      const row = reviewService.getReview(req.params.reviewId)
+      const recs = req.body?.recommendation_ids
+        ? row.review.recommendations.filter((r) => req.body.recommendation_ids.includes(r.id))
+        : row.review.recommendations
+      const result = await verificationService.verifyReview(
+        row.review.workflow_id, recs,
+        { model: req.body?.model ?? null },
+      )
+      return [200, result]
+    })
+  })
+
+  // Verify changes — check proposed edits for correctness
+  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', async (req, res) => {
+    await handle(res, async () => {
+      const row = reviewService.getReview(req.params.reviewId)
+      const changes = row.review.changes?.changes ?? []
+      const result = await verificationService.verifyChanges(
+        row.review.workflow_id, changes,
+        { model: req.body?.model ?? null },
+      )
+      return [200, result]
     })
   })
 

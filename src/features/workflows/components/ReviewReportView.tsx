@@ -10,12 +10,13 @@
  *
  * Pass 3 polish — CEO-grade visual standard.
  */
-import { useState, useMemo } from 'react'
-import { CheckCircle2, Wand2, FileText, PlusSquare, Trash2, Pencil, MessageSquare, Scale } from 'lucide-react'
+import { useState, useMemo, useCallback } from 'react'
+import { CheckCircle2, Wand2, FileText, PlusSquare, Trash2, Pencil, MessageSquare } from 'lucide-react'
 import { Card, CardContent, Badge, EmptyState, Button } from '@/components/ui'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import type { WorkflowAiReviewResult, WorkflowAiRecommendation, OsWorkflowDetail } from '@/services/OsWorkflowService'
+import { VerifyReviewPanel } from './VerifyReviewPanel'
+import type { WorkflowAiReviewResult, WorkflowAiRecommendation, OsWorkflowDetail, VerifyReviewVerdict } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -27,8 +28,6 @@ interface Props {
   onGenerateChanges?: () => void
   isGeneratingChanges?: boolean
   changesProgress?: string
-  onSecondOpinion?: () => void
-  isRequestingSecondOpinion?: boolean
   applyModel: string | null
   onApplyModelChange: (model: string | null) => void
 }
@@ -55,11 +54,23 @@ const KIND_BADGE_VARIANT: Record<string, 'cyan' | 'green' | 'red' | 'magenta' | 
 export function ReviewReportView({
   result, workflow, accepted, toggleAccepted, streamText,
   onGenerateChanges, isGeneratingChanges, changesProgress,
-  onSecondOpinion, isRequestingSecondOpinion,
   applyModel, onApplyModelChange,
 }: Props) {
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [showRaw, setShowRaw] = useState(false)
+  const [verdicts, setVerdicts] = useState<Record<string, VerifyReviewVerdict>>({})
+
+  const handleVerdictsReceived = useCallback((vs: VerifyReviewVerdict[]) => {
+    const map: Record<string, VerifyReviewVerdict> = {}
+    for (const v of vs) map[v.recommendation_id] = v
+    setVerdicts(map)
+    // Auto-deselect disputed recommendations
+    for (const v of vs) {
+      if (v.verdict === 'disputed' && accepted.has(v.recommendation_id)) {
+        toggleAccepted(v.recommendation_id)
+      }
+    }
+  }, [accepted, toggleAccepted])
 
   const recs = result.recommendations ?? []
 
@@ -130,17 +141,6 @@ export function ReviewReportView({
                 <span className="text-text-secondary font-medium tabular-nums">{recs.length}</span> finding{recs.length !== 1 ? 's' : ''}
                 {' · '}<span className="text-accent-cyan font-medium tabular-nums">{acceptedCount}</span> accepted
               </span>
-              {onSecondOpinion && (
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  onClick={onSecondOpinion}
-                  disabled={isRequestingSecondOpinion}
-                >
-                  <Scale size={14} className="mr-1" />
-                  {isRequestingSecondOpinion ? 'Requesting…' : 'Second Opinion'}
-                </Button>
-              )}
             </div>
           </div>
         </CardContent>
@@ -153,6 +153,15 @@ export function ReviewReportView({
             <AssistantMarkdown text={result.report_markdown} />
           </CardContent>
         </Card>
+      )}
+
+      {/* ─── Verify Review ─────────────────────────────────────────── */}
+      {result.review_id && recs.length > 0 && (
+        <VerifyReviewPanel
+          reviewId={result.review_id}
+          recommendations={recs}
+          onVerdictsReceived={handleVerdictsReceived}
+        />
       )}
 
       {/* ─── Recommendations with kind tabs ──────────────────────── */}
@@ -239,6 +248,7 @@ export function ReviewReportView({
                       {group.recs.map((rec) => (
                         <RecommendationCard
                           key={rec.id}
+                          verdict={verdicts[rec.id]}
                           rec={rec}
                           isAccepted={accepted.has(rec.id)}
                           onToggle={() => toggleAccepted(rec.id)}
@@ -306,21 +316,29 @@ export function ReviewReportView({
 
 // ─── Recommendation card ─────────────────────────────────────────────────
 
+const VERDICT_BADGE: Record<string, { label: string; variant: 'success' | 'error' | 'warning' | 'default' }> = {
+  confirmed: { label: 'Confirmed', variant: 'success' },
+  disputed: { label: 'Disputed', variant: 'error' },
+  needs_refinement: { label: 'Needs refinement', variant: 'warning' },
+}
+
 function RecommendationCard({
-  rec, isAccepted, onToggle,
+  rec, isAccepted, onToggle, verdict,
 }: {
   rec: WorkflowAiRecommendation
   isAccepted: boolean
   onToggle: () => void
+  verdict?: VerifyReviewVerdict
 }) {
   const variant = KIND_BADGE_VARIANT[rec.kind] ?? 'info'
+  const vBadge = verdict ? VERDICT_BADGE[verdict.verdict] : null
   return (
     <li
       className={cn(
         'rounded-xl border p-3 sm:p-4 transition-all',
-        isAccepted
-          ? 'border-accent-cyan/30 bg-accent-cyan/5'
-          : 'border-border bg-bg-secondary hover:border-border/80',
+        verdict?.verdict === 'disputed' && 'border-accent-red/30 bg-accent-red/5 opacity-70',
+        verdict?.verdict !== 'disputed' && isAccepted && 'border-accent-cyan/30 bg-accent-cyan/5',
+        !verdict && !isAccepted && 'border-border bg-bg-secondary hover:border-border/80',
       )}
     >
       <div className="flex items-start gap-3">
@@ -335,10 +353,18 @@ function RecommendationCard({
             <Badge variant={variant} className="text-[10px] capitalize">
               {rec.kind.replace('_', ' ')}
             </Badge>
+            {vBadge && <Badge variant={vBadge.variant} className="text-[10px]">{vBadge.label}</Badge>}
             <span className="text-sm font-semibold text-text-primary leading-snug">{rec.title}</span>
           </div>
           {rec.description && (
             <p className="text-xs text-text-secondary leading-relaxed">{rec.description}</p>
+          )}
+          {verdict?.refinement && (
+            <div className="mt-2 rounded-lg bg-accent-amber/10 border border-accent-amber/20 p-2">
+              <p className="text-[11px] text-text-secondary">
+                <span className="font-medium text-accent-amber">Refinement:</span> {verdict.refinement}
+              </p>
+            </div>
           )}
         </div>
       </div>

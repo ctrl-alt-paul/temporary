@@ -216,6 +216,7 @@ export interface WorkflowReviewSummary {
   source: string | null
   recommendation_count: number
   member_count: number
+  has_changes: boolean
   error_message: string | null
   created_at: string
   completed_at: string | null
@@ -337,6 +338,57 @@ export function generateChanges(
     }
   })
   return controller
+}
+
+// ─── verification ─────────────────────────────────────────────────────────
+
+export interface VerifyReviewVerdict {
+  recommendation_id: string
+  verdict: 'confirmed' | 'disputed' | 'needs_refinement' | 'unverified'
+  evidence: string | null
+  reasoning: string | null
+  refinement: string | null
+}
+
+export interface VerifyReviewResult {
+  verdicts: VerifyReviewVerdict[]
+  raw_text?: string
+  error?: string
+}
+
+export interface VerifyChangesFileVerdict {
+  definition_key: string
+  definition_id: string
+  verdict: 'pass' | 'has_issues' | 'unverified'
+  issues: string[]
+}
+
+export interface VerifyChangesResult {
+  files: VerifyChangesFileVerdict[]
+  cross_file: { verdict: string; issues: string[] } | null
+  raw_text?: string
+  error?: string
+}
+
+export function verifyReview(
+  reviewId: string,
+  model?: string | null,
+  recommendationIds?: string[],
+): Promise<VerifyReviewResult> {
+  return osFetch<VerifyReviewResult>(
+    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-review`,
+    { method: 'POST', body: JSON.stringify({ model, recommendation_ids: recommendationIds }) },
+  )
+}
+
+export function verifyChanges(
+  reviewId: string,
+  model?: string | null,
+): Promise<VerifyChangesResult> {
+  return osFetch<VerifyChangesResult>(
+    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-changes`,
+    { method: 'POST', body: JSON.stringify({ model }) },
+  )
 }
 
 // ─── approve changes ──────────────────────────────────────────────────────
