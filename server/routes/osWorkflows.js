@@ -4,14 +4,19 @@
  *
  *   GET  /api/os/workflows                       — list of all workflows
  *   GET  /api/os/workflows/:id                   — single workflow detail
- *   POST /api/os/workflows/:id/ai-review         — sync AI review (test path)
- *   POST /api/os/workflows/:id/ai-review-stream  — streaming AI review (UI path)
+ *   GET  /api/os/workflows/:id/evidence          — aggregated attempts
+ *   GET  /api/os/workflows/:id/validation-summary — aggregated validation
+ *   GET  /api/os/workflows/:id/versions          — rolled-up version history
+ *   GET  /api/os/workflows/:id/reviews           — review history
+ *   GET  /api/os/workflow-reviews/:reviewId       — single review detail
+ *   POST /api/os/workflows/:id/ai-review         — sync AI review (persisted)
+ *   POST /api/os/workflows/:id/ai-review-stream  — streaming AI review (persisted)
  *
- * Phase 4 hardening Pieces B1 (read) + B2 (AI review).
+ * Phase 4 hardening Pieces B1–B5 + Pass 3 (review persistence).
  */
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
 import * as workflowEvidence from '../services/osWorkflowEvidenceService.js'
-import * as aiReviewService from '../services/osAiReviewService.js'
+import * as reviewService from '../services/osWorkflowReviewService.js'
 import { setupSseResponse } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
 
@@ -37,16 +42,24 @@ export default function register(router) {
     await handle(res, () => [200, workflowEvidence.getWorkflowVersions(req.params.id)])
   })
 
-  // Sync AI review — used by tests + non-streaming clients
+  // Review history
+  router.get('/api/os/workflows/:id/reviews', async (req, res) => {
+    await handle(res, () => [200, reviewService.listReviews(req.params.id)])
+  })
+
+  router.get('/api/os/workflow-reviews/:reviewId', async (req, res) => {
+    await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
+  })
+
+  // Sync AI review — persisted
   router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
     await handle(res, async () => {
-      const result = await aiReviewService.reviewWorkflow(req.params.id, req.body ?? {})
+      const result = await reviewService.startReview(req.params.id, req.body ?? {})
       return [200, result]
     })
   })
 
-  // Streaming AI review — emits SSE chunks during the LLM call, then a
-  // final 'done' event with the parsed envelope. Production UI path.
+  // Streaming AI review — persisted, emits SSE chunks during the LLM call
   router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
     streamWorkflowReview(req, res, req.params.id)
   }, { sse: true })
@@ -58,13 +71,12 @@ async function streamWorkflowReview(req, res, workflowId) {
     try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
   }
 
-  // Send an immediate heartbeat so proxies (nginx/Tailscale) don't 504
-  // while we prepare the prompt and wait for the first LLM token.
+  // Immediate heartbeat so proxies (nginx/Tailscale) don't 504
   sseWrite('heartbeat', { ts: Date.now() })
   const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
 
   try {
-    const envelope = await aiReviewService.reviewWorkflowStream(
+    const envelope = await reviewService.startReviewStream(
       workflowId,
       req.body ?? {},
       (chunk) => sseWrite('chunk', { text: chunk }),

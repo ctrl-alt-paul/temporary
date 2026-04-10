@@ -342,14 +342,16 @@ describe('reviewWorkflow — service', () => {
     await aiReviewService.reviewWorkflow('engineering-feature', { gateway })
     expect(capturedPrompt).toContain('Workflow Review Request')
     expect(capturedPrompt).toContain('Engineering · Feature tasks')
-    expect(capturedPrompt).toContain('## Workflow members')
-    // Roles surface in the per-member headers
-    expect(capturedPrompt).toContain('[primary]')
-    expect(capturedPrompt).toContain('[shared_common]')
-    expect(capturedPrompt).toContain('[task_prompt]')
-    expect(capturedPrompt).toContain('[parser_contract]')
-    // target_definition_id instructions
-    expect(capturedPrompt).toContain('target_definition_id MUST match')
+    // Member lookup table + full content sections
+    expect(capturedPrompt).toContain('Member lookup table')
+    expect(capturedPrompt).toContain('definition_id')
+    // Roles surface in the per-member content sections
+    expect(capturedPrompt).toContain('primary')
+    expect(capturedPrompt).toContain('shared_common')
+    expect(capturedPrompt).toContain('task_prompt')
+    expect(capturedPrompt).toContain('parser_contract')
+    // Mandatory attribution instructions
+    expect(capturedPrompt).toContain('MUST have a valid target_definition_id')
   })
 
   it('drops recommendations whose target_definition_id is unknown (hallucination guard)', async () => {

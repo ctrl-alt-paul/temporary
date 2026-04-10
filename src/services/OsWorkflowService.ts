@@ -204,6 +204,39 @@ export function getWorkflowVersions(id: string): Promise<WorkflowVersionsRespons
   return osFetch<WorkflowVersionsResponse>(`/os/workflows/${encodeURIComponent(id)}/versions`)
 }
 
+// ─── review history ───────────────────────────────────────────────────────
+
+export interface WorkflowReviewSummary {
+  id: string
+  workflow_id: string
+  model: string | null
+  mode: string
+  scope: string
+  status: 'running' | 'completed' | 'failed'
+  source: string | null
+  recommendation_count: number
+  member_count: number
+  error_message: string | null
+  created_at: string
+  completed_at: string | null
+}
+
+export interface WorkflowReviewDetail extends WorkflowReviewSummary {
+  raw_text: string | null
+  recommendations: WorkflowAiRecommendation[]
+  report_markdown: string | null
+  evidence_summary: { total_results?: number; member_count_with_evidence?: number } | null
+  usage: { prompt_tokens: number; completion_tokens: number } | null
+}
+
+export function listWorkflowReviews(workflowId: string): Promise<{ workflow_id: string; reviews: WorkflowReviewSummary[] }> {
+  return osFetch(`/os/workflows/${encodeURIComponent(workflowId)}/reviews`)
+}
+
+export function getWorkflowReview(reviewId: string): Promise<{ review: WorkflowReviewDetail }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}`)
+}
+
 // ─── AI review ────────────────────────────────────────────────────────────
 
 export interface WorkflowAiReviewInput {
@@ -229,6 +262,8 @@ export interface WorkflowAiReviewResult {
   usage: { prompt_tokens: number; completion_tokens: number } | null
   notice: string | null
   evidence_summary: { attempts_included: number; validation_total: number } | null
+  review_id?: string
+  report_markdown?: string
 }
 
 export function reviewWorkflow(workflowId: string, input: WorkflowAiReviewInput = {}): Promise<WorkflowAiReviewResult> {

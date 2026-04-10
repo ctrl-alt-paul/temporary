@@ -352,12 +352,21 @@ function buildWorkflowReviewPrompt(workflow, members, mode, evidence) {
   lines.push(`${workflow.description}`)
   lines.push('')
   lines.push(
-    `This workflow groups ${members.length} related definitions that work together. ` +
-    `Identify cross-cutting issues: contradictions between members, gaps where one ` +
-    `member promises something another should enforce, redundant instructions, or ` +
-    `missing coordination. Each recommendation MUST include a target_definition_id ` +
-    `field that points at the specific member it applies to.`,
+    `This workflow groups ${members.length} related definitions that work together at runtime. ` +
+    `Your job: identify cross-cutting issues — contradictions between members, gaps where one ` +
+    `member promises something another should enforce, redundant instructions, or missing ` +
+    `coordination. Each recommendation MUST target a specific member using its definition_id.`,
   )
+  lines.push('')
+
+  // ── Prominent ID lookup table so the LLM can reliably attribute findings ──
+  lines.push('## Member lookup table (use these IDs in target_definition_id)')
+  lines.push('')
+  lines.push('| # | definition_id | key | role | type |')
+  lines.push('|---|--------------|-----|------|------|')
+  members.forEach((m, i) => {
+    lines.push(`| ${i + 1} | ${m.definition_id} | ${m.key} | ${m.role} | ${m.type} |`)
+  })
   lines.push('')
 
   if (evidence) {
@@ -373,24 +382,42 @@ function buildWorkflowReviewPrompt(workflow, members, mode, evidence) {
     lines.push('')
   }
 
-  lines.push('## Workflow members')
+  lines.push('## Workflow members — full content')
   lines.push('')
   members.forEach((m, i) => {
-    lines.push(`### ${i + 1}. [${m.role}] ${m.key} — ${m.title}`)
-    lines.push(`*type: ${m.type} · definition_id: ${m.definition_id}*`)
+    lines.push(`### Member ${i + 1}: ${m.key}`)
+    lines.push(`- **definition_id**: \`${m.definition_id}\``)
+    lines.push(`- **role**: ${m.role} · **type**: ${m.type} · **title**: ${m.title}`)
+    if (m.version_number != null) lines.push(`- **version**: v${m.version_number}`)
+    lines.push('')
     lines.push('```')
     lines.push(m.content_body || '(no content)')
     lines.push('```')
     lines.push('')
   })
 
-  lines.push('## Output format')
+  lines.push('## CRITICAL: Output format')
+  lines.push('')
   lines.push(
-    `Wrap your response in <recommendations>...</recommendations> tags. ` +
-    `Each recommendation: { id, target_definition_id, kind, title, description, target }. ` +
-    `target_definition_id MUST match one of the definition_id values listed above. ` +
-    `Up to ${RECOMMENDATION_LIMIT} recommendations. Empty array if the workflow looks healthy.`,
+    'Wrap your entire JSON response in `<recommendations>...</recommendations>` tags.',
   )
+  lines.push('The JSON inside must be: `{ "recommendations": [ ... ] }`')
+  lines.push('')
+  lines.push('Each recommendation object:')
+  lines.push('```json')
+  lines.push('{')
+  lines.push('  "id": "r1",')
+  lines.push(`  "target_definition_id": "<MUST be one of the definition_id values from the lookup table above>",`)
+  lines.push('  "kind": "note|edit_content|add_section|remove_section|rewrite",')
+  lines.push('  "title": "Short title",')
+  lines.push('  "description": "Detailed explanation of the issue and suggested fix"')
+  lines.push('}')
+  lines.push('```')
+  lines.push('')
+  lines.push(`**MANDATORY**: Every recommendation MUST have a valid target_definition_id ` +
+    `from the lookup table. Do NOT leave it null or use an ID not in the table. ` +
+    `If a finding spans multiple members, create separate recommendations for each.`)
+  lines.push(`Up to ${RECOMMENDATION_LIMIT} recommendations. Return empty array \`{"recommendations":[]}\` if healthy.`)
   return lines.join('\n')
 }
 
@@ -520,11 +547,29 @@ export function parseWorkflowRecommendations(text, members) {
         targetKey = raw.target_definition_key
       }
     }
+    // Fallback: scan the target, title, and description for known IDs or keys
+    if (!targetId) {
+      const prose = [raw.target, raw.title, raw.description].filter(Boolean).join(' ')
+      for (const [key, defId] of keyToId) {
+        if (prose.includes(key)) { targetId = defId; targetKey = key; break }
+      }
+      if (!targetId) {
+        for (const id of validIds) {
+          // Match full UUIDs or the first 8-char prefix (LLMs often abbreviate)
+          if (prose.includes(id) || prose.includes(id.slice(0, 8))) {
+            targetId = id
+            const member = members.find((m) => m.definition_id === id)
+            targetKey = member?.key ?? null
+            break
+          }
+        }
+      }
+    }
     if (targetId && validIds.has(targetId)) {
       const member = members.find((m) => m.definition_id === targetId)
       targetKey = member?.key ?? targetKey
-    } else if (targetId) {
-      // Unknown id — drop the recommendation entirely (hallucination guard)
+    } else if (targetId && !validIds.has(targetId)) {
+      // Unknown id — drop the recommendation (hallucination guard)
       return
     }
 

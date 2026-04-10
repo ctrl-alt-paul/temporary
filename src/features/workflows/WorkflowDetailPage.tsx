@@ -152,7 +152,7 @@ export default function WorkflowDetailPage() {
       </header>
 
       {/* ─── Tabs ─────────────────────────────────────────────────────── */}
-      <Tabs defaultValue="overview" className="space-y-4">
+      <Tabs defaultValue="overview" className="space-y-4" keepMounted>
         <TabsList>
           <TabsTrigger value="overview">
             Overview <span className="ml-1 text-[10px] text-text-tertiary tabular-nums">{workflow.member_count}</span>
