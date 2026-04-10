@@ -11,13 +11,14 @@
  * with summary stat strip, prominent category section headers, polished
  * WorkflowCard with type composition chips, mobile responsive grid.
  */
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Workflow as WorkflowIcon, Layers, Cpu, Sparkles } from 'lucide-react'
+import { Workflow as WorkflowIcon, Layers, Cpu, Sparkles, RefreshCw } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
 import { ErrorCard, EmptyState } from '@/components/ui'
-import { listWorkflows } from '@/services/OsWorkflowService'
+import { listWorkflows, updateRegistry } from '@/services/OsWorkflowService'
+import { Button } from '@/components/ui'
 import type { OsWorkflowSummary, OsWorkflowCategory } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
 import { WorkflowCard } from './components/WorkflowCard'
@@ -144,6 +145,18 @@ export default function WorkflowsLibraryPage() {
   }, [filtered])
 
   const totalMembers = useMemo(() => workflows.reduce((acc, w) => acc + w.member_count, 0), [workflows])
+  const [isUpdatingRegistry, setIsUpdatingRegistry] = useState(false)
+
+  const handleUpdateRegistry = async () => {
+    setIsUpdatingRegistry(true)
+    try {
+      await updateRegistry({ engine: 'claude-code' })
+    } catch (err) {
+      console.error('Registry update failed:', err)
+    } finally {
+      setIsUpdatingRegistry(false)
+    }
+  }
 
   return (
     <PageContainer>
@@ -153,7 +166,7 @@ export default function WorkflowsLibraryPage() {
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-accent-cyan/20 to-accent-magenta/15 ring-1 ring-accent-cyan/30 flex items-center justify-center text-accent-cyan">
             <WorkflowIcon size={20} />
           </div>
-          <div className="min-w-0">
+          <div className="flex-1 min-w-0">
             <h1 className="text-xl sm:text-2xl font-semibold text-text-primary leading-tight">Workflows</h1>
             <p className="text-xs sm:text-sm text-text-tertiary mt-0.5">
               {isLoading
@@ -161,6 +174,10 @@ export default function WorkflowsLibraryPage() {
                 : `${workflows.length} workflows · ${totalMembers} managed definitions across the OS`}
             </p>
           </div>
+          <Button variant="secondary" size="sm" onClick={handleUpdateRegistry} disabled={isUpdatingRegistry}>
+            <RefreshCw size={14} className={cn('mr-1.5', isUpdatingRegistry && 'animate-spin')} />
+            {isUpdatingRegistry ? 'Updating…' : 'Update Registry'}
+          </Button>
         </div>
 
         {/* Stat strip — also doubles as a category quick-filter */}
