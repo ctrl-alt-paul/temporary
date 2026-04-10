@@ -433,6 +433,66 @@ describe('reviewWorkflowStream — service', () => {
 
 // ─── routes ────────────────────────────────────────────────────────────────
 
+// ─── workflow evidence / validation / versions (Pass 2.1) ────────────────
+
+describe('GET /api/os/workflows/:id/evidence', () => {
+  it('returns 200 with the evidence envelope', async () => {
+    importer.runInventoryImport()
+    const { status, body } = await call('/api/os/workflows/engineering-feature/evidence')
+    expect(status).toBe(200)
+    expect(body.workflow_id).toBe('engineering-feature')
+    expect(typeof body.total_attempts).toBe('number')
+    expect(Array.isArray(body.attempts)).toBe(true)
+  })
+
+  it('returns 404 for unknown workflow', async () => {
+    const { status, body } = await call('/api/os/workflows/nope/evidence')
+    expect(status).toBe(404)
+    expect(body.error.code).toBe('NOT_FOUND')
+  })
+})
+
+describe('GET /api/os/workflows/:id/validation-summary', () => {
+  it('returns 200 with status + classification + per_member', async () => {
+    importer.runInventoryImport()
+    const { status, body } = await call('/api/os/workflows/engineering-feature/validation-summary')
+    expect(status).toBe(200)
+    expect(body.workflow_id).toBe('engineering-feature')
+    expect(body.status.counts).toBeDefined()
+    expect(body.classification.counts).toBeDefined()
+    expect(Array.isArray(body.per_member)).toBe(true)
+    expect(body.validation_member_count).toBeGreaterThan(0)
+  })
+
+  it('returns 404 for unknown workflow', async () => {
+    const { status, body } = await call('/api/os/workflows/nope/validation-summary')
+    expect(status).toBe(404)
+    expect(body.error.code).toBe('NOT_FOUND')
+  })
+})
+
+describe('GET /api/os/workflows/:id/versions', () => {
+  it('returns 200 with version entries per member', async () => {
+    importer.runInventoryImport()
+    const { status, body } = await call('/api/os/workflows/engineering-feature/versions')
+    expect(status).toBe(200)
+    expect(body.workflow_id).toBe('engineering-feature')
+    expect(body.total_versions).toBeGreaterThan(0)
+    expect(Array.isArray(body.versions)).toBe(true)
+    // every entry has a member_key + version_number
+    for (const v of body.versions) {
+      expect(v.member_key).toBeTruthy()
+      expect(typeof v.version_number).toBe('number')
+    }
+  })
+
+  it('returns 404 for unknown workflow', async () => {
+    const { status, body } = await call('/api/os/workflows/nope/versions')
+    expect(status).toBe(404)
+    expect(body.error.code).toBe('NOT_FOUND')
+  })
+})
+
 describe('POST /api/os/workflows/:id/ai-review', () => {
   it('returns 404 for unknown workflow id', async () => {
     const router = createRouter()

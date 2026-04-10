@@ -24,6 +24,9 @@ import { getWorkflowDetail } from '@/services/OsWorkflowService'
 import type { OsWorkflowMember, OsWorkflowMemberRole } from '@/services/OsWorkflowService'
 import { WorkflowMemberRow } from './components/WorkflowMemberRow'
 import { WorkflowAiReviewPanel } from './components/WorkflowAiReviewPanel'
+import { WorkflowEvidenceTab } from './tabs/WorkflowEvidenceTab'
+import { WorkflowValidationTab } from './tabs/WorkflowValidationTab'
+import { WorkflowVersionsTab } from './tabs/WorkflowVersionsTab'
 
 const ROLE_GROUPS: Array<{ title: string; roles: OsWorkflowMemberRole[]; description: string }> = [
   {
@@ -154,6 +157,9 @@ export default function WorkflowDetailPage() {
           <TabsTrigger value="overview">
             Overview <span className="ml-1 text-[10px] text-text-tertiary tabular-nums">{workflow.member_count}</span>
           </TabsTrigger>
+          <TabsTrigger value="evidence">Evidence</TabsTrigger>
+          <TabsTrigger value="validation">Validation</TabsTrigger>
+          <TabsTrigger value="versions">Versions</TabsTrigger>
           <TabsTrigger value="ai-review">AI Review</TabsTrigger>
         </TabsList>
 
@@ -176,6 +182,18 @@ export default function WorkflowDetailPage() {
               </section>
             ))}
           </div>
+        </TabsContent>
+
+        <TabsContent value="evidence">
+          <WorkflowEvidenceTab workflowId={workflow.id} />
+        </TabsContent>
+
+        <TabsContent value="validation">
+          <WorkflowValidationTab workflowId={workflow.id} />
+        </TabsContent>
+
+        <TabsContent value="versions">
+          <WorkflowVersionsTab workflowId={workflow.id} />
         </TabsContent>
 
         <TabsContent value="ai-review">

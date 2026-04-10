@@ -10,6 +10,7 @@
  * Phase 4 hardening Pieces B1 (read) + B2 (AI review).
  */
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
+import * as workflowEvidence from '../services/osWorkflowEvidenceService.js'
 import * as aiReviewService from '../services/osAiReviewService.js'
 import { setupSseResponse } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
@@ -22,6 +23,18 @@ export default function register(router) {
 
   router.get('/api/os/workflows/:id', async (req, res) => {
     await handle(res, () => [200, workflowQuery.getWorkflowDetail(req.params.id)])
+  })
+
+  router.get('/api/os/workflows/:id/evidence', async (req, res) => {
+    await handle(res, () => [200, workflowEvidence.getWorkflowEvidence(req.params.id, { limit: 50 })])
+  })
+
+  router.get('/api/os/workflows/:id/validation-summary', async (req, res) => {
+    await handle(res, () => [200, workflowEvidence.getWorkflowValidationSummary(req.params.id)])
+  })
+
+  router.get('/api/os/workflows/:id/versions', async (req, res) => {
+    await handle(res, () => [200, workflowEvidence.getWorkflowVersions(req.params.id)])
   })
 
   // Sync AI review — used by tests + non-streaming clients

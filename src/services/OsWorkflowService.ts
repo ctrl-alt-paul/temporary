@@ -101,6 +101,108 @@ export function getWorkflowDetail(id: string): Promise<{ workflow: OsWorkflowDet
   return osFetch<{ workflow: OsWorkflowDetail }>(`/os/workflows/${encodeURIComponent(id)}`)
 }
 
+// ─── evidence / validation / versions ─────────────────────────────────────
+
+export interface WorkflowEvidenceAttempt {
+  id: string
+  source_type: string
+  source_id: string | null
+  project_id: string | null
+  department_id: string | null
+  stage: string | null
+  engine_type: string | null
+  engine_name: string | null
+  model_used: string | null
+  status: string
+  started_at: string
+  finished_at: string | null
+  summary: string | null
+  failure_reason: string | null
+  cost_usd: number
+  linked_member_key: string | null
+  linked_member_title: string | null
+}
+
+export interface WorkflowEvidenceResponse {
+  workflow_id: string
+  total_attempts: number
+  attempts: WorkflowEvidenceAttempt[]
+}
+
+export interface WorkflowValidationPerMember {
+  definition_id: string
+  key: string
+  title: string
+  status: {
+    counts: { passed: number; failed: number; partial: number; not_evaluable: number }
+    total: number
+    pass_rate: number | null
+    failure_rate: number | null
+  }
+  classification: {
+    counts: Record<string, number>
+    total_classified: number
+  }
+}
+
+export interface WorkflowValidationSummary {
+  workflow_id: string
+  validation_member_count: number
+  status: {
+    counts: { passed: number; failed: number; partial: number; not_evaluable: number }
+    total: number
+    pass_rate: number | null
+    failure_rate: number | null
+  }
+  classification: {
+    counts: Record<string, number>
+    total_classified: number
+  }
+  per_member: WorkflowValidationPerMember[]
+  recent_failures: Array<{
+    id: string
+    validation_definition_id: string
+    member_key: string
+    member_title: string
+    status: string
+    classification: string | null
+    summary: string | null
+    created_at: string
+  }>
+}
+
+export interface WorkflowVersionEntry {
+  version_id: string
+  definition_id: string
+  member_key: string
+  member_title: string
+  member_type: string
+  version_number: number
+  content_format: string
+  change_summary: string | null
+  created_by: string | null
+  created_at: string
+  published_at: string | null
+}
+
+export interface WorkflowVersionsResponse {
+  workflow_id: string
+  total_versions: number
+  versions: WorkflowVersionEntry[]
+}
+
+export function getWorkflowEvidence(id: string): Promise<WorkflowEvidenceResponse> {
+  return osFetch<WorkflowEvidenceResponse>(`/os/workflows/${encodeURIComponent(id)}/evidence`)
+}
+
+export function getWorkflowValidationSummary(id: string): Promise<WorkflowValidationSummary> {
+  return osFetch<WorkflowValidationSummary>(`/os/workflows/${encodeURIComponent(id)}/validation-summary`)
+}
+
+export function getWorkflowVersions(id: string): Promise<WorkflowVersionsResponse> {
+  return osFetch<WorkflowVersionsResponse>(`/os/workflows/${encodeURIComponent(id)}/versions`)
+}
+
 // ─── AI review ────────────────────────────────────────────────────────────
 
 export interface WorkflowAiReviewInput {
