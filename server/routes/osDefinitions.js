@@ -12,6 +12,7 @@ import * as bindingService from '../services/osBindingService.js'
 import * as publishService from '../services/osPublishService.js'
 import * as diffService from '../services/osDiffService.js'
 import * as aiReviewService from '../services/osAiReviewService.js'
+import { createDraftFromReview } from '../services/osWorkflowAiReview.js'
 import { setupSseResponse } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
 
@@ -111,7 +112,7 @@ export default function register(router) {
   // re-prompt path that actually edits the content.
   router.post('/api/os/definitions/:id/ai-draft', async (req, res) => {
     await handle(res, () => {
-      const version = aiReviewService.createDraftFromReview(req.params.id, req.body)
+      const version = createDraftFromReview(req.params.id, req.body)
       return [201, { version }]
     })
   })

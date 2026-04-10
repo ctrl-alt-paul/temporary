@@ -1,7 +1,7 @@
 /**
  * @module osWorkflowReviewService
  * Manages the lifecycle of persisted workflow reviews. Wraps
- * osAiReviewService.reviewWorkflow(Stream) with DB persistence so
+ * osWorkflowAiReview.reviewWorkflow(Stream) with DB persistence so
  * the AI Review tab can show history across sessions.
  *
  * Pass 3.3 of the visual-parity sweep.
@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as aiReviewService from './osAiReviewService.js'
+import * as workflowAiReview from './osWorkflowAiReview.js'
 import * as versionService from './osVersionService.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
@@ -203,7 +204,7 @@ export async function startReviewStream(workflowId, opts = {}, onChunk) {
   })
 
   try {
-    const result = await aiReviewService.reviewWorkflowStream(
+    const result = await workflowAiReview.reviewWorkflowStream(
       workflowId,
       opts,
       onChunk,
@@ -249,7 +250,7 @@ export async function startReview(workflowId, opts = {}) {
   })
 
   try {
-    const result = await aiReviewService.reviewWorkflow(workflowId, opts)
+    const result = await workflowAiReview.reviewWorkflow(workflowId, opts)
     const report = generateReport(result)
     repo.updateFields(reviewId, {
       status: 'completed',
@@ -308,7 +309,7 @@ export async function secondOpinion(originalReviewId, opts = {}) {
   })
 
   try {
-    const result = await aiReviewService.reviewWorkflow(row.workflow_id, {
+    const result = await workflowAiReview.reviewWorkflow(row.workflow_id, {
       model,
       mode: 'critique',
       scope: row.scope,

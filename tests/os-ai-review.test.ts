@@ -15,6 +15,7 @@ const ROOT = join(__dirname, '..')
 const MIGRATIONS_DIR = join(ROOT, 'server', 'db', 'migrations')
 
 let aiReviewService: typeof import('../server/services/osAiReviewService.js')
+let workflowAiReview: typeof import('../server/services/osWorkflowAiReview.js')
 let defService: typeof import('../server/services/osDefinitionService.js')
 let versionService: typeof import('../server/services/osVersionService.js')
 let db: any
@@ -24,6 +25,7 @@ beforeAll(async () => {
   const tmpPath = join('/tmp', `os-ai-review-test-${Date.now()}.db`)
   db = sqlite.initDb(tmpPath, MIGRATIONS_DIR)
   aiReviewService = await import('../server/services/osAiReviewService.js')
+  workflowAiReview = await import('../server/services/osWorkflowAiReview.js')
   defService = await import('../server/services/osDefinitionService.js')
   versionService = await import('../server/services/osVersionService.js')
 })
@@ -259,7 +261,7 @@ describe('parseRecommendations', () => {
 describe('osAiReviewService.createDraftFromReview', () => {
   it('creates a draft with applied_recommendation_ids in metadata', () => {
     const def = makePublishedDef('original')
-    const draft = aiReviewService.createDraftFromReview(def.id, {
+    const draft = workflowAiReview.createDraftFromReview(def.id, {
       content_body: 'edited via AI suggestions',
       applied_recommendation_ids: ['r1', 'r2'],
       change_summary: 'apply 2 recs',
@@ -275,13 +277,13 @@ describe('osAiReviewService.createDraftFromReview', () => {
 
   it('records an empty list when no recommendations are supplied', () => {
     const def = makePublishedDef('hi')
-    const draft = aiReviewService.createDraftFromReview(def.id, { content_body: 'edit' })
+    const draft = workflowAiReview.createDraftFromReview(def.id, { content_body: 'edit' })
     const meta = JSON.parse(draft.metadata_json)
     expect(meta.applied_recommendation_ids).toEqual([])
   })
 
   it('throws NotFoundError for unknown definition', () => {
-    expect(() => aiReviewService.createDraftFromReview('nope', { content_body: 'x' }))
+    expect(() => workflowAiReview.createDraftFromReview('nope', { content_body: 'x' }))
       .toThrow(/not found/)
   })
 })

@@ -289,9 +289,9 @@ describe('GET /api/os/workflows/:id', () => {
 // ─── workflow AI review (Piece B2) ────────────────────────────────────────
 
 describe('reviewWorkflow — service', () => {
-  let aiReviewService: typeof import('../server/services/osAiReviewService.js')
+  let aiReviewService: typeof import('../server/services/osWorkflowAiReview.js')
   beforeAll(async () => {
-    aiReviewService = await import('../server/services/osAiReviewService.js')
+    aiReviewService = await import('../server/services/osWorkflowAiReview.js')
   })
 
   function gatewayReturning(text: string, error: string | null = null) {
@@ -406,9 +406,9 @@ describe('reviewWorkflow — service', () => {
 })
 
 describe('reviewWorkflowStream — service', () => {
-  let aiReviewService: typeof import('../server/services/osAiReviewService.js')
+  let aiReviewService: typeof import('../server/services/osWorkflowAiReview.js')
   beforeAll(async () => {
-    aiReviewService = await import('../server/services/osAiReviewService.js')
+    aiReviewService = await import('../server/services/osWorkflowAiReview.js')
   })
 
   it('emits chunk callbacks via onChunk and returns the parsed envelope', async () => {
