@@ -22,14 +22,14 @@ interface Props {
 }
 
 export function ReviewStepper({ steps, currentStep, completedSteps, onStepClick }: Props) {
-  const currentIdx = steps.findIndex((s) => s.key === currentStep)
 
   return (
     <div className="flex items-center gap-1 p-1 bg-bg-tertiary rounded-xl overflow-x-auto" role="tablist">
       {steps.map((step, i) => {
         const isCompleted = completedSteps.has(step.key)
         const isCurrent = step.key === currentStep
-        const isUnlocked = isCompleted || isCurrent || i <= currentIdx
+        const prevCompleted = i === 0 || completedSteps.has(steps[i - 1].key)
+        const isUnlocked = isCompleted || isCurrent || prevCompleted
         const isClickable = isUnlocked
 
         return (
