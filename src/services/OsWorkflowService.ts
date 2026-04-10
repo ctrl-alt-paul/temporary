@@ -396,7 +396,53 @@ export function requestSecondOpinion(
   )
 }
 
-// ─── AI review ────────────────────────────────────────────────────────────
+// ─── CLI review pipeline ──────────────────────────────────────────────────
+
+/** Start a CLI review (read-only agent). Returns immediately. */
+export function startCliReview(
+  workflowId: string,
+  opts: { engine?: string; model?: string | null; mode?: string; scope?: string } = {},
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflows/${encodeURIComponent(workflowId)}/cli-review`, {
+    method: 'POST',
+    body: JSON.stringify(opts),
+  })
+}
+
+/** Apply changes (continue CLI session with write permissions). */
+export function startCliApply(
+  reviewId: string,
+  acceptedIds: string[],
+  opts: { engine?: string; model?: string | null } = {},
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/cli-apply`, {
+    method: 'POST',
+    body: JSON.stringify({ accepted_ids: acceptedIds, ...opts }),
+  })
+}
+
+/** Verify changes (new CLI session). */
+export function startCliVerify(
+  reviewId: string,
+  opts: { engine?: string; model?: string | null } = {},
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/cli-verify`, {
+    method: 'POST',
+    body: JSON.stringify(opts),
+  })
+}
+
+/** Dispatch CLI agent to update the workflow registry. */
+export function updateRegistry(
+  opts: { engine?: string; model?: string | null } = {},
+): Promise<{ status: string; error?: string; session_id?: string }> {
+  return osFetch('/os/admin/update-registry', {
+    method: 'POST',
+    body: JSON.stringify(opts),
+  })
+}
+
+// ─── AI review (legacy — kept for existing tests) ─────────────────────────
 
 export interface WorkflowAiReviewInput {
   model?: string | null

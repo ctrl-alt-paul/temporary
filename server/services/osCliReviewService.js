@@ -1,0 +1,458 @@
+/**
+ * @module osCliReviewService
+ * Dispatches workflow reviews to CLI agents (Claude Code, Codex, Cursor).
+ *
+ * The CLI agent has full filesystem access, can trace execution flow
+ * through the actual source code, and can run tests to verify changes.
+ *
+ * Three phases:
+ *   1. Review (read-only) — agent reads files, reports findings as JSON
+ *   2. Apply (write-enabled, same session) — agent edits files, runs tests
+ *   3. Verify (optional, new session) — independent agent checks changes
+ *
+ * All phases are fire-and-forget server jobs. The frontend polls the
+ * review record for status updates.
+ */
+import { randomUUID } from 'node:crypto'
+import { spawnCliEngine } from './cliEngineService.js'
+import { ensureCliLogsDir, getTranscriptPath } from './transcriptService.js'
+import * as repo from '../repos/osWorkflowReviewRepo.js'
+import { NotFoundError } from '../utils/errors.js'
+import { findWorkflowById } from './osWorkflowRegistry.js'
+
+const REVIEW_TIMEOUT_MS = 10 * 60 * 1000  // 10 min
+const APPLY_TIMEOUT_MS = 15 * 60 * 1000   // 15 min
+
+/** Get the project root path (parent of the server directory). */
+function getProjectPath() {
+  return process.cwd()
+}
+
+// ─── prompts ─────────────────────────────────────────────────────────────
+
+function buildReviewPrompt(workflow) {
+  return `You are reviewing the "${workflow.title}" workflow in this project.
+
+Your job: find contradictions, gaps, missing instructions, and cross-file issues across the playbooks, prompts, validations, and parser contracts that make up this workflow.
+
+## How to investigate
+
+1. Read server/prompts/taskPromptBuilder.js — understand how prompts are assembled for ${workflow.department ?? 'this department'} tasks
+2. Read server/services/taskRunnerService.js — understand the execution flow, stall detection, validation
+3. Read the playbook files referenced by the prompt builder (usually in docs/project-studio/playbooks/)
+4. Read server/services/validationService.js — understand what validation checks run after completion
+5. Read any parser contract definitions referenced in the task runner
+6. Trace which files are alternatives (e.g. testing-static vs testing-service) vs always included
+7. Trace which files the agent sees vs which run server-side after completion
+
+## Output format
+
+After your investigation, output your findings as JSON wrapped in <recommendations> tags:
+
+<recommendations>
+{
+  "recommendations": [
+    {
+      "id": "r1",
+      "kind": "edit_content|add_section|remove_section|note|rewrite",
+      "title": "Short title",
+      "description": "Detailed explanation of the issue and suggested fix",
+      "target_file": "path/to/file.js",
+      "target_lines": "45-67"
+    }
+  ]
+}
+</recommendations>
+
+Maximum 15 recommendations. If the workflow looks healthy, return an empty array.
+Be specific — reference exact file paths, line numbers, and quote the problematic text.`
+}
+
+function buildApplyPrompt(acceptedRecs, feedback) {
+  let prompt = `The user has reviewed your recommendations and approved these changes:\n\n`
+
+  for (const rec of acceptedRecs) {
+    prompt += `## [${rec.kind}] ${rec.title}\n`
+    prompt += `Target: ${rec.target_file ?? 'see description'}\n`
+    prompt += `${rec.description}\n\n`
+  }
+
+  if (feedback) {
+    prompt += `\n## ⚠️ Previous attempt had issues\n`
+    prompt += `Fix these problems from the last verification:\n`
+    if (feedback.file_issues) {
+      for (const fi of feedback.file_issues) {
+        prompt += `### ${fi.definition_key}\n`
+        for (const issue of fi.issues) prompt += `- ${issue}\n`
+      }
+    }
+    if (feedback.cross_file_issues?.length) {
+      prompt += `### Cross-file issues\n`
+      for (const issue of feedback.cross_file_issues) prompt += `- ${issue}\n`
+    }
+    prompt += '\n'
+  }
+
+  prompt += `## Instructions
+
+1. Edit the files to implement each approved change
+2. After all edits, run the test suite: npx vitest run
+3. If tests fail, fix the issues
+4. Report which files you changed
+
+Output a summary when done:
+<changes>
+{
+  "files_changed": ["path/to/file1.js", "path/to/file2.md"],
+  "tests_passed": true,
+  "test_output_summary": "N tests passing"
+}
+</changes>`
+
+  return prompt
+}
+
+function buildVerifyPrompt() {
+  return `A previous agent just made changes to workflow files in this project.
+
+Your job: independently verify the changes are correct.
+
+1. Run: git diff HEAD~1 to see what changed
+2. Read each changed file and its related files
+3. Trace cross-file dependencies — if File A now references something, does File B still match?
+4. Run the test suite: npx vitest run
+5. Check for any runtime errors, missing imports, or broken references
+
+Output your verdict:
+<verification>
+{
+  "files": [
+    {"file": "path/to/file.js", "verdict": "pass|has_issues", "issues": []}
+  ],
+  "cross_file": {"verdict": "pass|has_issues", "issues": []},
+  "tests": {"passed": true, "output_summary": "..."}
+}
+</verification>`
+}
+
+// ─── review dispatch ─────────────────────────────────────────────────────
+
+/**
+ * Start a read-only CLI review. The agent reads files and reports findings.
+ * Fire-and-forget — updates the review record on completion.
+ *
+ * @param {string} reviewId — existing review record to update
+ * @param {object} opts
+ * @param {string} opts.engine — 'claude-code' | 'cursor'
+ * @param {string} [opts.model]
+ */
+export async function dispatchReview(reviewId, opts = {}) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const workflow = findWorkflowById(row.workflow_id)
+  if (!workflow) throw new NotFoundError('workflow', row.workflow_id)
+
+  const engine = opts.engine ?? 'claude-code'
+  const model = opts.model ?? null
+  const prompt = buildReviewPrompt(workflow)
+
+  repo.updateFields(reviewId, {
+    status: 'running',
+    progress_text: `Review starting (${engine})…`,
+  })
+
+  // Fire and forget
+  runReviewJob(reviewId, engine, model, prompt).catch((err) => {
+    repo.updateFields(reviewId, {
+      status: 'failed',
+      progress_text: null,
+      error_message: err.message ?? 'Review dispatch failed',
+    })
+  })
+}
+
+async function runReviewJob(reviewId, engine, model, prompt) {
+  const taskId = `review-${reviewId.slice(0, 8)}`
+
+  const result = await spawnCliEngine(engine, {
+    projectPath: getProjectPath(),
+    prompt,
+    model,
+    timeout: REVIEW_TIMEOUT_MS,
+    allowedTools: 'Read,Bash',  // read-only
+    taskId,
+    attempt: 1,
+    onProgress: (type, message) => {
+      repo.updateFields(reviewId, { progress_text: message ?? `Reviewing (${type})…` })
+    },
+  })
+
+  if (result.error) {
+    repo.updateFields(reviewId, {
+      status: 'failed',
+      error_message: result.error,
+      progress_text: null,
+      session_key: result.sessionId,
+    })
+    return
+  }
+
+  // Parse recommendations from the agent's output
+  const recs = parseRecommendationsFromOutput(result.result)
+
+  repo.updateFields(reviewId, {
+    status: 'completed',
+    source: 'cli',
+    raw_text: result.result,
+    recommendations: JSON.stringify(recs),
+    report_markdown: generateMarkdownReport(recs),
+    session_key: result.sessionId,
+    progress_text: null,
+    usage: JSON.stringify(result.usage ?? {}),
+    completed_at: new Date().toISOString(),
+  })
+}
+
+// ─── apply dispatch ──────────────────────────────────────────────────────
+
+/**
+ * Continue the review session with write permissions. The agent makes
+ * the actual file changes and runs tests.
+ */
+export async function dispatchApply(reviewId, acceptedIds, opts = {}) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const allRecs = safeParse(row.recommendations) ?? []
+  const accepted = allRecs.filter((r) => acceptedIds.includes(r.id))
+  if (accepted.length === 0) {
+    throw Object.assign(new Error('No accepted recommendations'), { code: 'NO_RECOMMENDATIONS' })
+  }
+
+  const engine = opts.engine ?? 'claude-code'
+  const model = opts.model ?? null
+  const feedback = safeParse(row.feedback_json)
+  const prompt = buildApplyPrompt(accepted, feedback)
+
+  repo.updateFields(reviewId, {
+    status: 'generating',
+    progress_text: `Applying changes (${engine})…`,
+    iteration: (row.iteration ?? 0) + 1,
+  })
+
+  runApplyJob(reviewId, engine, model, prompt, row.session_key).catch((err) => {
+    repo.updateFields(reviewId, {
+      status: 'completed',
+      progress_text: null,
+      error_message: err.message ?? 'Apply dispatch failed',
+    })
+  })
+}
+
+async function runApplyJob(reviewId, engine, model, prompt, reviewSessionId) {
+  const taskId = `apply-${reviewId.slice(0, 8)}`
+
+  const result = await spawnCliEngine(engine, {
+    projectPath: getProjectPath(),
+    prompt,
+    model,
+    timeout: APPLY_TIMEOUT_MS,
+    taskId,
+    attempt: 2,
+    resumeSessionId: reviewSessionId,  // Continue the review session
+    onProgress: (type, message) => {
+      repo.updateFields(reviewId, { progress_text: message ?? `Applying (${type})…` })
+    },
+  })
+
+  if (result.error) {
+    repo.updateFields(reviewId, {
+      status: 'completed',
+      error_message: result.error,
+      progress_text: null,
+    })
+    return
+  }
+
+  // Parse the changes summary from agent output
+  const changes = parseChangesFromOutput(result.result)
+
+  repo.updateFields(reviewId, {
+    status: 'completed',
+    changes_json: JSON.stringify(changes),
+    progress_text: null,
+    feedback_json: null,
+  })
+}
+
+// ─── verify dispatch ─────────────────────────────────────────────────────
+
+/**
+ * Dispatch an independent verification agent. New session (different
+ * agent/model for an independent check).
+ */
+export async function dispatchVerify(reviewId, opts = {}) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const engine = opts.engine ?? 'claude-code'
+  const model = opts.model ?? null
+  const prompt = buildVerifyPrompt()
+
+  repo.updateFields(reviewId, {
+    progress_text: `Verifying changes (${engine})…`,
+  })
+
+  runVerifyJob(reviewId, engine, model, prompt).catch((err) => {
+    repo.updateFields(reviewId, {
+      progress_text: null,
+      error_message: err.message ?? 'Verify dispatch failed',
+    })
+  })
+}
+
+async function runVerifyJob(reviewId, engine, model, prompt) {
+  const taskId = `verify-${reviewId.slice(0, 8)}`
+
+  const result = await spawnCliEngine(engine, {
+    projectPath: getProjectPath(),
+    prompt,
+    model,
+    timeout: REVIEW_TIMEOUT_MS,
+    taskId,
+    attempt: 1,
+    onProgress: (type, message) => {
+      repo.updateFields(reviewId, { progress_text: message ?? `Verifying (${type})…` })
+    },
+  })
+
+  const verification = parseVerificationFromOutput(result.result ?? '')
+
+  // If issues found, store as feedback for regenerate loop
+  if (!verification.all_pass) {
+    const feedback = {
+      file_issues: verification.files?.filter((f) => f.verdict === 'has_issues').map((f) => ({
+        definition_key: f.file,
+        issues: f.issues ?? [],
+      })) ?? [],
+      cross_file_issues: verification.cross_file?.issues ?? [],
+    }
+    repo.updateFields(reviewId, {
+      verify_changes_json: JSON.stringify(verification),
+      feedback_json: JSON.stringify(feedback),
+      progress_text: null,
+    })
+  } else {
+    repo.updateFields(reviewId, {
+      verify_changes_json: JSON.stringify(verification),
+      feedback_json: null,
+      progress_text: null,
+    })
+  }
+}
+
+// ─── output parsers ──────────────────────────────────────────────────────
+
+function parseRecommendationsFromOutput(text) {
+  if (!text) return []
+  const match = text.match(/<recommendations>([\s\S]*?)<\/recommendations>/i)
+  if (!match) return []
+  try {
+    const parsed = JSON.parse(match[1].trim())
+    return Array.isArray(parsed?.recommendations) ? parsed.recommendations : []
+  } catch { return [] }
+}
+
+function parseChangesFromOutput(text) {
+  if (!text) return { files_changed: [], tests_passed: false }
+  const match = text.match(/<changes>([\s\S]*?)<\/changes>/i)
+  if (!match) return { files_changed: [], tests_passed: false, raw_text: text }
+  try {
+    return { ...JSON.parse(match[1].trim()), raw_text: text }
+  } catch { return { files_changed: [], tests_passed: false, raw_text: text } }
+}
+
+function parseVerificationFromOutput(text) {
+  if (!text) return { files: [], cross_file: null, all_pass: false }
+  const match = text.match(/<verification>([\s\S]*?)<\/verification>/i)
+  if (!match) return { files: [], cross_file: null, all_pass: false, raw_text: text }
+  try {
+    const parsed = JSON.parse(match[1].trim())
+    const files = parsed.files ?? []
+    const crossFile = parsed.cross_file ?? null
+    const testsPass = parsed.tests?.passed !== false
+    const allFilesPass = files.every((f) => f.verdict === 'pass')
+    const crossFilePass = !crossFile || crossFile.verdict === 'pass'
+    return {
+      files,
+      cross_file: crossFile,
+      tests: parsed.tests ?? null,
+      all_pass: allFilesPass && crossFilePass && testsPass,
+      raw_text: text,
+    }
+  } catch { return { files: [], cross_file: null, all_pass: false, raw_text: text } }
+}
+
+function generateMarkdownReport(recs) {
+  if (recs.length === 0) return '# Review Summary\n\nNo issues found. The workflow looks healthy.'
+  const lines = ['# Review Summary', '', `Found **${recs.length}** issue${recs.length !== 1 ? 's' : ''}.`, '']
+  for (const rec of recs) {
+    lines.push(`- **[${rec.kind}]** ${rec.title}`)
+    if (rec.target_file) lines.push(`  File: \`${rec.target_file}\``)
+  }
+  return lines.join('\n')
+}
+
+// ─── registry update ─────────────────────────────────────────────────────
+
+/**
+ * Dispatch a CLI agent to read the runtime code and update the workflow
+ * registry + importer files to reflect reality.
+ */
+export async function dispatchRegistryUpdate(opts = {}) {
+  const engine = opts.engine ?? 'claude-code'
+  const model = opts.model ?? null
+  const taskId = `registry-update-${Date.now()}`
+
+  const prompt = `You need to update the workflow registry to accurately reflect the actual codebase.
+
+1. Read server/services/osWorkflowRegistry.js to understand the current registry structure
+2. Read server/prompts/taskPromptBuilder.js to see how prompts are assembled for each department/task type
+3. Read server/services/taskRunnerService.js to see the execution flow
+4. Read server/services/orchestratorService.js to see how playbooks are assembled
+5. Read server/services/validationService.js to see what validations run
+6. Scan docs/project-studio/playbooks/ for all playbook files
+
+Then update server/services/osWorkflowRegistry.js so that:
+- Every workflow has the correct member files
+- The execution_flow field describes when each member runs
+- Alternatives (testing-static vs testing-service, OC vs CLI prompt) are marked
+- Any new files/workflows discovered in the code are added
+- Any stale entries that no longer exist in the code are removed
+
+Also update server/services/osInventoryImporter.js and its sub-importers if new files need to be imported.
+
+After making changes, run: npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.`
+
+  const result = await spawnCliEngine(engine, {
+    projectPath: getProjectPath(),
+    prompt,
+    model,
+    timeout: APPLY_TIMEOUT_MS,
+    taskId,
+    attempt: 1,
+  })
+
+  return {
+    status: result.error ? 'failed' : 'completed',
+    error: result.error,
+    session_id: result.sessionId,
+    files_changed: result.result?.match(/files? changed/i) ? true : false,
+  }
+}
+
+function safeParse(json) {
+  if (!json) return null
+  try { return JSON.parse(json) } catch { return null }
+}

@@ -177,6 +177,23 @@ export function listReviews(workflowId) {
   }
 }
 
+/** Create a review record (used by CLI review dispatch). */
+export function createReviewRecord(workflowId, opts = {}) {
+  if (!findWorkflowById(workflowId)) throw new NotFoundError('workflow', workflowId)
+  const reviewId = randomUUID()
+  repo.create({
+    id: reviewId,
+    workflow_id: workflowId,
+    model: opts.model ?? null,
+    mode: opts.mode ?? 'default',
+    scope: opts.scope ?? 'none',
+    status: 'pending',
+    source: opts.engine ?? 'cli',
+    member_count: 0,
+  })
+  return reviewId
+}
+
 /** Save verification verdicts (Step 2) on a review record. */
 export function saveVerdicts(reviewId, verdicts) {
   const row = repo.findById(reviewId)

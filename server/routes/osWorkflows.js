@@ -1,18 +1,18 @@
 /**
  * @module server/routes/osWorkflows
- * Workflow routes. All LLM operations are fire-and-forget — the route
- * returns immediately and the server runs the job in the background.
+ * Workflow routes. Review operations dispatch to CLI agents (fire-and-forget).
  * The frontend polls GET /api/os/workflow-reviews/:id for status.
  */
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
 import * as workflowEvidence from '../services/osWorkflowEvidenceService.js'
 import * as reviewService from '../services/osWorkflowReviewService.js'
-import * as verificationService from '../services/osVerificationService.js'
-import { setupSseResponse } from '../utils/sse.js'
+import * as cliReview from '../services/osCliReviewService.js'
 import { AppError } from '../utils/errors.js'
+import { randomUUID } from 'node:crypto'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
+  // ─── read endpoints ─────────────────────────────────────────────────
   router.get('/api/os/workflows', async (req, res) => {
     await handle(res, () => [200, workflowQuery.listWorkflows()])
   })
@@ -33,7 +33,7 @@ export default function register(router) {
     await handle(res, () => [200, workflowEvidence.getWorkflowVersions(req.params.id)])
   })
 
-  // Review history + detail
+  // ─── review history + detail ────────────────────────────────────────
   router.get('/api/os/workflows/:id/reviews', async (req, res) => {
     await handle(res, () => [200, reviewService.listReviews(req.params.id)])
   })
@@ -42,134 +42,50 @@ export default function register(router) {
     await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
   })
 
-  // Save verdicts + verify-changes results
-  router.post('/api/os/workflow-reviews/:reviewId/verdicts', async (req, res) => {
-    await handle(res, () => [200, reviewService.saveVerdicts(req.params.reviewId, req.body?.verdicts ?? [])])
-  })
+  // ─── CLI review pipeline (fire-and-forget) ──────────────────────────
 
-  router.post('/api/os/workflow-reviews/:reviewId/save-verify-changes', async (req, res) => {
-    await handle(res, () => [200, reviewService.saveVerifyChanges(req.params.reviewId, req.body?.result ?? {})])
-  })
-
-  // ─── Fire-and-forget LLM operations ──────────────────────────────────
-  // These return immediately. The frontend polls the review record for status.
-
-  // Verify review — background job
-  router.post('/api/os/workflow-reviews/:reviewId/verify-review', async (req, res) => {
+  /** Step 1: Start a CLI review (read-only agent). Creates record + dispatches. */
+  router.post('/api/os/workflows/:id/cli-review', async (req, res) => {
     await handle(res, () => {
-      const reviewId = req.params.reviewId
-      const model = req.body?.model ?? null
-      const recIds = req.body?.recommendation_ids
-
-      // Fire and forget — runs in background
-      runVerifyReviewJob(reviewId, model, recIds)
+      const { engine, model, mode, scope } = req.body ?? {}
+      const reviewId = reviewService.createReviewRecord(req.params.id, { engine, model, mode, scope })
+      cliReview.dispatchReview(reviewId, { engine, model })
       return [202, { status: 'started', review_id: reviewId }]
     })
   })
 
-  // Verify changes — background job
-  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', async (req, res) => {
+  /** Step 2: Apply changes (continue CLI session with write permissions). */
+  router.post('/api/os/workflow-reviews/:reviewId/cli-apply', async (req, res) => {
     await handle(res, () => {
-      const reviewId = req.params.reviewId
-      const model = req.body?.model ?? null
-
-      runVerifyChangesJob(reviewId, model)
-      return [202, { status: 'started', review_id: reviewId }]
+      const { accepted_ids, engine, model } = req.body ?? {}
+      cliReview.dispatchApply(req.params.reviewId, accepted_ids ?? [], { engine, model })
+      return [202, { status: 'started', review_id: req.params.reviewId }]
     })
   })
 
-  // Generate changes — background job
-  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', async (req, res) => {
+  /** Step 3: Verify changes (optional, new CLI session). */
+  router.post('/api/os/workflow-reviews/:reviewId/cli-verify', async (req, res) => {
     await handle(res, () => {
-      const reviewId = req.params.reviewId
-      const { accepted_ids, model } = req.body ?? {}
-
-      runGenerateChangesJob(reviewId, accepted_ids ?? [], model)
-      return [202, { status: 'started', review_id: reviewId }]
+      const { engine, model } = req.body ?? {}
+      cliReview.dispatchVerify(req.params.reviewId, { engine, model })
+      return [202, { status: 'started', review_id: req.params.reviewId }]
     })
   })
 
-  // Approve ALL changes (all-or-nothing, requires verification passed)
+  /** Approve all changes (all-or-nothing, requires verification passed). */
   router.post('/api/os/workflow-reviews/:reviewId/approve-changes', async (req, res) => {
-    await handle(res, () => {
-      return [200, reviewService.approveChanges(req.params.reviewId)]
-    })
+    await handle(res, () => [200, reviewService.approveChanges(req.params.reviewId)])
   })
 
-  // Streaming AI review — SSE for live text display during the initial review
-  router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
-    streamWorkflowReview(req, res, req.params.id)
-  }, { sse: true })
+  // ─── registry update via CLI ────────────────────────────────────────
 
-  // Sync AI review (test path)
-  router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
+  router.post('/api/os/admin/update-registry', async (req, res) => {
     await handle(res, async () => {
-      const result = await reviewService.startReview(req.params.id, req.body ?? {})
-      return [200, result]
+      const { engine, model } = req.body ?? {}
+      const result = await cliReview.dispatchRegistryUpdate({ engine, model })
+      return [202, result]
     })
   })
-}
-
-// ─── Background jobs ──────────────────────────────────────────────────────
-
-function runVerifyReviewJob(reviewId, model, recIds) {
-  const row = reviewService.getReview(reviewId)
-  const recs = recIds
-    ? row.review.recommendations.filter((r) => recIds.includes(r.id))
-    : row.review.recommendations
-
-  reviewService.setProgress(reviewId, 'Verifying recommendations…')
-
-  verificationService.verifyReview(row.review.workflow_id, recs, { model })
-    .then((result) => {
-      if (result.verdicts?.length) {
-        reviewService.saveVerdicts(reviewId, result.verdicts)
-      }
-      reviewService.setProgress(reviewId, null)
-    })
-    .catch((err) => {
-      reviewService.setProgress(reviewId, `Verification failed: ${err.message}`)
-    })
-}
-
-function runVerifyChangesJob(reviewId, model) {
-  reviewService.verifyChanges(reviewId, { model })
-    .then(() => {})
-    .catch((err) => {
-      reviewService.setProgress(reviewId, `Change verification failed: ${err.message}`)
-    })
-}
-
-function runGenerateChangesJob(reviewId, acceptedIds, model) {
-  reviewService.generateChanges(reviewId, acceptedIds, { model })
-    .then(() => {})
-    .catch((err) => {
-      reviewService.setProgress(reviewId, `Generation failed: ${err.message}`)
-    })
-}
-
-// ─── SSE for initial review streaming (kept for live text display) ───────
-
-async function streamWorkflowReview(req, res, workflowId) {
-  setupSseResponse(res)
-  const sseWrite = (event, data) => {
-    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
-  }
-
-  sseWrite('heartbeat', { ts: Date.now() })
-  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
-
-  try {
-    const envelope = await reviewService.startReviewStream(workflowId, req.body ?? {},
-      (chunk) => sseWrite('chunk', { text: chunk }),
-    )
-    sseWrite('done', envelope)
-  } catch (err) {
-    sseWrite('error', errorBody(err))
-  } finally {
-    clearInterval(heartbeat)
-  }
-  res.end()
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────
@@ -180,19 +96,8 @@ async function handle(res, fn) {
     res.json(status, body)
   } catch (err) {
     if (err instanceof AppError) {
-      return res.json(err.statusCode, errorBody(err))
+      return res.json(err.statusCode, { error: { code: err.code ?? 'INTERNAL_ERROR', message: err.message, retryable: false } })
     }
     throw err
-  }
-}
-
-function errorBody(err) {
-  return {
-    error: {
-      code: err.code ?? 'INTERNAL_ERROR',
-      message: err.message,
-      details: err.details ?? null,
-      retryable: false,
-    },
   }
 }

@@ -495,12 +495,11 @@ describe('GET /api/os/workflows/:id/versions', () => {
   })
 })
 
-describe('POST /api/os/workflows/:id/ai-review', () => {
+describe('POST /api/os/workflows/:id/cli-review', () => {
   it('returns 404 for unknown workflow id', async () => {
     const router = createRouter()
     registerOsWorkflows(router)
-    const req = mockReq('POST', '/api/os/workflows/nope/ai-review') as any
-    // POST handlers need a body — emit a JSON one
+    const req = mockReq('POST', '/api/os/workflows/nope/cli-review') as any
     req.removeAllListeners('end')
     setTimeout(() => {
       req.emit('data', Buffer.from('{}'))
