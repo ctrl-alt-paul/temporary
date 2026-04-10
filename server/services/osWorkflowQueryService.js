@@ -187,6 +187,11 @@ function pushContractByKey(members, contractKey) {
 }
 
 function toMemberFromDefinition(def, role, extra = {}) {
+  let versionNumber = null
+  if (def.current_version_id) {
+    const ver = defRepo.findVersionById(def.current_version_id)
+    if (ver) versionNumber = ver.version_number
+  }
   return {
     definition_id: def.id,
     key: def.key,
@@ -194,6 +199,7 @@ function toMemberFromDefinition(def, role, extra = {}) {
     type: def.definition_type,
     domain: def.owner_domain,
     status: def.status,
+    current_version_number: versionNumber,
     role,
     missing: false,
     ...extra,

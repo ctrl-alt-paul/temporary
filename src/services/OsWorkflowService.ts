@@ -41,6 +41,7 @@ export interface OsWorkflowMember {
   type?: OsDefinitionType
   domain?: string | null
   status?: OsDefinitionStatus
+  current_version_number?: number | null
   role: OsWorkflowMemberRole
   missing: boolean
   runtime?: string

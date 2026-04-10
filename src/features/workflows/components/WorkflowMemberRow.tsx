@@ -1,15 +1,15 @@
 /**
  * Expandable row for a single workflow member. Collapsed shows the
- * key/title/role badge; expanded fetches the underlying definition's
- * current published version and renders its markdown body. Members
- * with `missing: true` get a warning state and no expand affordance.
+ * key/title/role badge + current version number; expanded fetches the
+ * underlying definition's current published version and renders its
+ * markdown body. Members with `missing: true` get a warning state and
+ * no expand affordance.
  *
- * Phase 4 hardening Piece B4.
+ * Phase 4 hardening Piece B4. Pass 2 polish.
  */
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, AlertTriangle, ExternalLink } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { getDefinitionDetail } from '@/services/OsDefinitionService'
 import type { OsWorkflowMember, OsWorkflowMemberRole } from '@/services/OsWorkflowService'
@@ -48,6 +48,9 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
     queryFn: () => getDefinitionDetail(member.definition_id!),
     enabled: expanded && canExpand,
   })
+
+  // Prefer the server-provided version number; fall back to detail query once expanded.
+  const versionNumber = member.current_version_number ?? detailQuery.data?.current_version?.version_number
 
   return (
     <div
@@ -94,15 +97,9 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
           </div>
           <p className="text-[11px] font-mono text-text-tertiary truncate mt-0.5">{member.key}</p>
         </div>
-        {member.definition_id && (
-          <Link
-            to={`/playbooks/${member.definition_id}`}
-            onClick={(e) => e.stopPropagation()}
-            className="text-text-tertiary hover:text-accent-cyan shrink-0"
-            title="Open in playbooks detail"
-          >
-            <ExternalLink size={14} />
-          </Link>
+        {/* Version badge — fetched eagerly on first expand, then cached */}
+        {versionNumber != null && (
+          <span className="text-[10px] text-text-tertiary font-mono tabular-nums shrink-0">v{versionNumber}</span>
         )}
       </button>
 
@@ -115,9 +112,24 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
             <p className="text-xs text-accent-red">Failed to load: {(detailQuery.error as Error).message}</p>
           )}
           {detailQuery.data?.current_version ? (
-            <pre className="text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-96 overflow-auto">
-              {detailQuery.data.current_version.content_body}
-            </pre>
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <Badge variant="success" dot className="text-[10px]">
+                  v{detailQuery.data.current_version.version_number}
+                </Badge>
+                <span className="text-[10px] text-text-tertiary">
+                  {detailQuery.data.current_version.content_format}
+                </span>
+                {detailQuery.data.current_version.published_at && (
+                  <span className="text-[10px] text-text-tertiary ml-auto">
+                    published {formatDate(detailQuery.data.current_version.published_at)}
+                  </span>
+                )}
+              </div>
+              <pre className="text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-96 overflow-auto">
+                {detailQuery.data.current_version.content_body}
+              </pre>
+            </div>
           ) : detailQuery.data && !detailQuery.isLoading ? (
             <p className="text-xs text-text-tertiary">No published content available.</p>
           ) : null}
@@ -125,4 +137,8 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
       )}
     </div>
   )
+}
+
+function formatDate(iso: string): string {
+  try { return new Date(iso).toLocaleDateString() } catch { return iso }
 }
