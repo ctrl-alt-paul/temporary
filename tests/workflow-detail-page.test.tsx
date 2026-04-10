@@ -125,7 +125,8 @@ describe('WorkflowDetailPage', () => {
     await waitFor(() => expect(screen.getByText('Feature playbook')).toBeInTheDocument())
 
     const row = screen.getByTestId('workflow-member-engineering/feature')
-    fireEvent.click(row.querySelector('button')!)
+    const expandTrigger = row.querySelector('[role="button"]') ?? row
+    fireEvent.click(expandTrigger)
 
     await waitFor(() =>
       expect(screen.getByText(/Engineering Feature Playbook/)).toBeInTheDocument(),
@@ -139,7 +140,8 @@ describe('WorkflowDetailPage', () => {
     await waitFor(() => expect(screen.getByText('not seeded')).toBeInTheDocument())
     // Missing rows should not have triggered any definition fetch when clicked.
     const missing = screen.getByTestId('workflow-member-validation/missing-thing')
-    fireEvent.click(missing.querySelector('button')!)
+    const missingTrigger = missing.querySelector('[role="button"]') ?? missing
+    fireEvent.click(missingTrigger)
     expect(defMock).not.toHaveBeenCalled()
   })
 

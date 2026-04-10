@@ -49,7 +49,7 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
 
   const handleCopyPath = useCallback((e: React.MouseEvent) => {
     e.stopPropagation()
-    navigator.clipboard.writeText(displayPath)
+    navigator.clipboard?.writeText(displayPath)
     setCopied(true)
     setTimeout(() => setCopied(false), 1500)
   }, [displayPath])
@@ -59,12 +59,14 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
       data-testid={`workflow-member-${member.key}`}
       className="rounded-lg border border-border bg-bg-secondary overflow-hidden"
     >
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={canExpand ? 0 : undefined}
         onClick={() => canExpand && setExpanded((v) => !v)}
+        onKeyDown={(e) => { if (canExpand && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setExpanded((v) => !v) } }}
         className={cn(
           'w-full flex items-center gap-3 px-3 py-2.5 text-left transition-colors',
-          canExpand ? 'hover:bg-bg-tertiary' : 'cursor-default',
+          canExpand ? 'hover:bg-bg-tertiary cursor-pointer' : 'cursor-default',
         )}
       >
         <div className="w-4 shrink-0 text-text-tertiary">
@@ -122,7 +124,7 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
         {versionNumber != null && (
           <span className="text-[10px] text-text-tertiary font-mono tabular-nums shrink-0">v{versionNumber}</span>
         )}
-      </button>
+      </div>
 
       {expanded && canExpand && (
         <div className="border-t border-border px-3 py-3 bg-bg-primary">

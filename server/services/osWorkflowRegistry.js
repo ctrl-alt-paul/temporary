@@ -111,8 +111,8 @@ export const TASK_WORKFLOWS = [
       '2. taskPromptBuilder constructs prompt (buildEngineeringPrompt for OC, buildCliTaskPrompt for CLI — only one path runs). ' +
       '3. taskRunner dispatches to OC gateway (task-prompt/engineering) or CLI engine (task-prompt/cli) per stageSettings. ' +
       '4. Agent writes code, then signals TASK_COMPLETE (OC) or exits 0 (CLI). ' +
-      '5. validationService runs: files_changed, tests_written, tests_pass, app_runs, architecture_doc, acceptance_criteria. ' +
-      '6. On pass → task transitions to done; on fail → feedback loop up to MAX_VALIDATION_ATTEMPTS.',
+      '5. processEngineeringCompletion → validationService runs: files_changed, tests_written (feature only), tests_pass, app_runs, architecture_doc_updated, acceptance_criteria (advisory). ' +
+      '6. On pass → git commit → pending_review (auto-approved to done if configured); on fail → feedback loop up to MAX_VALIDATION_ATTEMPTS; on max fail → blocked.',
   },
   {
     id: 'engineering-integration',

@@ -461,6 +461,9 @@ Update server/services/osWorkflowRegistry.js so that:
 - Any new files, prompts, validations, or parser contracts discovered in the code are added
 - Any stale entries that no longer exist in the code are removed
 - The AI Review workflow includes all review/verification prompt definitions
+- Cross-workflow connections are documented (e.g. "Spec → Task Creation" creates tasks that run through task workflows; "Task Completion Enforcement" runs DURING task workflows)
+- For task workflows: DEPARTMENT_DEFAULTS must annotate alternatives with comments (e.g. "// alt: OC gateway path" and "// alt: CLI engine path")
+- The query service uses 'condition' and 'variant_group' fields on members to show alternatives in the UI. The expandTaskWorkflow function in osWorkflowQueryService.js adds these — verify they match reality
 
 ## Step 4: Update importers if needed
 
@@ -473,21 +476,21 @@ If new definition files need to be imported, update:
 Run: npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.
 Run: npx vitest run tests/os-importer.test.ts to verify imports work.`
 
-  const result = await spawnCliEngine(engine, {
+  // Fire and forget — runs in background, route returns immediately
+  spawnCliEngine(engine, {
     projectPath: getProjectPath(),
     prompt,
     model,
-    timeout: APPLY_TIMEOUT_MS,
+    timeout: 20 * 60 * 1000, // 20 min — registry scan is thorough
     taskId,
     attempt: 1,
+  }).then((result) => {
+    console.log(`[RegistryUpdate] ${result.error ? 'Failed' : 'Completed'}:`, result.error ?? 'success')
+  }).catch((err) => {
+    console.error('[RegistryUpdate] Dispatch error:', err.message)
   })
 
-  return {
-    status: result.error ? 'failed' : 'completed',
-    error: result.error,
-    session_id: result.sessionId,
-    files_changed: result.result?.match(/files? changed/i) ? true : false,
-  }
+  return { status: 'started', task_id: taskId }
 }
 
 function safeParse(json) {
