@@ -95,11 +95,49 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     queryFn: () => listWorkflowReviews(workflow.id),
   })
 
-  useEffect(() => () => { abortRef.current?.abort(); changesAbortRef.current?.abort() }, [])
-
   const markComplete = useCallback((step: string) => {
     setCompletedSteps((prev) => new Set([...prev, step]))
   }, [])
+
+  // Poll active review — any browser/device sees the latest state.
+  // Polls every 5s when status is 'running' or 'generating', stops when settled.
+  const activeReviewId = currentResult?.review_id
+  const reviewPollQuery = useQuery({
+    queryKey: ['os-workflow-review-poll', activeReviewId],
+    queryFn: () => getWorkflowReview(activeReviewId!),
+    enabled: !!activeReviewId && hasActiveReview,
+    refetchInterval: 5000,
+  })
+
+  // Sync polled data into local state when server-side state advances
+  useEffect(() => {
+    const review = reviewPollQuery.data?.review
+    if (!review || !activeReviewId) return
+
+    // If server shows changes but we don't have them locally, load them
+    if (review.changes && !changesResult) {
+      setChangesResult(review.changes)
+      setIsGeneratingChanges(false)
+      setChangesProgress('')
+      markComplete('changes')
+      markComplete('diffs')
+      if (currentStep === 'changes') setCurrentStep('diffs')
+    }
+    // If server shows verdicts but we don't have them locally, load them
+    if (review.verdicts?.length && Object.keys(verdicts).length === 0) {
+      const map: Record<string, VerifyReviewVerdict> = {}
+      for (const v of review.verdicts) map[v.recommendation_id] = v
+      setVerdicts(map)
+      markComplete('verify')
+    }
+    // If server shows verify_changes but we don't have them locally, load them
+    if (review.verify_changes && !changesVerification) {
+      setChangesVerification(review.verify_changes)
+      markComplete('apply')
+    }
+  }, [reviewPollQuery.data, activeReviewId, changesResult, verdicts, changesVerification, currentStep, markComplete])
+
+  useEffect(() => () => { abortRef.current?.abort(); changesAbortRef.current?.abort() }, [])
 
   // ─── handlers ──────────────────────────────────────────────────
 
@@ -318,6 +356,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             onGenerate={handleGenerateChanges}
             isGenerating={isGeneratingChanges}
             progress={changesProgress}
+            hasChanges={!!changesResult}
           />
         </div>
 
