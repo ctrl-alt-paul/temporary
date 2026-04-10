@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { VALID_ENGINES } from '../constants/engines.js'
 import * as claudeCodeEngine from '../engines/claudeCodeEngine.js'
+import * as codexEngine from '../engines/codexEngine.js'
 import * as cursorEngine from '../engines/cursorEngine.js'
 import { DEFAULT_HARD_TIMEOUT_MS, STALL_WARN_MS, STALL_KILL_MS } from '../engines/spawnRunner.js'
 
@@ -37,6 +38,7 @@ const execAsync = promisify(execCb)
 
 const engines = {
   'claude-code': claudeCodeEngine,
+  'codex': codexEngine,
   'cursor': cursorEngine,
 }
 
@@ -49,7 +51,7 @@ const engines = {
 export async function checkEngineAvailability(engine) {
   if (engine === 'openclaw') return { available: true }
 
-  const cmd = engine === 'claude-code' ? 'claude' : 'agent'
+  const cmd = engine === 'claude-code' ? 'claude' : engine === 'codex' ? 'codex' : 'agent'
   try {
     await execAsync(`which ${cmd}`)
     return { available: true }
@@ -78,6 +80,14 @@ export async function checkEngineAuth(engine) {
       console.log(`[CliEngine] claude auth check error: ${err.message}`)
       return { authenticated: false, reason: 'Claude Code auth check failed. Run: claude auth login' }
     }
+  }
+
+  if (engine === 'codex') {
+    // Codex authenticates via OPENAI_API_KEY env var or codex login
+    if (process.env.OPENAI_API_KEY) return { authenticated: true }
+    const configPath = join(homedir(), '.codex', 'config.toml')
+    if (existsSync(configPath)) return { authenticated: true }
+    return { authenticated: false, reason: 'Codex CLI not authenticated. Run: codex login' }
   }
 
   if (engine === 'cursor') {
@@ -135,6 +145,7 @@ export function getEffectiveModel(engine, task, stageModelOverride) {
 
   // Engine defaults
   if (engine === 'cursor') return 'claude-4.6-sonnet-medium'
+  if (engine === 'codex') return 'o3'
   if (engine === 'claude-code') return null  // Uses subscription default
   return null
 }
@@ -172,7 +183,7 @@ export async function spawnCliEngine(engine, {
 }) {
   const eng = engines[engine]
   if (!eng) throw new Error(`Unknown CLI engine: ${engine}`)
-  const useStreamJson = engine === 'claude-code'
+  const useStreamJson = engine === 'claude-code' || engine === 'codex'
   const args = eng.buildTaskArgs({ prompt, systemPromptFile, model, resumeSessionId, mode, allowedTools })
   const cmd = eng.getCommand()
 
@@ -351,7 +362,9 @@ export async function spawnCliEngine(engine, {
 
       // Parse output using engine-specific parser
       let parsed
-      if (useStreamJson) {
+      if (engine === 'codex') {
+        parsed = codexEngine.parseStreamResult(stdout, lastAssistantText)
+      } else if (useStreamJson) {
         parsed = claudeCodeEngine.parseStreamResult(stdout, lastAssistantText)
       } else if (engine === 'cursor') {
         parsed = cursorEngine.parseResult(stdout)

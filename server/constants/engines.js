@@ -3,4 +3,4 @@
 /**
  * Valid engine identifiers for task execution.
  */
-export const VALID_ENGINES = ['openclaw', 'claude-code', 'cursor', 'auto'];
+export const VALID_ENGINES = ['openclaw', 'claude-code', 'codex', 'cursor', 'auto'];

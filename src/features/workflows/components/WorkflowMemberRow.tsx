@@ -1,15 +1,8 @@
-/**
- * Expandable row for a single workflow member. Collapsed shows the
- * key/title/role badge + current version number; expanded fetches the
- * underlying definition's current published version and renders its
- * markdown body. Members with `missing: true` get a warning state and
- * no expand affordance.
- *
- * Phase 4 hardening Piece B4. Pass 2 polish.
- */
-import { useState } from 'react'
+// Expandable row for a single workflow member. Collapsed shows the title, role badge,
+// source file path, and version. Expanded fetches the definition's published content.
+import { useState, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react'
+import { ChevronDown, ChevronRight, AlertTriangle, FileText, Copy, Check } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { getDefinitionDetail } from '@/services/OsDefinitionService'
 import type { OsWorkflowMember, OsWorkflowMemberRole } from '@/services/OsWorkflowService'
@@ -39,9 +32,12 @@ const ROLE_VARIANTS: Record<OsWorkflowMemberRole, 'success' | 'info' | 'warning'
   member: 'default',
 }
 
+/** Expandable row showing a single workflow member with file path and version. */
 export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
   const [expanded, setExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
   const canExpand = !member.missing && !!member.definition_id
+  const displayPath = member.source_path ?? member.key
 
   const detailQuery = useQuery({
     queryKey: ['os-definition-detail', member.definition_id],
@@ -49,8 +45,14 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
     enabled: expanded && canExpand,
   })
 
-  // Prefer the server-provided version number; fall back to detail query once expanded.
   const versionNumber = member.current_version_number ?? detailQuery.data?.current_version?.version_number
+
+  const handleCopyPath = useCallback((e: React.MouseEvent) => {
+    e.stopPropagation()
+    navigator.clipboard.writeText(displayPath)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }, [displayPath])
 
   return (
     <div
@@ -95,9 +97,25 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
               </span>
             )}
           </div>
-          <p className="text-[11px] font-mono text-text-tertiary truncate mt-0.5">{member.key}</p>
+          {/* File path — prominent display with copy button */}
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <FileText size={11} className={member.source_path ? 'text-accent-cyan/60' : 'text-text-tertiary/40'} />
+            <span className={cn(
+              'text-[11px] font-mono truncate',
+              member.source_path ? 'text-accent-cyan/80' : 'text-text-tertiary',
+            )} title={displayPath}>
+              {displayPath}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyPath}
+              className="shrink-0 p-0.5 rounded text-text-tertiary/40 hover:text-text-secondary transition-colors"
+              title="Copy path"
+            >
+              {copied ? <Check size={10} className="text-accent-green" /> : <Copy size={10} />}
+            </button>
+          </div>
         </div>
-        {/* Version badge — fetched eagerly on first expand, then cached */}
         {versionNumber != null && (
           <span className="text-[10px] text-text-tertiary font-mono tabular-nums shrink-0">v{versionNumber}</span>
         )}

@@ -2,7 +2,7 @@
  * Shared loading card for all LLM operations. Shows:
  *   - Spinner + operation label
  *   - Elapsed timer
- *   - Session button (opens SessionViewerDialog)
+ *   - Session button (opens CliSessionDialog for CLI engines, SessionViewerDialog for gateway)
  *   - Progress text from server
  *
  * Used identically on every step that runs an LLM call.
@@ -12,6 +12,9 @@ import { Loader2, MessageSquare } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { ElapsedTimer } from '@/features/project/LastActivityLabel'
 import { SessionViewerDialog } from '@/features/project/SessionViewerDialog'
+import { CliSessionDialog } from '@/features/project/CliSessionDialog'
+
+const CLI_ENGINES = new Set(['claude-code', 'codex', 'cursor'])
 
 interface Props {
   /** What operation is running */
@@ -22,10 +25,17 @@ interface Props {
   progressText?: string | null
   /** Gateway session key for viewing the LLM conversation */
   sessionKey?: string | null
+  /** Engine type — determines which dialog to open */
+  engine?: string | null
+  /** Task ID for CLI transcript viewing (e.g. 'review-abc12345') */
+  taskId?: string | null
 }
 
-export function LlmOperationCard({ label, startedAt, progressText, sessionKey }: Props) {
+export function LlmOperationCard({ label, startedAt, progressText, sessionKey, engine, taskId }: Props) {
   const [showSession, setShowSession] = useState(false)
+
+  const isCliEngine = engine ? CLI_ENGINES.has(engine) : false
+  const hasSession = isCliEngine ? !!taskId : !!sessionKey
 
   return (
     <>
@@ -37,7 +47,7 @@ export function LlmOperationCard({ label, startedAt, progressText, sessionKey }:
           </div>
           <div className="flex items-center gap-2">
             {startedAt && <ElapsedTimer startedAt={startedAt} />}
-            {sessionKey && (
+            {hasSession && (
               <Button variant="secondary" size="sm" onClick={() => setShowSession(true)}>
                 <MessageSquare size={14} className="mr-1" />
                 Session
@@ -53,7 +63,16 @@ export function LlmOperationCard({ label, startedAt, progressText, sessionKey }:
         )}
       </div>
 
-      {showSession && sessionKey && (
+      {showSession && isCliEngine && taskId && (
+        <CliSessionDialog
+          taskId={taskId}
+          taskTitle={label}
+          isRunning
+          onClose={() => setShowSession(false)}
+        />
+      )}
+
+      {showSession && !isCliEngine && sessionKey && (
         <SessionViewerDialog
           sessionKey={sessionKey}
           taskTitle={label}

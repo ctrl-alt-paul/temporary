@@ -72,6 +72,15 @@ export const CURSOR_MODELS_FALLBACK = [
   { id: 'minimax-hailuo-02', label: 'MiniMax Hailuo 02', group: 'Other' },
 ]
 
+// ─── Codex Models ─────────────────────────────────────────────────────────
+
+export const CODEX_MODELS = [
+  { id: 'o3', label: 'o3' },
+  { id: 'o4-mini', label: 'o4-mini' },
+  { id: 'gpt-4.1', label: 'GPT-4.1' },
+  { id: 'codex-mini', label: 'Codex Mini' },
+]
+
 // Cached cursor models (populated by fetchCursorModels)
 let _cachedCursorModels = null
 let _cursorModelsFetchedAt = 0
@@ -80,6 +89,7 @@ const CURSOR_CACHE_TTL_MS = 3600_000  // 1 hour
 export const ENGINE_MODELS = {
   'openclaw': [],  // Uses gateway models — fetched separately via models.list
   get 'claude-code'() { return CLAUDE_CODE_MODELS },
+  get 'codex'() { return CODEX_MODELS },
   get 'cursor'() { return _cachedCursorModels || CURSOR_MODELS_FALLBACK },
 }
 

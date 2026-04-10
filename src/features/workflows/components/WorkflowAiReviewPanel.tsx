@@ -1,13 +1,6 @@
-/**
- * Workflow AI review panel — CLI agent-based 3-step pipeline.
- *
- * Step 1: Review — CLI agent reads files, traces execution, reports findings
- * Step 2: Changes — same session, agent edits files and runs tests
- * Step 3: Verify & Apply — independent agent verifies, user approves
- *
- * All operations dispatch to CLI agents (Claude Code/Codex/Cursor).
- * Fire-and-forget with polling. Cross-device compatible.
- */
+// Workflow AI review panel — CLI agent-based 3-step pipeline.
+// Orchestrates Review → Changes → Verify & Apply using CLI agents (Claude Code/Codex/Cursor).
+// Fire-and-forget dispatch with polling. Cross-device compatible.
 import { useState, useCallback, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, Loader2, CheckCircle2, XCircle, ChevronRight, History } from 'lucide-react'
@@ -18,16 +11,18 @@ import { StepReview } from './StepReview'
 import { StepGenerateChanges } from './StepGenerateChanges'
 import { StepVerifyAndApply } from './StepVerifyAndApply'
 import { ChangesDiffViewer } from './ChangesDiffViewer'
-import { LlmOperationCard } from './LlmOperationCard'
+import { CliReviewTaskCard } from './CliReviewTaskCard'
 import {
   startCliReview, startCliApply, startCliVerify,
   listWorkflowReviews, getWorkflowReview, approveChanges,
 } from '@/services/OsWorkflowService'
 import { getEngineModels } from '@/services/ProjectService'
+import type { EngineModelsMap, EngineModel } from '@/types/project'
 import type {
   OsWorkflowDetail, WorkflowReviewSummary, VerifyReviewVerdict,
+  WorkflowAiRecommendation,
 } from '@/services/OsWorkflowService'
-import type { AiReviewMode } from '@/services/OsDefinitionService'
+import type { AiReviewMode, AiReviewSource } from '@/services/OsDefinitionService'
 
 interface Props { workflow: OsWorkflowDetail }
 
@@ -37,11 +32,7 @@ const STEPS: StepDef[] = [
   { key: 'apply',   label: 'Verify & Apply' },
 ]
 
-const ENGINE_OPTIONS = [
-  { value: 'claude-code', label: 'Claude Code' },
-  { value: 'cursor', label: 'Cursor' },
-]
-
+/** Workflow-scoped AI review panel with 3-step CLI agent pipeline. */
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const queryClient = useQueryClient()
   const [hasActiveReview, setHasActiveReview] = useState(false)
@@ -54,16 +45,17 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
   // Active review
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
   const [verdicts] = useState<Record<string, VerifyReviewVerdict>>({})
 
   // Engine models for selector
-  const engineModelsQuery = useQuery({
+  const engineModelsQuery = useQuery<EngineModelsMap>({
     queryKey: ['engine-models'],
     queryFn: getEngineModels,
     staleTime: 60_000,
   })
-  const engineModels = (engineModelsQuery.data as Record<string, any[]>)?.[engine] ?? []
+  const engineModels: EngineModel[] = engineModelsQuery.data?.[engine] ?? []
 
   // History
   const historyQuery = useQuery({
@@ -87,6 +79,15 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const verifyResult = review?.verify_changes
   const isVerified = verifyResult?.all_pass === true
   const hasFeedback = !!review?.changes && verifyResult && !verifyResult.all_pass
+  const isVerifying = !!review?.progress_text?.startsWith('Verifying')
+
+  // Derive which step is actively running for the task card
+  const isStepRunning = isRunning || isGenerating || isVerifying
+  const activeTaskId = activeReviewId
+    ? isVerifying ? `verify-${activeReviewId.slice(0, 8)}`
+    : isGenerating ? `apply-${activeReviewId.slice(0, 8)}`
+    : `review-${activeReviewId.slice(0, 8)}`
+    : null
 
   // Sync polled data into completed steps
   useEffect(() => {
@@ -94,7 +95,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     const done = new Set<string>()
     if (review.status === 'completed' && recommendations.length > 0) {
       done.add('review')
-      setAccepted(new Set(recommendations.map((r: any) => r.id)))
+      setAccepted(new Set(recommendations.map((r: WorkflowAiRecommendation) => r.id)))
     }
     if (review.changes) done.add('changes')
     if (verifyResult?.all_pass) done.add('apply')
@@ -104,6 +105,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   // ─── handlers ──────────────────────────────────────────────────
 
   const handleStartReview = useCallback(async () => {
+    setActionError(null)
     try {
       const result = await startCliReview(workflow.id, { engine, model })
       setActiveReviewId(result.review_id)
@@ -111,29 +113,32 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       setCurrentStep('review')
       setCompletedSteps(new Set())
       setAccepted(new Set())
-    } catch (err) { console.error('Start review failed:', err) }
+    } catch (err) { setActionError(`Start review failed: ${(err as Error).message}`) }
   }, [workflow.id, engine, model])
 
   const handleStartApply = useCallback(async () => {
     if (!activeReviewId) return
+    setActionError(null)
     try {
       await startCliApply(activeReviewId, [...accepted], { engine, model })
-    } catch (err) { console.error('Start apply failed:', err) }
+    } catch (err) { setActionError(`Apply failed: ${(err as Error).message}`) }
   }, [activeReviewId, accepted, engine, model])
 
   const handleStartVerify = useCallback(async () => {
     if (!activeReviewId) return
+    setActionError(null)
     try {
       await startCliVerify(activeReviewId, { engine, model })
-    } catch (err) { console.error('Start verify failed:', err) }
+    } catch (err) { setActionError(`Verify failed: ${(err as Error).message}`) }
   }, [activeReviewId, engine, model])
 
   const handleApprove = useCallback(async () => {
     if (!activeReviewId) return
+    setActionError(null)
     try {
       await approveChanges(activeReviewId)
       queryClient.invalidateQueries({ queryKey: ['os-workflow-versions', workflow.id] })
-    } catch (err) { console.error('Approve failed:', err) }
+    } catch (err) { setActionError(`Approve failed: ${(err as Error).message}`) }
   }, [activeReviewId, queryClient, workflow.id])
 
   const toggleAccepted = useCallback((id: string) => {
@@ -151,7 +156,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     const { review: r } = await getWorkflowReview(reviewId)
     if (r.recommendations?.length) {
       done.add('review')
-      setAccepted(new Set(r.recommendations.map((rec: any) => rec.id)))
+      setAccepted(new Set(r.recommendations.map((rec: WorkflowAiRecommendation) => rec.id)))
     }
     if (r.changes) { done.add('changes'); setCurrentStep('changes') }
     else setCurrentStep('review')
@@ -159,38 +164,32 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     setCompletedSteps(done)
   }, [])
 
+  // Resolve current step's action handler for the task card start button
+  const stepStartHandler = currentStep === 'review' ? handleStartReview
+    : currentStep === 'changes' ? handleStartApply
+    : handleStartVerify
+
+  const stepStartLabel = currentStep === 'review' ? (hasActiveReview ? 'New Review' : 'Run Review')
+    : currentStep === 'changes' ? `Generate Changes (${accepted.size})`
+    : 'Verify Changes'
+
   // ─── render: history mode ──────────────────────────────────────
 
   if (!hasActiveReview) {
     return (
       <div className="space-y-4" data-testid="workflow-ai-review-panel">
-        <Card>
-          <CardContent className="p-4 space-y-3">
-            <div className="flex items-center gap-2">
-              <Sparkles size={16} className="text-accent-magenta" />
-              <h3 className="text-sm font-semibold text-text-primary">AI Review</h3>
-            </div>
-            <p className="text-xs text-text-secondary">
-              A CLI agent reviews this workflow by reading the actual source files, tracing the execution flow, and identifying issues.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <select value={engine} onChange={(e) => setEngine(e.target.value)}
-                className="text-xs bg-bg-tertiary text-text-primary border border-border rounded-md px-3 py-2">
-                {ENGINE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-              </select>
-              {engineModels.length > 0 && (
-                <select value={model ?? ''} onChange={(e) => setModel(e.target.value || null)}
-                  className="text-xs bg-bg-tertiary text-text-primary border border-border rounded-md px-3 py-2">
-                  <option value="">Default model</option>
-                  {engineModels.map((m: any) => <option key={m.id ?? m} value={m.id ?? m}>{m.label ?? m.id ?? m}</option>)}
-                </select>
-              )}
-            </div>
-            <Button variant="primary" size="sm" onClick={handleStartReview} data-testid="workflow-ai-review-run">
-              Run Review
-            </Button>
-          </CardContent>
-        </Card>
+        <CliReviewTaskCard
+          title="AI Review"
+          engine={engine}
+          onEngineChange={setEngine}
+          model={model}
+          onModelChange={setModel}
+          engineModels={engineModels}
+          isRunning={false}
+          onStart={handleStartReview}
+          startLabel="Run Review"
+          startTestId="workflow-ai-review-run"
+        />
         <ReviewHistory reviews={historyQuery.data?.reviews ?? []} isLoading={historyQuery.isLoading} onSelect={loadReview} />
       </div>
     )
@@ -200,42 +199,51 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
   return (
     <div className="space-y-4" data-testid="workflow-ai-review-panel">
-      <div className="flex items-center justify-between">
-        <button type="button" onClick={() => { setHasActiveReview(false); setActiveReviewId(null) }}
-          className="inline-flex items-center gap-1.5 text-xs text-text-tertiary hover:text-accent-cyan transition-colors">
-          <History size={14} /> Review history
-        </button>
-        <div className="flex items-center gap-2">
-          <select value={engine} onChange={(e) => setEngine(e.target.value)}
-            className="text-[11px] bg-bg-tertiary text-text-primary border border-border rounded-md px-2 py-1">
-            {ENGINE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          </select>
-          <Button variant="secondary" size="sm" onClick={handleStartReview}>
-            New Review
-          </Button>
-        </div>
-      </div>
+      {/* Persistent task card — always visible */}
+      <CliReviewTaskCard
+        title={isRunning ? `Reviewing ${workflow.title}…`
+          : isGenerating ? 'Applying changes…'
+          : isVerifying ? 'Verifying changes…'
+          : `AI Review — ${STEPS.find(s => s.key === currentStep)?.label ?? 'Review'}`}
+        engine={engine}
+        onEngineChange={setEngine}
+        model={model}
+        onModelChange={setModel}
+        engineModels={engineModels}
+        isRunning={isStepRunning}
+        onStart={stepStartHandler}
+        startLabel={stepStartLabel}
+        startedAt={isStepRunning ? review?.created_at : null}
+        progressText={review?.progress_text}
+        taskId={activeTaskId}
+        disabled={currentStep === 'changes' && accepted.size === 0}
+      />
+
+      {/* Back to history link */}
+      <button type="button" onClick={() => { setHasActiveReview(false); setActiveReviewId(null) }}
+        className="inline-flex items-center gap-1.5 text-xs text-text-tertiary hover:text-accent-cyan transition-colors">
+        <History size={14} /> Review history
+      </button>
 
       <ReviewStepper steps={STEPS} currentStep={currentStep} completedSteps={completedSteps} onStepClick={setCurrentStep} />
+
+      {actionError && (
+        <div className="rounded-xl border border-accent-red/30 bg-accent-red/5 px-4 py-3 flex items-center justify-between">
+          <p className="text-xs text-accent-red">{actionError}</p>
+          <button type="button" onClick={() => setActionError(null)} className="text-accent-red/60 hover:text-accent-red text-xs ml-3">Dismiss</button>
+        </div>
+      )}
 
       <div className="min-h-[200px]">
         {/* Step 1: Review */}
         <div style={currentStep !== 'review' ? { display: 'none' } : undefined}>
-          {isRunning && (
-            <LlmOperationCard
-              label={`Reviewing ${workflow.title}…`}
-              startedAt={review?.created_at}
-              progressText={review?.progress_text}
-              sessionKey={review?.session_key}
-            />
-          )}
           {!isRunning && review && (
             <StepReview
               isStreaming={false} streamText="" streamError={review?.error_message ?? null}
               result={review ? {
                 workflow_id: review.workflow_id, workflow_title: workflow.title,
                 model: review.model, mode: (review.mode ?? 'default') as AiReviewMode,
-                source: (review.source ?? 'cli') as any,
+                source: (review.source ?? 'cli') as AiReviewSource,
                 generated_at: review.completed_at ?? review.created_at,
                 recommendations: review.recommendations ?? [],
                 raw_text: review.raw_text, usage: review.usage,
@@ -261,6 +269,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             iteration={changes?.iteration}
             startedAt={isGenerating ? review?.created_at : null}
             sessionKey={review?.session_key}
+            engine={engine}
+            taskId={activeReviewId ? `apply-${activeReviewId.slice(0, 8)}` : null}
           />
           {changes && (
             <div className="mt-4">
@@ -280,28 +290,9 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
                 existingResult={verifyResult}
                 progressText={review?.progress_text}
                 sessionKey={review?.session_key}
+                engine={engine}
+                taskId={activeReviewId ? `verify-${activeReviewId.slice(0, 8)}` : null}
               />
-
-              {/* Verify button — dispatches CLI agent */}
-              {!isVerified && !review?.progress_text?.startsWith('Verifying') && (
-                <div className="flex items-center gap-3">
-                  <select value={engine} onChange={(e) => setEngine(e.target.value)}
-                    className="text-[11px] bg-bg-tertiary text-text-primary border border-border rounded-md px-2 py-1">
-                    {ENGINE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                  <Button variant="primary" size="sm" onClick={handleStartVerify}>
-                    Verify Changes
-                  </Button>
-                </div>
-              )}
-
-              {review?.progress_text?.startsWith('Verifying') && (
-                <LlmOperationCard
-                  label="Verifying changes…"
-                  progressText={review.progress_text}
-                  sessionKey={review.session_key}
-                />
-              )}
 
               {isVerified && (
                 <div className="rounded-xl border border-accent-green/30 bg-accent-green/5 p-4 flex items-center justify-between">
@@ -340,6 +331,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
 // ─── History ─────────────────────────────────────────────────────────────
 
+/** Review history list — shows past reviews with status badges. */
 function ReviewHistory({ reviews, isLoading, onSelect }: {
   reviews: WorkflowReviewSummary[]; isLoading: boolean; onSelect: (id: string) => void
 }) {

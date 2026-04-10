@@ -21,47 +21,58 @@ import { PageContainer } from '@/components/layout'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/Tabs'
 import { Badge, ErrorCard, ListSkeleton } from '@/components/ui'
 import { getWorkflowDetail } from '@/services/OsWorkflowService'
-import type { OsWorkflowMember, OsWorkflowMemberRole } from '@/services/OsWorkflowService'
+import type { OsWorkflowMemberRole } from '@/services/OsWorkflowService'
 import { WorkflowMemberRow } from './components/WorkflowMemberRow'
 import { WorkflowAiReviewPanel } from './components/WorkflowAiReviewPanel'
 import { WorkflowEvidenceTab } from './tabs/WorkflowEvidenceTab'
 import { WorkflowValidationTab } from './tabs/WorkflowValidationTab'
 import { WorkflowVersionsTab } from './tabs/WorkflowVersionsTab'
+import { cn } from '@/lib/utils'
 
-const ROLE_GROUPS: Array<{ title: string; roles: OsWorkflowMemberRole[]; description: string }> = [
+// Execution flow steps — ordered as the runtime processes them.
+// Each step maps roles to a pipeline stage so the overview shows
+// how files flow through the system rather than a flat member list.
+const FLOW_STEPS: Array<{
+  step: number
+  title: string
+  roles: OsWorkflowMemberRole[]
+  phase: string
+  description: string
+  accent: string
+}> = [
   {
-    title: 'Primary',
-    roles: ['primary'],
-    description: 'The task-type-specific playbook the runtime hands to the agent first.',
+    step: 1, title: 'Prompt assembly', roles: ['task_prompt', 'cli_prompt'],
+    phase: 'BUILD', accent: 'text-accent-cyan',
+    description: 'System + CLI prompts frame the LLM call. The prompt builder selects one based on engine type.',
   },
   {
-    title: 'Shared common',
-    roles: ['shared_common'],
-    description: 'Department-wide playbook applied to every task in this department.',
+    step: 2, title: 'Primary playbook', roles: ['primary'],
+    phase: 'BUILD', accent: 'text-accent-green',
+    description: 'The task-type-specific playbook injected into the prompt — this is the main instruction set.',
   },
   {
-    title: 'Prompts',
-    roles: ['task_prompt', 'cli_prompt'],
-    description: 'System + CLI prompts that frame the LLM call.',
+    step: 3, title: 'Shared common', roles: ['shared_common'],
+    phase: 'BUILD', accent: 'text-accent-cyan',
+    description: 'Department-wide playbook appended to every task in this department.',
   },
   {
-    title: 'Runtime modules',
-    roles: ['runtime_module'],
-    description: 'Conditionally applied based on the project\'s runtime type.',
+    step: 4, title: 'Runtime modules', roles: ['runtime_module'],
+    phase: 'BUILD', accent: 'text-accent-purple',
+    description: 'Conditionally included based on the project\'s runtime type (static vs service).',
   },
   {
-    title: 'Cross-cutting validations',
-    roles: ['cross_cutting_validation'],
-    description: 'Validations that apply to every task across departments.',
+    step: 5, title: 'Agent execution + parser contracts', roles: ['parser_contract'],
+    phase: 'EXECUTE', accent: 'text-accent-yellow',
+    description: 'The agent runs. It must emit these markers so the runtime can parse its intent.',
   },
   {
-    title: 'Parser contracts',
-    roles: ['parser_contract'],
-    description: 'Markers the agent must emit so the runtime can parse intent.',
+    step: 6, title: 'Post-execution validation', roles: ['cross_cutting_validation'],
+    phase: 'VALIDATE', accent: 'text-accent-amber',
+    description: 'After completion, these validations run server-side to check the agent\'s output.',
   },
   {
-    title: 'Members',
-    roles: ['governance', 'member'],
+    step: 7, title: 'Governance & other', roles: ['governance', 'member'],
+    phase: 'META', accent: 'text-text-tertiary',
     description: 'Other definitions clustered into this workflow.',
   },
 ]
@@ -81,15 +92,14 @@ export default function WorkflowDetailPage() {
 
   const workflow = data?.workflow
 
-  const grouped = useMemo(() => {
-    if (!workflow) return [] as Array<{ title: string; description: string; members: OsWorkflowMember[] }>
-    return ROLE_GROUPS
-      .map((g) => ({
-        title: g.title,
-        description: g.description,
-        members: workflow.members.filter((m) => g.roles.includes(m.role)),
+  const flowSteps = useMemo(() => {
+    if (!workflow) return []
+    return FLOW_STEPS
+      .map((s) => ({
+        ...s,
+        members: workflow.members.filter((m) => s.roles.includes(m.role)),
       }))
-      .filter((g) => g.members.length > 0)
+      .filter((s) => s.members.length > 0)
   }, [workflow])
 
   if (isLoading) {
@@ -164,23 +174,45 @@ export default function WorkflowDetailPage() {
         </TabsList>
 
         <TabsContent value="overview">
-          <div className="space-y-6 sm:space-y-7">
-            {grouped.map((group) => (
-              <section key={group.title} data-testid={`workflow-group-${group.title}`}>
-                <div className="flex items-baseline gap-2 mb-2.5">
-                  <h2 className="text-xs font-semibold text-text-secondary uppercase tracking-wide">
-                    {group.title}
-                  </h2>
-                  <span className="text-[11px] text-text-tertiary tabular-nums">· {group.members.length}</span>
+          <div className="relative">
+            {flowSteps.map((step, i) => {
+              const isLast = i === flowSteps.length - 1
+              return (
+                <div key={step.title} className="relative flex gap-4" data-testid={`workflow-flow-${step.step}`}>
+                  {/* Vertical connector line + step number */}
+                  <div className="flex flex-col items-center shrink-0 w-8">
+                    <div className={cn(
+                      'w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold border z-10',
+                      'bg-bg-secondary',
+                      step.phase === 'BUILD' ? 'border-accent-cyan/40 text-accent-cyan'
+                      : step.phase === 'EXECUTE' ? 'border-accent-yellow/40 text-accent-yellow'
+                      : step.phase === 'VALIDATE' ? 'border-accent-amber/40 text-accent-amber'
+                      : 'border-border text-text-tertiary',
+                    )}>
+                      {step.step}
+                    </div>
+                    {!isLast && (
+                      <div className="w-px flex-1 bg-border/40 min-h-[16px]" />
+                    )}
+                  </div>
+
+                  {/* Step content */}
+                  <div className="flex-1 min-w-0 pb-6">
+                    <div className="flex items-center gap-2 mb-1">
+                      <h2 className={cn('text-xs font-semibold', step.accent)}>{step.title}</h2>
+                      <Badge variant="default" className="text-[9px] uppercase tracking-wider">{step.phase}</Badge>
+                      <span className="text-[10px] text-text-tertiary tabular-nums">· {step.members.length} file{step.members.length !== 1 ? 's' : ''}</span>
+                    </div>
+                    <p className="text-[11px] text-text-tertiary leading-relaxed max-w-2xl mb-2.5">{step.description}</p>
+                    <div className="space-y-2">
+                      {step.members.map((m) => (
+                        <WorkflowMemberRow key={`${m.role}-${m.key}`} member={m} />
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <p className="text-[11px] text-text-tertiary -mt-1.5 mb-2.5 leading-relaxed max-w-3xl">{group.description}</p>
-                <div className="space-y-2">
-                  {group.members.map((m) => (
-                    <WorkflowMemberRow key={`${m.role}-${m.key}`} member={m} />
-                  ))}
-                </div>
-              </section>
-            ))}
+              )
+            })}
           </div>
         </TabsContent>
 

@@ -42,6 +42,8 @@ export interface OsWorkflowMember {
   domain?: string | null
   status?: OsDefinitionStatus
   current_version_number?: number | null
+  /** Relative path to the source file on disk (from importer metadata) */
+  source_path?: string | null
   role: OsWorkflowMemberRole
   missing: boolean
   runtime?: string

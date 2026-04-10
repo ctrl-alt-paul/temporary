@@ -17,7 +17,10 @@ import { useQuery } from '@tanstack/react-query'
 import { Workflow as WorkflowIcon, Layers, Cpu, Sparkles, RefreshCw } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
 import { ErrorCard, EmptyState } from '@/components/ui'
+import { Modal } from '@/components/ui/Modal'
 import { listWorkflows, updateRegistry } from '@/services/OsWorkflowService'
+import { getEngineModels } from '@/services/ProjectService'
+import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { Button } from '@/components/ui'
 import type { OsWorkflowSummary, OsWorkflowCategory } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
@@ -99,6 +102,95 @@ function CategoryStat({
   )
 }
 
+// ─── Update Registry Dialog ─────────────────────────────────────────────
+
+const REGISTRY_ENGINE_OPTIONS = [
+  { value: 'claude-code', label: 'Claude Code' },
+  { value: 'codex', label: 'Codex CLI' },
+  { value: 'cursor', label: 'Cursor' },
+]
+
+function UpdateRegistryDialog({ onClose }: { onClose: () => void }) {
+  const [engine, setEngine] = useState('claude-code')
+  const [model, setModel] = useState<string | null>(null)
+  const [isRunning, setIsRunning] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null)
+
+  const engineModelsQuery = useQuery({
+    queryKey: ['engine-models'],
+    queryFn: getEngineModels,
+    staleTime: 60_000,
+  })
+  const engineModels: EngineModel[] = (engineModelsQuery.data as EngineModelsMap)?.[engine] ?? []
+
+  const handleStart = async () => {
+    setIsRunning(true)
+    setResult(null)
+    try {
+      const res = await updateRegistry({ engine, model })
+      setResult({ ok: !res.error, message: res.error ?? 'Registry update dispatched. Check git status for changes.' })
+    } catch (err) {
+      setResult({ ok: false, message: (err as Error).message ?? 'Registry update failed' })
+    } finally {
+      setIsRunning(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Update Workflow Registry" size="sm">
+      <div className="space-y-4">
+        <p className="text-xs text-text-secondary">
+          A CLI agent reads the codebase and updates <code className="text-[11px] px-1 py-0.5 bg-bg-tertiary rounded border border-border">osWorkflowRegistry.js</code> plus importer files.
+        </p>
+
+        <div className="space-y-3">
+          <div>
+            <label className="block text-[11px] text-text-tertiary mb-1">Engine</label>
+            <select
+              value={engine}
+              onChange={(e) => { setEngine(e.target.value); setModel(null) }}
+              className="w-full text-xs bg-bg-tertiary text-text-primary border border-border rounded-md px-3 py-2"
+            >
+              {REGISTRY_ENGINE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] text-text-tertiary mb-1">Model</label>
+            <select
+              value={model ?? ''}
+              onChange={(e) => setModel(e.target.value || null)}
+              className="w-full text-xs bg-bg-tertiary text-text-primary border border-border rounded-md px-3 py-2"
+            >
+              <option value="">Default model</option>
+              {engineModels.map((m: EngineModel) => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {result && (
+          <div className={cn(
+            'rounded-lg border p-3 text-xs',
+            result.ok ? 'border-accent-green/30 bg-accent-green/5 text-text-primary' : 'border-accent-red/30 bg-accent-red/5 text-accent-red',
+          )}>
+            {result.message}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <Button variant="secondary" size="sm" onClick={onClose}>Cancel</Button>
+          <Button variant="primary" size="sm" onClick={handleStart} disabled={isRunning}>
+            <RefreshCw size={14} className={cn('mr-1.5', isRunning && 'animate-spin')} />
+            {isRunning ? 'Updating…' : 'Start'}
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
 // ─── Page ────────────────────────────────────────────────────────────────
 
 export default function WorkflowsLibraryPage() {
@@ -145,18 +237,7 @@ export default function WorkflowsLibraryPage() {
   }, [filtered])
 
   const totalMembers = useMemo(() => workflows.reduce((acc, w) => acc + w.member_count, 0), [workflows])
-  const [isUpdatingRegistry, setIsUpdatingRegistry] = useState(false)
-
-  const handleUpdateRegistry = async () => {
-    setIsUpdatingRegistry(true)
-    try {
-      await updateRegistry({ engine: 'claude-code' })
-    } catch (err) {
-      console.error('Registry update failed:', err)
-    } finally {
-      setIsUpdatingRegistry(false)
-    }
-  }
+  const [showRegistryDialog, setShowRegistryDialog] = useState(false)
 
   return (
     <PageContainer>
@@ -174,9 +255,9 @@ export default function WorkflowsLibraryPage() {
                 : `${workflows.length} workflows · ${totalMembers} managed definitions across the OS`}
             </p>
           </div>
-          <Button variant="secondary" size="sm" onClick={handleUpdateRegistry} disabled={isUpdatingRegistry}>
-            <RefreshCw size={14} className={cn('mr-1.5', isUpdatingRegistry && 'animate-spin')} />
-            {isUpdatingRegistry ? 'Updating…' : 'Update Registry'}
+          <Button variant="secondary" size="sm" onClick={() => setShowRegistryDialog(true)}>
+            <RefreshCw size={14} className="mr-1.5" />
+            Update Registry
           </Button>
         </div>
 
@@ -266,6 +347,7 @@ export default function WorkflowsLibraryPage() {
           })}
         </div>
       )}
+      {showRegistryDialog && <UpdateRegistryDialog onClose={() => setShowRegistryDialog(false)} />}
     </PageContainer>
   )
 }

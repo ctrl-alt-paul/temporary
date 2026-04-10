@@ -18,9 +18,11 @@ interface Props {
   existingResult?: VerifyChangesResult | null
   progressText?: string | null
   sessionKey?: string | null
+  engine?: string | null
+  taskId?: string | null
 }
 
-export function StepVerifyAndApply({ reviewId, existingResult, progressText, sessionKey }: Props) {
+export function StepVerifyAndApply({ reviewId, existingResult, progressText, sessionKey, engine, taskId }: Props) {
   const [model, setModel] = useState<string | null>(null)
   const [started, setStarted] = useState(false)
   const isRunning = !!progressText?.startsWith('Verifying')
@@ -40,6 +42,8 @@ export function StepVerifyAndApply({ reviewId, existingResult, progressText, ses
           label="Verifying proposed changes…"
           progressText={progressText}
           sessionKey={sessionKey}
+          engine={engine}
+          taskId={taskId}
         />
       )}
 

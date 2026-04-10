@@ -20,10 +20,12 @@ interface Props {
   iteration?: number
   startedAt?: string | null
   sessionKey?: string | null
+  engine?: string | null
+  taskId?: string | null
 }
 
 export function StepGenerateChanges({
-  acceptedCount, model, onModelChange, onGenerate, isGenerating, progress, hasChanges, hasFeedback, iteration, startedAt, sessionKey,
+  acceptedCount, model, onModelChange, onGenerate, isGenerating, progress, hasChanges, hasFeedback, iteration, startedAt, sessionKey, engine, taskId,
 }: Props) {
   return (
     <div className="space-y-4">
@@ -34,6 +36,8 @@ export function StepGenerateChanges({
           startedAt={startedAt}
           progressText={progress}
           sessionKey={sessionKey}
+          engine={engine}
+          taskId={taskId}
         />
       )}
 

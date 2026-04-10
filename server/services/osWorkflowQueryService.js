@@ -188,9 +188,15 @@ function pushContractByKey(members, contractKey) {
 
 function toMemberFromDefinition(def, role, extra = {}) {
   let versionNumber = null
+  let sourcePath = null
   if (def.current_version_id) {
     const ver = defRepo.findVersionById(def.current_version_id)
-    if (ver) versionNumber = ver.version_number
+    if (ver) {
+      versionNumber = ver.version_number
+      // Extract source_path from version metadata for direct file links
+      try { sourcePath = ver.metadata_json ? JSON.parse(ver.metadata_json).source_path ?? null : null }
+      catch { sourcePath = null }
+    }
   }
   return {
     definition_id: def.id,
@@ -200,6 +206,7 @@ function toMemberFromDefinition(def, role, extra = {}) {
     domain: def.owner_domain,
     status: def.status,
     current_version_number: versionNumber,
+    source_path: sourcePath,
     role,
     missing: false,
     ...extra,

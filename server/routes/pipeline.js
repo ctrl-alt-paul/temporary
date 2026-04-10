@@ -99,6 +99,7 @@ export default function register(router) {
     res.json(200, { engines: {
       'openclaw': ENGINE_MODELS['openclaw'],
       'claude-code': ENGINE_MODELS['claude-code'],
+      'codex': ENGINE_MODELS['codex'],
       'cursor': ENGINE_MODELS['cursor'],
     }})
   })

@@ -100,13 +100,13 @@ describe('WorkflowDetailPage', () => {
     expect(screen.getByText('1 missing')).toBeInTheDocument()
   })
 
-  it('groups members into role sections', async () => {
+  it('shows members in execution flow steps', async () => {
     detailMock.mockResolvedValue({ workflow: makeWorkflow() })
     render(withProviders(<WorkflowDetailPage />))
-    await waitFor(() => expect(screen.getByTestId('workflow-group-Primary')).toBeInTheDocument())
-    expect(screen.getByTestId('workflow-group-Shared common')).toBeInTheDocument()
-    expect(screen.getByTestId('workflow-group-Prompts')).toBeInTheDocument()
-    expect(screen.getByTestId('workflow-group-Cross-cutting validations')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('workflow-flow-1')).toBeInTheDocument())
+    expect(screen.getByTestId('workflow-flow-2')).toBeInTheDocument()
+    expect(screen.getByTestId('workflow-flow-3')).toBeInTheDocument()
+    expect(screen.getByTestId('workflow-flow-6')).toBeInTheDocument()
   })
 
   it('expands a member row and fetches its content on click', async () => {
