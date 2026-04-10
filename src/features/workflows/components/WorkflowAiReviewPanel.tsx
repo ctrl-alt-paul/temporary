@@ -26,6 +26,7 @@ import {
   listWorkflowReviews,
   getWorkflowReview,
   generateChanges,
+  approveChanges,
   requestSecondOpinion,
 } from '@/services/OsWorkflowService'
 import type {
@@ -138,7 +139,14 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         report_markdown: review.report_markdown ?? undefined,
       })
       setAccepted(new Set(review.recommendations.map((r) => r.id)))
-      setView('report')
+      // Restore changes if they were previously generated
+      if (review.changes) {
+        setChangesResult(review.changes)
+        setView('changes')
+      } else {
+        setChangesResult(null)
+        setView('report')
+      }
     } catch {
       // ignore — could show error toast
     }
@@ -200,6 +208,22 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       setIsRequestingSecondOpinion(false)
     }
   }, [currentResult, model, queryClient, workflow.id])
+
+  const [isApproving, setIsApproving] = useState(false)
+
+  const handleApproveChanges = useCallback(async (approvedIds: string[]) => {
+    if (!currentResult?.review_id) return
+    setIsApproving(true)
+    try {
+      await approveChanges(currentResult.review_id, approvedIds)
+      queryClient.invalidateQueries({ queryKey: ['os-workflow-versions', workflow.id] })
+      // Stay on changes view — the user can see which were applied
+    } catch (err) {
+      console.error('Approve changes failed:', err)
+    } finally {
+      setIsApproving(false)
+    }
+  }, [currentResult, queryClient, workflow.id])
 
   const isStreaming = view === 'streaming' && !streamError && !currentResult
 
@@ -289,6 +313,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         <ChangesDiffViewer
           changes={changesResult}
           onBack={() => setView('report')}
+          onApprove={handleApproveChanges}
+          isApproving={isApproving}
         />
       )}
     </div>

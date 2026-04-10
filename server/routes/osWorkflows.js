@@ -51,6 +51,14 @@ export default function register(router) {
     await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
   })
 
+  // Approve changes — creates draft versions for approved definitions
+  router.post('/api/os/workflow-reviews/:reviewId/approve-changes', async (req, res) => {
+    await handle(res, () => {
+      const { approved_definition_ids } = req.body ?? {}
+      return [200, reviewService.approveChanges(req.params.reviewId, approved_definition_ids ?? [])]
+    })
+  })
+
   // Second opinion — re-review with a different model
   router.post('/api/os/workflow-reviews/:reviewId/second-opinion', async (req, res) => {
     await handle(res, async () => {

@@ -22,9 +22,11 @@ import { cn } from '@/lib/utils'
 interface Props {
   changes: GenerateChangesResponse
   onBack: () => void
+  onApprove: (approvedDefinitionIds: string[]) => Promise<void>
+  isApproving?: boolean
 }
 
-export function ChangesDiffViewer({ changes, onBack }: Props) {
+export function ChangesDiffViewer({ changes, onBack, onApprove, isApproving }: Props) {
   const [decisions, setDecisions] = useState<Record<string, 'approved' | 'rejected' | null>>(() => {
     const init: Record<string, 'approved' | 'rejected' | null> = {}
     for (const c of changes.changes) init[c.definition_id] = null
@@ -49,15 +51,33 @@ export function ChangesDiffViewer({ changes, onBack }: Props) {
                 {changes.failed > 0 && <span className="text-accent-red ml-1">· {changes.failed} failed</span>}
               </span>
             </div>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 text-[11px]">
+                {approvedCount > 0 && (
+                  <span className="text-accent-green font-medium">{approvedCount} approved</span>
+                )}
+                {rejectedCount > 0 && (
+                  <span className="text-accent-red font-medium">{rejectedCount} rejected</span>
+                )}
+                {pendingCount > 0 && (
+                  <span className="text-text-tertiary">{pendingCount} pending</span>
+                )}
+              </div>
               {approvedCount > 0 && (
-                <span className="text-accent-green font-medium">{approvedCount} approved</span>
-              )}
-              {rejectedCount > 0 && (
-                <span className="text-accent-red font-medium">{rejectedCount} rejected</span>
-              )}
-              {pendingCount > 0 && (
-                <span className="text-text-tertiary">{pendingCount} pending review</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    const ids = Object.entries(decisions)
+                      .filter(([, d]) => d === 'approved')
+                      .map(([id]) => id)
+                    onApprove(ids)
+                  }}
+                  disabled={isApproving}
+                >
+                  <CheckCircle2 size={14} className="mr-1" />
+                  {isApproving ? 'Applying…' : `Apply ${approvedCount} Change${approvedCount !== 1 ? 's' : ''}`}
+                </Button>
               )}
               <Button variant="secondary" size="sm" onClick={onBack}>
                 Back to review

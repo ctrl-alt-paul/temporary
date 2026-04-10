@@ -227,6 +227,7 @@ export interface WorkflowReviewDetail extends WorkflowReviewSummary {
   report_markdown: string | null
   evidence_summary: { total_results?: number; member_count_with_evidence?: number } | null
   usage: { prompt_tokens: number; completion_tokens: number } | null
+  changes: GenerateChangesResponse | null
 }
 
 export function listWorkflowReviews(workflowId: string): Promise<{ workflow_id: string; reviews: WorkflowReviewSummary[] }> {
@@ -336,6 +337,29 @@ export function generateChanges(
     }
   })
   return controller
+}
+
+// ─── approve changes ──────────────────────────────────────────────────────
+
+export interface ApproveChangesResult {
+  review_id: string
+  approved: Array<{
+    definition_id: string
+    definition_key: string
+    draft_id?: string
+    error?: string
+    status: 'created' | 'failed'
+  }>
+}
+
+export function approveChanges(
+  reviewId: string,
+  approvedDefinitionIds: string[],
+): Promise<ApproveChangesResult> {
+  return osFetch<ApproveChangesResult>(
+    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/approve-changes`,
+    { method: 'POST', body: JSON.stringify({ approved_definition_ids: approvedDefinitionIds }) },
+  )
 }
 
 // ─── second opinion ───────────────────────────────────────────────────────

@@ -642,6 +642,15 @@ function finaliseReviewResult(ctx, rawText, usage) {
 
 // ─── apply helpers ─────────────────────────────────────────────────────────
 
+/**
+ * Run the apply LLM call to generate edited content, but do NOT
+ * persist a draft. Returns { editedContent, original, usage }.
+ * Used by generateChanges for preview-only mode.
+ */
+export async function runApplyPreview(definitionId, input) {
+  return runApply(definitionId, input)
+}
+
 async function runApply(definitionId, input) {
   const definition = defService.getDefinition(definitionId)
   const currentVersion = definition.current_version_id

@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as aiReviewService from './osAiReviewService.js'
+import * as versionService from './osVersionService.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
 
@@ -423,7 +424,8 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
     })
 
     try {
-      const applyResult = await aiReviewService.applyRecommendations(defId, {
+      // Preview only — NO draft created yet. Drafts are created in approveChanges.
+      const applyResult = await aiReviewService.runApplyPreview(defId, {
         recommendations: recs,
         original_content: ver.content_body,
         model,
@@ -431,23 +433,21 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
       })
 
       const original = ver.content_body ?? ''
-      const edited = applyResult.draft?.content_body ?? ''
+      const edited = applyResult.editedContent ?? ''
       const diff = computeLineDiff(original, edited)
 
-      const entry = {
+      results.push({
         definition_id: defId,
         definition_key: def.key,
         definition_title: def.title,
         version_id: ver.id,
         version_number: ver.version_number,
-        draft_version_id: applyResult.draft?.id ?? null,
         recommendation_count: recs.length,
         original,
         edited,
         diff,
         usage: applyResult.usage ?? null,
-      }
-      results.push(entry)
+      })
       onProgress({ status: 'completed', definition_key: def.key, current: ++processed, total: totalDefs })
     } catch (err) {
       results.push({
@@ -456,7 +456,6 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
         definition_title: def.title,
         version_id: ver.id,
         version_number: ver.version_number,
-        draft_version_id: null,
         recommendation_count: recs.length,
         original: ver.content_body ?? '',
         edited: null,
@@ -468,7 +467,7 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
     }
   }
 
-  return {
+  const envelope = {
     review_id: reviewId,
     workflow_id: row.workflow_id,
     changes: results,
@@ -476,6 +475,48 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
     succeeded: results.filter((r) => r.edited != null).length,
     failed: results.filter((r) => r.edited == null).length,
   }
+
+  // Persist the changes alongside the review so they survive navigation
+  repo.updateFields(reviewId, {
+    changes_json: JSON.stringify(envelope),
+  })
+
+  return envelope
+}
+
+/**
+ * Approve specific definitions from a generate-changes result.
+ * Creates a draft version for each approved definition using the
+ * previously generated edited content.
+ */
+export function approveChanges(reviewId, approvedDefinitionIds) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const changes = safeParse(row.changes_json)
+  if (!changes?.changes) {
+    throw Object.assign(new Error('No generated changes to approve — run Generate Changes first'), { code: 'NO_CHANGES' })
+  }
+
+  const results = []
+  for (const defId of approvedDefinitionIds) {
+    const change = changes.changes.find((c) => c.definition_id === defId)
+    if (!change || !change.edited) continue
+
+    try {
+      const draft = versionService.createDraft(defId, {
+        content_body: change.edited,
+        metadata: { source: 'ai_review', review_id: reviewId },
+        change_summary: `AI review — ${change.recommendation_count} recommendation(s) applied`,
+        created_by: 'ai-review',
+      })
+      results.push({ definition_id: defId, definition_key: change.definition_key, draft_id: draft.id, status: 'created' })
+    } catch (err) {
+      results.push({ definition_id: defId, definition_key: change.definition_key, error: err.message, status: 'failed' })
+    }
+  }
+
+  return { review_id: reviewId, approved: results }
 }
 
 /**
@@ -529,6 +570,7 @@ function toSummary(row) {
     source: row.source,
     recommendation_count: recs.length,
     member_count: row.member_count,
+    has_changes: !!row.changes_json,
     error_message: row.error_message,
     created_at: row.created_at,
     completed_at: row.completed_at,
@@ -551,6 +593,7 @@ function toDetail(row) {
     evidence_summary: safeParse(row.evidence_summary),
     usage: safeParse(row.usage),
     error_message: row.error_message,
+    changes: safeParse(row.changes_json),
     created_at: row.created_at,
     completed_at: row.completed_at,
   }
