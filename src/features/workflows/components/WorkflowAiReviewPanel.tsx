@@ -282,26 +282,29 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         onStepClick={setCurrentStep}
       />
 
-      {/* Step content */}
+      {/* Step content — all steps stay mounted (display:none when inactive)
+           so in-progress operations aren't lost when switching tabs */}
       <div className="min-h-[200px]">
-        {currentStep === 'review' && (
+        <div style={currentStep !== 'review' ? { display: 'none' } : undefined}>
           <StepReview
             isStreaming={isStreaming} streamText={streamText} streamError={streamError}
             result={currentResult} workflow={workflow}
             accepted={accepted} toggleAccepted={toggleAccepted} verdicts={verdicts}
           />
-        )}
+        </div>
 
-        {currentStep === 'verify' && currentResult?.review_id && (
-          <StepVerifyReview
-            reviewId={currentResult.review_id}
-            recommendations={recs}
-            onVerdictsReceived={handleVerdictsReceived}
-            verdicts={verdicts}
-          />
-        )}
+        <div style={currentStep !== 'verify' ? { display: 'none' } : undefined}>
+          {currentResult?.review_id && (
+            <StepVerifyReview
+              reviewId={currentResult.review_id}
+              recommendations={recs}
+              onVerdictsReceived={handleVerdictsReceived}
+              verdicts={verdicts}
+            />
+          )}
+        </div>
 
-        {currentStep === 'changes' && (
+        <div style={currentStep !== 'changes' ? { display: 'none' } : undefined}>
           <StepGenerateChanges
             acceptedCount={accepted.size}
             model={applyModel}
@@ -310,32 +313,32 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             isGenerating={isGeneratingChanges}
             progress={changesProgress}
           />
-        )}
+        </div>
 
-        {currentStep === 'diffs' && changesResult && (
-          <StepProposedChanges
-            changes={changesResult}
-            onApprove={handleApprove}
-            isApproving={isApproving}
-            isVerified={isVerified}
-          />
-        )}
+        <div style={currentStep !== 'diffs' ? { display: 'none' } : undefined}>
+          {changesResult ? (
+            <StepProposedChanges
+              changes={changesResult}
+              onApprove={handleApprove}
+              isApproving={isApproving}
+              isVerified={isVerified}
+            />
+          ) : (
+            <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
+          )}
+        </div>
 
-        {currentStep === 'diffs' && !changesResult && (
-          <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
-        )}
-
-        {currentStep === 'apply' && currentResult?.review_id && (
-          <StepVerifyAndApply
-            reviewId={currentResult.review_id}
-            onVerificationComplete={handleVerifyChangesComplete}
-            isVerified={isVerified}
-          />
-        )}
-
-        {currentStep === 'apply' && !changesResult && (
-          <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
-        )}
+        <div style={currentStep !== 'apply' ? { display: 'none' } : undefined}>
+          {currentResult?.review_id && changesResult ? (
+            <StepVerifyAndApply
+              reviewId={currentResult.review_id}
+              onVerificationComplete={handleVerifyChangesComplete}
+              isVerified={isVerified}
+            />
+          ) : (
+            <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
+          )}
+        </div>
       </div>
     </div>
   )
