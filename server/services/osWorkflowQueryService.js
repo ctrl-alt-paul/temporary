@@ -79,33 +79,51 @@ function expandTaskWorkflow(entry) {
   const dept = DEPARTMENT_DEFAULTS[entry.department] ?? {}
   const members = []
 
-  // 1) Primary playbook (the task-type-specific module)
-  pushDefinitionByKey(members, entry.primary_playbook, 'primary')
+  // 1) Primary playbook — always included
+  pushDefinitionByKey(members, entry.primary_playbook, 'primary', { condition: 'always' })
 
-  // 2) Department common playbook (always applied)
+  // 2) Department common playbook — always included
   if (dept.common_playbook) {
-    pushDefinitionByKey(members, dept.common_playbook, 'shared_common')
+    pushDefinitionByKey(members, dept.common_playbook, 'shared_common', { condition: 'always' })
   }
 
-  // 3) Department task prompt + cli prompt
-  if (dept.task_prompt) pushDefinitionByKey(members, dept.task_prompt, 'task_prompt')
-  if (dept.cli_prompt)  pushDefinitionByKey(members, dept.cli_prompt, 'cli_prompt')
+  // 3) Prompt alternatives — one is selected based on engine type
+  if (dept.task_prompt) {
+    pushDefinitionByKey(members, dept.task_prompt, 'task_prompt', {
+      condition: 'engine = OC Gateway',
+      variant_group: 'prompt_engine',
+    })
+  }
+  if (dept.cli_prompt) {
+    pushDefinitionByKey(members, dept.cli_prompt, 'cli_prompt', {
+      condition: 'engine = CLI (Claude Code / Codex / Cursor)',
+      variant_group: 'prompt_engine',
+    })
+  }
 
-  // 4) Runtime-conditional modules (engineering only)
+  // 4) Runtime-conditional modules — one is selected based on runtime type
   if (dept.runtime_modules) {
     for (const [runtime, key] of Object.entries(dept.runtime_modules)) {
-      pushDefinitionByKey(members, key, 'runtime_module', { runtime })
+      pushDefinitionByKey(members, key, 'runtime_module', {
+        runtime,
+        condition: `runtime = ${runtime}`,
+        variant_group: 'runtime_testing',
+      })
     }
   }
 
-  // 5) Cross-cutting validations
+  // 5) Cross-cutting validations — always run after completion
   for (const key of TASK_CROSS_CUTTING_VALIDATIONS) {
-    pushDefinitionByKey(members, key, 'cross_cutting_validation')
+    pushDefinitionByKey(members, key, 'cross_cutting_validation', { condition: 'always (post-completion)' })
   }
 
   // 6) Cross-cutting parser contracts
   for (const contractKey of TASK_CROSS_CUTTING_CONTRACTS) {
-    pushContractByKey(members, contractKey)
+    pushContractByKey(members, contractKey, {
+      condition: contractKey === 'TASK_COMPLETE'
+        ? 'OC engine only (CLI engine strips this marker)'
+        : 'always',
+    })
   }
 
   return { members }
@@ -159,7 +177,7 @@ function pushDefinitionByKey(members, key, role, extra = {}) {
   members.push(toMemberFromDefinition(def, role, extra))
 }
 
-function pushContractByKey(members, contractKey) {
+function pushContractByKey(members, contractKey, extra = {}) {
   const row = contractRepo.findActiveByKey(contractKey)
   if (!row) {
     members.push({
@@ -167,6 +185,7 @@ function pushContractByKey(members, contractKey) {
       role: 'parser_contract',
       contract_key: contractKey,
       missing: true,
+      ...extra,
     })
     return
   }
@@ -177,11 +196,12 @@ function pushContractByKey(members, contractKey) {
       role: 'parser_contract',
       contract_key: contractKey,
       missing: true,
+      ...extra,
     })
     return
   }
   members.push({
-    ...toMemberFromDefinition(def, 'parser_contract'),
+    ...toMemberFromDefinition(def, 'parser_contract', extra),
     contract_key: contractKey,
   })
 }

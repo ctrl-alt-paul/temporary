@@ -204,11 +204,7 @@ export default function WorkflowDetailPage() {
                       <span className="text-[10px] text-text-tertiary tabular-nums">· {step.members.length} file{step.members.length !== 1 ? 's' : ''}</span>
                     </div>
                     <p className="text-[11px] text-text-tertiary leading-relaxed max-w-2xl mb-2.5">{step.description}</p>
-                    <div className="space-y-2">
-                      {step.members.map((m) => (
-                        <WorkflowMemberRow key={`${m.role}-${m.key}`} member={m} />
-                      ))}
-                    </div>
+                    <MemberList members={step.members} />
                   </div>
                 </div>
               )
@@ -233,5 +229,76 @@ export default function WorkflowDetailPage() {
         </TabsContent>
       </Tabs>
     </PageContainer>
+  )
+}
+
+// ─── Member list with alternative grouping ───────────────────────────────
+
+import type { OsWorkflowMember } from '@/services/OsWorkflowService'
+import { GitBranch } from 'lucide-react'
+
+/** Renders members grouped by variant_group. Members without a group render normally.
+ *  Members sharing a variant_group render as a branching alternative block. */
+function MemberList({ members }: { members: OsWorkflowMember[] }) {
+  // Separate into ungrouped and grouped
+  const ungrouped: OsWorkflowMember[] = []
+  const groups = new Map<string, OsWorkflowMember[]>()
+
+  for (const m of members) {
+    if (m.variant_group) {
+      if (!groups.has(m.variant_group)) groups.set(m.variant_group, [])
+      groups.get(m.variant_group)!.push(m)
+    } else {
+      ungrouped.push(m)
+    }
+  }
+
+  // Build render order: ungrouped items at their original position,
+  // variant groups inserted at the position of their first member
+  type RenderItem = { type: 'single'; member: OsWorkflowMember } | { type: 'group'; groupId: string; members: OsWorkflowMember[] }
+  const items: RenderItem[] = []
+  const renderedGroups = new Set<string>()
+
+  for (const m of members) {
+    if (!m.variant_group) {
+      items.push({ type: 'single', member: m })
+    } else if (!renderedGroups.has(m.variant_group)) {
+      renderedGroups.add(m.variant_group)
+      items.push({ type: 'group', groupId: m.variant_group, members: groups.get(m.variant_group)! })
+    }
+  }
+
+  return (
+    <div className="space-y-2">
+      {items.map((item) => {
+        if (item.type === 'single') {
+          return (
+            <div key={`${item.member.role}-${item.member.key}`}>
+              {item.member.condition && item.member.condition !== 'always' && (
+                <span className="text-[10px] text-text-tertiary mb-1 block ml-7">{item.member.condition}</span>
+              )}
+              <WorkflowMemberRow member={item.member} />
+            </div>
+          )
+        }
+        // Variant group — show as alternatives
+        return (
+          <div key={item.groupId} className="rounded-xl border border-dashed border-accent-purple/30 bg-accent-purple/5 p-3 space-y-2">
+            <div className="flex items-center gap-1.5 text-[10px] text-accent-purple font-medium">
+              <GitBranch size={12} />
+              One of (selected at runtime):
+            </div>
+            {item.members.map((m) => (
+              <div key={`${m.role}-${m.key}`}>
+                <span className="text-[10px] text-text-tertiary mb-1 block ml-4">
+                  {m.condition ?? m.runtime ?? m.role}
+                </span>
+                <WorkflowMemberRow member={m} />
+              </div>
+            ))}
+          </div>
+        )
+      })}
+    </div>
   )
 }

@@ -91,6 +91,9 @@ export function WorkflowMemberRow({ member }: { member: OsWorkflowMember }) {
             {member.contract_key && (
               <span className="text-[10px] font-mono text-text-tertiary">{member.contract_key}</span>
             )}
+            {member.condition && member.condition !== 'always' && member.condition !== 'always (post-completion)' && (
+              <span className="text-[10px] text-accent-purple italic">{member.condition}</span>
+            )}
             {member.missing && (
               <span className="inline-flex items-center gap-1 text-[10px] text-accent-orange">
                 <AlertTriangle size={11} /> not seeded

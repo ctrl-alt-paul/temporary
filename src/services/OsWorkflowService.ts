@@ -48,6 +48,10 @@ export interface OsWorkflowMember {
   missing: boolean
   runtime?: string
   contract_key?: string
+  /** When this member is used (e.g. "always", "engine = CLI", "runtime = static") */
+  condition?: string
+  /** Group ID for alternatives — members in the same group are mutually exclusive */
+  variant_group?: string
 }
 
 export interface OsWorkflowSummary {
