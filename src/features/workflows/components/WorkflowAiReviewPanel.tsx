@@ -247,7 +247,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
       {/* Stage 1: Review */}
       <CollapsibleStage
-        step={1} title="Review" status={reviewStatus}
+        step={1} title="Review Summary" status={reviewStatus}
         summary={currentResult ? `${recs.length} findings · ${currentResult.model ?? 'default model'}` : isStreaming ? 'Running…' : undefined}
         defaultOpen={!currentResult}
       >
@@ -268,27 +268,10 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         )}
       </CollapsibleStage>
 
-      {/* Stage 2: Verify Review */}
-      {currentResult && (
-        <CollapsibleStage
-          step={2} title="Verify Review" status={verifyStatus}
-          summary={verdictCount > 0 ? `${Object.values(verdicts).filter(v => v.verdict === 'confirmed').length} confirmed · ${Object.values(verdicts).filter(v => v.verdict === 'disputed').length} disputed · ${Object.values(verdicts).filter(v => v.verdict === 'needs_refinement').length} refined` : 'Optional — fact-check recommendations'}
-          defaultOpen={verdictCount === 0}
-        >
-          {currentResult.review_id && (
-            <VerifyReviewPanel
-              reviewId={currentResult.review_id}
-              recommendations={recs}
-              onVerdictsReceived={handleVerdictsReceived}
-            />
-          )}
-        </CollapsibleStage>
-      )}
-
-      {/* Stage 3: Recommendations */}
+      {/* Stage 2: Recommendations — see what was found first */}
       {recs.length > 0 && (
         <CollapsibleStage
-          step={3} title="Recommendations" status={recsStatus}
+          step={2} title="Recommendations" status={recsStatus}
           summary={`${accepted.size} of ${recs.length} accepted`}
           defaultOpen
         >
@@ -302,14 +285,31 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         </CollapsibleStage>
       )}
 
-      {/* Stage 4: Generate Changes */}
+      {/* Stage 3: Verify Review — optional fact-check of what you've seen */}
+      {currentResult && recs.length > 0 && (
+        <CollapsibleStage
+          step={3} title="Verify Review" status={verifyStatus}
+          summary={verdictCount > 0 ? `${Object.values(verdicts).filter(v => v.verdict === 'confirmed').length} confirmed · ${Object.values(verdicts).filter(v => v.verdict === 'disputed').length} disputed · ${Object.values(verdicts).filter(v => v.verdict === 'needs_refinement').length} refined` : 'Optional — fact-check recommendations against actual files'}
+          defaultOpen={false}
+        >
+          {currentResult.review_id && (
+            <VerifyReviewPanel
+              reviewId={currentResult.review_id}
+              recommendations={recs}
+              onVerdictsReceived={handleVerdictsReceived}
+            />
+          )}
+        </CollapsibleStage>
+      )}
+
+      {/* Stage 4: Generate Changes — turn accepted recs into edits */}
       {recs.length > 0 && (
         <CollapsibleStage
           step={4} title="Generate Changes" status={changesStatus}
           summary={
             isGeneratingChanges ? changesProgress :
             changesResult ? `${changesResult.succeeded} file${changesResult.succeeded !== 1 ? 's' : ''} edited` :
-            'Produce actual file edits from accepted recommendations'
+            accepted.size > 0 ? `${accepted.size} accepted — ready to generate` : 'Accept recommendations first'
           }
           defaultOpen={!changesResult}
         >
@@ -324,32 +324,15 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             >
               {isGeneratingChanges ? 'Generating…' : `Generate Changes (${accepted.size})`}
             </Button>
-            {accepted.size === 0 && (
-              <span className="text-[11px] text-text-tertiary">Accept recommendations first</span>
-            )}
           </div>
         </CollapsibleStage>
       )}
 
-      {/* Stage 5: Verify Changes */}
+      {/* Stage 5: Proposed Changes — see the diffs */}
       {changesResult && (
         <CollapsibleStage
-          step={5} title="Verify Changes" status={verifyChangesStatus}
-          summary={isVerified ? 'Verification complete' : 'Required before applying changes'}
-          defaultOpen={!isVerified}
-        >
-          <VerifyChangesPanel
-            reviewId={currentResult!.review_id!}
-            onVerificationComplete={setChangesVerification}
-          />
-        </CollapsibleStage>
-      )}
-
-      {/* Stage 6: Proposed Changes */}
-      {changesResult && (
-        <CollapsibleStage
-          step={6} title="Proposed Changes" status={isVerified ? 'completed' : 'pending'}
-          summary={`${changesResult.succeeded} file${changesResult.succeeded !== 1 ? 's' : ''} · ${isVerified ? 'Ready to apply' : 'Verify changes first'}`}
+          step={5} title="Proposed Changes" status={changesResult ? 'completed' : 'pending'}
+          summary={`${changesResult.succeeded} file${changesResult.succeeded !== 1 ? 's' : ''} with proposed edits`}
           defaultOpen
         >
           <ChangesDiffViewer
@@ -358,6 +341,20 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             onApprove={handleApprove}
             isApproving={isApproving}
             isVerified={isVerified}
+          />
+        </CollapsibleStage>
+      )}
+
+      {/* Stage 6: Verify & Apply — check edits then approve */}
+      {changesResult && (
+        <CollapsibleStage
+          step={6} title="Verify & Apply" status={verifyChangesStatus}
+          summary={isVerified ? 'Verified — approve changes above to apply' : 'Verify proposed changes before applying'}
+          defaultOpen={!isVerified}
+        >
+          <VerifyChangesPanel
+            reviewId={currentResult!.review_id!}
+            onVerificationComplete={setChangesVerification}
           />
         </CollapsibleStage>
       )}
