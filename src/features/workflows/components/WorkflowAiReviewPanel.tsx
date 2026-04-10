@@ -13,12 +13,13 @@
  * reloads. The streaming display follows the ProjectChatPage
  * pattern (markdown rendering in a bubble).
  */
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, Loader2, CheckCircle2, XCircle, ChevronRight } from 'lucide-react'
 import { Card, CardContent, Button, Select, Badge, EmptyState } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
+import { ReviewReportView } from './ReviewReportView'
 import {
   streamWorkflowReview,
   listWorkflowReviews,
@@ -26,7 +27,6 @@ import {
 } from '@/services/OsWorkflowService'
 import type {
   WorkflowAiReviewResult,
-  WorkflowAiRecommendation,
   OsWorkflowDetail,
   WorkflowReviewSummary,
 } from '@/services/OsWorkflowService'
@@ -65,7 +65,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   // Current review result (from streaming or loaded from history)
   const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string }) | null>(null)
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
-  const [showRaw, setShowRaw] = useState(false)
 
   const streamEndRef = useRef<HTMLDivElement>(null)
 
@@ -91,7 +90,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     setStreamError(null)
     setCurrentResult(null)
     setAccepted(new Set())
-    setShowRaw(false)
 
     abortRef.current = streamWorkflowReview(
       workflow.id,
@@ -130,7 +128,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         report_markdown: review.report_markdown ?? undefined,
       })
       setAccepted(new Set(review.recommendations.map((r) => r.id)))
-      setShowRaw(false)
       setView('report')
     } catch {
       // ignore — could show error toast
@@ -145,38 +142,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       return next
     })
   }, [])
-
-  // Member lookup for grouping
-  const memberById = useMemo(() => {
-    const byId = new Map<string, OsWorkflowDetail['members'][number]>()
-    const byKey = new Map<string, OsWorkflowDetail['members'][number]>()
-    for (const m of workflow.members) {
-      if (m.definition_id) byId.set(m.definition_id, m)
-      byKey.set(m.key, m)
-    }
-    return { byId, byKey }
-  }, [workflow.members])
-
-  const grouped = useMemo(() => {
-    if (!currentResult) return []
-    const buckets = new Map<string, { key: string; title: string; defKey: string | null; defId: string | null; recs: WorkflowAiRecommendation[] }>()
-    for (const rec of currentResult.recommendations) {
-      let member = rec.target_definition_id ? memberById.byId.get(rec.target_definition_id) : undefined
-      if (!member && rec.target_definition_key) member = memberById.byKey.get(rec.target_definition_key)
-      const key = member?.definition_id ?? rec.target_definition_id ?? 'unattributed'
-      if (!buckets.has(key)) {
-        buckets.set(key, {
-          key,
-          title: member?.title ?? rec.target_definition_key ?? 'Unattributed',
-          defKey: member?.key ?? rec.target_definition_key ?? null,
-          defId: member?.definition_id ?? null,
-          recs: [],
-        })
-      }
-      buckets.get(key)!.recs.push(rec)
-    }
-    return [...buckets.values()]
-  }, [currentResult, memberById])
 
   const isStreaming = view === 'streaming' && !streamError && !currentResult
 
@@ -245,98 +210,13 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
       {/* ─── Report view ───────────────────────────────────────────── */}
       {view === 'report' && currentResult && (
-        <div className="space-y-4">
-          {/* Report header */}
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle2 size={16} className="text-accent-green" />
-                <h3 className="text-sm font-semibold text-text-primary">Review Complete</h3>
-                {currentResult.source === 'stub' && <Badge variant="warning">stub</Badge>}
-                {currentResult.source === 'llm' && currentResult.model && (
-                  <Badge variant="success">{currentResult.model}</Badge>
-                )}
-                <span className="text-[11px] text-text-tertiary ml-auto">
-                  {currentResult.recommendations.length} finding{currentResult.recommendations.length !== 1 ? 's' : ''}
-                  {' · '}{accepted.size} accepted
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Markdown report */}
-          {currentResult.report_markdown && (
-            <Card>
-              <CardContent className="p-4">
-                <AssistantMarkdown text={currentResult.report_markdown} />
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Grouped recommendations with accept toggles */}
-          {grouped.length > 0 && (
-            <Card>
-              <CardContent className="p-4 space-y-4">
-                <div>
-                  <h3 className="text-sm font-semibold text-text-primary">Detailed Recommendations</h3>
-                  <p className="text-[11px] text-text-tertiary mt-0.5">
-                    Accept or dismiss each recommendation. Accepted items can be applied as changes to the affected definitions.
-                  </p>
-                </div>
-                {grouped.map((group) => (
-                  <section key={group.key}>
-                    <div className="flex items-center gap-2 mb-2">
-                      <h4 className="text-xs font-semibold text-text-secondary">{group.title}</h4>
-                      {group.defKey && <span className="text-[10px] font-mono text-text-tertiary">{group.defKey}</span>}
-                      <span className="text-[10px] text-text-tertiary">· {group.recs.length}</span>
-                    </div>
-                    <ul className="space-y-2">
-                      {group.recs.map((rec) => (
-                        <li key={rec.id} className="rounded-lg border border-border bg-bg-tertiary/20 p-3">
-                          <div className="flex items-start gap-3">
-                            <input
-                              type="checkbox"
-                              checked={accepted.has(rec.id)}
-                              onChange={() => toggleAccepted(rec.id)}
-                              className="mt-1 h-4 w-4 rounded border-border bg-bg-tertiary text-accent-cyan accent-accent-cyan"
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 mb-1 flex-wrap">
-                                <Badge variant="info">{rec.kind.replace('_', ' ')}</Badge>
-                                <span className="text-sm font-semibold text-text-primary">{rec.title}</span>
-                              </div>
-                              {rec.description && (
-                                <p className="text-xs text-text-secondary leading-relaxed">{rec.description}</p>
-                              )}
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </section>
-                ))}
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Raw response toggle */}
-          {(streamText || currentResult.raw_text) && (
-            <div>
-              <button
-                type="button"
-                onClick={() => setShowRaw((v) => !v)}
-                className="text-[11px] text-text-tertiary hover:text-accent-cyan transition-colors"
-              >
-                {showRaw ? 'Hide raw response' : 'Show raw response'}
-              </button>
-              {showRaw && (
-                <pre className="mt-2 text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-[50vh] overflow-auto rounded-md bg-bg-tertiary/30 p-3">
-                  {streamText || currentResult.raw_text || '(no raw text)'}
-                </pre>
-              )}
-            </div>
-          )}
-        </div>
+        <ReviewReportView
+          result={currentResult}
+          workflow={workflow}
+          accepted={accepted}
+          toggleAccepted={toggleAccepted}
+          streamText={streamText}
+        />
       )}
     </div>
   )
