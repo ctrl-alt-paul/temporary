@@ -370,25 +370,79 @@ export interface VerifyChangesResult {
   error?: string
 }
 
+/** SSE streaming verification — avoids proxy timeouts. */
 export function verifyReview(
   reviewId: string,
+  handlers: { onChunk?: (text: string) => void; onDone: (result: VerifyReviewResult) => void; onError: (msg: string) => void },
   model?: string | null,
   recommendationIds?: string[],
-): Promise<VerifyReviewResult> {
-  return osFetch<VerifyReviewResult>(
+): AbortController {
+  return openVerificationStream(
     `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-review`,
-    { method: 'POST', body: JSON.stringify({ model, recommendation_ids: recommendationIds }) },
+    { model, recommendation_ids: recommendationIds },
+    handlers,
   )
 }
 
+/** SSE streaming verification — avoids proxy timeouts. */
 export function verifyChanges(
   reviewId: string,
+  handlers: { onChunk?: (text: string) => void; onDone: (result: VerifyChangesResult) => void; onError: (msg: string) => void },
   model?: string | null,
-): Promise<VerifyChangesResult> {
-  return osFetch<VerifyChangesResult>(
+): AbortController {
+  return openVerificationStream(
     `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-changes`,
-    { method: 'POST', body: JSON.stringify({ model }) },
+    { model },
+    handlers,
   )
+}
+
+function openVerificationStream<T>(
+  path: string,
+  body: object,
+  handlers: { onChunk?: (text: string) => void; onDone: (result: T) => void; onError: (msg: string) => void },
+): AbortController {
+  const controller = new AbortController()
+  fetch(`${API_BASE}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null) as { error?: { message?: string } } | null
+      handlers.onError(errBody?.error?.message ?? `HTTP ${res.status}`)
+      return
+    }
+    const reader = res.body?.getReader()
+    if (!reader) { handlers.onError('No response body'); return }
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let currentEvent = 'message'
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim()
+        } else if (line.startsWith('data: ')) {
+          let data: any
+          try { data = JSON.parse(line.slice(6)) } catch { continue }
+          if (currentEvent === 'chunk' && handlers.onChunk) handlers.onChunk(data?.text ?? '')
+          else if (currentEvent === 'done') handlers.onDone(data as T)
+          else if (currentEvent === 'error') handlers.onError(data?.error?.message ?? 'Verification failed')
+        } else if (line.trim() === '') {
+          currentEvent = 'message'
+        }
+      }
+    }
+  }).catch((err) => {
+    if ((err as Error).name !== 'AbortError') handlers.onError((err as Error).message ?? 'Verification failed')
+  })
+  return controller
 }
 
 // ─── approve changes ──────────────────────────────────────────────────────

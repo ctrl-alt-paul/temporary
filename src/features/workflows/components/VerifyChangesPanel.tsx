@@ -28,19 +28,26 @@ export function VerifyChangesPanel({ reviewId, changeCount, onVerificationComple
   const [result, setResult] = useState<VerifyChangesResult | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const handleVerify = useCallback(async () => {
+  const handleVerify = useCallback(() => {
     setIsVerifying(true)
     setError(null)
-    try {
-      const res = await verifyChanges(reviewId, model)
-      setResult(res)
-      if (res.error) setError(res.error)
-      onVerificationComplete(res)
-    } catch (err) {
-      setError((err as Error).message ?? 'Verification failed')
-    } finally {
-      setIsVerifying(false)
-    }
+    setResult(null)
+    verifyChanges(
+      reviewId,
+      {
+        onDone: (res) => {
+          setResult(res)
+          if (res.error) setError(res.error)
+          onVerificationComplete(res)
+          setIsVerifying(false)
+        },
+        onError: (msg) => {
+          setError(msg)
+          setIsVerifying(false)
+        },
+      },
+      model,
+    )
   }, [reviewId, model, onVerificationComplete])
 
   const passCount = result?.files.filter((f) => f.verdict === 'pass').length ?? 0

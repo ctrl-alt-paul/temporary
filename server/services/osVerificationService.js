@@ -8,8 +8,8 @@
  *   2. verifyChanges — checks proposed file edits for correctness and
  *      cross-file consistency. Returns per-file + cross-file verdicts.
  *
- * Both use managed prompt definitions (prompt/verify-review and
- * prompt/verify-changes) so the CEO can edit the prompts.
+ * Both use managed prompt definitions and include a single retry with
+ * parse-error feedback if the LLM's first response doesn't parse.
  *
  * Pass 4.3 + 4.4.
  */
@@ -39,17 +39,35 @@ function loadPrompt(key, fallback) {
   }
 }
 
+/**
+ * Call the LLM via sendAndStream (keeps proxy alive) and collect the
+ * full response text. Calls onChunk for SSE progress.
+ */
+async function streamLlmCall(gateway, sessionKey, systemPrompt, userPrompt, opts = {}) {
+  const composite = `${systemPrompt}\n\n${userPrompt}`
+  const result = await gateway.sendAndStream(
+    sessionKey,
+    composite,
+    {
+      model: opts.model ?? null,
+      onDelta: (chunk) => { try { opts.onChunk?.(chunk) } catch { /* swallow */ } },
+    },
+  )
+  return result
+}
+
 // ─── verify review ──────────────────────────────────────────────────────
 
 /**
  * Fact-check recommendations against actual workflow member content.
- * Returns a verdict per recommendation: confirmed, disputed, or needs_refinement.
+ * Uses streaming to avoid proxy timeouts. Includes one retry on parse failure.
  *
  * @param {string} workflowId
- * @param {Array} recommendations — the recs to verify
+ * @param {Array} recommendations
  * @param {object} [opts]
  * @param {string} [opts.model]
  * @param {object} [opts.gateway]
+ * @param {function} [opts.onChunk] — SSE progress callback
  */
 export async function verifyReview(workflowId, recommendations, opts = {}) {
   const entry = findWorkflowById(workflowId)
@@ -58,7 +76,6 @@ export async function verifyReview(workflowId, recommendations, opts = {}) {
   const expanded = _expandWorkflow(entry)
   const realMembers = expanded.members.filter((m) => !m.missing && m.definition_id)
 
-  // Load actual content for each member
   const memberContent = realMembers.map((m) => {
     const def = defRepo.findById(m.definition_id)
     const ver = def?.current_version_id ? defRepo.findVersionById(def.current_version_id) : null
@@ -70,13 +87,10 @@ export async function verifyReview(workflowId, recommendations, opts = {}) {
   const gateway = opts.gateway ?? gatewayClient
   const sessionKey = `os-verify-review:${workflowId}:${Date.now()}`
 
+  // First attempt
   let result
   try {
-    result = await gateway.chatCompletion(
-      sessionKey,
-      [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
-      { model: opts.model ?? null, maxTokens: MAX_TOKENS },
-    )
+    result = await streamLlmCall(gateway, sessionKey, systemPrompt, prompt, opts)
   } catch (err) {
     return { verdicts: [], error: `Verification failed: ${err?.message ?? 'unknown'}` }
   }
@@ -84,7 +98,27 @@ export async function verifyReview(workflowId, recommendations, opts = {}) {
     return { verdicts: [], error: 'Verification returned empty response' }
   }
 
-  return parseVerifyReviewResponse(result.text, recommendations)
+  const parsed = parseVerifyReviewResponse(result.text, recommendations)
+  if (!parsed.error) return parsed
+
+  // Retry once with parse-error feedback
+  const retryPrompt = `Your previous response could not be parsed.\n` +
+    `Error: ${parsed.error}\n\n` +
+    `Your raw response was:\n${result.text.slice(0, 500)}\n\n` +
+    `Please try again. Wrap your JSON response in <verification>...</verification> tags.\n` +
+    `The JSON must be: {"verdicts":[{"id":"rec_id","verdict":"confirmed|disputed|needs_refinement","evidence":"...","reasoning":"...","refinement":"..."}]}\n\n` +
+    prompt
+
+  try {
+    const retryResult = await streamLlmCall(gateway, `${sessionKey}-retry`, systemPrompt, retryPrompt, opts)
+    if (retryResult?.text) {
+      const retryParsed = parseVerifyReviewResponse(retryResult.text, recommendations)
+      if (!retryParsed.error) return retryParsed
+      return { ...retryParsed, raw_text: retryResult.text }
+    }
+  } catch { /* retry failed, return original error */ }
+
+  return { ...parsed, raw_text: result.text }
 }
 
 function buildVerifyReviewPrompt(recommendations, memberContent) {
@@ -123,14 +157,17 @@ function buildVerifyReviewPrompt(recommendations, memberContent) {
 function parseVerifyReviewResponse(text, recommendations) {
   const tagMatch = text.match(/<verification>([\s\S]*?)<\/verification>/i)
   const jsonStr = tagMatch ? tagMatch[1] : text
+
   let parsed
   try { parsed = JSON.parse(jsonStr.trim()) } catch {
-    return { verdicts: [], raw_text: text, error: 'Could not parse verification response' }
+    return { verdicts: [], raw_text: text, error: 'Could not parse verification response — JSON was invalid' }
   }
 
   const verdicts = Array.isArray(parsed?.verdicts) ? parsed.verdicts : []
+  if (verdicts.length === 0 && recommendations.length > 0) {
+    return { verdicts: [], raw_text: text, error: 'Parsed JSON but verdicts array was empty' }
+  }
 
-  // Map verdicts to recommendation IDs, filling gaps
   const result = recommendations.map((rec) => {
     const verdict = verdicts.find((v) => v.id === rec.id) ?? {}
     return {
@@ -149,13 +186,7 @@ function parseVerifyReviewResponse(text, recommendations) {
 
 /**
  * Check proposed file edits for correctness and cross-file consistency.
- * Returns per-file verdicts + a cross-file consistency check.
- *
- * @param {string} workflowId
- * @param {Array} changes — from generateChanges result
- * @param {object} [opts]
- * @param {string} [opts.model]
- * @param {object} [opts.gateway]
+ * Uses streaming to avoid proxy timeouts. Includes one retry on parse failure.
  */
 export async function verifyChanges(workflowId, changes, opts = {}) {
   const entry = findWorkflowById(workflowId)
@@ -166,13 +197,10 @@ export async function verifyChanges(workflowId, changes, opts = {}) {
   const gateway = opts.gateway ?? gatewayClient
   const sessionKey = `os-verify-changes:${workflowId}:${Date.now()}`
 
+  // First attempt
   let result
   try {
-    result = await gateway.chatCompletion(
-      sessionKey,
-      [{ role: 'system', content: systemPrompt }, { role: 'user', content: prompt }],
-      { model: opts.model ?? null, maxTokens: MAX_TOKENS },
-    )
+    result = await streamLlmCall(gateway, sessionKey, systemPrompt, prompt, opts)
   } catch (err) {
     return { files: [], cross_file: null, error: `Verification failed: ${err?.message ?? 'unknown'}` }
   }
@@ -180,7 +208,27 @@ export async function verifyChanges(workflowId, changes, opts = {}) {
     return { files: [], cross_file: null, error: 'Verification returned empty response' }
   }
 
-  return parseVerifyChangesResponse(result.text, changes)
+  const parsed = parseVerifyChangesResponse(result.text, changes)
+  if (!parsed.error) return parsed
+
+  // Retry once with parse-error feedback
+  const retryPrompt = `Your previous response could not be parsed.\n` +
+    `Error: ${parsed.error}\n\n` +
+    `Your raw response was:\n${result.text.slice(0, 500)}\n\n` +
+    `Please try again. Wrap your JSON in <verification>...</verification> tags.\n` +
+    `Format: {"files":[{"definition_key":"...","verdict":"pass|has_issues","issues":[]}],"cross_file":{"verdict":"pass|has_issues","issues":[]}}\n\n` +
+    prompt
+
+  try {
+    const retryResult = await streamLlmCall(gateway, `${sessionKey}-retry`, systemPrompt, retryPrompt, opts)
+    if (retryResult?.text) {
+      const retryParsed = parseVerifyChangesResponse(retryResult.text, changes)
+      if (!retryParsed.error) return retryParsed
+      return { ...retryParsed, raw_text: retryResult.text }
+    }
+  } catch { /* retry failed */ }
+
+  return { ...parsed, raw_text: result.text }
 }
 
 function buildVerifyChangesPrompt(changes) {
@@ -215,15 +263,15 @@ function buildVerifyChangesPrompt(changes) {
 function parseVerifyChangesResponse(text, changes) {
   const tagMatch = text.match(/<verification>([\s\S]*?)<\/verification>/i)
   const jsonStr = tagMatch ? tagMatch[1] : text
+
   let parsed
   try { parsed = JSON.parse(jsonStr.trim()) } catch {
-    return { files: [], cross_file: null, raw_text: text, error: 'Could not parse verification response' }
+    return { files: [], cross_file: null, raw_text: text, error: 'Could not parse verification response — JSON was invalid' }
   }
 
   const files = Array.isArray(parsed?.files) ? parsed.files : []
   const crossFile = parsed?.cross_file ?? null
 
-  // Map file verdicts to change definition keys
   const fileVerdicts = changes
     .filter((c) => c.edited)
     .map((change) => {

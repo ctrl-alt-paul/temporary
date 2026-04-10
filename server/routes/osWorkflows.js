@@ -60,33 +60,15 @@ export default function register(router) {
     })
   })
 
-  // Verify review — fact-check recommendations against actual files
-  router.post('/api/os/workflow-reviews/:reviewId/verify-review', async (req, res) => {
-    await handle(res, async () => {
-      const row = reviewService.getReview(req.params.reviewId)
-      const recs = req.body?.recommendation_ids
-        ? row.review.recommendations.filter((r) => req.body.recommendation_ids.includes(r.id))
-        : row.review.recommendations
-      const result = await verificationService.verifyReview(
-        row.review.workflow_id, recs,
-        { model: req.body?.model ?? null },
-      )
-      return [200, result]
-    })
-  })
+  // Verify review — SSE streaming to avoid proxy timeouts
+  router.post('/api/os/workflow-reviews/:reviewId/verify-review', (req, res) => {
+    streamVerification(req, res, 'review')
+  }, { sse: true })
 
-  // Verify changes — check proposed edits for correctness
-  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', async (req, res) => {
-    await handle(res, async () => {
-      const row = reviewService.getReview(req.params.reviewId)
-      const changes = row.review.changes?.changes ?? []
-      const result = await verificationService.verifyChanges(
-        row.review.workflow_id, changes,
-        { model: req.body?.model ?? null },
-      )
-      return [200, result]
-    })
-  })
+  // Verify changes — SSE streaming to avoid proxy timeouts
+  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', (req, res) => {
+    streamVerification(req, res, 'changes')
+  }, { sse: true })
 
   // Second opinion — re-review with a different model
   router.post('/api/os/workflow-reviews/:reviewId/second-opinion', async (req, res) => {
@@ -116,6 +98,43 @@ export default function register(router) {
   router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
     streamWorkflowReview(req, res, req.params.id)
   }, { sse: true })
+}
+
+async function streamVerification(req, res, type) {
+  setupSseResponse(res)
+  const sseWrite = (event, data) => {
+    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
+  }
+
+  sseWrite('heartbeat', { ts: Date.now() })
+  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
+
+  try {
+    const row = reviewService.getReview(req.params.reviewId)
+    const model = req.body?.model ?? null
+    const onChunk = (chunk) => sseWrite('chunk', { text: chunk })
+
+    let result
+    if (type === 'review') {
+      const recs = req.body?.recommendation_ids
+        ? row.review.recommendations.filter((r) => req.body.recommendation_ids.includes(r.id))
+        : row.review.recommendations
+      result = await verificationService.verifyReview(
+        row.review.workflow_id, recs, { model, onChunk },
+      )
+    } else {
+      const changes = row.review.changes?.changes ?? []
+      result = await verificationService.verifyChanges(
+        row.review.workflow_id, changes, { model, onChunk },
+      )
+    }
+    sseWrite('done', result)
+  } catch (err) {
+    sseWrite('error', errorBody(err))
+  } finally {
+    clearInterval(heartbeat)
+  }
+  res.end()
 }
 
 async function streamGenerateChanges(req, res, reviewId) {

@@ -35,19 +35,26 @@ export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceive
   const [result, setResult] = useState<VerifyReviewResult | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const handleVerify = useCallback(async () => {
+  const handleVerify = useCallback(() => {
     setIsVerifying(true)
     setError(null)
-    try {
-      const res = await verifyReview(reviewId, model)
-      setResult(res)
-      if (res.error) setError(res.error)
-      if (res.verdicts.length > 0) onVerdictsReceived(res.verdicts)
-    } catch (err) {
-      setError((err as Error).message ?? 'Verification failed')
-    } finally {
-      setIsVerifying(false)
-    }
+    setResult(null)
+    verifyReview(
+      reviewId,
+      {
+        onDone: (res) => {
+          setResult(res)
+          if (res.error) setError(res.error)
+          if (res.verdicts.length > 0) onVerdictsReceived(res.verdicts)
+          setIsVerifying(false)
+        },
+        onError: (msg) => {
+          setError(msg)
+          setIsVerifying(false)
+        },
+      },
+      model,
+    )
   }, [reviewId, model, onVerdictsReceived])
 
   return (
