@@ -9,8 +9,8 @@
 import { randomUUID } from 'node:crypto'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
-import * as aiReviewService from './osAiReviewService.js'
 import * as workflowAiReview from './osWorkflowAiReview.js'
+import * as changeService from './osWorkflowChangeService.js'
 import * as versionService from './osVersionService.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
@@ -295,304 +295,134 @@ export async function startReview(workflowId, opts = {}) {
   }
 }
 
-// ─── second opinion ─────────────────────────────────────────────────────
+// ─── generate + verify + approve (3-step architecture) ──────────────────
 
 /**
- * Run a "second opinion" review that takes the original review's report
- * and recommendations as context, and asks a (potentially different)
- * model to verify, challenge, or refine the proposed changes.
- *
- * Returns a standard review result with its own recommendations.
- */
-export async function secondOpinion(originalReviewId, opts = {}) {
-  const row = repo.findById(originalReviewId)
-  if (!row) throw new NotFoundError('workflow_review', originalReviewId)
-  if (!findWorkflowById(row.workflow_id)) throw new NotFoundError('workflow', row.workflow_id)
-
-  const originalRecs = safeParse(row.recommendations) ?? []
-  const originalReport = row.report_markdown ?? ''
-
-  const model = opts.model ?? null
-  const gateway = opts.gateway ?? undefined
-
-  // Build a prompt that shows the original findings and asks for verification
-  const prompt = buildSecondOpinionPrompt(row.workflow_id, originalReport, originalRecs)
-
-  const reviewId = randomUUID()
-  repo.create({
-    id: reviewId,
-    workflow_id: row.workflow_id,
-    model,
-    mode: 'second_opinion',
-    scope: row.scope,
-    status: 'running',
-    member_count: row.member_count,
-  })
-
-  try {
-    const result = await workflowAiReview.reviewWorkflow(row.workflow_id, {
-      model,
-      mode: 'critique',
-      scope: row.scope,
-      gateway,
-      _promptOverride: prompt,
-    })
-
-    const report = generateReport({
-      ...result,
-      workflow_title: result.workflow_title + ' (Second Opinion)',
-    })
-    repo.updateFields(reviewId, {
-      status: 'completed',
-      source: result.source,
-      raw_text: result.raw_text,
-      recommendations: JSON.stringify(result.recommendations ?? []),
-      report_markdown: report,
-      member_count: result.member_count ?? 0,
-      usage: result.usage ? JSON.stringify(result.usage) : null,
-      completed_at: new Date().toISOString(),
-    })
-
-    return { ...result, review_id: reviewId, report_markdown: report }
-  } catch (err) {
-    repo.updateFields(reviewId, {
-      status: 'failed',
-      error_message: err.message ?? 'Unknown error',
-      completed_at: new Date().toISOString(),
-    })
-    throw err
-  }
-}
-
-function buildSecondOpinionPrompt(workflowId, originalReport, originalRecs) {
-  const lines = []
-  lines.push('# Second Opinion Review Request')
-  lines.push('')
-  lines.push('A previous reviewer analysed this workflow and produced the findings below.')
-  lines.push('Your job is to **verify, challenge, or refine** these findings:')
-  lines.push('- Are the identified issues real or false positives?')
-  lines.push('- Are there issues the first reviewer missed?')
-  lines.push('- Are the proposed changes appropriate, or would they introduce new problems?')
-  lines.push('- Are any recommendations too aggressive or too conservative?')
-  lines.push('')
-  lines.push('## Previous Review Report')
-  lines.push(originalReport)
-  lines.push('')
-  lines.push(`## Previous Recommendations (${originalRecs.length} total)`)
-  for (const rec of originalRecs) {
-    lines.push(`- **[${rec.kind}]** ${rec.title}`)
-    if (rec.target_definition_key) lines.push(`  Target: ${rec.target_definition_key}`)
-    if (rec.description) lines.push(`  ${rec.description.slice(0, 200)}`)
-  }
-  lines.push('')
-  lines.push('Review the full workflow content below and provide your independent assessment.')
-  lines.push('Use the same output format (recommendations JSON in <recommendations> tags).')
-  lines.push('Include a "kind": "note" recommendation for each original finding you agree with, disagree with, or want to refine.')
-  return lines.join('\n')
-}
-
-// ─── workflow apply ──────────────────────────────────────────────────────
-
-/**
- * Generate proposed changes for accepted recommendations. For each
- * affected definition, runs the existing per-definition apply LLM call
- * that produces edited content, then computes a line-level diff.
- *
- * Returns an array of per-definition change proposals — original vs
- * edited content with diff lines — that the UI can render as a coloured
- * diff viewer for approval.
- *
- * Does NOT persist drafts. The caller must approve each change and then
- * call the existing draft creation endpoint to persist.
+ * Generate ALL changes in a single LLM call. The agent sees every
+ * workflow member file + all accepted recommendations + any feedback
+ * from a previous failed verification. Returns diffs for all edited files.
  */
 export async function generateChanges(reviewId, acceptedIds, opts = {}) {
   const row = repo.findById(reviewId)
   if (!row) throw new NotFoundError('workflow_review', reviewId)
 
-  // Mark as generating so the UI can detect in-progress state after refresh
-  repo.updateFields(reviewId, { status: 'generating' })
+  repo.updateFields(reviewId, { status: 'generating', progress_text: 'Generating changes…' })
 
   const allRecs = safeParse(row.recommendations) ?? []
-  const verdicts = safeParse(row.verdicts_json) ?? []
-  const verdictMap = new Map(verdicts.map((v) => [v.recommendation_id, v]))
-
-  // Merge refinement text into accepted recommendations so the apply
-  // LLM gets the corrected guidance, not just the original.
-  const accepted = allRecs
-    .filter((r) => acceptedIds.includes(r.id))
-    .map((r) => {
-      const verdict = verdictMap.get(r.id)
-      if (verdict?.verdict === 'needs_refinement' && verdict.refinement) {
-        return {
-          ...r,
-          description: `${r.description}\n\n[VERIFICATION REFINEMENT]: ${verdict.refinement}`,
-        }
-      }
-      return r
-    })
+  const accepted = allRecs.filter((r) => acceptedIds.includes(r.id))
   if (accepted.length === 0) {
     throw Object.assign(new Error('No accepted recommendations to apply'), { code: 'NO_RECOMMENDATIONS' })
   }
 
-  // Group by target definition
-  const byDef = new Map()
-  for (const rec of accepted) {
-    const defId = rec.target_definition_id
-    if (!defId) continue
-    if (!byDef.has(defId)) byDef.set(defId, [])
-    byDef.get(defId).push(rec)
-  }
-
-  const gateway = opts.gateway ?? undefined
+  const feedback = safeParse(row.feedback_json)
   const model = opts.model ?? row.model ?? null
-  const onProgress = opts.onProgress ?? (() => {})
-  const results = []
-  const totalDefs = byDef.size
-  let processed = 0
+  const iteration = (row.iteration ?? 0) + 1
 
-  for (const [defId, recs] of byDef) {
-    const def = defRepo.findById(defId)
-    if (!def) continue
-    const ver = def.current_version_id ? defRepo.findVersionById(def.current_version_id) : null
-    if (!ver) continue
-
-    onProgress({
-      status: 'processing',
-      definition_key: def.key,
-      definition_title: def.title,
-      current: processed + 1,
-      total: totalDefs,
-    })
-
-    try {
-      // Preview only — NO draft created yet. Drafts are created in approveChanges.
-      // Pass onChunk so the apply LLM call uses sendAndStream (keeps proxy alive)
-      const applyResult = await aiReviewService.runApplyPreview(defId, {
-        recommendations: recs,
-        original_content: ver.content_body,
-        model,
-        gateway,
-        onChunk: (chunk) => { try { onProgress({ status: 'streaming', definition_key: def.key, chunk, current: processed + 1, total: totalDefs }) } catch { /* swallow */ } },
-      })
-
-      const original = ver.content_body ?? ''
-      const edited = applyResult.editedContent ?? ''
-      const diff = computeLineDiff(original, edited)
-
-      results.push({
-        definition_id: defId,
-        definition_key: def.key,
-        definition_title: def.title,
-        version_id: ver.id,
-        version_number: ver.version_number,
-        recommendation_count: recs.length,
-        original,
-        edited,
-        diff,
-        usage: applyResult.usage ?? null,
-      })
-      onProgress({ status: 'completed', definition_key: def.key, current: ++processed, total: totalDefs })
-    } catch (err) {
-      results.push({
-        definition_id: defId,
-        definition_key: def.key,
-        definition_title: def.title,
-        version_id: ver.id,
-        version_number: ver.version_number,
-        recommendation_count: recs.length,
-        original: ver.content_body ?? '',
-        edited: null,
-        diff: null,
-        error: err.message ?? 'Apply failed',
-        usage: null,
-      })
-      onProgress({ status: 'failed', definition_key: def.key, error: err.message, current: ++processed, total: totalDefs })
-    }
-  }
+  const result = await changeService.generateAllChanges(row.workflow_id, accepted, {
+    model,
+    feedback: feedback ?? undefined,
+  })
 
   const envelope = {
     review_id: reviewId,
     workflow_id: row.workflow_id,
-    changes: results,
-    total_definitions: results.length,
-    succeeded: results.filter((r) => r.edited != null).length,
-    failed: results.filter((r) => r.edited == null).length,
+    changes: result.changes,
+    total_definitions: result.total_definitions,
+    succeeded: result.changes.filter((r) => r.edited != null).length,
+    failed: result.changes.filter((r) => r.edited == null).length,
+    iteration,
   }
 
-  // Persist the changes alongside the review so they survive navigation
   repo.updateFields(reviewId, {
     changes_json: JSON.stringify(envelope),
     status: 'completed',
+    progress_text: null,
+    iteration,
+    feedback_json: null, // clear feedback after regenerating
   })
 
   return envelope
 }
 
 /**
- * Approve specific definitions from a generate-changes result.
- * Creates a draft version for each approved definition using the
- * previously generated edited content.
+ * Verify proposed changes with full workflow context. ALL files (original
+ * + changed + unchanged) in a single LLM call. If issues found, stores
+ * feedback for the regenerate loop.
  */
-export function approveChanges(reviewId, approvedDefinitionIds) {
+export async function verifyChanges(reviewId, opts = {}) {
   const row = repo.findById(reviewId)
   if (!row) throw new NotFoundError('workflow_review', reviewId)
 
   const changes = safeParse(row.changes_json)
+  if (!changes?.changes?.length) {
+    throw Object.assign(new Error('No changes to verify'), { code: 'NO_CHANGES' })
+  }
+
+  repo.updateFields(reviewId, { progress_text: 'Verifying proposed changes…' })
+
+  const model = opts.model ?? row.model ?? null
+  const result = await changeService.verifyAllChanges(row.workflow_id, changes.changes, { model })
+
+  // If any issues, store them as feedback for the regenerate loop
+  if (!result.all_pass) {
+    const feedback = {
+      file_issues: result.files.filter((f) => f.verdict === 'has_issues').map((f) => ({
+        definition_key: f.definition_key,
+        issues: f.issues,
+      })),
+      cross_file_issues: result.cross_file?.issues ?? [],
+    }
+    repo.updateFields(reviewId, {
+      verify_changes_json: JSON.stringify(result),
+      feedback_json: JSON.stringify(feedback),
+      progress_text: null,
+    })
+  } else {
+    repo.updateFields(reviewId, {
+      verify_changes_json: JSON.stringify(result),
+      feedback_json: null, // clear feedback — all clean
+      progress_text: null,
+    })
+  }
+
+  return result
+}
+
+/**
+ * Apply ALL changes from a verified review. Creates a draft version for
+ * every changed file. All-or-nothing: only runs if verification passed.
+ */
+export function approveChanges(reviewId) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const verifyResult = safeParse(row.verify_changes_json)
+  if (!verifyResult?.all_pass) {
+    throw Object.assign(new Error('Cannot approve — verification has not passed. Run verification first.'), { code: 'NOT_VERIFIED' })
+  }
+
+  const changes = safeParse(row.changes_json)
   if (!changes?.changes) {
-    throw Object.assign(new Error('No generated changes to approve — run Generate Changes first'), { code: 'NO_CHANGES' })
+    throw Object.assign(new Error('No changes to approve'), { code: 'NO_CHANGES' })
   }
 
   const results = []
-  for (const defId of approvedDefinitionIds) {
-    const change = changes.changes.find((c) => c.definition_id === defId)
-    if (!change || !change.edited) continue
-
+  for (const change of changes.changes) {
+    if (!change.edited || !change.definition_id) continue
     try {
-      const draft = versionService.createDraft(defId, {
+      const draft = versionService.createDraft(change.definition_id, {
         content_body: change.edited,
-        metadata: { source: 'ai_review', review_id: reviewId },
-        change_summary: `AI review — ${change.recommendation_count} recommendation(s) applied`,
+        metadata: { source: 'ai_review', review_id: reviewId, iteration: changes.iteration },
+        change_summary: `AI review — applied recommendations`,
         created_by: 'ai-review',
       })
-      results.push({ definition_id: defId, definition_key: change.definition_key, draft_id: draft.id, status: 'created' })
+      results.push({ definition_id: change.definition_id, definition_key: change.definition_key, draft_id: draft.id, status: 'created' })
     } catch (err) {
-      results.push({ definition_id: defId, definition_key: change.definition_key, error: err.message, status: 'failed' })
+      results.push({ definition_id: change.definition_id, definition_key: change.definition_key, error: err.message, status: 'failed' })
     }
   }
 
   return { review_id: reviewId, approved: results }
-}
-
-/**
- * Simple line-level diff. Returns an array of { kind, line } where
- * kind is 'unchanged', 'added', or 'removed'. Good enough for a
- * coloured diff viewer — not a real Myers diff but sufficient for
- * the review flow.
- */
-function computeLineDiff(original, edited) {
-  const origLines = (original ?? '').split('\n')
-  const editLines = (edited ?? '').split('\n')
-  const diff = []
-  const maxLen = Math.max(origLines.length, editLines.length)
-
-  // LCS-based approach is overkill here — use a simple forward scan
-  // that matches identical lines and marks mismatches. For review
-  // purposes this produces readable output.
-  let oi = 0
-  let ei = 0
-  while (oi < origLines.length || ei < editLines.length) {
-    if (oi < origLines.length && ei < editLines.length && origLines[oi] === editLines[ei]) {
-      diff.push({ kind: 'unchanged', line: origLines[oi] })
-      oi++; ei++
-    } else if (ei < editLines.length && (oi >= origLines.length || !editLines.slice(ei + 1, ei + 5).includes(origLines[oi]))) {
-      diff.push({ kind: 'added', line: editLines[ei] })
-      ei++
-    } else if (oi < origLines.length) {
-      diff.push({ kind: 'removed', line: origLines[oi] })
-      oi++
-    }
-  }
-  return diff
 }
 
 // ─── shape mappers ───────────────────────────────────────────────────────

@@ -89,11 +89,10 @@ export default function register(router) {
     })
   })
 
-  // Approve changes
+  // Approve ALL changes (all-or-nothing, requires verification passed)
   router.post('/api/os/workflow-reviews/:reviewId/approve-changes', async (req, res) => {
     await handle(res, () => {
-      const { approved_definition_ids } = req.body ?? {}
-      return [200, reviewService.approveChanges(req.params.reviewId, approved_definition_ids ?? [])]
+      return [200, reviewService.approveChanges(req.params.reviewId)]
     })
   })
 
@@ -134,33 +133,16 @@ function runVerifyReviewJob(reviewId, model, recIds) {
 }
 
 function runVerifyChangesJob(reviewId, model) {
-  const row = reviewService.getReview(reviewId)
-  const changes = row.review.changes?.changes ?? []
-
-  reviewService.setProgress(reviewId, 'Verifying proposed changes…')
-
-  verificationService.verifyChanges(row.review.workflow_id, changes, { model })
-    .then((result) => {
-      reviewService.saveVerifyChanges(reviewId, result)
-      reviewService.setProgress(reviewId, null)
-    })
+  reviewService.verifyChanges(reviewId, { model })
+    .then(() => {})
     .catch((err) => {
       reviewService.setProgress(reviewId, `Change verification failed: ${err.message}`)
     })
 }
 
 function runGenerateChangesJob(reviewId, acceptedIds, model) {
-  reviewService.generateChanges(reviewId, acceptedIds, {
-    model,
-    onProgress: (evt) => {
-      reviewService.setProgress(reviewId,
-        `${evt.status === 'processing' ? 'Generating' : evt.status} ${evt.definition_title ?? evt.definition_key} (${evt.current}/${evt.total})`
-      )
-    },
-  })
-    .then(() => {
-      reviewService.setProgress(reviewId, null)
-    })
+  reviewService.generateChanges(reviewId, acceptedIds, { model })
+    .then(() => {})
     .catch((err) => {
       reviewService.setProgress(reviewId, `Generation failed: ${err.message}`)
     })

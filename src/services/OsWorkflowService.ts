@@ -271,6 +271,7 @@ export interface GenerateChangesResponse {
   total_definitions: number
   succeeded: number
   failed: number
+  iteration?: number
 }
 
 /** Start generate-changes as a background job. Returns immediately. Poll the review for results. */
@@ -311,6 +312,7 @@ export interface VerifyChangesFileVerdict {
 export interface VerifyChangesResult {
   files: VerifyChangesFileVerdict[]
   cross_file: { verdict: string; issues: string[] } | null
+  all_pass?: boolean
   raw_text?: string
   error?: string
 }
@@ -373,13 +375,11 @@ export interface ApproveChangesResult {
   }>
 }
 
-export function approveChanges(
-  reviewId: string,
-  approvedDefinitionIds: string[],
-): Promise<ApproveChangesResult> {
+/** Approve ALL changes (all-or-nothing). Requires verification to have passed. */
+export function approveChanges(reviewId: string): Promise<ApproveChangesResult> {
   return osFetch<ApproveChangesResult>(
     `/os/workflow-reviews/${encodeURIComponent(reviewId)}/approve-changes`,
-    { method: 'POST', body: JSON.stringify({ approved_definition_ids: approvedDefinitionIds }) },
+    { method: 'POST', body: JSON.stringify({}) },
   )
 }
 
