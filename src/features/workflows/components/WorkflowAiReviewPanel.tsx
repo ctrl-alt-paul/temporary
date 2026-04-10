@@ -61,10 +61,11 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [mode, setMode] = useState<AiReviewMode>('default')
   const [scope, setScope] = useState<'none' | 'recent' | 'all'>('none')
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
+  const [showRaw, setShowRaw] = useState(false)
 
   const [phase, setPhase] = useState<Phase>('idle')
   const [result, setResult] = useState<WorkflowAiReviewResult | null>(null)
-  const [progress, setProgress] = useState(0)
+  const [streamText, setStreamText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -74,7 +75,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     abortRef.current?.abort()
     setPhase('streaming')
     setResult(null)
-    setProgress(0)
+    setStreamText('')
     setError(null)
     setAccepted(new Set())
 
@@ -82,7 +83,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       workflow.id,
       { model, mode, scope },
       {
-        onChunk: (text) => setProgress((prev) => prev + text.length),
+        onChunk: (text) => setStreamText((prev) => prev + text),
         onDone: (envelope) => {
           setResult(envelope)
           setAccepted(new Set(envelope.recommendations.map((r) => r.id)))
@@ -185,7 +186,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             disabled={isStreaming}
             data-testid="workflow-ai-review-run"
           >
-            {isStreaming ? `Reviewing… (${progress} chars)` : 'Run review'}
+            {isStreaming ? `Reviewing… (${streamText.length} chars)` : 'Run review'}
           </Button>
           {error && (
             <span className="text-xs text-accent-red" data-testid="workflow-ai-review-error">
@@ -193,6 +194,16 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             </span>
           )}
         </div>
+
+        {/* Live streaming output */}
+        {isStreaming && streamText && (
+          <div data-testid="workflow-ai-review-stream-preview">
+            <p className="text-[11px] uppercase tracking-wide text-text-tertiary mb-1">Streaming response…</p>
+            <pre className="text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-60 overflow-auto rounded-md bg-bg-tertiary/30 p-3">
+              {streamText}
+            </pre>
+          </div>
+        )}
 
         {result && phase === 'done' && (
           <ResultBlock
@@ -202,6 +213,28 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             accepted={accepted}
             toggleAccepted={toggleAccepted}
           />
+        )}
+
+        {/* Raw response toggle — always available after a review completes */}
+        {result && phase === 'done' && (streamText || result.raw_text) && (
+          <div className="pt-2 border-t border-border/40">
+            <button
+              type="button"
+              onClick={() => setShowRaw((v) => !v)}
+              className="text-[11px] text-text-tertiary hover:text-accent-cyan transition-colors"
+              data-testid="workflow-ai-review-toggle-raw"
+            >
+              {showRaw ? 'Hide raw response' : 'Show raw response'}
+            </button>
+            {showRaw && (
+              <pre
+                className="mt-2 text-[11px] font-mono text-text-secondary whitespace-pre-wrap max-h-[50vh] overflow-auto rounded-md bg-bg-tertiary/30 p-3"
+                data-testid="workflow-ai-review-raw-output"
+              >
+                {streamText || result.raw_text || '(no raw text captured)'}
+              </pre>
+            )}
+          </div>
         )}
       </CardContent>
     </Card>

@@ -57,6 +57,12 @@ async function streamWorkflowReview(req, res, workflowId) {
   const sseWrite = (event, data) => {
     try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
   }
+
+  // Send an immediate heartbeat so proxies (nginx/Tailscale) don't 504
+  // while we prepare the prompt and wait for the first LLM token.
+  sseWrite('heartbeat', { ts: Date.now() })
+  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
+
   try {
     const envelope = await aiReviewService.reviewWorkflowStream(
       workflowId,
@@ -66,6 +72,8 @@ async function streamWorkflowReview(req, res, workflowId) {
     sseWrite('done', envelope)
   } catch (err) {
     sseWrite('error', errorBody(err))
+  } finally {
+    clearInterval(heartbeat)
   }
   res.end()
 }
