@@ -1,49 +1,43 @@
 /**
- * Workflow AI review panel — single-page flow with collapsible stages.
+ * Workflow AI review panel — stepper-based flow.
  *
- * All stages are visible simultaneously. Each collapses/expands
- * independently. The user can see the full pipeline at a glance.
+ * A horizontal stepper at the top shows the pipeline. Clicking a step
+ * shows its content below. Each step unlocks sequentially, with
+ * optional steps (Verify) skippable.
  *
- * Stages:
- *   1. Review — run controls + streaming + summary report
- *   2. Verify Review — fact-check recommendations
- *   3. Recommendations — accept/dismiss with kind tabs
- *   4. Generate Changes — produce file edits
- *   5. Verify Changes — check edits for correctness
- *   6. Proposed Changes — diff viewer + approve/apply
- *
- * History is shown when no review is active.
+ * Steps: Review → Verify → Changes → Proposed → Verify & Apply
  */
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Sparkles, Loader2, CheckCircle2, XCircle, ChevronRight, History } from 'lucide-react'
 import { Card, CardContent, Button, Select, Badge, EmptyState } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
-import { CollapsibleStage } from './CollapsibleStage'
-import type { StageStatus } from './CollapsibleStage'
-import { ReviewRecommendations } from './ReviewRecommendations'
-import { VerifyReviewPanel } from './VerifyReviewPanel'
-import { VerifyChangesPanel } from './VerifyChangesPanel'
-import { ChangesDiffViewer } from './ChangesDiffViewer'
+import { ReviewStepper } from './ReviewStepper'
+import type { StepDef } from './ReviewStepper'
+import { StepReview } from './StepReview'
+import { StepVerifyReview } from './StepVerifyReview'
+import { StepGenerateChanges } from './StepGenerateChanges'
+import { StepProposedChanges } from './StepProposedChanges'
+import { StepVerifyAndApply } from './StepVerifyAndApply'
 import {
-  streamWorkflowReview,
-  listWorkflowReviews,
-  getWorkflowReview,
-  generateChanges,
-  approveChanges,
+  streamWorkflowReview, listWorkflowReviews, getWorkflowReview,
+  generateChanges, approveChanges, saveVerifyChanges,
 } from '@/services/OsWorkflowService'
 import type {
-  WorkflowAiReviewResult,
-  OsWorkflowDetail,
-  WorkflowReviewSummary,
-  GenerateChangesResponse,
-  VerifyReviewVerdict,
-  VerifyChangesResult,
+  WorkflowAiReviewResult, OsWorkflowDetail, WorkflowReviewSummary,
+  GenerateChangesResponse, VerifyReviewVerdict, VerifyChangesResult,
 } from '@/services/OsWorkflowService'
 import type { AiReviewMode } from '@/services/OsDefinitionService'
 
 interface Props { workflow: OsWorkflowDetail }
+
+const STEPS: StepDef[] = [
+  { key: 'review',  label: 'Review' },
+  { key: 'verify',  label: 'Verify', optional: true },
+  { key: 'changes', label: 'Changes' },
+  { key: 'diffs',   label: 'Proposed' },
+  { key: 'apply',   label: 'Verify & Apply' },
+]
 
 const MODE_OPTIONS: Array<{ value: AiReviewMode; label: string }> = [
   { value: 'default',  label: 'Default review' },
@@ -60,36 +54,39 @@ const SCOPE_OPTIONS = [
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const queryClient = useQueryClient()
   const [hasActiveReview, setHasActiveReview] = useState(false)
+  const [currentStep, setCurrentStep] = useState('review')
+  const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set())
 
   // Controls
   const [model, setModel] = useState<string | null>(null)
   const [mode, setMode] = useState<AiReviewMode>('default')
   const [scope, setScope] = useState<'none' | 'recent' | 'all'>('none')
 
-  // Stage 1: Review
+  // Step 1: Review
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamText, setStreamText] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
   const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string }) | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
-  // Stage 2: Verify Review
+  // Step 2: Verify Review
   const [verdicts, setVerdicts] = useState<Record<string, VerifyReviewVerdict>>({})
 
-  // Stage 3: Recommendations
+  // Step 1+2: Accepted recommendations
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
 
-  // Stage 4: Generate Changes
+  // Step 3: Generate Changes
   const [applyModel, setApplyModel] = useState<string | null>(null)
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
   const [changesProgress, setChangesProgress] = useState('')
   const changesAbortRef = useRef<AbortController | null>(null)
 
-  // Stage 5: Verify Changes
+  // Step 5: Verify Changes
   const [changesVerification, setChangesVerification] = useState<VerifyChangesResult | null>(null)
+  const isVerified = !!changesVerification && !changesVerification.error
 
-  // Stage 6: Approve
+  // Step 5: Apply
   const [isApproving, setIsApproving] = useState(false)
 
   // History
@@ -100,11 +97,17 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
 
   useEffect(() => () => { abortRef.current?.abort(); changesAbortRef.current?.abort() }, [])
 
+  const markComplete = useCallback((step: string) => {
+    setCompletedSteps((prev) => new Set([...prev, step]))
+  }, [])
+
   // ─── handlers ──────────────────────────────────────────────────
 
   const startReview = useCallback(() => {
     abortRef.current?.abort()
     setHasActiveReview(true)
+    setCurrentStep('review')
+    setCompletedSteps(new Set())
     setIsStreaming(true)
     setStreamText('')
     setStreamError(null)
@@ -120,11 +123,12 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         setCurrentResult(envelope)
         setAccepted(new Set(envelope.recommendations.map((r) => r.id)))
         setIsStreaming(false)
+        markComplete('review')
         queryClient.invalidateQueries({ queryKey: ['os-workflow-reviews', workflow.id] })
       },
       onError: (msg) => { setStreamError(msg); setIsStreaming(false) },
     })
-  }, [workflow.id, model, mode, scope, queryClient])
+  }, [workflow.id, model, mode, scope, queryClient, markComplete])
 
   const loadReview = useCallback(async (reviewId: string) => {
     try {
@@ -139,7 +143,26 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         review_id: review.id, report_markdown: review.report_markdown ?? undefined,
       })
       setAccepted(new Set(review.recommendations.map((r) => r.id)))
-      if (review.changes) setChangesResult(review.changes)
+
+      // Restore persisted state
+      const done = new Set<string>(['review'])
+      if (review.verdicts?.length) {
+        const map: Record<string, VerifyReviewVerdict> = {}
+        for (const v of review.verdicts) map[v.recommendation_id] = v
+        setVerdicts(map)
+        done.add('verify')
+      }
+      if (review.changes) {
+        setChangesResult(review.changes)
+        done.add('changes')
+        done.add('diffs')
+      }
+      if (review.verify_changes) {
+        setChangesVerification(review.verify_changes)
+        done.add('apply')
+      }
+      setCompletedSteps(done)
+      setCurrentStep(review.changes ? 'diffs' : 'review')
       setHasActiveReview(true)
       setIsStreaming(false)
       setStreamText('')
@@ -158,12 +181,13 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     const map: Record<string, VerifyReviewVerdict> = {}
     for (const v of vs) map[v.recommendation_id] = v
     setVerdicts(map)
+    markComplete('verify')
     for (const v of vs) {
       if (v.verdict === 'disputed' && accepted.has(v.recommendation_id)) {
         toggleAccepted(v.recommendation_id)
       }
     }
-  }, [accepted, toggleAccepted])
+  }, [accepted, toggleAccepted, markComplete])
 
   const handleGenerateChanges = useCallback(() => {
     if (!currentResult?.review_id) return
@@ -177,10 +201,25 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       onProgress: (evt) => setChangesProgress(
         `${evt.status === 'processing' ? 'Generating' : evt.status} ${evt.definition_title ?? evt.definition_key} (${evt.current}/${evt.total})`
       ),
-      onDone: (result) => { setChangesResult(result); setIsGeneratingChanges(false); setChangesProgress('') },
+      onDone: (result) => {
+        setChangesResult(result)
+        setIsGeneratingChanges(false)
+        setChangesProgress('')
+        markComplete('changes')
+        markComplete('diffs')
+        setCurrentStep('diffs')
+      },
       onError: (msg) => { setIsGeneratingChanges(false); setChangesProgress(`Failed: ${msg}`) },
     }, applyModel ?? model)
-  }, [currentResult, accepted, applyModel, model])
+  }, [currentResult, accepted, applyModel, model, markComplete])
+
+  const handleVerifyChangesComplete = useCallback((result: VerifyChangesResult) => {
+    setChangesVerification(result)
+    if (!result.error) markComplete('apply')
+    if (currentResult?.review_id) {
+      saveVerifyChanges(currentResult.review_id, result).catch(() => {})
+    }
+  }, [currentResult, markComplete])
 
   const handleApprove = useCallback(async (ids: string[]) => {
     if (!currentResult?.review_id) return
@@ -192,18 +231,9 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     finally { setIsApproving(false) }
   }, [currentResult, queryClient, workflow.id])
 
-  // ─── derived state ─────────────────────────────────────────────
-
   const recs = currentResult?.recommendations ?? []
-  const reviewStatus: StageStatus = isStreaming ? 'in_progress' : currentResult ? 'completed' : 'pending'
-  const verdictCount = Object.keys(verdicts).length
-  const verifyStatus: StageStatus = verdictCount > 0 ? 'completed' : 'pending'
-  const recsStatus: StageStatus = recs.length > 0 ? 'completed' : 'pending'
-  const changesStatus: StageStatus = isGeneratingChanges ? 'in_progress' : changesResult ? 'completed' : 'pending'
-  const verifyChangesStatus: StageStatus = changesVerification && !changesVerification.error ? 'completed' : 'pending'
-  const isVerified = verifyChangesStatus === 'completed'
 
-  // ─── render ────────────────────────────────────────────────────
+  // ─── render: history mode ──────────────────────────────────────
 
   if (!hasActiveReview) {
     return (
@@ -229,140 +259,89 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     )
   }
 
+  // ─── render: stepper flow ──────────────────────────────────────
+
   return (
-    <div className="space-y-3" data-testid="workflow-ai-review-panel">
-      {/* Back to history */}
+    <div className="space-y-4" data-testid="workflow-ai-review-panel">
+      {/* Back + New Review */}
       <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setHasActiveReview(false)}
-          className="inline-flex items-center gap-1.5 text-xs text-text-tertiary hover:text-accent-cyan transition-colors"
-        >
-          <History size={14} /> Back to review history
+        <button type="button" onClick={() => setHasActiveReview(false)}
+          className="inline-flex items-center gap-1.5 text-xs text-text-tertiary hover:text-accent-cyan transition-colors">
+          <History size={14} /> Review history
         </button>
         <Button variant="secondary" size="sm" onClick={startReview} disabled={isStreaming}>
           {isStreaming ? 'Reviewing…' : 'New Review'}
         </Button>
       </div>
 
-      {/* Stage 1: Review */}
-      <CollapsibleStage
-        step={1} title="Review Summary" status={reviewStatus}
-        summary={currentResult ? `${recs.length} findings · ${currentResult.model ?? 'default model'}` : isStreaming ? 'Running…' : undefined}
-        defaultOpen={!currentResult}
-      >
-        {isStreaming && !streamText && (
-          <div className="flex items-center gap-2 py-2">
-            <Loader2 size={14} className="text-accent-cyan animate-spin" />
-            <span className="text-xs text-text-tertiary">Reviewing {workflow.title}…</span>
-          </div>
-        )}
-        {isStreaming && streamText && (
-          <div className="bg-bg-tertiary border border-border rounded-lg px-3 py-2 max-h-48 overflow-auto">
-            <AssistantMarkdown text={streamText} variant="secondary" />
-          </div>
-        )}
-        {streamError && <p className="text-xs text-accent-red">{streamError}</p>}
-        {currentResult?.report_markdown && (
-          <AssistantMarkdown text={currentResult.report_markdown} />
-        )}
-      </CollapsibleStage>
+      {/* Stepper */}
+      <ReviewStepper
+        steps={STEPS}
+        currentStep={currentStep}
+        completedSteps={completedSteps}
+        onStepClick={setCurrentStep}
+      />
 
-      {/* Stage 2: Recommendations — see what was found first */}
-      {recs.length > 0 && (
-        <CollapsibleStage
-          step={2} title="Recommendations" status={recsStatus}
-          summary={`${accepted.size} of ${recs.length} accepted`}
-          defaultOpen
-        >
-          <ReviewRecommendations
+      {/* Step content */}
+      <div className="min-h-[200px]">
+        {currentStep === 'review' && (
+          <StepReview
+            isStreaming={isStreaming} streamText={streamText} streamError={streamError}
+            result={currentResult} workflow={workflow}
+            accepted={accepted} toggleAccepted={toggleAccepted} verdicts={verdicts}
+          />
+        )}
+
+        {currentStep === 'verify' && currentResult?.review_id && (
+          <StepVerifyReview
+            reviewId={currentResult.review_id}
             recommendations={recs}
-            workflow={workflow}
-            accepted={accepted}
-            toggleAccepted={toggleAccepted}
+            onVerdictsReceived={handleVerdictsReceived}
             verdicts={verdicts}
           />
-        </CollapsibleStage>
-      )}
+        )}
 
-      {/* Stage 3: Verify Review — optional fact-check of what you've seen */}
-      {currentResult && recs.length > 0 && (
-        <CollapsibleStage
-          step={3} title="Verify Review" status={verifyStatus}
-          summary={verdictCount > 0 ? `${Object.values(verdicts).filter(v => v.verdict === 'confirmed').length} confirmed · ${Object.values(verdicts).filter(v => v.verdict === 'disputed').length} disputed · ${Object.values(verdicts).filter(v => v.verdict === 'needs_refinement').length} refined` : 'Optional — fact-check recommendations against actual files'}
-          defaultOpen={false}
-        >
-          {currentResult.review_id && (
-            <VerifyReviewPanel
-              reviewId={currentResult.review_id}
-              recommendations={recs}
-              onVerdictsReceived={handleVerdictsReceived}
-            />
-          )}
-        </CollapsibleStage>
-      )}
+        {currentStep === 'changes' && (
+          <StepGenerateChanges
+            acceptedCount={accepted.size}
+            model={applyModel}
+            onModelChange={setApplyModel}
+            onGenerate={handleGenerateChanges}
+            isGenerating={isGeneratingChanges}
+            progress={changesProgress}
+          />
+        )}
 
-      {/* Stage 4: Generate Changes — turn accepted recs into edits */}
-      {recs.length > 0 && (
-        <CollapsibleStage
-          step={4} title="Generate Changes" status={changesStatus}
-          summary={
-            isGeneratingChanges ? changesProgress :
-            changesResult ? `${changesResult.succeeded} file${changesResult.succeeded !== 1 ? 's' : ''} edited` :
-            accepted.size > 0 ? `${accepted.size} accepted — ready to generate` : 'Accept recommendations first'
-          }
-          defaultOpen={!changesResult}
-        >
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="w-48">
-              <ModelSelector value={applyModel} onChange={setApplyModel} placeholder="Same as review" />
-            </div>
-            <Button
-              variant="primary" size="sm"
-              onClick={handleGenerateChanges}
-              disabled={isGeneratingChanges || accepted.size === 0}
-            >
-              {isGeneratingChanges ? 'Generating…' : `Generate Changes (${accepted.size})`}
-            </Button>
-          </div>
-        </CollapsibleStage>
-      )}
-
-      {/* Stage 5: Proposed Changes — see the diffs */}
-      {changesResult && (
-        <CollapsibleStage
-          step={5} title="Proposed Changes" status={changesResult ? 'completed' : 'pending'}
-          summary={`${changesResult.succeeded} file${changesResult.succeeded !== 1 ? 's' : ''} with proposed edits`}
-          defaultOpen
-        >
-          <ChangesDiffViewer
+        {currentStep === 'diffs' && changesResult && (
+          <StepProposedChanges
             changes={changesResult}
-            onBack={() => {}}
             onApprove={handleApprove}
             isApproving={isApproving}
             isVerified={isVerified}
           />
-        </CollapsibleStage>
-      )}
+        )}
 
-      {/* Stage 6: Verify & Apply — check edits then approve */}
-      {changesResult && (
-        <CollapsibleStage
-          step={6} title="Verify & Apply" status={verifyChangesStatus}
-          summary={isVerified ? 'Verified — approve changes above to apply' : 'Verify proposed changes before applying'}
-          defaultOpen={!isVerified}
-        >
-          <VerifyChangesPanel
-            reviewId={currentResult!.review_id!}
-            onVerificationComplete={setChangesVerification}
+        {currentStep === 'diffs' && !changesResult && (
+          <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
+        )}
+
+        {currentStep === 'apply' && currentResult?.review_id && (
+          <StepVerifyAndApply
+            reviewId={currentResult.review_id}
+            onVerificationComplete={handleVerifyChangesComplete}
+            isVerified={isVerified}
           />
-        </CollapsibleStage>
-      )}
+        )}
+
+        {currentStep === 'apply' && !changesResult && (
+          <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
+        )}
+      </div>
     </div>
   )
 }
 
-// ─── History list (same as before but simplified) ────────────────────────
+// ─── History ─────────────────────────────────────────────────────────────
 
 function ReviewHistory({ reviews, isLoading, onSelect }: {
   reviews: WorkflowReviewSummary[]; isLoading: boolean; onSelect: (id: string) => void
@@ -375,8 +354,7 @@ function ReviewHistory({ reviews, isLoading, onSelect }: {
       <CardContent className="p-0 divide-y divide-border/60">
         {reviews.map((r) => (
           <button key={r.id} type="button" onClick={() => onSelect(r.id)}
-            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-bg-tertiary/50 transition-colors"
-          >
+            className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-bg-tertiary/50 transition-colors">
             <div className="shrink-0">
               {r.status === 'completed' ? <CheckCircle2 size={16} className="text-accent-green" /> :
                r.status === 'failed' ? <XCircle size={16} className="text-accent-red" /> :

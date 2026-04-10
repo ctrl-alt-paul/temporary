@@ -67,6 +67,11 @@ export default function register(router) {
     })
   })
 
+  // Save verify-changes results
+  router.post('/api/os/workflow-reviews/:reviewId/save-verify-changes', async (req, res) => {
+    await handle(res, () => [200, reviewService.saveVerifyChanges(req.params.reviewId, req.body?.result ?? {})])
+  })
+
   // Verify review — SSE streaming to avoid proxy timeouts
   router.post('/api/os/workflow-reviews/:reviewId/verify-review', (req, res) => {
     streamVerification(req, res, 'review')

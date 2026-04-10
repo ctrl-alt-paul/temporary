@@ -177,12 +177,20 @@ export function listReviews(workflowId) {
   }
 }
 
-/** Save verification verdicts on a review record. */
+/** Save verification verdicts (Step 2) on a review record. */
 export function saveVerdicts(reviewId, verdicts) {
   const row = repo.findById(reviewId)
   if (!row) throw new NotFoundError('workflow_review', reviewId)
   repo.updateFields(reviewId, { verdicts_json: JSON.stringify(verdicts) })
   return { review_id: reviewId, verdict_count: verdicts.length }
+}
+
+/** Save verify-changes results (Step 4) on a review record. */
+export function saveVerifyChanges(reviewId, result) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+  repo.updateFields(reviewId, { verify_changes_json: JSON.stringify(result) })
+  return { review_id: reviewId }
 }
 
 /** Get a single review by id. */
@@ -619,6 +627,8 @@ function toDetail(row) {
     usage: safeParse(row.usage),
     error_message: row.error_message,
     changes: safeParse(row.changes_json),
+    verdicts: safeParse(row.verdicts_json),
+    verify_changes: safeParse(row.verify_changes_json),
     created_at: row.created_at,
     completed_at: row.completed_at,
   }

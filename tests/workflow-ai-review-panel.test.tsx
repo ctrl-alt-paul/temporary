@@ -110,7 +110,7 @@ describe('WorkflowAiReviewPanel', () => {
 
     // Stage titles visible
     await waitFor(() => expect(screen.getByText('Fix A')).toBeInTheDocument())
-    expect(screen.getByText('Review Summary')).toBeInTheDocument()
+    expect(screen.getByText('Review')).toBeInTheDocument()
     expect(screen.getByText('Recommendations')).toBeInTheDocument()
   })
 

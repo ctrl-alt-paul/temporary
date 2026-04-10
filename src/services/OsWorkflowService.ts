@@ -229,6 +229,8 @@ export interface WorkflowReviewDetail extends WorkflowReviewSummary {
   evidence_summary: { total_results?: number; member_count_with_evidence?: number } | null
   usage: { prompt_tokens: number; completion_tokens: number } | null
   changes: GenerateChangesResponse | null
+  verdicts: VerifyReviewVerdict[] | null
+  verify_changes: VerifyChangesResult | null
 }
 
 export function listWorkflowReviews(workflowId: string): Promise<{ workflow_id: string; reviews: WorkflowReviewSummary[] }> {
@@ -443,6 +445,17 @@ function openVerificationStream<T>(
     if ((err as Error).name !== 'AbortError') handlers.onError((err as Error).message ?? 'Verification failed')
   })
   return controller
+}
+
+/** Persist verify-changes results on a review. */
+export function saveVerifyChanges(
+  reviewId: string,
+  result: VerifyChangesResult,
+): Promise<{ review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/save-verify-changes`, {
+    method: 'POST',
+    body: JSON.stringify({ result }),
+  })
 }
 
 /** Persist verification verdicts on a review so refinements survive navigation. */
