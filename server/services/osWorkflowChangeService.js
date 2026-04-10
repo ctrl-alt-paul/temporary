@@ -83,7 +83,8 @@ export async function generateAllChanges(workflowId, recommendations, opts = {})
 
   const systemPrompt = loadPrompt(AI_APPLY_SYSTEM_KEY, AI_APPLY_SYSTEM_PROMPT_DEFAULT)
   const prompt = buildGeneratePrompt(allFiles, recommendations, feedback)
-  const sessionKey = `os-generate-all:${workflowId}:${Date.now()}`
+  const runId = Math.random().toString(36).slice(2, 10)
+  const sessionKey = opts.sessionKey ?? `agent:generate:workflow-${workflowId}:run-${runId}`
 
   const result = await gateway.chatCompletion(
     sessionKey,
@@ -119,6 +120,7 @@ export async function generateAllChanges(workflowId, recommendations, opts = {})
     total_definitions: changes.length,
     usage: result.usage ?? null,
     raw_text: result.text,
+    session_key: sessionKey,
   }
 }
 
@@ -211,7 +213,8 @@ export async function verifyAllChanges(workflowId, changes, opts = {}) {
 
   const systemPrompt = loadPrompt(VERIFY_CHANGES_KEY, VERIFY_CHANGES_PROMPT_DEFAULT)
   const prompt = buildVerifyPrompt(allFiles, changes)
-  const sessionKey = `os-verify-all:${workflowId}:${Date.now()}`
+  const runId = Math.random().toString(36).slice(2, 10)
+  const sessionKey = opts.sessionKey ?? `agent:verify:workflow-${workflowId}:run-${runId}`
 
   const result = await gateway.chatCompletion(
     sessionKey,

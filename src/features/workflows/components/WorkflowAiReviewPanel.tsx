@@ -63,7 +63,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamText, setStreamText] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
-  const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string }) | null>(null)
+  const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string; session_key?: string }) | null>(null)
+  const [reviewStartedAt, setReviewStartedAt] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   // Step 2: Verify Review
@@ -77,6 +78,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
   const [changesProgress, setChangesProgress] = useState('')
+  const [generateStartedAt, setGenerateStartedAt] = useState<string | null>(null)
 
   // Step 5: Verify Changes
   const [changesVerification, setChangesVerification] = useState<VerifyChangesResult | null>(null)
@@ -110,6 +112,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   // Sync polled data into local state when server-side state advances.
   // This is the core mechanism: any browser/device sees the latest state.
   const serverProgress = reviewPollQuery.data?.review?.progress_text ?? null
+  const serverSessionKey = reviewPollQuery.data?.review?.session_key ?? currentResult?.session_key ?? null
 
   useEffect(() => {
     const review = reviewPollQuery.data?.review
@@ -158,6 +161,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     setCurrentStep('review')
     setCompletedSteps(new Set())
     setIsStreaming(true)
+    setReviewStartedAt(new Date().toISOString())
     setStreamText('')
     setStreamError(null)
     setCurrentResult(null)
@@ -234,6 +238,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const handleGenerateChanges = useCallback(async () => {
     if (!currentResult?.review_id) return
     setIsGeneratingChanges(true)
+    setGenerateStartedAt(new Date().toISOString())
     setChangesResult(null)
     setChangesVerification(null)
     try {
@@ -323,6 +328,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             isStreaming={isStreaming} streamText={streamText} streamError={streamError}
             result={currentResult} workflow={workflow}
             accepted={accepted} toggleAccepted={toggleAccepted} verdicts={verdicts}
+            startedAt={reviewStartedAt} sessionKey={serverSessionKey}
           />
         </div>
 
@@ -338,6 +344,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
             hasChanges={!!changesResult}
             hasFeedback={hasFeedback}
             iteration={iteration}
+            startedAt={generateStartedAt}
+            sessionKey={serverSessionKey}
           />
           {changesResult && (
             <div className="mt-4">
@@ -356,6 +364,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
                 isVerified={isVerified}
                 existingResult={changesVerification}
                 progressText={serverProgress}
+                sessionKey={serverSessionKey}
               />
               {isVerified && (
                 <div className="rounded-xl border border-accent-green/30 bg-accent-green/5 p-4 flex items-center justify-between">

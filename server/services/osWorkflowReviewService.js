@@ -241,6 +241,7 @@ export async function startReviewStream(workflowId, opts = {}, onChunk) {
       member_count: result.member_count ?? 0,
       evidence_summary: result.evidence_summary ? JSON.stringify(result.evidence_summary) : null,
       usage: result.usage ? JSON.stringify(result.usage) : null,
+      session_key: result.session_key ?? null,
       completed_at: new Date().toISOString(),
     })
 
@@ -471,6 +472,7 @@ function toDetail(row) {
     verdicts: safeParse(row.verdicts_json),
     verify_changes: safeParse(row.verify_changes_json),
     progress_text: row.progress_text ?? null,
+    session_key: row.session_key ?? null,
     created_at: row.created_at,
     completed_at: row.completed_at,
   }

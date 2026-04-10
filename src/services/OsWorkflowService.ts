@@ -232,6 +232,7 @@ export interface WorkflowReviewDetail extends WorkflowReviewSummary {
   verdicts: VerifyReviewVerdict[] | null
   verify_changes: VerifyChangesResult | null
   progress_text: string | null
+  session_key: string | null
 }
 
 export function listWorkflowReviews(workflowId: string): Promise<{ workflow_id: string; reviews: WorkflowReviewSummary[] }> {

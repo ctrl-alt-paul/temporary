@@ -16,6 +16,7 @@ Each feature task is a vertical slice — end-to-end functionality, not an isola
 - Follow the project's design token system: use CSS custom properties (`--var-name`) for colors, spacing, typography — never hardcode values that exist as tokens
 - Reuse existing components (check `docs/design/components.md` and the component directory)
 - Identify reusable patterns: if building a modal, form, or card, check if one already exists
+- **Hard cap: 500 lines per file (target: under 300).** Split into separate modules if needed. Follows the AGENTS.md coding standard (hard cap 500 lines).
 
 ## Grouped Bug Fix Tasks
 When QA finds multiple bugs, the system may group related fixes into a single task for efficiency.

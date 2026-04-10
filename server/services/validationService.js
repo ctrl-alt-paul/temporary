@@ -37,14 +37,18 @@ export function parseAcceptanceCriteria(description) {
  * Build a validation check for acceptance criteria.
  * Injects AC bullets into the validation feedback so the agent can self-check.
  * Returns null if no structured AC found (skip silently).
+ *
+ * This is an ADVISORY check only — it uses weak keyword matching against the
+ * agent's text response and does not perform real verification. The agent is
+ * responsible for confirming each AC is addressed in their completion summary.
  */
 export function buildAcceptanceCriteriaCheck(task, agentResponse) {
   const criteria = parseAcceptanceCriteria(task.description)
   if (criteria.length === 0) return null
 
-  // We can't programmatically verify AC — but we inject them as a required
-  // self-check in the validation feedback so the agent verifies each one.
-  // The agent confirms in its completion summary; this check passes if it does.
+  // Weak heuristic: check whether at least one significant word from each
+  // AC criterion appears somewhere in the agent's response text.
+  // This is advisory — a human must still verify the actual completeness.
   const mentionedAll = criteria.every(c => {
     const keyword = c.toLowerCase().replace(/[^a-z0-9 ]/g, '').split(' ').filter(w => w.length > 4)[0]
     return !keyword || agentResponse.toLowerCase().includes(keyword)
@@ -54,9 +58,9 @@ export function buildAcceptanceCriteriaCheck(task, agentResponse) {
     name: 'acceptance_criteria',
     passed: mentionedAll,
     detail: mentionedAll
-      ? `Acceptance criteria addressed (${criteria.length} items)`
-      : `Acceptance criteria check: verify each item is complete:\n${criteria.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}`,
-    required: false, // Advisory — doesn't hard-block, but feeds into validation feedback
+      ? `AC keywords detected in response — manual review recommended to verify actual completeness`
+      : `Some AC keywords not detected — manual review recommended:\n${criteria.map((c, i) => `  ${i + 1}. ${c}`).join('\n')}`,
+    required: false, // Advisory only — does not hard-block task completion
     criteria,
   }
 }
@@ -127,15 +131,22 @@ export async function validateTaskCompletion(projectId, taskId) {
     }
 
     // 6. Test count not decreased (feature + integration only)
+    // Planned enhancement: store before-count in attempt record on task start,
+    // compare after test run. Currently skipped — tests_pass covers regressions.
     if (taskType === 'feature' || taskType === 'integration') {
       if (project.test_command) {
-        checks.push(await checkTestCountStable(projectPath, project.test_command))
+        checks.push({
+          name: 'test_count',
+          passed: true,
+          detail: 'Test count stability check — planned enhancement (store before-count in attempt record)',
+          required: false,
+        })
       }
     }
 
     // 7. Acceptance criteria advisory check (structured descriptions only)
     // Reads the deliverable response to check AC keywords are addressed.
-    // Non-blocking — feeds into validation feedback for agent self-check.
+    // Non-blocking advisory — feeds into validation feedback for agent self-check.
     const deliverable = getDb().prepare(
       'SELECT content FROM task_deliverables WHERE task_id = ? ORDER BY created_at DESC LIMIT 1'
     ).get(taskId)
@@ -397,21 +408,6 @@ async function checkArchitectureDocUpdated(projectPath, taskType) {
     }
   } catch {
     return { name: 'architecture_doc', passed: true, detail: 'Cannot verify (no git) — skipped', required: false }
-  }
-}
-
-/**
- * Check that test count hasn't decreased (no tests were deleted).
- */
-async function checkTestCountStable(projectPath, testCommand) {
-  // We can't easily get "before" count without storing it.
-  // For now, just verify tests exist and pass. Full before/after tracking is a future enhancement.
-  // This check is satisfied if tests_pass also passed (checked separately).
-  return {
-    name: 'test_count',
-    passed: true,
-    detail: 'Test count stability check — deferred to full tracking (tests_pass covers regressions)',
-    required: false,
   }
 }
 

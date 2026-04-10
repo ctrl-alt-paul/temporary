@@ -145,8 +145,9 @@ export function buildEngineeringPrompt(task, dept, sessionKey) {
     sections.push('')
   }
 
-
   // Testing instructions — concrete service names/ports/preview URLs for this project
+  // (Same injection that QA/Ops receive via buildTestingInstructions;
+  // engineering needs this context too for end-to-end verification in feature tasks.)
   if (projectRow) {
     const testingInstr = buildTestingInstructions(projectRow, task)
     if (testingInstr) {
@@ -154,6 +155,7 @@ export function buildEngineeringPrompt(task, dept, sessionKey) {
       sections.push('')
     }
   }
+
   // Task instruction
   sections.push(`## Your Task\n`)
   sections.push(`**Title:** ${task.title}`)
@@ -318,6 +320,11 @@ export function buildStandardPrompt(task, dept, sessionKey) {
  * - NO session key generation
  * - Returns raw prompt content for system prompt file
  *
+ * CLI engines (Claude Code, Codex, Cursor) complete via exit code, not the OC
+ * marker protocol. The playbook's TASK_COMPLETE requirement applies only to OC
+ * gateway runs. After playbook assembly, this function strips the marker and
+ * related instructions so they don't confuse the CLI engine.
+ *
  * @param {string} taskId
  * @returns {{ prompt: string, model: string, projectPath: string, taskType: string, runtimeType: string }}
  */
@@ -349,7 +356,10 @@ export function buildCliTaskPrompt(taskId) {
     result = buildStandardPrompt(task, dept, '__cli_unused__')
   }
 
-  // Strip OC-specific TASK_COMPLETE marker instructions for CLI execution
+  // Strip OC-specific TASK_COMPLETE marker instructions for CLI execution.
+  // CLI engines complete via exit code; they do not use the OC marker protocol.
+  // Stripping removes: the marker itself, the CRITICAL instruction about ending
+  // with the marker, and any "Remember: ... TASK_COMPLETE" lines from playbooks.
   let prompt = result.prompt
   prompt = prompt.replace(/<!--TASK_COMPLETE-->/g, '')
   prompt = prompt.replace(/\*\*CRITICAL: Your response MUST end with.*?\n/g, '')

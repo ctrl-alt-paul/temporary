@@ -45,7 +45,8 @@ export async function reviewWorkflow(workflowId, opts = {}) {
   const ctx = await prepareWorkflowReviewContext(workflowId, opts)
   if (ctx.fallback) return ctx.fallback
 
-  const sessionKey = `os-ai-workflow-review:${workflowId}:${Date.now()}`
+  const runId = Math.random().toString(36).slice(2, 10)
+  const sessionKey = `agent:review:workflow-${workflowId}:run-${runId}`
   let llmResult
   try {
     llmResult = await ctx.gateway.chatCompletion(
@@ -62,7 +63,7 @@ export async function reviewWorkflow(workflowId, opts = {}) {
   if (llmResult?.error || !llmResult?.text) {
     return workflowStubResult({ ...ctx, notice: `AI review unavailable: ${llmResult?.error || 'empty response'}` })
   }
-  return finaliseWorkflowReviewResult(ctx, llmResult.text, llmResult.usage ?? null)
+  return { ...finaliseWorkflowReviewResult(ctx, llmResult.text, llmResult.usage ?? null), session_key: sessionKey }
 }
 
 /**
@@ -73,7 +74,8 @@ export async function reviewWorkflowStream(workflowId, opts, onChunk) {
   const ctx = await prepareWorkflowReviewContext(workflowId, opts)
   if (ctx.fallback) return ctx.fallback
 
-  const sessionKey = `os-ai-workflow-review-stream:${workflowId}:${Date.now()}`
+  const runId = Math.random().toString(36).slice(2, 10)
+  const sessionKey = `agent:review:workflow-${workflowId}:run-${runId}`
   const composite = `${getReviewSystemPrompt()}\n\n${ctx.prompt}`
   let streamResult
   try {
@@ -91,7 +93,7 @@ export async function reviewWorkflowStream(workflowId, opts, onChunk) {
   if (streamResult?.error || !streamResult?.text) {
     return workflowStubResult({ ...ctx, notice: `AI review unavailable: ${streamResult?.error || 'empty response'}` })
   }
-  return finaliseWorkflowReviewResult(ctx, streamResult.text, streamResult.usage ?? null)
+  return { ...finaliseWorkflowReviewResult(ctx, streamResult.text, streamResult.usage ?? null), session_key: sessionKey }
 }
 
 /**

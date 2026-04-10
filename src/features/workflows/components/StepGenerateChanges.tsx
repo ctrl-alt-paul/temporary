@@ -5,7 +5,8 @@
  */
 import { Button } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import { Wand2, Loader2, CheckCircle2, RefreshCw } from 'lucide-react'
+import { LlmOperationCard } from './LlmOperationCard'
+import { Wand2, CheckCircle2, RefreshCw } from 'lucide-react'
 
 interface Props {
   acceptedCount: number
@@ -17,25 +18,23 @@ interface Props {
   hasChanges: boolean
   hasFeedback?: boolean
   iteration?: number
+  startedAt?: string | null
+  sessionKey?: string | null
 }
 
 export function StepGenerateChanges({
-  acceptedCount, model, onModelChange, onGenerate, isGenerating, progress, hasChanges, hasFeedback, iteration,
+  acceptedCount, model, onModelChange, onGenerate, isGenerating, progress, hasChanges, hasFeedback, iteration, startedAt, sessionKey,
 }: Props) {
   return (
     <div className="space-y-4">
       {/* Generating state */}
       {isGenerating && (
-        <div className="rounded-xl border border-accent-cyan/30 bg-accent-cyan/5 p-4 space-y-3">
-          <div className="flex items-center gap-2">
-            <Loader2 size={16} className="text-accent-cyan animate-spin" />
-            <span className="text-sm font-medium text-text-primary">Generating changes…</span>
-          </div>
-          <p className="text-xs text-text-secondary">{progress || 'One LLM call editing all affected files together. This runs on the server.'}</p>
-          <div className="h-1 rounded-full bg-bg-tertiary overflow-hidden">
-            <div className="h-full bg-accent-cyan/50 rounded-full animate-pulse" style={{ width: '60%' }} />
-          </div>
-        </div>
+        <LlmOperationCard
+          label="Generating changes…"
+          startedAt={startedAt}
+          progressText={progress}
+          sessionKey={sessionKey}
+        />
       )}
 
       {/* Completed — show regenerate option if there's feedback */}
