@@ -417,23 +417,61 @@ export async function dispatchRegistryUpdate(opts = {}) {
 
   const prompt = `You need to update the workflow registry to accurately reflect the actual codebase.
 
-1. Read server/services/osWorkflowRegistry.js to understand the current registry structure
-2. Read server/prompts/taskPromptBuilder.js to see how prompts are assembled for each department/task type
-3. Read server/services/taskRunnerService.js to see the execution flow
-4. Read server/services/orchestratorService.js to see how playbooks are assembled
-5. Read server/services/validationService.js to see what validations run
-6. Scan docs/project-studio/playbooks/ for all playbook files
+## Step 1: Read the current registry
+Read server/services/osWorkflowRegistry.js to understand the structure (TASK_WORKFLOWS, OPERATIONAL_WORKFLOWS, META_WORKFLOWS, DEPARTMENT_DEFAULTS, cross-cutting validations/contracts).
 
-Then update server/services/osWorkflowRegistry.js so that:
-- Every workflow has the correct member files
-- The execution_flow field describes when each member runs
-- Alternatives (testing-static vs testing-service, OC vs CLI prompt) are marked
-- Any new files/workflows discovered in the code are added
+## Step 2: Trace ALL execution paths
+
+### Task workflows (departments × task types)
+- server/prompts/taskPromptBuilder.js — how prompts are assembled per department/task type
+- server/services/taskRunnerService.js — task execution flow, stall detection, validation loop
+- server/services/orchestratorService.js — playbook assembly (assemblePlaybook), validation (processEngineeringCompletion, validateTaskCompletion)
+- server/services/validationService.js — post-completion validation checks
+- server/services/cliTaskRunner.js — CLI engine task execution (different flow than OC)
+- docs/project-studio/playbooks/ — all playbook .md files
+
+### Operational workflows (each has its own execution model)
+- server/services/projectChatService.js + server/services/projectChatPromptBuilder.js — Project Chat
+- server/services/ideasLabService.js — Ideas Lab
+- server/services/marketValidationService.js — Market Validation
+- server/services/scanService.js — Discovery Scans
+- server/services/dexReviewService.js — Dex Review
+- server/services/pipelineExecutor.js — Pipeline Execution
+- server/services/gateService.js — Stage Gate Validation
+- server/services/qaBugRoutingService.js — QA Bug Routing
+- server/services/planService.js — Spec → Task Creation (TASK_PLAN/PROJECT_META parsing)
+- server/services/schedulerService.js — Scheduler/Governance
+
+### Meta workflows
+- server/services/osAiReviewService.js + server/services/osCliReviewService.js — AI Review system
+- server/services/osWorkflowAiReview.js — workflow-level review
+- server/services/osImportAiPrompts.js + server/services/osImportVerificationPrompts.js — managed AI prompts
+
+### Parser contracts — find ALL marker/parsing patterns
+Search for regex patterns, marker strings (like TASK_COMPLETE, TASK_PLAN, PS_EXTRACT, BUG_FIXES etc.), and structured output schemas across the codebase.
+
+## Step 3: Update the registry
+
+Update server/services/osWorkflowRegistry.js so that:
+- Every workflow has the correct member files (keys matching os_definitions rows)
+- The execution_flow field accurately describes the runtime pipeline
+- Alternatives (testing-static vs testing-service, OC vs CLI prompt) are annotated in DEPARTMENT_DEFAULTS
+- Cross-cutting validations and contracts are complete
+- Operational workflows have correct members + contracts
+- Any new files, prompts, validations, or parser contracts discovered in the code are added
 - Any stale entries that no longer exist in the code are removed
+- The AI Review workflow includes all review/verification prompt definitions
 
-Also update server/services/osInventoryImporter.js and its sub-importers if new files need to be imported.
+## Step 4: Update importers if needed
 
-After making changes, run: npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.`
+If new definition files need to be imported, update:
+- server/services/osInventoryImporter.js (main importer)
+- server/services/osImportPrompts.js, osImportValidations.js, osImportContracts.js, osImportPlaybooks.js, osImportScheduler.js, osImportAiPrompts.js, osImportVerificationPrompts.js
+
+## Step 5: Verify
+
+Run: npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.
+Run: npx vitest run tests/os-importer.test.ts to verify imports work.`
 
   const result = await spawnCliEngine(engine, {
     projectPath: getProjectPath(),
