@@ -13,65 +13,153 @@ import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
 
 /**
- * Generate a human-readable markdown report from the parsed recommendations.
+ * Generate a high-level markdown summary from the parsed recommendations.
+ * This is NOT a copy of the recommendations — it identifies themes,
+ * patterns, and priorities so the user gets a quick overview before
+ * diving into the individual recommendation cards below.
  */
 function generateReport(result) {
   const lines = []
-  lines.push(`# Workflow Review Report`)
+  lines.push(`# Review Summary`)
   lines.push(`**${result.workflow_title}** — ${result.mode} review`)
-  lines.push(`*Generated ${new Date(result.generated_at).toLocaleString()}*`)
-  if (result.model) lines.push(`*Model: ${result.model}*`)
+  if (result.model) lines.push(`Model: ${result.model} · ${new Date(result.generated_at).toLocaleString()}`)
+  else lines.push(`${new Date(result.generated_at).toLocaleString()}`)
   lines.push('')
 
   const recs = result.recommendations ?? []
   if (recs.length === 0) {
-    lines.push('## Summary')
-    lines.push('No issues found. The workflow looks healthy.')
+    lines.push('**No issues found.** The workflow looks healthy.')
     if (result.notice) lines.push(`\n> ${result.notice}`)
     return lines.join('\n')
   }
 
-  // Group by target
-  const groups = new Map()
-  for (const r of recs) {
-    const key = r.target_definition_key ?? r.target_definition_id ?? 'unattributed'
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(r)
-  }
+  // ── Classify findings into themes ──
+  const themes = classifyThemes(recs)
+  const groupByTarget = groupByKey(recs, (r) => r.target_definition_key ?? 'unattributed')
+  const kindCounts = countBy(recs, (r) => r.kind)
 
-  // Executive summary
-  const kindCounts = {}
-  for (const r of recs) kindCounts[r.kind] = (kindCounts[r.kind] ?? 0) + 1
-  lines.push('## Executive Summary')
+  // Overview paragraph
   lines.push(`Found **${recs.length}** issue${recs.length !== 1 ? 's' : ''}` +
-    ` across **${groups.size}** definition${groups.size !== 1 ? 's' : ''}:`)
-  for (const [kind, count] of Object.entries(kindCounts)) {
-    lines.push(`- ${count} ${kind.replace('_', ' ')}${count !== 1 ? 's' : ''}`)
-  }
+    ` across **${groupByTarget.size}** definition${groupByTarget.size !== 1 ? 's' : ''}. ` +
+    `Breakdown: ${Object.entries(kindCounts).map(([k, c]) => `${c} ${k.replace('_', ' ')}${c !== 1 ? 's' : ''}`).join(', ')}.`)
   lines.push('')
 
-  // Per-member findings
-  lines.push('## Findings')
-  lines.push('')
-  let idx = 1
-  for (const [key, groupRecs] of groups) {
-    lines.push(`### ${key} (${groupRecs.length} issue${groupRecs.length !== 1 ? 's' : ''})`)
+  // ── Key themes ──
+  if (themes.length > 0) {
+    lines.push('## Key Themes')
     lines.push('')
-    for (const r of groupRecs) {
-      lines.push(`${idx}. **[${r.kind.replace('_', ' ')}]** ${r.title}`)
-      if (r.description) lines.push(`   ${r.description}`)
+    for (const theme of themes) {
+      lines.push(`### ${theme.icon} ${theme.title}`)
+      lines.push(theme.summary)
+      lines.push(`*Affects ${theme.count} finding${theme.count !== 1 ? 's' : ''}` +
+        (theme.members.length > 0 ? ` across: ${theme.members.join(', ')}` : '') + '*')
       lines.push('')
-      idx++
     }
   }
 
-  // Next steps
-  lines.push('## Suggested Next Steps')
-  lines.push('1. Review each finding above')
-  lines.push('2. Approve or dismiss individual recommendations')
-  lines.push('3. For approved changes, review the proposed diffs')
-  lines.push('4. Optionally, run a second-opinion review with a different model')
+  // ── Most affected definitions (top 3) ──
+  const sorted = [...groupByTarget.entries()].sort((a, b) => b[1].length - a[1].length)
+  if (sorted.length > 1) {
+    lines.push('## Most Affected')
+    lines.push('')
+    for (const [key, groupRecs] of sorted.slice(0, 3)) {
+      const kinds = countBy(groupRecs, (r) => r.kind)
+      const kindStr = Object.entries(kinds).map(([k, c]) => `${c} ${k.replace('_', ' ')}`).join(', ')
+      lines.push(`- **${key}** — ${groupRecs.length} issue${groupRecs.length !== 1 ? 's' : ''} (${kindStr})`)
+    }
+    lines.push('')
+  }
+
+  // ── Priority actions ──
+  const edits = recs.filter((r) => r.kind === 'edit_content' || r.kind === 'rewrite')
+  const additions = recs.filter((r) => r.kind === 'add_section')
+  lines.push('## Priority Actions')
+  lines.push('')
+  if (edits.length > 0) {
+    lines.push(`1. **Fix ${edits.length} content issue${edits.length !== 1 ? 's' : ''}** — these are edits to existing definitions that address contradictions or missing instructions.`)
+  }
+  if (additions.length > 0) {
+    lines.push(`${edits.length > 0 ? '2' : '1'}. **Add content to ${additions.length} definition${additions.length !== 1 ? 's' : ''}** — these definitions have metadata but no content body, meaning the system references them without documenting their contract.`)
+  }
+  lines.push(`${edits.length > 0 && additions.length > 0 ? '3' : '2'}. Review each recommendation below, accept or dismiss, then approve the proposed changes.`)
+  lines.push('')
+
   return lines.join('\n')
+}
+
+/** Identify recurring themes across recommendations. */
+function classifyThemes(recs) {
+  const themes = []
+  const missingContent = recs.filter((r) =>
+    r.kind === 'add_section' && (r.title?.toLowerCase().includes('missing content') || r.description?.toLowerCase().includes('no content_body')))
+  if (missingContent.length >= 2) {
+    themes.push({
+      icon: '📭',
+      title: 'Missing Content Bodies',
+      summary: `${missingContent.length} definitions have metadata (title, type, bindings) but no actual content body. These are effectively placeholder definitions — the system knows they exist but can't use them for review, validation, or agent guidance.`,
+      count: missingContent.length,
+      members: [...new Set(missingContent.map((r) => r.target_definition_key).filter(Boolean))],
+    })
+  }
+
+  const contradictions = recs.filter((r) =>
+    r.description?.toLowerCase().includes('contradict') || r.description?.toLowerCase().includes('conflict') ||
+    r.description?.toLowerCase().includes('omit') || r.description?.toLowerCase().includes('does not match'))
+  if (contradictions.length >= 2) {
+    themes.push({
+      icon: '⚡',
+      title: 'Cross-Member Contradictions',
+      summary: `${contradictions.length} findings identify places where one member's instructions conflict with or fail to align with another member's expectations. These mismatches can cause agents to produce output that looks correct to one definition but fails validation by another.`,
+      count: contradictions.length,
+      members: [...new Set(contradictions.map((r) => r.target_definition_key).filter(Boolean))],
+    })
+  }
+
+  const formatGaps = recs.filter((r) =>
+    r.description?.toLowerCase().includes('format') || r.description?.toLowerCase().includes('parser') ||
+    r.description?.toLowerCase().includes('pattern') || r.description?.toLowerCase().includes('marker'))
+  if (formatGaps.length >= 2 && formatGaps !== contradictions) {
+    themes.push({
+      icon: '🔗',
+      title: 'Format / Parser Misalignment',
+      summary: `${formatGaps.length} findings relate to disconnect between what agents are told to produce and what parsers expect to consume. When the prompt format doesn't match the parser contract, automation silently fails.`,
+      count: formatGaps.length,
+      members: [...new Set(formatGaps.map((r) => r.target_definition_key).filter(Boolean))],
+    })
+  }
+
+  // Catch-all for any remaining patterns
+  const notes = recs.filter((r) => r.kind === 'note')
+  if (notes.length >= 3 && themes.length === 0) {
+    themes.push({
+      icon: '📝',
+      title: 'General Observations',
+      summary: `${notes.length} observations about the workflow's structure, coverage, or documentation. These are informational findings that may not require immediate action but highlight areas for improvement.`,
+      count: notes.length,
+      members: [],
+    })
+  }
+
+  return themes
+}
+
+function groupByKey(items, keyFn) {
+  const map = new Map()
+  for (const item of items) {
+    const key = keyFn(item)
+    if (!map.has(key)) map.set(key, [])
+    map.get(key).push(item)
+  }
+  return map
+}
+
+function countBy(items, keyFn) {
+  const counts = {}
+  for (const item of items) {
+    const key = keyFn(item)
+    counts[key] = (counts[key] ?? 0) + 1
+  }
+  return counts
 }
 
 // ─── public API ──────────────────────────────────────────────────────────

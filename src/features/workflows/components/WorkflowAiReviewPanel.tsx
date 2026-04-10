@@ -277,7 +277,12 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           {grouped.length > 0 && (
             <Card>
               <CardContent className="p-4 space-y-4">
-                <h3 className="text-sm font-semibold text-text-primary">Recommendations</h3>
+                <div>
+                  <h3 className="text-sm font-semibold text-text-primary">Detailed Recommendations</h3>
+                  <p className="text-[11px] text-text-tertiary mt-0.5">
+                    Accept or dismiss each recommendation. Accepted items can be applied as changes to the affected definitions.
+                  </p>
+                </div>
                 {grouped.map((group) => (
                   <section key={group.key}>
                     <div className="flex items-center gap-2 mb-2">
