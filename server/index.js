@@ -55,9 +55,13 @@ import registerOsAdmin from './routes/osAdmin.js'
 import registerOsEvidence from './routes/osEvidence.js'
 import registerOsWorkflows from './routes/osWorkflows.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
+import { runInventoryImport } from './services/osInventoryImporter.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
+
+// Seed/update managed definitions (idempotent — only creates versions when content changes)
+try { runInventoryImport() } catch (err) { console.error('[Importer] Seed failed:', err.message) }
 
 // Recover orphaned pipeline runs from before restart
 taskRunner.recoverRunningPipelines().catch(err => console.error('[TaskRunner] Recovery failed:', err.message))
