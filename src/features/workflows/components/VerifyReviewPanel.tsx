@@ -9,7 +9,7 @@
  */
 import { useState, useCallback } from 'react'
 import { ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react'
-import { Card, CardContent, Badge, Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { verifyReview, saveVerdicts } from '@/services/OsWorkflowService'
 import type { VerifyReviewResult, VerifyReviewVerdict, WorkflowAiRecommendation } from '@/services/OsWorkflowService'
@@ -63,18 +63,7 @@ export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceive
   }, [reviewId, model, onVerdictsReceived])
 
   return (
-    <Card>
-      <CardContent className="p-4 space-y-3">
-        <div className="flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-2">
-            <ShieldCheck size={16} className="text-accent-purple" />
-            <h3 className="text-sm font-semibold text-text-primary">Verify Review</h3>
-            <span className="text-[11px] text-text-tertiary">
-              Fact-check {recommendations.length} recommendation{recommendations.length !== 1 ? 's' : ''} against actual file content
-            </span>
-          </div>
-        </div>
-
+    <div className="space-y-3">
         <div className="flex items-center gap-2">
           <div className="w-48">
             <ModelSelector value={model} onChange={setModel} placeholder="Select model" />
@@ -105,8 +94,7 @@ export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceive
             </ul>
           </div>
         )}
-      </CardContent>
-    </Card>
+    </div>
   )
 }
 

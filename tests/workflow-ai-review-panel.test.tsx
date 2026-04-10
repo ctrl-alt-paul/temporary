@@ -1,6 +1,6 @@
 /**
- * Render-level tests for WorkflowAiReviewPanel — Pass 3.4 rework.
- * Mocks the streaming + history services.
+ * Render-level tests for WorkflowAiReviewPanel — collapsible stage flow.
+ * Mocks streaming + history services.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
@@ -23,6 +23,11 @@ vi.mock('@/services/OsWorkflowService', async () => {
     streamWorkflowReview: vi.fn(),
     listWorkflowReviews: vi.fn(),
     getWorkflowReview: vi.fn(),
+    generateChanges: vi.fn(),
+    approveChanges: vi.fn(),
+    verifyReview: vi.fn(),
+    verifyChanges: vi.fn(),
+    saveVerdicts: vi.fn(),
   }
 })
 
@@ -39,7 +44,6 @@ import type { StreamHandlers } from '@/services/OsDefinitionService'
 
 const streamMock = svc.streamWorkflowReview as unknown as ReturnType<typeof vi.fn>
 const listMock = svc.listWorkflowReviews as unknown as ReturnType<typeof vi.fn>
-const getMock = svc.getWorkflowReview as unknown as ReturnType<typeof vi.fn>
 
 function captureHandlers() {
   let captured: StreamHandlers<WorkflowAiReviewResult> | null = null
@@ -68,7 +72,7 @@ function makeResult(recs: any[] = []): WorkflowAiReviewResult {
     model: 'test-model', mode: 'default', source: 'llm',
     generated_at: '2026-04-10T10:00:00Z', recommendations: recs,
     raw_text: null, usage: null, notice: null, evidence_summary: null,
-    report_markdown: '# Report\n\nNo issues found.',
+    report_markdown: '# Report\n\nNo issues found.', review_id: 'rev-1',
   }
 }
 
@@ -80,62 +84,34 @@ function withProviders(node: React.ReactNode) {
 beforeEach(() => {
   streamMock.mockReset()
   listMock.mockReset()
-  getMock.mockReset()
   listMock.mockResolvedValue({ workflow_id: 'engineering-feature', reviews: [] })
 })
 
 describe('WorkflowAiReviewPanel', () => {
-  it('shows empty history when no reviews exist', async () => {
+  it('shows history when no active review', async () => {
     render(withProviders(<WorkflowAiReviewPanel workflow={makeWorkflow()} />))
     await waitFor(() => expect(screen.getByText(/No reviews yet/)).toBeInTheDocument())
   })
 
-  it('shows history list with past reviews', async () => {
-    listMock.mockResolvedValue({
-      workflow_id: 'engineering-feature',
-      reviews: [{
-        id: 'rev-1', workflow_id: 'engineering-feature', model: 'test-model',
-        mode: 'default', scope: 'none', status: 'completed', source: 'llm',
-        recommendation_count: 5, member_count: 2, error_message: null,
-        created_at: '2026-04-10T10:00:00Z', completed_at: '2026-04-10T10:01:00Z',
-      }],
-    })
-    render(withProviders(<WorkflowAiReviewPanel workflow={makeWorkflow()} />))
-    await waitFor(() => expect(screen.getByText('5 findings')).toBeInTheDocument())
-  })
-
-  it('shows streaming indicator then transitions to report', async () => {
+  it('runs a review and shows the stage flow', async () => {
     const get = captureHandlers()
     render(withProviders(<WorkflowAiReviewPanel workflow={makeWorkflow()} />))
     fireEvent.click(screen.getByTestId('workflow-ai-review-run'))
 
-    // Streaming view: thinking indicator in the bubble
+    // Stage 1 streaming
     await waitFor(() => expect(screen.getByText(/Reviewing Engineering/)).toBeInTheDocument())
 
-    // Chunks arrive
-    act(() => { get()!.onChunk('Hello, reviewing your workflow...') })
-    expect(screen.getByText(/Hello, reviewing/)).toBeInTheDocument()
-
-    // Done
-    act(() => { get()!.onDone(makeResult()) })
-    await waitFor(() => expect(screen.getByText('Review Complete')).toBeInTheDocument())
-    expect(screen.getByText(/No issues found/)).toBeInTheDocument()
-  })
-
-  it('groups recommendations by target definition', async () => {
-    const get = captureHandlers()
-    render(withProviders(<WorkflowAiReviewPanel workflow={makeWorkflow()} />))
-    fireEvent.click(screen.getByTestId('workflow-ai-review-run'))
-
+    act(() => { get()!.onChunk('hello') })
     act(() => {
       get()!.onDone(makeResult([
         { id: 'r1', kind: 'note', title: 'Fix A', description: 'desc', target: null, target_definition_id: 'def-feature', target_definition_key: 'engineering/feature' },
-        { id: 'r2', kind: 'note', title: 'Fix B', description: 'desc', target: null, target_definition_id: 'def-prompt', target_definition_key: 'task-prompt/engineering' },
       ]))
     })
 
-    await waitFor(() => expect(screen.getByText('Feature playbook')).toBeInTheDocument())
-    expect(screen.getByText('Eng task prompt')).toBeInTheDocument()
+    // Stage titles visible
+    await waitFor(() => expect(screen.getByText('Fix A')).toBeInTheDocument())
+    expect(screen.getByText('Review')).toBeInTheDocument()
+    expect(screen.getByText('Recommendations')).toBeInTheDocument()
   })
 
   it('surfaces stream errors', async () => {

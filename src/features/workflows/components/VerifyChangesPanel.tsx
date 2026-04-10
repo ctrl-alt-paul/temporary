@@ -10,7 +10,7 @@
  */
 import { useState, useCallback } from 'react'
 import { ShieldCheck, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
-import { Card, CardContent, Badge, Button } from '@/components/ui'
+import { Badge, Button } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { verifyChanges } from '@/services/OsWorkflowService'
 import type { VerifyChangesResult, VerifyChangesFileVerdict } from '@/services/OsWorkflowService'
@@ -18,11 +18,10 @@ import { cn } from '@/lib/utils'
 
 interface Props {
   reviewId: string
-  changeCount: number
   onVerificationComplete: (result: VerifyChangesResult) => void
 }
 
-export function VerifyChangesPanel({ reviewId, changeCount, onVerificationComplete }: Props) {
+export function VerifyChangesPanel({ reviewId, onVerificationComplete }: Props) {
   const [model, setModel] = useState<string | null>(null)
   const [isVerifying, setIsVerifying] = useState(false)
   const [result, setResult] = useState<VerifyChangesResult | null>(null)
@@ -55,16 +54,7 @@ export function VerifyChangesPanel({ reviewId, changeCount, onVerificationComple
   const crossFileOk = result?.cross_file?.verdict === 'pass'
 
   return (
-    <Card>
-      <CardContent className="p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <ShieldCheck size={16} className="text-accent-purple" />
-          <h3 className="text-sm font-semibold text-text-primary">Verify Changes</h3>
-          <span className="text-[11px] text-text-tertiary">
-            Check {changeCount} proposed edit{changeCount !== 1 ? 's' : ''} for correctness and cross-file consistency
-          </span>
-        </div>
-
+    <div className="space-y-3">
         <div className="flex items-center gap-2">
           <div className="w-48">
             <ModelSelector value={model} onChange={setModel} placeholder="Select model" />
@@ -120,8 +110,7 @@ export function VerifyChangesPanel({ reviewId, changeCount, onVerificationComple
             )}
           </div>
         )}
-      </CardContent>
-    </Card>
+    </div>
   )
 }
 
