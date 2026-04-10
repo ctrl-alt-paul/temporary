@@ -31,51 +31,59 @@ function getProjectPath() {
 // ─── prompts ─────────────────────────────────────────────────────────────
 
 function buildReviewPrompt(workflow) {
-  const isTask = workflow.category === 'task'
-  const dept = workflow.department ?? 'unknown'
+  return `You are reviewing the "${workflow.title}" workflow (category: ${workflow.category}) in this project.
 
-  return `You are reviewing the "${workflow.title}" workflow in this project.
+Your job: find contradictions, gaps, missing instructions, and cross-file issues across ALL the files that make up this workflow.
 
-Your job: find contradictions, gaps, missing instructions, and cross-file issues across the playbooks, prompts, validations, and parser contracts that make up this workflow.
+## Step 1: Understand this workflow's execution model
 
-## How to investigate
+Read server/services/osWorkflowRegistry.js — find the "${workflow.id}" entry. It has:
+- A members list (the definition keys that belong to this workflow)
+- An execution_flow description (how and when each member runs at runtime)
+- For task workflows: department, task_type, primary_playbook
+- For operational workflows: the service files that orchestrate them
+- Contracts (parser contract keys used by this workflow)
 
-1. Read server/services/osWorkflowRegistry.js — find the "${workflow.id}" entry and its execution_flow description. This tells you the runtime pipeline.
-2. Read the actual source files referenced by this workflow:${isTask ? `
-   - server/prompts/taskPromptBuilder.js — how the prompt is assembled for ${dept} ${workflow.task_type ?? ''} tasks
-   - docs/project-studio/playbooks/${dept}/ — the playbook .md files
-   - server/services/taskRunnerService.js — execution flow, stall detection, validation loop
-   - server/services/orchestratorService.js — playbook assembly (assemblePlaybook function)
-   - server/services/validationService.js — post-completion validation checks
-   - server/services/cliTaskRunner.js — CLI engine path (different from OC gateway)` : `
-   - Find the service file that orchestrates this workflow (check the execution_flow description)`}
-3. Trace which files are alternatives (e.g. testing-static vs testing-service selected by runtime type, or OC prompt vs CLI prompt selected by engine type) — these are NOT all used at the same time
-4. Trace which files the agent sees in its prompt vs which run server-side after completion
-5. Check that playbook instructions ALIGN with what validations check and what parser contracts expect
+## Step 2: Trace the actual code
+
+Read the execution_flow description, then read the actual source files it references:
+- For task workflows: taskPromptBuilder.js, taskRunnerService.js, orchestratorService.js, cliTaskRunner.js, validationService.js, and the playbook .md files
+- For operational workflows: the service file named in the execution_flow (e.g. projectChatService.js, scanService.js, planService.js, etc.)
+- For meta workflows: the governance/scheduling services
+
+Read EVERY member file listed in the registry entry. Understand what each one does and how it connects to the others.
+
+## Step 3: Check for issues
+
+For ALL workflow types, check:
+- Does each member file align with the others? (e.g. prompt tells agent to do X, but validation doesn't check for X)
+- Do parser contracts expect formats that the prompts/playbooks actually produce?
+- Are there contradictions between files? (one says "do this", another says "don't do this")
+- Are there gaps? (validation checks for something no playbook instructs)
+- Are there dead references? (file references a function/marker that doesn't exist)
+- Hard-coded values that should be variables
+
+For task workflows additionally check:
+- Which files are alternatives (only one used at runtime) vs always included
+- Whether the CLI engine path works correctly (CLI strips TASK_COMPLETE)
+- Whether validation and parser contracts match what the agent actually produces
 
 ## CRITICAL: Shared files
 
-${isTask ? `Many files in this workflow are shared across ALL ${dept} task types (not just ${workflow.task_type ?? 'this type'}):
-- docs/project-studio/playbooks/${dept}/common.md — shared by ALL ${dept} tasks
-- task-prompt/engineering and task-prompt/cli — shared by ALL task types
-- validation/task-completion — runs for ALL task types
-- validation/nudge-and-timeout — runs for ALL task types
-- All parser contracts — shared across ALL task types
+Read ALL workflow entries in osWorkflowRegistry.js (TASK_WORKFLOWS, OPERATIONAL_WORKFLOWS, META_WORKFLOWS, DEPARTMENT_DEFAULTS, TASK_CROSS_CUTTING_VALIDATIONS, TASK_CROSS_CUTTING_CONTRACTS).
 
-**If you propose a change to a shared file, verify it works for ALL task types that use it, not just ${workflow.task_type ?? 'this type'}.** Read the other playbooks in docs/project-studio/playbooks/${dept}/ to check for conflicts.` : `Check whether any members of this workflow are also used by other workflows. Read server/services/osWorkflowRegistry.js to find cross-references.`}
+Check if ANY member of this workflow is also used by other workflows. Common shared files:
+- Department common playbooks (e.g. engineering/common used by ALL engineering task types)
+- Task prompts (shared across departments)
+- Cross-cutting validations (validation/task-completion, validation/nudge-and-timeout — used by ALL task types)
+- Parser contracts (TASK_COMPLETE, file_path_extract, ac_parsing — used by ALL task types)
+- Operational workflows may share contracts with task workflows (e.g. TASK_COMPLETE is in both task workflows and the Task Completion Enforcement operational workflow)
 
-## What to look for
-
-- Playbook tells the agent to do X, but validation doesn't check for X (gap)
-- Validation checks for X, but playbook never instructs the agent to produce X (mismatch)
-- Parser contract expects format Y, but playbook doesn't tell the agent to use format Y (format mismatch)
-- Contradictions between shared rules (common.md) and task-specific playbook
-- CLI engine path strips something (like TASK_COMPLETE) but validation still expects it
-- Hard-coded values that should be variables (ports, paths, thresholds)
+**If you propose a change to a shared file, verify it works for ALL workflows that use it.** Read the other playbooks/services that reference it.
 
 ## Output format
 
-Output your findings as JSON wrapped in <recommendations> tags:
+Output findings as JSON in <recommendations> tags:
 
 <recommendations>
 {
@@ -84,17 +92,17 @@ Output your findings as JSON wrapped in <recommendations> tags:
       "id": "r1",
       "kind": "edit_content|add_section|remove_section|note|rewrite",
       "title": "Short title",
-      "description": "Detailed explanation. State which files are affected and whether the file is shared across other workflows.",
+      "description": "Detailed explanation. State which files are affected.",
       "target_file": "path/to/file.js or path/to/file.md",
       "target_lines": "45-67",
-      "shared_impact": "Affects all engineering task types" or null
+      "shared_impact": "Affects N other workflows: list them" or null
     }
   ]
 }
 </recommendations>
 
-Maximum 15 recommendations. If the workflow looks healthy, return an empty array.
-Be specific — reference exact file paths, line numbers, and quote the problematic text.`
+Maximum 15 recommendations. Empty array if healthy.
+Be specific — exact file paths, line numbers, quoted text.`
 }
 
 function buildApplyPrompt(acceptedRecs, feedback) {
