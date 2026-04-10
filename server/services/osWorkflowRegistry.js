@@ -324,7 +324,7 @@ export const OPERATIONAL_WORKFLOWS = [
     title: 'AI Review (the OS reviewing itself)',
     emoji: '🤖',
     description: "How the AI Review feature works — the OS managing its own prompts",
-    members: ['prompt/ai-review-system', 'prompt/ai-review-apply'],
+    members: ['prompt/ai-review-system', 'prompt/ai-review-apply', 'prompt/verify-review', 'prompt/verify-changes'],
   },
 ]
 

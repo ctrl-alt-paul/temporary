@@ -88,8 +88,8 @@ async function callRoute(method: string, url: string) {
 describe('osInventoryQueryService.listDefinitions', () => {
   it('returns all seeded definitions with no filters', () => {
     const { definitions } = query.listDefinitions()
-    // 21 playbooks + 12 prompts (10 system + 2 AI) + 9 validations + 5 governance + 11 parser_contracts = 58
-    expect(definitions.length).toBeGreaterThanOrEqual(55)
+    // 21 playbooks + 14 prompts (10 system + 2 AI + 2 verification) + 9 validations + 5 governance + 11 parser_contracts = 60
+    expect(definitions.length).toBeGreaterThanOrEqual(57)
   })
 
   it('filters by type=validation (excludes governance/scheduler systems)', () => {
@@ -142,7 +142,7 @@ describe('osInventoryQueryService.getInventorySummary', () => {
   it('returns counts grouped by type', () => {
     const { counts } = query.getInventorySummary()
     expect(counts.parser_contracts).toBe(11)
-    expect(counts.prompts).toBe(12) // 10 system prompts + 2 AI review prompts (Piece A2)
+    expect(counts.prompts).toBe(14) // 10 system + 2 AI review + 2 verification (P4.2)
     expect(counts.validations).toBe(9)
     expect(counts.governance).toBe(5)
     expect(counts.playbooks).toBeGreaterThanOrEqual(20)
@@ -176,7 +176,7 @@ describe('GET /api/os/definitions', () => {
   it('honours type filter via query string', async () => {
     const { status, body } = await callRoute('GET', '/api/os/definitions?type=prompt')
     expect(status).toBe(200)
-    expect(body.definitions.length).toBe(12) // 10 system + 2 AI review (Piece A2)
+    expect(body.definitions.length).toBe(14) // 10 system + 2 AI review + 2 verification
     expect(body.definitions.every((d: any) => d.type === 'prompt')).toBe(true)
   })
 

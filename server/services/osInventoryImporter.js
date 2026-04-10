@@ -13,6 +13,7 @@ import { importValidations } from './osImportValidations.js'
 import { importContracts } from './osImportContracts.js'
 import { importSchedulerSystems } from './osImportScheduler.js'
 import { importAiPrompts } from './osImportAiPrompts.js'
+import { importVerificationPrompts } from './osImportVerificationPrompts.js'
 
 /**
  * Run the full Phase 1 inventory import. Returns a structured result with a
@@ -51,6 +52,10 @@ export function runInventoryImport(opts = {}) {
   const aiPrompts = importAiPrompts()
   Object.assign(summary, aiPrompts.summary)
   details.ai_prompts = aiPrompts.items
+
+  const verificationPrompts = importVerificationPrompts()
+  Object.assign(summary, verificationPrompts.summary)
+  details.verification_prompts = verificationPrompts.items
 
   return { summary, details }
 }
