@@ -62,18 +62,10 @@ export default function register(router) {
     })
   })
 
-  // Generate changes from accepted recommendations (Path A stage 2)
-  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', async (req, res) => {
-    await handle(res, async () => {
-      const { accepted_ids, model } = req.body ?? {}
-      const result = await reviewService.generateChanges(
-        req.params.reviewId,
-        accepted_ids ?? [],
-        { model },
-      )
-      return [200, result]
-    })
-  })
+  // Generate changes — SSE streaming with per-definition progress
+  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', (req, res) => {
+    streamGenerateChanges(req, res, req.params.reviewId)
+  }, { sse: true })
 
   // Sync AI review — persisted
   router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
@@ -87,6 +79,34 @@ export default function register(router) {
   router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
     streamWorkflowReview(req, res, req.params.id)
   }, { sse: true })
+}
+
+async function streamGenerateChanges(req, res, reviewId) {
+  setupSseResponse(res)
+  const sseWrite = (event, data) => {
+    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
+  }
+
+  sseWrite('heartbeat', { ts: Date.now() })
+  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
+
+  try {
+    const { accepted_ids, model } = req.body ?? {}
+    const result = await reviewService.generateChanges(
+      reviewId,
+      accepted_ids ?? [],
+      {
+        model,
+        onProgress: (event) => sseWrite('progress', event),
+      },
+    )
+    sseWrite('done', result)
+  } catch (err) {
+    sseWrite('error', errorBody(err))
+  } finally {
+    clearInterval(heartbeat)
+  }
+  res.end()
 }
 
 async function streamWorkflowReview(req, res, workflowId) {

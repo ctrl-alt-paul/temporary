@@ -153,24 +153,38 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     })
   }, [])
 
-  const handleGenerateChanges = useCallback(async () => {
+  const [changesProgress, setChangesProgress] = useState<string>('')
+  const changesAbortRef = useRef<AbortController | null>(null)
+
+  const handleGenerateChanges = useCallback(() => {
     if (!currentResult?.review_id) return
+    changesAbortRef.current?.abort()
     setIsGeneratingChanges(true)
-    try {
-      const result = await generateChanges(
-        currentResult.review_id,
-        [...accepted],
-        applyModel ?? model,
-      )
-      setChangesResult(result)
-      setView('changes')
-    } catch (err) {
-      // Could show error toast — for now just log
-      console.error('Generate changes failed:', err)
-    } finally {
-      setIsGeneratingChanges(false)
-    }
-  }, [currentResult, accepted, model])
+    setChangesProgress('Starting…')
+    setChangesResult(null)
+
+    changesAbortRef.current = generateChanges(
+      currentResult.review_id,
+      [...accepted],
+      {
+        onProgress: (evt) => {
+          setChangesProgress(`${evt.status === 'processing' ? 'Generating' : evt.status} ${evt.definition_title ?? evt.definition_key} (${evt.current}/${evt.total})`)
+        },
+        onDone: (result) => {
+          setChangesResult(result)
+          setView('changes')
+          setIsGeneratingChanges(false)
+          setChangesProgress('')
+        },
+        onError: (message) => {
+          console.error('Generate changes failed:', message)
+          setIsGeneratingChanges(false)
+          setChangesProgress(`Failed: ${message}`)
+        },
+      },
+      applyModel ?? model,
+    )
+  }, [currentResult, accepted, applyModel, model])
 
   const handleSecondOpinion = useCallback(async () => {
     if (!currentResult?.review_id) return
@@ -262,6 +276,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           streamText={streamText}
           onGenerateChanges={currentResult.review_id ? handleGenerateChanges : undefined}
           isGeneratingChanges={isGeneratingChanges}
+          changesProgress={changesProgress}
           onSecondOpinion={currentResult.review_id ? handleSecondOpinion : undefined}
           isRequestingSecondOpinion={isRequestingSecondOpinion}
           applyModel={applyModel}

@@ -268,15 +268,74 @@ export interface GenerateChangesResponse {
   failed: number
 }
 
+export interface GenerateChangesProgress {
+  status: 'processing' | 'completed' | 'failed'
+  definition_key: string
+  definition_title?: string
+  current: number
+  total: number
+  error?: string
+}
+
+export interface GenerateChangesHandlers {
+  onProgress: (event: GenerateChangesProgress) => void
+  onDone: (result: GenerateChangesResponse) => void
+  onError: (message: string) => void
+}
+
+/**
+ * SSE streaming variant. Emits progress events per definition,
+ * then a 'done' event with the full result.
+ */
 export function generateChanges(
   reviewId: string,
   acceptedIds: string[],
+  handlers: GenerateChangesHandlers,
   model?: string | null,
-): Promise<GenerateChangesResponse> {
-  return osFetch<GenerateChangesResponse>(
-    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/generate-changes`,
-    { method: 'POST', body: JSON.stringify({ accepted_ids: acceptedIds, model }) },
-  )
+): AbortController {
+  const controller = new AbortController()
+  fetch(`${API_BASE}/os/workflow-reviews/${encodeURIComponent(reviewId)}/generate-changes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify({ accepted_ids: acceptedIds, model }),
+    signal: controller.signal,
+  }).then(async (res) => {
+    if (!res.ok) {
+      const errBody = await res.json().catch(() => null) as { error?: { message?: string } } | null
+      handlers.onError(errBody?.error?.message ?? `HTTP ${res.status}`)
+      return
+    }
+    const reader = res.body?.getReader()
+    if (!reader) { handlers.onError('No response body'); return }
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let currentEvent = 'message'
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('event: ')) {
+          currentEvent = line.slice(7).trim()
+        } else if (line.startsWith('data: ')) {
+          let data: any
+          try { data = JSON.parse(line.slice(6)) } catch { continue }
+          if (currentEvent === 'progress') handlers.onProgress(data)
+          else if (currentEvent === 'done') handlers.onDone(data)
+          else if (currentEvent === 'error') handlers.onError(data?.error?.message ?? 'Generate changes failed')
+        } else if (line.trim() === '') {
+          currentEvent = 'message'
+        }
+      }
+    }
+  }).catch((err) => {
+    if ((err as Error).name !== 'AbortError') {
+      handlers.onError((err as Error).message ?? 'Generate changes failed')
+    }
+  })
+  return controller
 }
 
 // ─── second opinion ───────────────────────────────────────────────────────

@@ -403,13 +403,24 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
 
   const gateway = opts.gateway ?? undefined
   const model = opts.model ?? row.model ?? null
+  const onProgress = opts.onProgress ?? (() => {})
   const results = []
+  const totalDefs = byDef.size
+  let processed = 0
 
   for (const [defId, recs] of byDef) {
     const def = defRepo.findById(defId)
     if (!def) continue
     const ver = def.current_version_id ? defRepo.findVersionById(def.current_version_id) : null
     if (!ver) continue
+
+    onProgress({
+      status: 'processing',
+      definition_key: def.key,
+      definition_title: def.title,
+      current: processed + 1,
+      total: totalDefs,
+    })
 
     try {
       const applyResult = await aiReviewService.applyRecommendations(defId, {
@@ -423,7 +434,7 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
       const edited = applyResult.draft?.content_body ?? ''
       const diff = computeLineDiff(original, edited)
 
-      results.push({
+      const entry = {
         definition_id: defId,
         definition_key: def.key,
         definition_title: def.title,
@@ -435,7 +446,9 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
         edited,
         diff,
         usage: applyResult.usage ?? null,
-      })
+      }
+      results.push(entry)
+      onProgress({ status: 'completed', definition_key: def.key, current: ++processed, total: totalDefs })
     } catch (err) {
       results.push({
         definition_id: defId,
@@ -451,6 +464,7 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
         error: err.message ?? 'Apply failed',
         usage: null,
       })
+      onProgress({ status: 'failed', definition_key: def.key, error: err.message, current: ++processed, total: totalDefs })
     }
   }
 

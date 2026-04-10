@@ -26,6 +26,7 @@ interface Props {
   streamText: string
   onGenerateChanges?: () => void
   isGeneratingChanges?: boolean
+  changesProgress?: string
   onSecondOpinion?: () => void
   isRequestingSecondOpinion?: boolean
   applyModel: string | null
@@ -53,7 +54,7 @@ const KIND_BADGE_VARIANT: Record<string, 'cyan' | 'green' | 'red' | 'magenta' | 
 
 export function ReviewReportView({
   result, workflow, accepted, toggleAccepted, streamText,
-  onGenerateChanges, isGeneratingChanges,
+  onGenerateChanges, isGeneratingChanges, changesProgress,
   onSecondOpinion, isRequestingSecondOpinion,
   applyModel, onApplyModelChange,
 }: Props) {
@@ -254,7 +255,11 @@ export function ReviewReportView({
               <div className="px-4 py-3 border-t border-border bg-bg-tertiary/30 space-y-3">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                   <span className="text-xs text-text-tertiary">
-                    <span className="text-text-secondary font-medium tabular-nums">{acceptedCount}</span> recommendation{acceptedCount !== 1 ? 's' : ''} accepted
+                    {isGeneratingChanges && changesProgress ? (
+                      <span className="text-accent-cyan">{changesProgress}</span>
+                    ) : (
+                      <><span className="text-text-secondary font-medium tabular-nums">{acceptedCount}</span> recommendation{acceptedCount !== 1 ? 's' : ''} accepted</>
+                    )}
                   </span>
                   <div className="flex items-center gap-2">
                     <div className="w-48">
