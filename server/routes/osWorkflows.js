@@ -51,6 +51,19 @@ export default function register(router) {
     await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
   })
 
+  // Generate changes from accepted recommendations (Path A stage 2)
+  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', async (req, res) => {
+    await handle(res, async () => {
+      const { accepted_ids, model } = req.body ?? {}
+      const result = await reviewService.generateChanges(
+        req.params.reviewId,
+        accepted_ids ?? [],
+        { model },
+      )
+      return [200, result]
+    })
+  })
+
   // Sync AI review — persisted
   router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
     await handle(res, async () => {

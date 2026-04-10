@@ -20,15 +20,18 @@ import { Card, CardContent, Button, Select, Badge, EmptyState } from '@/componen
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { ReviewReportView } from './ReviewReportView'
+import { ChangesDiffViewer } from './ChangesDiffViewer'
 import {
   streamWorkflowReview,
   listWorkflowReviews,
   getWorkflowReview,
+  generateChanges,
 } from '@/services/OsWorkflowService'
 import type {
   WorkflowAiReviewResult,
   OsWorkflowDetail,
   WorkflowReviewSummary,
+  GenerateChangesResponse,
 } from '@/services/OsWorkflowService'
 import type { AiReviewMode } from '@/services/OsDefinitionService'
 
@@ -48,7 +51,7 @@ const SCOPE_OPTIONS = [
   { value: 'all',    label: 'All evidence' },
 ]
 
-type View = 'history' | 'streaming' | 'report'
+type View = 'history' | 'streaming' | 'report' | 'changes'
 
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const queryClient = useQueryClient()
@@ -65,6 +68,10 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   // Current review result (from streaming or loaded from history)
   const [currentResult, setCurrentResult] = useState<(WorkflowAiReviewResult & { report_markdown?: string }) | null>(null)
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
+
+  // Changes state (Path A stage 2)
+  const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
+  const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
 
   const streamEndRef = useRef<HTMLDivElement>(null)
 
@@ -143,6 +150,25 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     })
   }, [])
 
+  const handleGenerateChanges = useCallback(async () => {
+    if (!currentResult?.review_id) return
+    setIsGeneratingChanges(true)
+    try {
+      const result = await generateChanges(
+        currentResult.review_id,
+        [...accepted],
+        model,
+      )
+      setChangesResult(result)
+      setView('changes')
+    } catch (err) {
+      // Could show error toast — for now just log
+      console.error('Generate changes failed:', err)
+    } finally {
+      setIsGeneratingChanges(false)
+    }
+  }, [currentResult, accepted, model])
+
   const isStreaming = view === 'streaming' && !streamError && !currentResult
 
   return (
@@ -216,6 +242,16 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           accepted={accepted}
           toggleAccepted={toggleAccepted}
           streamText={streamText}
+          onGenerateChanges={currentResult.review_id ? handleGenerateChanges : undefined}
+          isGeneratingChanges={isGeneratingChanges}
+        />
+      )}
+
+      {/* ─── Changes diff view ─────────────────────────────────────── */}
+      {view === 'changes' && changesResult && (
+        <ChangesDiffViewer
+          changes={changesResult}
+          onBack={() => setView('report')}
         />
       )}
     </div>

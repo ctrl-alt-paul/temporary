@@ -237,6 +237,48 @@ export function getWorkflowReview(reviewId: string): Promise<{ review: WorkflowR
   return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}`)
 }
 
+// ─── generate changes (Path A stage 2) ────────────────────────────────────
+
+export interface DiffLine {
+  kind: 'unchanged' | 'added' | 'removed'
+  line: string
+}
+
+export interface DefinitionChangeProposal {
+  definition_id: string
+  definition_key: string
+  definition_title: string
+  version_id: string
+  version_number: number
+  draft_version_id: string | null
+  recommendation_count: number
+  original: string
+  edited: string | null
+  diff: DiffLine[] | null
+  error?: string
+  usage: { prompt_tokens: number; completion_tokens: number } | null
+}
+
+export interface GenerateChangesResponse {
+  review_id: string
+  workflow_id: string
+  changes: DefinitionChangeProposal[]
+  total_definitions: number
+  succeeded: number
+  failed: number
+}
+
+export function generateChanges(
+  reviewId: string,
+  acceptedIds: string[],
+  model?: string | null,
+): Promise<GenerateChangesResponse> {
+  return osFetch<GenerateChangesResponse>(
+    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/generate-changes`,
+    { method: 'POST', body: JSON.stringify({ accepted_ids: acceptedIds, model }) },
+  )
+}
+
 // ─── AI review ────────────────────────────────────────────────────────────
 
 export interface WorkflowAiReviewInput {

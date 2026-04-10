@@ -271,6 +271,134 @@ export async function startReview(workflowId, opts = {}) {
   }
 }
 
+// ─── workflow apply ──────────────────────────────────────────────────────
+
+/**
+ * Generate proposed changes for accepted recommendations. For each
+ * affected definition, runs the existing per-definition apply LLM call
+ * that produces edited content, then computes a line-level diff.
+ *
+ * Returns an array of per-definition change proposals — original vs
+ * edited content with diff lines — that the UI can render as a coloured
+ * diff viewer for approval.
+ *
+ * Does NOT persist drafts. The caller must approve each change and then
+ * call the existing draft creation endpoint to persist.
+ */
+export async function generateChanges(reviewId, acceptedIds, opts = {}) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+
+  const allRecs = safeParse(row.recommendations) ?? []
+  const accepted = allRecs.filter((r) => acceptedIds.includes(r.id))
+  if (accepted.length === 0) {
+    throw Object.assign(new Error('No accepted recommendations to apply'), { code: 'NO_RECOMMENDATIONS' })
+  }
+
+  // Group by target definition
+  const byDef = new Map()
+  for (const rec of accepted) {
+    const defId = rec.target_definition_id
+    if (!defId) continue
+    if (!byDef.has(defId)) byDef.set(defId, [])
+    byDef.get(defId).push(rec)
+  }
+
+  const gateway = opts.gateway ?? undefined
+  const model = opts.model ?? row.model ?? null
+  const results = []
+
+  for (const [defId, recs] of byDef) {
+    const def = defRepo.findById(defId)
+    if (!def) continue
+    const ver = def.current_version_id ? defRepo.findVersionById(def.current_version_id) : null
+    if (!ver) continue
+
+    try {
+      const applyResult = await aiReviewService.applyRecommendations(defId, {
+        recommendations: recs,
+        original_content: ver.content_body,
+        model,
+        gateway,
+      })
+
+      const original = ver.content_body ?? ''
+      const edited = applyResult.draft?.content_body ?? ''
+      const diff = computeLineDiff(original, edited)
+
+      results.push({
+        definition_id: defId,
+        definition_key: def.key,
+        definition_title: def.title,
+        version_id: ver.id,
+        version_number: ver.version_number,
+        draft_version_id: applyResult.draft?.id ?? null,
+        recommendation_count: recs.length,
+        original,
+        edited,
+        diff,
+        usage: applyResult.usage ?? null,
+      })
+    } catch (err) {
+      results.push({
+        definition_id: defId,
+        definition_key: def.key,
+        definition_title: def.title,
+        version_id: ver.id,
+        version_number: ver.version_number,
+        draft_version_id: null,
+        recommendation_count: recs.length,
+        original: ver.content_body ?? '',
+        edited: null,
+        diff: null,
+        error: err.message ?? 'Apply failed',
+        usage: null,
+      })
+    }
+  }
+
+  return {
+    review_id: reviewId,
+    workflow_id: row.workflow_id,
+    changes: results,
+    total_definitions: results.length,
+    succeeded: results.filter((r) => r.edited != null).length,
+    failed: results.filter((r) => r.edited == null).length,
+  }
+}
+
+/**
+ * Simple line-level diff. Returns an array of { kind, line } where
+ * kind is 'unchanged', 'added', or 'removed'. Good enough for a
+ * coloured diff viewer — not a real Myers diff but sufficient for
+ * the review flow.
+ */
+function computeLineDiff(original, edited) {
+  const origLines = (original ?? '').split('\n')
+  const editLines = (edited ?? '').split('\n')
+  const diff = []
+  const maxLen = Math.max(origLines.length, editLines.length)
+
+  // LCS-based approach is overkill here — use a simple forward scan
+  // that matches identical lines and marks mismatches. For review
+  // purposes this produces readable output.
+  let oi = 0
+  let ei = 0
+  while (oi < origLines.length || ei < editLines.length) {
+    if (oi < origLines.length && ei < editLines.length && origLines[oi] === editLines[ei]) {
+      diff.push({ kind: 'unchanged', line: origLines[oi] })
+      oi++; ei++
+    } else if (ei < editLines.length && (oi >= origLines.length || !editLines.slice(ei + 1, ei + 5).includes(origLines[oi]))) {
+      diff.push({ kind: 'added', line: editLines[ei] })
+      ei++
+    } else if (oi < origLines.length) {
+      diff.push({ kind: 'removed', line: origLines[oi] })
+      oi++
+    }
+  }
+  return diff
+}
+
 // ─── shape mappers ───────────────────────────────────────────────────────
 
 function safeParse(json) {
