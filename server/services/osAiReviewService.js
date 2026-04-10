@@ -278,7 +278,7 @@ async function prepareReviewContext(definitionId, opts = {}) {
     }
   }
 
-  const evidence = loadEvidenceForReview(definitionId, scope)
+  const evidence = scope === 'none' ? null : loadEvidenceForReview(definitionId, scope)
   const prompt = buildReviewPrompt(definition, currentVersion, mode, evidence)
 
   return { definition, currentVersion, model, mode, scope, gateway, prompt, evidence }
@@ -292,6 +292,7 @@ async function prepareWorkflowReviewContext(workflowId, opts = {}) {
   const workflowQuery = opts.workflowQuery ?? (await import('./osWorkflowQueryService.js'))
   const model = opts.model ?? null
   const mode = opts.mode ?? 'default'
+  const scope = opts.scope ?? 'recent'
   const gateway = opts.gateway ?? gatewayClient
 
   let workflow
@@ -329,7 +330,7 @@ async function prepareWorkflowReviewContext(workflowId, opts = {}) {
     }
   })
 
-  const aggregatedEvidence = aggregateWorkflowEvidence(realMembers)
+  const aggregatedEvidence = scope === 'none' ? null : aggregateWorkflowEvidence(realMembers)
   const prompt = buildWorkflowReviewPrompt(workflow, memberContext, mode, aggregatedEvidence)
   return {
     workflow,

@@ -209,7 +209,7 @@ export function getWorkflowVersions(id: string): Promise<WorkflowVersionsRespons
 export interface WorkflowAiReviewInput {
   model?: string | null
   mode?: AiReviewMode
-  scope?: 'recent' | 'all' | 'specific'
+  scope?: 'none' | 'recent' | 'all' | 'specific'
 }
 
 export interface WorkflowAiRecommendation extends AiRecommendation {

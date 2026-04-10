@@ -51,6 +51,7 @@ const MODE_OPTIONS: Array<{ value: AiReviewMode; label: string }> = [
 ]
 
 const SCOPE_OPTIONS = [
+  { value: 'none',      label: 'No evidence (logic only)' },
   { value: 'recent',    label: 'Recent evidence' },
   { value: 'all',       label: 'All evidence' },
   { value: 'specific',  label: 'Specific attempts' },

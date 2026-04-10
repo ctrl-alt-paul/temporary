@@ -33,6 +33,7 @@ const MODE_OPTIONS: Array<{ value: AiReviewMode; label: string }> = [
 ]
 
 const SCOPE_OPTIONS = [
+  { value: 'none',   label: 'No evidence (logic only)' },
   { value: 'recent', label: 'Recent evidence' },
   { value: 'all',    label: 'All evidence' },
 ]
@@ -58,7 +59,7 @@ interface RecGroup {
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [model, setModel] = useState<string | null>(null)
   const [mode, setMode] = useState<AiReviewMode>('default')
-  const [scope, setScope] = useState<'recent' | 'all'>('recent')
+  const [scope, setScope] = useState<'none' | 'recent' | 'all'>('none')
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
 
   const [phase, setPhase] = useState<Phase>('idle')
@@ -171,7 +172,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           <Select
             value={scope}
             options={SCOPE_OPTIONS}
-            onChange={(v) => setScope(v as 'recent' | 'all')}
+            onChange={(v) => setScope(v as 'none' | 'recent' | 'all')}
             placeholder="Evidence scope"
           />
         </div>
