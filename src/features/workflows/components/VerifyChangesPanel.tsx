@@ -19,12 +19,13 @@ import { cn } from '@/lib/utils'
 interface Props {
   reviewId: string
   onVerificationComplete: (result: VerifyChangesResult) => void
+  existingResult?: VerifyChangesResult | null
 }
 
-export function VerifyChangesPanel({ reviewId, onVerificationComplete }: Props) {
+export function VerifyChangesPanel({ reviewId, onVerificationComplete, existingResult }: Props) {
   const [model, setModel] = useState<string | null>(null)
   const [isVerifying, setIsVerifying] = useState(false)
-  const [result, setResult] = useState<VerifyChangesResult | null>(null)
+  const [result, setResult] = useState<VerifyChangesResult | null>(existingResult ?? null)
   const [error, setError] = useState<string | null>(null)
 
   const handleVerify = useCallback(() => {

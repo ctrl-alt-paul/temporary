@@ -20,6 +20,8 @@ interface Props {
   recommendations: WorkflowAiRecommendation[]
   /** Called when verdicts are received so the parent can attach them to recs. */
   onVerdictsReceived: (verdicts: VerifyReviewVerdict[]) => void
+  /** Previously loaded verdicts (from DB) to display immediately. */
+  existingVerdicts?: VerifyReviewVerdict[]
 }
 
 const VERDICT_CONFIG = {
@@ -29,10 +31,12 @@ const VERDICT_CONFIG = {
   unverified:       { label: 'Unverified',         icon: ShieldCheck,   variant: 'default' as const, text: 'text-text-tertiary' },
 }
 
-export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceived }: Props) {
+export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceived, existingVerdicts }: Props) {
   const [model, setModel] = useState<string | null>(null)
   const [isVerifying, setIsVerifying] = useState(false)
-  const [result, setResult] = useState<VerifyReviewResult | null>(null)
+  const [result, setResult] = useState<VerifyReviewResult | null>(
+    existingVerdicts?.length ? { verdicts: existingVerdicts } : null,
+  )
   const [error, setError] = useState<string | null>(null)
 
   const handleVerify = useCallback(() => {

@@ -334,6 +334,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
               reviewId={currentResult.review_id}
               onVerificationComplete={handleVerifyChangesComplete}
               isVerified={isVerified}
+              existingResult={changesVerification}
             />
           ) : (
             <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>

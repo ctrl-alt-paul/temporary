@@ -14,6 +14,7 @@ interface Props {
 
 export function StepVerifyReview({ reviewId, recommendations, onVerdictsReceived, verdicts }: Props) {
   const verdictCount = Object.keys(verdicts).length
+  const existingVerdicts = verdictCount > 0 ? Object.values(verdicts) : undefined
 
   return (
     <div className="space-y-4">
@@ -29,6 +30,7 @@ export function StepVerifyReview({ reviewId, recommendations, onVerdictsReceived
         reviewId={reviewId}
         recommendations={recommendations}
         onVerdictsReceived={onVerdictsReceived}
+        existingVerdicts={existingVerdicts}
       />
     </div>
   )
