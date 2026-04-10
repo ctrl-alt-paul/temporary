@@ -71,6 +71,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [accepted, setAccepted] = useState<Set<string>>(new Set())
 
   // Changes state (Path A stage 2)
+  const [applyModel, setApplyModel] = useState<string | null>(null)
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
   const [isRequestingSecondOpinion, setIsRequestingSecondOpinion] = useState(false)
@@ -159,7 +160,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       const result = await generateChanges(
         currentResult.review_id,
         [...accepted],
-        model,
+        applyModel ?? model,
       )
       setChangesResult(result)
       setView('changes')
@@ -263,6 +264,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           isGeneratingChanges={isGeneratingChanges}
           onSecondOpinion={currentResult.review_id ? handleSecondOpinion : undefined}
           isRequestingSecondOpinion={isRequestingSecondOpinion}
+          applyModel={applyModel}
+          onApplyModelChange={setApplyModel}
         />
       )}
 

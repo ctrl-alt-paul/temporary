@@ -14,6 +14,7 @@ import { useState, useMemo } from 'react'
 import { CheckCircle2, Wand2, FileText, PlusSquare, Trash2, Pencil, MessageSquare, Scale } from 'lucide-react'
 import { Card, CardContent, Badge, EmptyState, Button } from '@/components/ui'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
+import { ModelSelector } from '@/components/ui/ModelSelector'
 import type { WorkflowAiReviewResult, WorkflowAiRecommendation, OsWorkflowDetail } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
 
@@ -27,6 +28,8 @@ interface Props {
   isGeneratingChanges?: boolean
   onSecondOpinion?: () => void
   isRequestingSecondOpinion?: boolean
+  applyModel: string | null
+  onApplyModelChange: (model: string | null) => void
 }
 
 type KindFilter = 'all' | 'edit_content' | 'add_section' | 'remove_section' | 'rewrite' | 'note'
@@ -52,6 +55,7 @@ export function ReviewReportView({
   result, workflow, accepted, toggleAccepted, streamText,
   onGenerateChanges, isGeneratingChanges,
   onSecondOpinion, isRequestingSecondOpinion,
+  applyModel, onApplyModelChange,
 }: Props) {
   const [kindFilter, setKindFilter] = useState<KindFilter>('all')
   const [showRaw, setShowRaw] = useState(false)
@@ -247,20 +251,27 @@ export function ReviewReportView({
 
             {/* Action bar */}
             {acceptedCount > 0 && (
-              <div className="px-4 py-3 border-t border-border bg-bg-tertiary/30 flex items-center justify-between gap-3">
-                <span className="text-xs text-text-tertiary">
-                  <span className="text-text-secondary font-medium tabular-nums">{acceptedCount}</span> recommendation{acceptedCount !== 1 ? 's' : ''} accepted
-                </span>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={onGenerateChanges}
-                  disabled={isGeneratingChanges || !onGenerateChanges}
-                  data-testid="review-generate-changes"
-                >
-                  <Wand2 size={14} className="mr-1.5" />
-                  {isGeneratingChanges ? 'Generating changes…' : 'Generate Changes'}
-                </Button>
+              <div className="px-4 py-3 border-t border-border bg-bg-tertiary/30 space-y-3">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <span className="text-xs text-text-tertiary">
+                    <span className="text-text-secondary font-medium tabular-nums">{acceptedCount}</span> recommendation{acceptedCount !== 1 ? 's' : ''} accepted
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <div className="w-48">
+                      <ModelSelector value={applyModel} onChange={onApplyModelChange} placeholder="Same model" />
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={onGenerateChanges}
+                      disabled={isGeneratingChanges || !onGenerateChanges}
+                      data-testid="review-generate-changes"
+                    >
+                      <Wand2 size={14} className="mr-1.5" />
+                      {isGeneratingChanges ? 'Generating changes…' : 'Generate Changes'}
+                    </Button>
+                  </div>
+                </div>
               </div>
             )}
           </CardContent>
