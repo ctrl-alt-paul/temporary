@@ -31,23 +31,51 @@ function getProjectPath() {
 // ─── prompts ─────────────────────────────────────────────────────────────
 
 function buildReviewPrompt(workflow) {
+  const isTask = workflow.category === 'task'
+  const dept = workflow.department ?? 'unknown'
+
   return `You are reviewing the "${workflow.title}" workflow in this project.
 
 Your job: find contradictions, gaps, missing instructions, and cross-file issues across the playbooks, prompts, validations, and parser contracts that make up this workflow.
 
 ## How to investigate
 
-1. Read server/prompts/taskPromptBuilder.js — understand how prompts are assembled for ${workflow.department ?? 'this department'} tasks
-2. Read server/services/taskRunnerService.js — understand the execution flow, stall detection, validation
-3. Read the playbook files referenced by the prompt builder (usually in docs/project-studio/playbooks/)
-4. Read server/services/validationService.js — understand what validation checks run after completion
-5. Read any parser contract definitions referenced in the task runner
-6. Trace which files are alternatives (e.g. testing-static vs testing-service) vs always included
-7. Trace which files the agent sees vs which run server-side after completion
+1. Read server/services/osWorkflowRegistry.js — find the "${workflow.id}" entry and its execution_flow description. This tells you the runtime pipeline.
+2. Read the actual source files referenced by this workflow:${isTask ? `
+   - server/prompts/taskPromptBuilder.js — how the prompt is assembled for ${dept} ${workflow.task_type ?? ''} tasks
+   - docs/project-studio/playbooks/${dept}/ — the playbook .md files
+   - server/services/taskRunnerService.js — execution flow, stall detection, validation loop
+   - server/services/orchestratorService.js — playbook assembly (assemblePlaybook function)
+   - server/services/validationService.js — post-completion validation checks
+   - server/services/cliTaskRunner.js — CLI engine path (different from OC gateway)` : `
+   - Find the service file that orchestrates this workflow (check the execution_flow description)`}
+3. Trace which files are alternatives (e.g. testing-static vs testing-service selected by runtime type, or OC prompt vs CLI prompt selected by engine type) — these are NOT all used at the same time
+4. Trace which files the agent sees in its prompt vs which run server-side after completion
+5. Check that playbook instructions ALIGN with what validations check and what parser contracts expect
+
+## CRITICAL: Shared files
+
+${isTask ? `Many files in this workflow are shared across ALL ${dept} task types (not just ${workflow.task_type ?? 'this type'}):
+- docs/project-studio/playbooks/${dept}/common.md — shared by ALL ${dept} tasks
+- task-prompt/engineering and task-prompt/cli — shared by ALL task types
+- validation/task-completion — runs for ALL task types
+- validation/nudge-and-timeout — runs for ALL task types
+- All parser contracts — shared across ALL task types
+
+**If you propose a change to a shared file, verify it works for ALL task types that use it, not just ${workflow.task_type ?? 'this type'}.** Read the other playbooks in docs/project-studio/playbooks/${dept}/ to check for conflicts.` : `Check whether any members of this workflow are also used by other workflows. Read server/services/osWorkflowRegistry.js to find cross-references.`}
+
+## What to look for
+
+- Playbook tells the agent to do X, but validation doesn't check for X (gap)
+- Validation checks for X, but playbook never instructs the agent to produce X (mismatch)
+- Parser contract expects format Y, but playbook doesn't tell the agent to use format Y (format mismatch)
+- Contradictions between shared rules (common.md) and task-specific playbook
+- CLI engine path strips something (like TASK_COMPLETE) but validation still expects it
+- Hard-coded values that should be variables (ports, paths, thresholds)
 
 ## Output format
 
-After your investigation, output your findings as JSON wrapped in <recommendations> tags:
+Output your findings as JSON wrapped in <recommendations> tags:
 
 <recommendations>
 {
@@ -56,9 +84,10 @@ After your investigation, output your findings as JSON wrapped in <recommendatio
       "id": "r1",
       "kind": "edit_content|add_section|remove_section|note|rewrite",
       "title": "Short title",
-      "description": "Detailed explanation of the issue and suggested fix",
-      "target_file": "path/to/file.js",
-      "target_lines": "45-67"
+      "description": "Detailed explanation. State which files are affected and whether the file is shared across other workflows.",
+      "target_file": "path/to/file.js or path/to/file.md",
+      "target_lines": "45-67",
+      "shared_impact": "Affects all engineering task types" or null
     }
   ]
 }
@@ -95,15 +124,19 @@ function buildApplyPrompt(acceptedRecs, feedback) {
 
   prompt += `## Instructions
 
-1. Edit the files to implement each approved change
-2. After all edits, run the test suite: npx vitest run
-3. If tests fail, fix the issues
-4. Report which files you changed
+1. Edit each target file to implement the approved change
+2. If a file is shared across multiple workflows (e.g. engineering/common, validation/task-completion), verify the change works for ALL consuming workflows — read the other playbooks/services that reference it
+3. If you change a playbook's required output format, check that the corresponding validation and parser contract still match
+4. If you change a validation check, verify the playbook tells the agent to produce what the validation expects
+5. After all edits, run the test suite: PATH=/home/linuxbrew/.linuxbrew/bin:$PATH npx vitest run
+6. If tests fail, fix the issues
+7. Report which files you changed and whether any are shared files
 
 Output a summary when done:
 <changes>
 {
   "files_changed": ["path/to/file1.js", "path/to/file2.md"],
+  "shared_files_changed": ["path/to/shared_file.md"],
   "tests_passed": true,
   "test_output_summary": "N tests passing"
 }
@@ -115,21 +148,32 @@ Output a summary when done:
 function buildVerifyPrompt() {
   return `A previous agent just made changes to workflow files in this project.
 
-Your job: independently verify the changes are correct.
+Your job: independently verify the changes are correct and don't break other workflows.
 
-1. Run: git diff HEAD~1 to see what changed
-2. Read each changed file and its related files
-3. Trace cross-file dependencies — if File A now references something, does File B still match?
-4. Run the test suite: npx vitest run
-5. Check for any runtime errors, missing imports, or broken references
+## Steps
+
+1. Run: git diff to see all uncommitted changes
+2. Read each changed file in full
+3. For each changed file, check:
+   a. Is it a SHARED file? Read server/services/osWorkflowRegistry.js to see if other workflows reference it
+   b. If shared: read the OTHER playbooks/services that use this file and verify the change is compatible
+   c. Does the change to a playbook align with what validations check? (Read server/services/validationService.js)
+   d. Does the change to a playbook align with parser contract expectations? (Check marker formats, regex patterns)
+   e. If a validation was changed, does the playbook tell agents to produce what the validation now expects?
+4. Check cross-file consistency — if File A now requires a new section, does the validator in File B check for it?
+5. Run the test suite: PATH=/home/linuxbrew/.linuxbrew/bin:$PATH npx vitest run
+6. Check for any runtime errors, missing imports, or broken references
+
+## Output
 
 Output your verdict:
 <verification>
 {
   "files": [
-    {"file": "path/to/file.js", "verdict": "pass|has_issues", "issues": []}
+    {"file": "path/to/file.js", "verdict": "pass|has_issues", "issues": [], "shared_with": ["list of other workflows using this file"]}
   ],
   "cross_file": {"verdict": "pass|has_issues", "issues": []},
+  "cross_workflow": {"verdict": "pass|has_issues", "issues": ["changes to shared file X break workflow Y because..."]},
   "tests": {"passed": true, "output_summary": "..."}
 }
 </verification>`
