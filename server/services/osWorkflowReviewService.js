@@ -8,6 +8,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
+import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as aiReviewService from './osAiReviewService.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
