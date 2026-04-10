@@ -159,7 +159,7 @@ export default function WorkflowDetailPage() {
             </div>
 
             {/* Connections to other workflows */}
-            {workflow.connections?.length > 0 && (
+            {(workflow.connections?.length ?? 0) > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 mt-2">
                 <span className="text-[10px] text-text-tertiary">Connected to:</span>
                 {workflow.connections.map((c: string) => (

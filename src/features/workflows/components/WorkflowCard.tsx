@@ -152,7 +152,7 @@ export function WorkflowCard({ workflow }: Props) {
       )}
 
       {/* Connections */}
-      {workflow.connections.length > 0 && (
+      {(workflow.connections?.length ?? 0) > 0 && (
         <div className="flex flex-wrap gap-1 mt-3">
           {workflow.connections.map((c) => (
             <span key={c} className="text-[9px] text-text-tertiary bg-bg-tertiary px-1.5 py-0.5 rounded">
