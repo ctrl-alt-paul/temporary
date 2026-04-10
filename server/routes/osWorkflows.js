@@ -60,6 +60,13 @@ export default function register(router) {
     })
   })
 
+  // Save verification verdicts on a review
+  router.post('/api/os/workflow-reviews/:reviewId/verdicts', async (req, res) => {
+    await handle(res, () => {
+      return [200, reviewService.saveVerdicts(req.params.reviewId, req.body?.verdicts ?? [])]
+    })
+  })
+
   // Verify review — SSE streaming to avoid proxy timeouts
   router.post('/api/os/workflow-reviews/:reviewId/verify-review', (req, res) => {
     streamVerification(req, res, 'review')

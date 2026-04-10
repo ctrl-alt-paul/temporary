@@ -177,6 +177,14 @@ export function listReviews(workflowId) {
   }
 }
 
+/** Save verification verdicts on a review record. */
+export function saveVerdicts(reviewId, verdicts) {
+  const row = repo.findById(reviewId)
+  if (!row) throw new NotFoundError('workflow_review', reviewId)
+  repo.updateFields(reviewId, { verdicts_json: JSON.stringify(verdicts) })
+  return { review_id: reviewId, verdict_count: verdicts.length }
+}
+
 /** Get a single review by id. */
 export function getReview(reviewId) {
   const row = repo.findById(reviewId)
@@ -389,7 +397,23 @@ export async function generateChanges(reviewId, acceptedIds, opts = {}) {
   if (!row) throw new NotFoundError('workflow_review', reviewId)
 
   const allRecs = safeParse(row.recommendations) ?? []
-  const accepted = allRecs.filter((r) => acceptedIds.includes(r.id))
+  const verdicts = safeParse(row.verdicts_json) ?? []
+  const verdictMap = new Map(verdicts.map((v) => [v.recommendation_id, v]))
+
+  // Merge refinement text into accepted recommendations so the apply
+  // LLM gets the corrected guidance, not just the original.
+  const accepted = allRecs
+    .filter((r) => acceptedIds.includes(r.id))
+    .map((r) => {
+      const verdict = verdictMap.get(r.id)
+      if (verdict?.verdict === 'needs_refinement' && verdict.refinement) {
+        return {
+          ...r,
+          description: `${r.description}\n\n[VERIFICATION REFINEMENT]: ${verdict.refinement}`,
+        }
+      }
+      return r
+    })
   if (accepted.length === 0) {
     throw Object.assign(new Error('No accepted recommendations to apply'), { code: 'NO_RECOMMENDATIONS' })
   }

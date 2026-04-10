@@ -445,6 +445,17 @@ function openVerificationStream<T>(
   return controller
 }
 
+/** Persist verification verdicts on a review so refinements survive navigation. */
+export function saveVerdicts(
+  reviewId: string,
+  verdicts: VerifyReviewVerdict[],
+): Promise<{ review_id: string; verdict_count: number }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/verdicts`, {
+    method: 'POST',
+    body: JSON.stringify({ verdicts }),
+  })
+}
+
 // ─── approve changes ──────────────────────────────────────────────────────
 
 export interface ApproveChangesResult {

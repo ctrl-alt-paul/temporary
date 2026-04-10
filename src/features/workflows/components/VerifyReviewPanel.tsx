@@ -11,7 +11,7 @@ import { useState, useCallback } from 'react'
 import { ShieldCheck, CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react'
 import { Card, CardContent, Badge, Button } from '@/components/ui'
 import { ModelSelector } from '@/components/ui/ModelSelector'
-import { verifyReview } from '@/services/OsWorkflowService'
+import { verifyReview, saveVerdicts } from '@/services/OsWorkflowService'
 import type { VerifyReviewResult, VerifyReviewVerdict, WorkflowAiRecommendation } from '@/services/OsWorkflowService'
 import { cn } from '@/lib/utils'
 
@@ -45,7 +45,12 @@ export function VerifyReviewPanel({ reviewId, recommendations, onVerdictsReceive
         onDone: (res) => {
           setResult(res)
           if (res.error) setError(res.error)
-          if (res.verdicts.length > 0) onVerdictsReceived(res.verdicts)
+          if (res.verdicts.length > 0) {
+            onVerdictsReceived(res.verdicts)
+            // Persist verdicts server-side so refinements survive navigation
+            // and get merged into recommendations during Generate Changes
+            saveVerdicts(reviewId, res.verdicts).catch(() => {})
+          }
           setIsVerifying(false)
         },
         onError: (msg) => {
