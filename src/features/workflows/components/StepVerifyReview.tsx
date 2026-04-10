@@ -10,9 +10,10 @@ interface Props {
   recommendations: WorkflowAiRecommendation[]
   onVerdictsReceived: (verdicts: VerifyReviewVerdict[]) => void
   verdicts: Record<string, VerifyReviewVerdict>
+  progressText?: string | null
 }
 
-export function StepVerifyReview({ reviewId, recommendations, onVerdictsReceived, verdicts }: Props) {
+export function StepVerifyReview({ reviewId, recommendations, onVerdictsReceived, verdicts, progressText }: Props) {
   const verdictCount = Object.keys(verdicts).length
   const existingVerdicts = verdictCount > 0 ? Object.values(verdicts) : undefined
 
@@ -31,6 +32,7 @@ export function StepVerifyReview({ reviewId, recommendations, onVerdictsReceived
         recommendations={recommendations}
         onVerdictsReceived={onVerdictsReceived}
         existingVerdicts={existingVerdicts}
+        progressText={progressText}
       />
     </div>
   )

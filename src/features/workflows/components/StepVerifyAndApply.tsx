@@ -10,9 +10,10 @@ interface Props {
   onVerificationComplete: (result: VerifyChangesResult) => void
   isVerified: boolean
   existingResult?: VerifyChangesResult | null
+  progressText?: string | null
 }
 
-export function StepVerifyAndApply({ reviewId, onVerificationComplete, isVerified, existingResult }: Props) {
+export function StepVerifyAndApply({ reviewId, onVerificationComplete, isVerified, existingResult, progressText }: Props) {
   return (
     <div className="space-y-4">
       <p className="text-sm text-text-secondary">
@@ -24,6 +25,7 @@ export function StepVerifyAndApply({ reviewId, onVerificationComplete, isVerifie
         reviewId={reviewId}
         onVerificationComplete={onVerificationComplete}
         existingResult={existingResult}
+        progressText={progressText}
       />
     </div>
   )

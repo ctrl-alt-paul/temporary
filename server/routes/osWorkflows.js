@@ -1,18 +1,8 @@
 /**
  * @module server/routes/osWorkflows
- * Workflow routes.
- *
- *   GET  /api/os/workflows                       — list of all workflows
- *   GET  /api/os/workflows/:id                   — single workflow detail
- *   GET  /api/os/workflows/:id/evidence          — aggregated attempts
- *   GET  /api/os/workflows/:id/validation-summary — aggregated validation
- *   GET  /api/os/workflows/:id/versions          — rolled-up version history
- *   GET  /api/os/workflows/:id/reviews           — review history
- *   GET  /api/os/workflow-reviews/:reviewId       — single review detail
- *   POST /api/os/workflows/:id/ai-review         — sync AI review (persisted)
- *   POST /api/os/workflows/:id/ai-review-stream  — streaming AI review (persisted)
- *
- * Phase 4 hardening Pieces B1–B5 + Pass 3 (review persistence).
+ * Workflow routes. All LLM operations are fire-and-forget — the route
+ * returns immediately and the server runs the job in the background.
+ * The frontend polls GET /api/os/workflow-reviews/:id for status.
  */
 import * as workflowQuery from '../services/osWorkflowQueryService.js'
 import * as workflowEvidence from '../services/osWorkflowEvidenceService.js'
@@ -43,7 +33,7 @@ export default function register(router) {
     await handle(res, () => [200, workflowEvidence.getWorkflowVersions(req.params.id)])
   })
 
-  // Review history
+  // Review history + detail
   router.get('/api/os/workflows/:id/reviews', async (req, res) => {
     await handle(res, () => [200, reviewService.listReviews(req.params.id)])
   })
@@ -52,7 +42,54 @@ export default function register(router) {
     await handle(res, () => [200, reviewService.getReview(req.params.reviewId)])
   })
 
-  // Approve changes — creates draft versions for approved definitions
+  // Save verdicts + verify-changes results
+  router.post('/api/os/workflow-reviews/:reviewId/verdicts', async (req, res) => {
+    await handle(res, () => [200, reviewService.saveVerdicts(req.params.reviewId, req.body?.verdicts ?? [])])
+  })
+
+  router.post('/api/os/workflow-reviews/:reviewId/save-verify-changes', async (req, res) => {
+    await handle(res, () => [200, reviewService.saveVerifyChanges(req.params.reviewId, req.body?.result ?? {})])
+  })
+
+  // ─── Fire-and-forget LLM operations ──────────────────────────────────
+  // These return immediately. The frontend polls the review record for status.
+
+  // Verify review — background job
+  router.post('/api/os/workflow-reviews/:reviewId/verify-review', async (req, res) => {
+    await handle(res, () => {
+      const reviewId = req.params.reviewId
+      const model = req.body?.model ?? null
+      const recIds = req.body?.recommendation_ids
+
+      // Fire and forget — runs in background
+      runVerifyReviewJob(reviewId, model, recIds)
+      return [202, { status: 'started', review_id: reviewId }]
+    })
+  })
+
+  // Verify changes — background job
+  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', async (req, res) => {
+    await handle(res, () => {
+      const reviewId = req.params.reviewId
+      const model = req.body?.model ?? null
+
+      runVerifyChangesJob(reviewId, model)
+      return [202, { status: 'started', review_id: reviewId }]
+    })
+  })
+
+  // Generate changes — background job
+  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', async (req, res) => {
+    await handle(res, () => {
+      const reviewId = req.params.reviewId
+      const { accepted_ids, model } = req.body ?? {}
+
+      runGenerateChangesJob(reviewId, accepted_ids ?? [], model)
+      return [202, { status: 'started', review_id: reviewId }]
+    })
+  })
+
+  // Approve changes
   router.post('/api/os/workflow-reviews/:reviewId/approve-changes', async (req, res) => {
     await handle(res, () => {
       const { approved_definition_ids } = req.body ?? {}
@@ -60,122 +97,76 @@ export default function register(router) {
     })
   })
 
-  // Save verification verdicts on a review
-  router.post('/api/os/workflow-reviews/:reviewId/verdicts', async (req, res) => {
-    await handle(res, () => {
-      return [200, reviewService.saveVerdicts(req.params.reviewId, req.body?.verdicts ?? [])]
-    })
-  })
-
-  // Save verify-changes results
-  router.post('/api/os/workflow-reviews/:reviewId/save-verify-changes', async (req, res) => {
-    await handle(res, () => [200, reviewService.saveVerifyChanges(req.params.reviewId, req.body?.result ?? {})])
-  })
-
-  // Verify review — SSE streaming to avoid proxy timeouts
-  router.post('/api/os/workflow-reviews/:reviewId/verify-review', (req, res) => {
-    streamVerification(req, res, 'review')
+  // Streaming AI review — SSE for live text display during the initial review
+  router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
+    streamWorkflowReview(req, res, req.params.id)
   }, { sse: true })
 
-  // Verify changes — SSE streaming to avoid proxy timeouts
-  router.post('/api/os/workflow-reviews/:reviewId/verify-changes', (req, res) => {
-    streamVerification(req, res, 'changes')
-  }, { sse: true })
-
-  // Second opinion — re-review with a different model
-  router.post('/api/os/workflow-reviews/:reviewId/second-opinion', async (req, res) => {
-    await handle(res, async () => {
-      const result = await reviewService.secondOpinion(
-        req.params.reviewId,
-        { model: req.body?.model ?? null },
-      )
-      return [200, result]
-    })
-  })
-
-  // Generate changes — SSE streaming with per-definition progress
-  router.post('/api/os/workflow-reviews/:reviewId/generate-changes', (req, res) => {
-    streamGenerateChanges(req, res, req.params.reviewId)
-  }, { sse: true })
-
-  // Sync AI review — persisted
+  // Sync AI review (test path)
   router.post('/api/os/workflows/:id/ai-review', async (req, res) => {
     await handle(res, async () => {
       const result = await reviewService.startReview(req.params.id, req.body ?? {})
       return [200, result]
     })
   })
-
-  // Streaming AI review — persisted, emits SSE chunks during the LLM call
-  router.post('/api/os/workflows/:id/ai-review-stream', (req, res) => {
-    streamWorkflowReview(req, res, req.params.id)
-  }, { sse: true })
 }
 
-async function streamVerification(req, res, type) {
-  setupSseResponse(res)
-  const sseWrite = (event, data) => {
-    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
-  }
+// ─── Background jobs ──────────────────────────────────────────────────────
 
-  sseWrite('heartbeat', { ts: Date.now() })
-  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
+function runVerifyReviewJob(reviewId, model, recIds) {
+  const row = reviewService.getReview(reviewId)
+  const recs = recIds
+    ? row.review.recommendations.filter((r) => recIds.includes(r.id))
+    : row.review.recommendations
 
-  try {
-    const row = reviewService.getReview(req.params.reviewId)
-    const model = req.body?.model ?? null
-    const onChunk = (chunk) => sseWrite('chunk', { text: chunk })
+  reviewService.setProgress(reviewId, 'Verifying recommendations…')
 
-    let result
-    if (type === 'review') {
-      const recs = req.body?.recommendation_ids
-        ? row.review.recommendations.filter((r) => req.body.recommendation_ids.includes(r.id))
-        : row.review.recommendations
-      result = await verificationService.verifyReview(
-        row.review.workflow_id, recs, { model, onChunk },
+  verificationService.verifyReview(row.review.workflow_id, recs, { model })
+    .then((result) => {
+      if (result.verdicts?.length) {
+        reviewService.saveVerdicts(reviewId, result.verdicts)
+      }
+      reviewService.setProgress(reviewId, null)
+    })
+    .catch((err) => {
+      reviewService.setProgress(reviewId, `Verification failed: ${err.message}`)
+    })
+}
+
+function runVerifyChangesJob(reviewId, model) {
+  const row = reviewService.getReview(reviewId)
+  const changes = row.review.changes?.changes ?? []
+
+  reviewService.setProgress(reviewId, 'Verifying proposed changes…')
+
+  verificationService.verifyChanges(row.review.workflow_id, changes, { model })
+    .then((result) => {
+      reviewService.saveVerifyChanges(reviewId, result)
+      reviewService.setProgress(reviewId, null)
+    })
+    .catch((err) => {
+      reviewService.setProgress(reviewId, `Change verification failed: ${err.message}`)
+    })
+}
+
+function runGenerateChangesJob(reviewId, acceptedIds, model) {
+  reviewService.generateChanges(reviewId, acceptedIds, {
+    model,
+    onProgress: (evt) => {
+      reviewService.setProgress(reviewId,
+        `${evt.status === 'processing' ? 'Generating' : evt.status} ${evt.definition_title ?? evt.definition_key} (${evt.current}/${evt.total})`
       )
-    } else {
-      const changes = row.review.changes?.changes ?? []
-      result = await verificationService.verifyChanges(
-        row.review.workflow_id, changes, { model, onChunk },
-      )
-    }
-    sseWrite('done', result)
-  } catch (err) {
-    sseWrite('error', errorBody(err))
-  } finally {
-    clearInterval(heartbeat)
-  }
-  res.end()
+    },
+  })
+    .then(() => {
+      reviewService.setProgress(reviewId, null)
+    })
+    .catch((err) => {
+      reviewService.setProgress(reviewId, `Generation failed: ${err.message}`)
+    })
 }
 
-async function streamGenerateChanges(req, res, reviewId) {
-  setupSseResponse(res)
-  const sseWrite = (event, data) => {
-    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
-  }
-
-  sseWrite('heartbeat', { ts: Date.now() })
-  const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
-
-  try {
-    const { accepted_ids, model } = req.body ?? {}
-    const result = await reviewService.generateChanges(
-      reviewId,
-      accepted_ids ?? [],
-      {
-        model,
-        onProgress: (event) => sseWrite('progress', event),
-      },
-    )
-    sseWrite('done', result)
-  } catch (err) {
-    sseWrite('error', errorBody(err))
-  } finally {
-    clearInterval(heartbeat)
-  }
-  res.end()
-}
+// ─── SSE for initial review streaming (kept for live text display) ───────
 
 async function streamWorkflowReview(req, res, workflowId) {
   setupSseResponse(res)
@@ -183,14 +174,11 @@ async function streamWorkflowReview(req, res, workflowId) {
     try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
   }
 
-  // Immediate heartbeat so proxies (nginx/Tailscale) don't 504
   sseWrite('heartbeat', { ts: Date.now() })
   const heartbeat = setInterval(() => sseWrite('heartbeat', { ts: Date.now() }), 10_000)
 
   try {
-    const envelope = await reviewService.startReviewStream(
-      workflowId,
-      req.body ?? {},
+    const envelope = await reviewService.startReviewStream(workflowId, req.body ?? {},
       (chunk) => sseWrite('chunk', { text: chunk }),
     )
     sseWrite('done', envelope)
@@ -201,6 +189,8 @@ async function streamWorkflowReview(req, res, workflowId) {
   }
   res.end()
 }
+
+// ─── helpers ──────────────────────────────────────────────────────────────
 
 async function handle(res, fn) {
   try {

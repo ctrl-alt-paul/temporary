@@ -1,12 +1,7 @@
 /**
- * Verify Changes panel — checks proposed file edits for correctness
- * and cross-file consistency before approval. Shows per-file verdicts
- * and a global cross-file check.
- *
- * Displayed inline within the ChangesDiffViewer. Model selector included.
- * Required before approval (but can be bypassed with explicit override).
- *
- * Pass 4.4.
+ * Verify Changes panel — starts a background verification job.
+ * Displays existing results if already verified.
+ * The polling in WorkflowAiReviewPanel handles loading results.
  */
 import { useState, useCallback } from 'react'
 import { ShieldCheck, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react'
@@ -20,97 +15,80 @@ interface Props {
   reviewId: string
   onVerificationComplete: (result: VerifyChangesResult) => void
   existingResult?: VerifyChangesResult | null
+  progressText?: string | null
 }
 
-export function VerifyChangesPanel({ reviewId, onVerificationComplete, existingResult }: Props) {
+export function VerifyChangesPanel({ reviewId, existingResult, progressText }: Props) {
   const [model, setModel] = useState<string | null>(null)
-  const [isVerifying, setIsVerifying] = useState(false)
-  const [result, setResult] = useState<VerifyChangesResult | null>(existingResult ?? null)
-  const [error, setError] = useState<string | null>(null)
+  const [started, setStarted] = useState(false)
+  const isRunning = !!progressText?.startsWith('Verifying proposed')
 
-  const handleVerify = useCallback(() => {
-    setIsVerifying(true)
-    setError(null)
-    setResult(null)
-    verifyChanges(
-      reviewId,
-      {
-        onDone: (res) => {
-          setResult(res)
-          if (res.error) setError(res.error)
-          onVerificationComplete(res)
-          setIsVerifying(false)
-        },
-        onError: (msg) => {
-          setError(msg)
-          setIsVerifying(false)
-        },
-      },
-      model,
-    )
-  }, [reviewId, model, onVerificationComplete])
+  const handleVerify = useCallback(async () => {
+    setStarted(true)
+    try {
+      await verifyChanges(reviewId, model)
+      // Job started — polling will pick up results
+    } catch { setStarted(false) }
+  }, [reviewId, model])
 
+  const result = existingResult
+  const hasResult = !!result && !result.error
   const passCount = result?.files.filter((f) => f.verdict === 'pass').length ?? 0
   const issueCount = result?.files.filter((f) => f.verdict === 'has_issues').length ?? 0
   const crossFileOk = result?.cross_file?.verdict === 'pass'
 
   return (
     <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <div className="w-48">
-            <ModelSelector value={model} onChange={setModel} placeholder="Select model" />
-          </div>
-          <Button variant="primary" size="sm" onClick={handleVerify} disabled={isVerifying}>
-            <ShieldCheck size={14} className="mr-1" />
-            {isVerifying ? 'Verifying…' : 'Run Verification'}
-          </Button>
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="w-48">
+          <ModelSelector value={model} onChange={setModel} placeholder="Select model" />
         </div>
+        <Button variant="primary" size="sm" onClick={handleVerify} disabled={isRunning || started}>
+          <ShieldCheck size={14} className="mr-1" />
+          {isRunning ? 'Verifying…' : hasResult ? 'Re-verify' : 'Run Verification'}
+        </Button>
+      </div>
 
-        {error && <p className="text-xs text-accent-red">{error}</p>}
+      {isRunning && (
+        <div className="flex items-center gap-2 py-2">
+          <Loader2 size={14} className="text-accent-cyan animate-spin" />
+          <span className="text-sm text-text-tertiary">{progressText}</span>
+        </div>
+      )}
 
-        {isVerifying && (
-          <div className="flex items-center gap-2 py-3">
-            <Loader2 size={16} className="text-accent-cyan animate-spin" />
-            <span className="text-xs text-text-tertiary">Checking each proposed edit and cross-file consistency…</span>
-          </div>
-        )}
+      {result?.error && <p className="text-xs text-accent-red">{result.error}</p>}
 
-        {result && (
-          <div className="space-y-3">
-            {/* Summary */}
-            <div className="flex flex-wrap gap-2">
-              {passCount > 0 && <Badge variant="success">{passCount} passed</Badge>}
-              {issueCount > 0 && <Badge variant="warning">{issueCount} with issues</Badge>}
-              {result.cross_file && (
-                <Badge variant={crossFileOk ? 'success' : 'warning'}>
-                  Cross-file: {crossFileOk ? 'consistent' : 'has issues'}
-                </Badge>
-              )}
-            </div>
-
-            {/* Per-file verdicts */}
-            <ul className="space-y-2">
-              {result.files.map((f) => (
-                <FileVerdict key={f.definition_key} verdict={f} />
-              ))}
-            </ul>
-
-            {/* Cross-file issues */}
-            {result.cross_file && !crossFileOk && result.cross_file.issues.length > 0 && (
-              <div className="rounded-xl border border-accent-amber/30 bg-accent-amber/5 p-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <AlertTriangle size={14} className="text-accent-amber" />
-                  <span className="text-xs font-semibold text-text-primary">Cross-file consistency issues</span>
-                </div>
-                <ul className="space-y-1">
-                  {result.cross_file.issues.map((issue, i) => (
-                    <li key={i} className="text-[11px] text-text-secondary">• {issue}</li>
-                  ))}
-                </ul>
-              </div>
+      {hasResult && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {passCount > 0 && <Badge variant="success">{passCount} passed</Badge>}
+            {issueCount > 0 && <Badge variant="warning">{issueCount} with issues</Badge>}
+            {result?.cross_file && (
+              <Badge variant={crossFileOk ? 'success' : 'warning'}>
+                Cross-file: {crossFileOk ? 'consistent' : 'has issues'}
+              </Badge>
             )}
           </div>
-        )}
+
+          <ul className="space-y-2">
+            {result!.files.map((f) => <FileVerdict key={f.definition_key} verdict={f} />)}
+          </ul>
+
+          {result?.cross_file && !crossFileOk && result.cross_file.issues.length > 0 && (
+            <div className="rounded-xl border border-accent-amber/30 bg-accent-amber/5 p-3">
+              <div className="flex items-center gap-2 mb-2">
+                <AlertTriangle size={14} className="text-accent-amber" />
+                <span className="text-xs font-semibold text-text-primary">Cross-file issues</span>
+              </div>
+              <ul className="space-y-1">
+                {result.cross_file.issues.map((issue, i) => (
+                  <li key={i} className="text-[11px] text-text-secondary">• {issue}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -123,21 +101,13 @@ function FileVerdict({ verdict }: { verdict: VerifyChangesFileVerdict }) {
       isPass ? 'border-accent-green/30 bg-accent-green/5' : 'border-accent-amber/30 bg-accent-amber/5',
     )}>
       <div className="flex items-center gap-2 mb-1">
-        {isPass ? (
-          <CheckCircle2 size={14} className="text-accent-green" />
-        ) : (
-          <AlertTriangle size={14} className="text-accent-amber" />
-        )}
+        {isPass ? <CheckCircle2 size={14} className="text-accent-green" /> : <AlertTriangle size={14} className="text-accent-amber" />}
         <span className="text-xs font-medium text-text-primary">{verdict.definition_key}</span>
-        <Badge variant={isPass ? 'success' : 'warning'} className="text-[10px]">
-          {isPass ? 'Pass' : 'Has issues'}
-        </Badge>
+        <Badge variant={isPass ? 'success' : 'warning'} className="text-[10px]">{isPass ? 'Pass' : 'Has issues'}</Badge>
       </div>
       {verdict.issues.length > 0 && (
         <ul className="ml-5 space-y-1 mt-1">
-          {verdict.issues.map((issue, i) => (
-            <li key={i} className="text-[11px] text-text-secondary">• {issue}</li>
-          ))}
+          {verdict.issues.map((issue, i) => <li key={i} className="text-[11px] text-text-secondary">• {issue}</li>)}
         </ul>
       )}
     </li>

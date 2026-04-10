@@ -231,6 +231,7 @@ export interface WorkflowReviewDetail extends WorkflowReviewSummary {
   changes: GenerateChangesResponse | null
   verdicts: VerifyReviewVerdict[] | null
   verify_changes: VerifyChangesResult | null
+  progress_text: string | null
 }
 
 export function listWorkflowReviews(workflowId: string): Promise<{ workflow_id: string; reviews: WorkflowReviewSummary[] }> {
@@ -272,74 +273,16 @@ export interface GenerateChangesResponse {
   failed: number
 }
 
-export interface GenerateChangesProgress {
-  status: 'processing' | 'completed' | 'failed'
-  definition_key: string
-  definition_title?: string
-  current: number
-  total: number
-  error?: string
-}
-
-export interface GenerateChangesHandlers {
-  onProgress: (event: GenerateChangesProgress) => void
-  onDone: (result: GenerateChangesResponse) => void
-  onError: (message: string) => void
-}
-
-/**
- * SSE streaming variant. Emits progress events per definition,
- * then a 'done' event with the full result.
- */
+/** Start generate-changes as a background job. Returns immediately. Poll the review for results. */
 export function generateChanges(
   reviewId: string,
   acceptedIds: string[],
-  handlers: GenerateChangesHandlers,
   model?: string | null,
-): AbortController {
-  const controller = new AbortController()
-  fetch(`${API_BASE}/os/workflow-reviews/${encodeURIComponent(reviewId)}/generate-changes`, {
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/generate-changes`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify({ accepted_ids: acceptedIds, model }),
-    signal: controller.signal,
-  }).then(async (res) => {
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => null) as { error?: { message?: string } } | null
-      handlers.onError(errBody?.error?.message ?? `HTTP ${res.status}`)
-      return
-    }
-    const reader = res.body?.getReader()
-    if (!reader) { handlers.onError('No response body'); return }
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let currentEvent = 'message'
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim()
-        } else if (line.startsWith('data: ')) {
-          let data: any
-          try { data = JSON.parse(line.slice(6)) } catch { continue }
-          if (currentEvent === 'progress') handlers.onProgress(data)
-          else if (currentEvent === 'done') handlers.onDone(data)
-          else if (currentEvent === 'error') handlers.onError(data?.error?.message ?? 'Generate changes failed')
-        } else if (line.trim() === '') {
-          currentEvent = 'message'
-        }
-      }
-    }
-  }).catch((err) => {
-    if ((err as Error).name !== 'AbortError') {
-      handlers.onError((err as Error).message ?? 'Generate changes failed')
-    }
   })
-  return controller
 }
 
 // ─── verification ─────────────────────────────────────────────────────────
@@ -372,79 +315,27 @@ export interface VerifyChangesResult {
   error?: string
 }
 
-/** SSE streaming verification — avoids proxy timeouts. */
+/** Start verify-review as a background job. Returns immediately. Poll the review for results. */
 export function verifyReview(
   reviewId: string,
-  handlers: { onChunk?: (text: string) => void; onDone: (result: VerifyReviewResult) => void; onError: (msg: string) => void },
   model?: string | null,
   recommendationIds?: string[],
-): AbortController {
-  return openVerificationStream(
-    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-review`,
-    { model, recommendation_ids: recommendationIds },
-    handlers,
-  )
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-review`, {
+    method: 'POST',
+    body: JSON.stringify({ model, recommendation_ids: recommendationIds }),
+  })
 }
 
-/** SSE streaming verification — avoids proxy timeouts. */
+/** Start verify-changes as a background job. Returns immediately. Poll the review for results. */
 export function verifyChanges(
   reviewId: string,
-  handlers: { onChunk?: (text: string) => void; onDone: (result: VerifyChangesResult) => void; onError: (msg: string) => void },
   model?: string | null,
-): AbortController {
-  return openVerificationStream(
-    `/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-changes`,
-    { model },
-    handlers,
-  )
-}
-
-function openVerificationStream<T>(
-  path: string,
-  body: object,
-  handlers: { onChunk?: (text: string) => void; onDone: (result: T) => void; onError: (msg: string) => void },
-): AbortController {
-  const controller = new AbortController()
-  fetch(`${API_BASE}${path}`, {
+): Promise<{ status: string; review_id: string }> {
+  return osFetch(`/os/workflow-reviews/${encodeURIComponent(reviewId)}/verify-changes`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
-    body: JSON.stringify(body),
-    signal: controller.signal,
-  }).then(async (res) => {
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => null) as { error?: { message?: string } } | null
-      handlers.onError(errBody?.error?.message ?? `HTTP ${res.status}`)
-      return
-    }
-    const reader = res.body?.getReader()
-    if (!reader) { handlers.onError('No response body'); return }
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let currentEvent = 'message'
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() ?? ''
-      for (const line of lines) {
-        if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim()
-        } else if (line.startsWith('data: ')) {
-          let data: any
-          try { data = JSON.parse(line.slice(6)) } catch { continue }
-          if (currentEvent === 'chunk' && handlers.onChunk) handlers.onChunk(data?.text ?? '')
-          else if (currentEvent === 'done') handlers.onDone(data as T)
-          else if (currentEvent === 'error') handlers.onError(data?.error?.message ?? 'Verification failed')
-        } else if (line.trim() === '') {
-          currentEvent = 'message'
-        }
-      }
-    }
-  }).catch((err) => {
-    if ((err as Error).name !== 'AbortError') handlers.onError((err as Error).message ?? 'Verification failed')
+    body: JSON.stringify({ model }),
   })
-  return controller
 }
 
 /** Persist verify-changes results on a review. */

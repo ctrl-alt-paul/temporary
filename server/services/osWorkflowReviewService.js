@@ -185,6 +185,11 @@ export function saveVerdicts(reviewId, verdicts) {
   return { review_id: reviewId, verdict_count: verdicts.length }
 }
 
+/** Update the progress text on a review (polled by the frontend). */
+export function setProgress(reviewId, text) {
+  repo.updateFields(reviewId, { progress_text: text })
+}
+
 /** Save verify-changes results (Step 4) on a review record. */
 export function saveVerifyChanges(reviewId, result) {
   const row = repo.findById(reviewId)
@@ -635,6 +640,7 @@ function toDetail(row) {
     changes: safeParse(row.changes_json),
     verdicts: safeParse(row.verdicts_json),
     verify_changes: safeParse(row.verify_changes_json),
+    progress_text: row.progress_text ?? null,
     created_at: row.created_at,
     completed_at: row.completed_at,
   }

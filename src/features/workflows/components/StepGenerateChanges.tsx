@@ -41,7 +41,7 @@ export function StepGenerateChanges({
           <div className="h-1 rounded-full bg-bg-tertiary overflow-hidden">
             <div className="h-full bg-accent-cyan/50 rounded-full animate-pulse" style={{ width: '60%' }} />
           </div>
-          <p className="text-[10px] text-text-tertiary">Do not close this page. You can switch to other tabs — progress is saved automatically.</p>
+          <p className="text-[10px] text-text-tertiary">This runs on the server — you can close this page, switch devices, or come back later. Progress updates automatically.</p>
         </div>
       )}
 

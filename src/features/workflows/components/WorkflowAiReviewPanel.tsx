@@ -80,7 +80,6 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [changesResult, setChangesResult] = useState<GenerateChangesResponse | null>(null)
   const [isGeneratingChanges, setIsGeneratingChanges] = useState(false)
   const [changesProgress, setChangesProgress] = useState('')
-  const changesAbortRef = useRef<AbortController | null>(null)
 
   // Step 5: Verify Changes
   const [changesVerification, setChangesVerification] = useState<VerifyChangesResult | null>(null)
@@ -109,10 +108,18 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     refetchInterval: 5000,
   })
 
-  // Sync polled data into local state when server-side state advances
+  // Sync polled data into local state when server-side state advances.
+  // This is the core mechanism: any browser/device sees the latest state.
+  const serverProgress = reviewPollQuery.data?.review?.progress_text ?? null
+
   useEffect(() => {
     const review = reviewPollQuery.data?.review
     if (!review || !activeReviewId) return
+
+    // Sync progress text for display
+    if (review.progress_text) {
+      setChangesProgress(review.progress_text)
+    }
 
     // If server shows changes but we don't have them locally, load them
     if (review.changes && !changesResult) {
@@ -135,9 +142,14 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
       setChangesVerification(review.verify_changes)
       markComplete('apply')
     }
-  }, [reviewPollQuery.data, activeReviewId, changesResult, verdicts, changesVerification, currentStep, markComplete])
+    // If generation finished (no more progress), clear generating state
+    if (review.status === 'completed' && !review.progress_text && isGeneratingChanges) {
+      setIsGeneratingChanges(false)
+      setChangesProgress('')
+    }
+  }, [reviewPollQuery.data, activeReviewId, changesResult, verdicts, changesVerification, currentStep, markComplete, isGeneratingChanges])
 
-  useEffect(() => () => { abortRef.current?.abort(); changesAbortRef.current?.abort() }, [])
+  useEffect(() => () => { abortRef.current?.abort() }, [])
 
   // ─── handlers ──────────────────────────────────────────────────
 
@@ -233,29 +245,18 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
     }
   }, [accepted, toggleAccepted, markComplete])
 
-  const handleGenerateChanges = useCallback(() => {
+  const handleGenerateChanges = useCallback(async () => {
     if (!currentResult?.review_id) return
-    changesAbortRef.current?.abort()
     setIsGeneratingChanges(true)
-    setChangesProgress('Starting…')
     setChangesResult(null)
     setChangesVerification(null)
-
-    changesAbortRef.current = generateChanges(currentResult.review_id, [...accepted], {
-      onProgress: (evt) => setChangesProgress(
-        `${evt.status === 'processing' ? 'Generating' : evt.status} ${evt.definition_title ?? evt.definition_key} (${evt.current}/${evt.total})`
-      ),
-      onDone: (result) => {
-        setChangesResult(result)
-        setIsGeneratingChanges(false)
-        setChangesProgress('')
-        markComplete('changes')
-        markComplete('diffs')
-        setCurrentStep('diffs')
-      },
-      onError: (msg) => { setIsGeneratingChanges(false); setChangesProgress(`Failed: ${msg}`) },
-    }, applyModel ?? model)
-  }, [currentResult, accepted, applyModel, model, markComplete])
+    try {
+      await generateChanges(currentResult.review_id, [...accepted], applyModel ?? model)
+      // Job started — polling will pick up results and progress_text
+    } catch (err) {
+      setIsGeneratingChanges(false)
+    }
+  }, [currentResult, accepted, applyModel, model])
 
   const handleVerifyChangesComplete = useCallback((result: VerifyChangesResult) => {
     setChangesVerification(result)
@@ -344,6 +345,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
               recommendations={recs}
               onVerdictsReceived={handleVerdictsReceived}
               verdicts={verdicts}
+              progressText={serverProgress}
             />
           )}
         </div>
@@ -380,6 +382,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
               onVerificationComplete={handleVerifyChangesComplete}
               isVerified={isVerified}
               existingResult={changesVerification}
+              progressText={serverProgress}
             />
           ) : (
             <p className="text-sm text-text-tertiary py-4">Generate changes first (Step 3).</p>
