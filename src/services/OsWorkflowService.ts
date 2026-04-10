@@ -62,6 +62,8 @@ export interface OsWorkflowSummary {
   description: string
   department: string | null
   task_type: string | null
+  execution_flow: string | null
+  connections: string[]
   member_count: number
   missing_count: number
   member_types: Partial<Record<OsDefinitionType, number>>

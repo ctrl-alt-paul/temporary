@@ -157,6 +157,27 @@ export default function WorkflowDetailPage() {
                 <span className="text-text-secondary font-medium tabular-nums">{workflow.member_count}</span> managed definitions
               </span>
             </div>
+
+            {/* Connections to other workflows */}
+            {workflow.connections?.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                <span className="text-[10px] text-text-tertiary">Connected to:</span>
+                {workflow.connections.map((c: string) => (
+                  <Link key={c} to={`/workflows/${c}`}
+                    className="text-[10px] text-accent-cyan hover:underline bg-accent-cyan/10 px-1.5 py-0.5 rounded">
+                    {c}
+                  </Link>
+                ))}
+              </div>
+            )}
+
+            {/* Execution flow */}
+            {workflow.execution_flow && (
+              <div className="mt-3 p-3 rounded-lg bg-bg-tertiary/50 border border-border/40">
+                <p className="text-[10px] text-text-tertiary uppercase tracking-wide mb-1 font-medium">Execution flow</p>
+                <p className="text-[11px] text-text-secondary leading-relaxed">{workflow.execution_flow}</p>
+              </div>
+            )}
           </div>
         </div>
       </header>

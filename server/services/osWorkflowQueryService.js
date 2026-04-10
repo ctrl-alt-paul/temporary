@@ -246,6 +246,8 @@ function toSummary(entry, expanded) {
     description: entry.description,
     department: entry.department ?? null,
     task_type: entry.task_type ?? null,
+    execution_flow: entry.execution_flow ?? null,
+    connections: entry.connections ?? [],
     member_count: memberCount,
     missing_count: missingCount,
     member_types: countMembersByType(expanded.members),

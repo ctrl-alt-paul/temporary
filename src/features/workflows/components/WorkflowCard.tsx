@@ -151,6 +151,17 @@ export function WorkflowCard({ workflow }: Props) {
         </div>
       )}
 
+      {/* Connections */}
+      {workflow.connections.length > 0 && (
+        <div className="flex flex-wrap gap-1 mt-3">
+          {workflow.connections.map((c) => (
+            <span key={c} className="text-[9px] text-text-tertiary bg-bg-tertiary px-1.5 py-0.5 rounded">
+              → {c}
+            </span>
+          ))}
+        </div>
+      )}
+
       {/* Footer: total count + open arrow */}
       <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between">
         <span className="text-[11px] text-text-tertiary">
