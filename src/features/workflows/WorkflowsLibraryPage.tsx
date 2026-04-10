@@ -127,11 +127,15 @@ function UpdateRegistryDialog({ onClose }: { onClose: () => void }) {
     setIsRunning(true)
     setResult(null)
     try {
-      const res = await updateRegistry({ engine, model })
-      setResult({ ok: !res.error, message: res.error ?? 'Registry update dispatched. Check git status for changes.' })
+      await updateRegistry({ engine, model })
+      // Job dispatched — keep showing running state
+      setResult({
+        ok: true,
+        message: 'Registry update is running in the background. The CLI agent is reading the codebase and updating the registry. This may take 10-15 minutes. Check git status or server logs for progress.',
+      })
+      // Don't set isRunning to false — the job is still running on the server
     } catch (err) {
-      setResult({ ok: false, message: (err as Error).message ?? 'Registry update failed' })
-    } finally {
+      setResult({ ok: false, message: (err as Error).message ?? 'Registry update failed to start' })
       setIsRunning(false)
     }
   }
