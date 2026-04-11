@@ -329,11 +329,11 @@ describe('sendBack cancels stale pipeline_runs', () => {
     expect(gateSource).toContain("AND status IN ('running', 'paused')")
   })
 
-  it('cancel happens before task resets', () => {
+  it('cancel happens before task removal', () => {
     const cancelIdx = gateSource.indexOf("UPDATE pipeline_runs SET status = 'cancelled'")
-    const taskResetIdx = gateSource.indexOf("Reset tasks in the current stage")
+    const taskRemovalIdx = gateSource.indexOf('Remove tasks belonging to the current stage')
     expect(cancelIdx).toBeGreaterThan(0)
-    expect(taskResetIdx).toBeGreaterThan(cancelIdx)
+    expect(taskRemovalIdx).toBeGreaterThan(cancelIdx)
   })
 
   it('DB: sendBack-style cancel clears running pipeline', () => {

@@ -14,9 +14,10 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
 import { findById as findProjectById, findPathById as findProjectPathById, updateStage as updateProjectStage } from '../repos/projectRepo.js'
-import { countDoneByStage, findStageTasksAll } from '../repos/taskRepo.js'
+import { countDoneByStage } from '../repos/taskRepo.js'
 import { findPendingGateAdvance, findLatestPendingGateAdvance, updateMetadata as updateAuditMetadata } from '../repos/auditRepo.js'
-import { createTask as createTaskViaService, sendBackTasks } from './taskService.js'
+import { createTask as createTaskViaService } from './taskService.js'
+import * as taskRepo from '../repos/taskRepo.js'
 import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
 import { exec as execChild } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -121,7 +122,7 @@ export function validateAdvancement(projectId) {
   if (pending) return { ok: false, reason: 'Advancement already pending', nextStage }
 
   // Stage-specific validation
-  const tasks = findStageTasksAll(projectId, project.stage)
+  const tasks = taskRepo.findStageTasksAll(projectId, project.stage)
 
   let requirementMet = true
   let requirementText = ''
@@ -315,16 +316,36 @@ export async function sendBack(projectId, reason = '') {
   const currentStage = project.stage
   const prevStage = PROJECT_STAGES[currentIdx - 1].key
 
-  // Reset tasks in the current stage: delete deliverables, reset to queued
-  const currentStageTasks = findStageTasksAll(projectId, currentStage)
+  // Remove tasks belonging to the current stage AND every task stage past
+  // it — the premise of send-back is that the work in those stages is no
+  // longer valid (the spec/design is going to change). Anything earlier
+  // than the current stage stays intact.
+  //
+  // We delete the task rows outright rather than resetting to 'queued';
+  // downstream replan (e.g. spec re-run) creates fresh tasks anyway, and
+  // keeping stale shells around just confuses the UI.
+  const TASK_STAGE_ORDER = ['spec', 'design', 'build', 'test', 'launch']
+  const taskStageIdx = TASK_STAGE_ORDER.indexOf(currentStage)
+  const stagesToClear = taskStageIdx >= 0
+    ? TASK_STAGE_ORDER.slice(taskStageIdx)
+    : []
 
-  // Cleanup deliverables and transcripts, then reset status via taskService
-  for (const task of currentStageTasks) {
+  const tasksToRemove = stagesToClear.length > 0
+    ? db.prepare(
+        `SELECT id, title, stage FROM tasks WHERE project_id = ? AND stage IN (${stagesToClear.map(() => '?').join(',')})`
+      ).all(projectId, ...stagesToClear)
+    : []
+
+  for (const task of tasksToRemove) {
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
     try { deleteTaskTranscripts(task.id) } catch { /* best effort */ }
+    taskRepo.deleteById(task.id)
+    logAudit(db, 'TASK_REMOVED', 'task', task.id, projectId,
+      `${task.title}: removed by send-back (${currentStage} → ${prevStage})`,
+      { stage: task.stage, reason: 'sendBack' }
+    )
   }
-  sendBackTasks(currentStageTasks.map(t => t.id))
 
   // ── Branch strategy: delete PS branch if one exists ───────────────────
   let gitResult = null
@@ -347,8 +368,8 @@ export async function sendBack(projectId, reason = '') {
   updateProjectStage(projectId, prevStage)
 
   logAudit(db, 'STAGE_SENT_BACK', 'project', projectId, projectId,
-    `Stage sent back: ${currentStage} -> ${prevStage}. Reason: ${reason}. Tasks reset: ${currentStageTasks.length}`,
-    { fromStage: currentStage, toStage: prevStage, reason, tasksReset: currentStageTasks.length, gitResult, branchDeleted: !!activeBranch }
+    `Stage sent back: ${currentStage} -> ${prevStage}. Reason: ${reason}. Tasks removed: ${tasksToRemove.length}`,
+    { fromStage: currentStage, toStage: prevStage, reason, tasksRemoved: tasksToRemove.length, stagesCleared: stagesToClear, gitResult, branchDeleted: !!activeBranch }
   )
 
   return { ok: true, fromStage: currentStage, toStage: prevStage, project: findProjectById(projectId) }

@@ -96,9 +96,9 @@ describe('Session key uses random UUID', () => {
 // ─── sendBack Cleanup ────────────────────────────────────────────────────────
 
 describe('sendBack full cleanup', () => {
-  it('should reset validation_attempts to 0', () => {
+  it('should delete task rows (not just reset them)', () => {
     const source = readFileSync(join(ROOT, 'server/services/gateService.js'), 'utf8')
-    expect(source).toContain('sendBackTasks')
+    expect(source).toContain('taskRepo.deleteById(task.id)')
   })
 
   it('should delete task_run_attempts', () => {
@@ -116,20 +116,29 @@ describe('sendBack full cleanup', () => {
     expect(source).toContain('deleteTaskTranscripts(task.id)')
   })
 
-  it('DB: sendBack-style reset clears validation_attempts to 0', () => {
+  it('DB: sendBack-style cleanup removes tasks in current + future stages but keeps earlier ones', () => {
     seedProject()
-    seedTask('t1', 'proj-1', 'design', 'done')
-    db.prepare("UPDATE tasks SET validation_attempts = 4, completed_at = datetime('now') WHERE id = 't1'").run()
+    seedTask('t-design', 'proj-1', 'design', 'done')
+    seedTask('t-build-1', 'proj-1', 'build', 'queued')
+    seedTask('t-build-2', 'proj-1', 'build', 'queued')
+    seedTask('t-test', 'proj-1', 'test', 'queued')
+    seedTask('t-launch', 'proj-1', 'launch', 'queued')
 
-    // Simulate sendBack cleanup
-    db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run('t1')
-    db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run('t1')
-    db.prepare("UPDATE tasks SET status = 'queued', completed_at = NULL, validation_attempts = 0, updated_at = datetime('now') WHERE id = 't1'").run()
+    // Simulate send-back from 'build' → 'design': current=build, clear
+    // [build, test, launch]. Design survives.
+    const stagesToClear = ['build', 'test', 'launch']
+    for (const task of db.prepare(
+      `SELECT id FROM tasks WHERE project_id = ? AND stage IN ('build','test','launch')`
+    ).all('proj-1') as Array<{ id: string }>) {
+      db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
+      db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
+      db.prepare('DELETE FROM tasks WHERE id = ?').run(task.id)
+    }
 
-    const task = db.prepare("SELECT status, validation_attempts, completed_at FROM tasks WHERE id = 't1'").get() as any
-    expect(task.status).toBe('queued')
-    expect(task.validation_attempts).toBe(0)
-    expect(task.completed_at).toBeNull()
+    const remaining = db.prepare("SELECT id, stage FROM tasks WHERE project_id = 'proj-1' ORDER BY stage").all() as Array<{ id: string, stage: string }>
+    expect(remaining).toHaveLength(1)
+    expect(remaining[0].id).toBe('t-design')
+    expect(stagesToClear).toEqual(['build', 'test', 'launch'])
   })
 
   it('DB: sendBack clears all task_run_attempts for the task', () => {
