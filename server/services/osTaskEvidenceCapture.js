@@ -23,36 +23,47 @@ import { executeValidation } from './osValidationExecutor.js'
 /**
  * Refire the appropriate evidence writer, then run validation.
  *
- * @param {string} attemptId — task_run_attempts.id
+ * @param {string} taskRunAttemptId — task_run_attempts.id (NOT os_attempts.id)
  * @param {object} opts
  * @param {'openclaw'|'claude-code'|'cursor'} opts.engine
  * @param {string} [opts.taskId] — required for CLI so the transcript path
  *   can be resolved; resolved from the attempt row when not supplied
  * @param {number} [opts.attempt] — attempt number, CLI transcript lookup only
  */
-export function captureTaskAttemptEvidence(attemptId, opts = {}) {
-  if (!attemptId) return
+export function captureTaskAttemptEvidence(taskRunAttemptId, opts = {}) {
+  if (!taskRunAttemptId) return
   const { engine } = opts
 
-  // Step 1 — refire the writer so the artifact set is complete.
+  // Step 1 — refire the writer so the artifact set is complete. The writer
+  // takes a task_run_attempts.id; the normalisers do the join internally.
   try {
     if (engine === 'claude-code' || engine === 'cursor') {
-      const { taskId, attempt } = resolveCtx(attemptId, opts)
-      recordCliAttemptEvidence(attemptId, { engine, taskId, attempt })
+      const { taskId, attempt } = resolveCtx(taskRunAttemptId, opts)
+      recordCliAttemptEvidence(taskRunAttemptId, { engine, taskId, attempt })
     } else {
-      recordOpenClawAttemptEvidence(attemptId)
+      recordOpenClawAttemptEvidence(taskRunAttemptId)
     }
   } catch (err) {
-    console.warn(`[osTaskEvidenceCapture] writer refire failed for ${attemptId}: ${err?.message || err}`)
+    console.warn(`[osTaskEvidenceCapture] writer refire failed for ${taskRunAttemptId}: ${err?.message || err}`)
   }
 
-  // Step 2 — run definition-driven validation. Scope the binding query
-  // from the parent task row so the executor can pick the right
-  // validation definition for (dept, task_type, stage, runtime_type).
+  // Step 2 — run definition-driven validation. executeValidation wants an
+  // os_attempts.id (different UUID from task_run_attempts.id), so we
+  // resolve it by source_id. The writer in Step 1 is idempotent, so the
+  // os_attempts row is guaranteed to exist by this point unless the
+  // evidence toggle is disabled.
   try {
-    const scope = loadValidationScope(attemptId)
-    if (!scope) return
-    executeValidation(attemptId, {
+    const scope = loadValidationScope(taskRunAttemptId)
+    if (!scope) {
+      console.warn(`[osTaskEvidenceCapture] no task scope for ${taskRunAttemptId} — skipping executeValidation`)
+      return
+    }
+    const osAttemptId = resolveOsAttemptId(taskRunAttemptId)
+    if (!osAttemptId) {
+      console.warn(`[osTaskEvidenceCapture] no os_attempts row for source_id=${taskRunAttemptId} — executeValidation skipped`)
+      return
+    }
+    executeValidation(osAttemptId, {
       binding_query: {
         binding_type: 'task_execution',
         department_id: scope.department_id || undefined,
@@ -63,12 +74,19 @@ export function captureTaskAttemptEvidence(attemptId, opts = {}) {
       },
     })
   } catch (err) {
-    // NotFoundError is expected while bindings are still being seeded —
-    // the task scope may genuinely not match any validation definition.
-    if (err?.name !== 'NotFoundError') {
-      console.warn(`[osTaskEvidenceCapture] executeValidation failed for ${attemptId}: ${err?.message || err}`)
-    }
+    // Log the error with a hint when it's a binding-lookup miss so the
+    // operator can spot unbound scopes. Other errors also land here.
+    const tag = err?.name === 'NotFoundError' ? 'no validation binding' : (err?.name || 'error')
+    console.warn(`[osTaskEvidenceCapture] executeValidation failed for ${taskRunAttemptId}: [${tag}] ${err?.message || err}`)
   }
+}
+
+function resolveOsAttemptId(taskRunAttemptId) {
+  const db = getDb()
+  const row = db.prepare(
+    "SELECT id FROM os_attempts WHERE source_type = 'task' AND source_id = ? ORDER BY started_at DESC LIMIT 1"
+  ).get(taskRunAttemptId)
+  return row?.id || null
 }
 
 function resolveCtx(attemptId, opts) {
