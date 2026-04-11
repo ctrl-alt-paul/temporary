@@ -1,0 +1,330 @@
+I asked an ai agent to review a project and a number of task runs of which failed or produced bad results. This is what I asked the agent:
+
+"Please check project Gloworm - local. It had lots of problems for most tasks. Spec had issues. Wireframe didnt create the here.now link. Build stage failed. The new Workflows page should have "evidence" from these tasks for things that went wrong. The purpose of the workflows page is, as an os, to give me the ability to get ai to review playbooks, prompts, parsing, validation etc and identify when agents running tasks fail and how to improve. But there is no evidence from this project run that I can see. Please thoroughly review everything, including the actual session chats too. Report back."
+
+This was its reply:
+
+" I dug through the actual Gloworm-local run, DB records, task artifacts, pipeline history, audit log, project files, and the raw CLI session logs. Short version: the Workflows page isn’t empty because nothing failed — it’s empty because PS mostly never captured the failures into the OS evidence layer, and in one key case it stored the wrong thing as the “deliverable”.
+
+## Executive summary
+
+Gloworm-local had real failures across the run:
+
+1. **Spec task quality was shaky**
+   - Early spec runs were rejected/reset multiple times.
+   - Final approved spec still produced a questionable task plan:
+     - it created the **here.now publish task in `launch`**, not `design`
+     - it **missed the wireframe task**, which PS then auto-created
+   - That’s evidence of a spec/playbook/prompt gap.
+
+2. **Wireframe task “succeeded” in status only**
+   - The stored deliverable for the wireframe is not a wireframe.
+   - It’s basically the model narrating that it *plans to read docs first*.
+   - No here.now link was produced.
+   - The actual project folder has no published link/report from the wireframe flow.
+   - This is exactly the kind of failure the Workflows page should surface.
+
+3. **Build stage genuinely failed**
+   - Pipeline run `53f4817b-1418-42ea-b5af-d74022c78c2f`
+   - Failed on build task **Project scaffolding**
+   - Error trail:
+     - task ran
+     - validation retry kicked in
+     - stream terminated
+     - task reverted to queued
+     - pipeline ended in error:  
+       **“Task reverted to queued unexpectedly — paused for review: Project scaffolding”**
+
+4. **The new Workflows page has almost no evidence because the canonical OS evidence layer is effectively not being populated for these runs**
+   - `os_attempts`: **0 rows** for this project
+   - `os_artifacts`: **0 rows** for this project
+   - `os_evidence`: **0 rows** for this project
+   - Yet legacy tables clearly contain attempts, statuses, deliverables, and failures.
+   - So the workflow UI is blind because it reads OS-layer evidence, while the run data mostly lives only in legacy task tables/audit log.
+
+## What I found
+
+### Project
+- Project: **Gloworm - local**
+- Project id: `324ac82f-b895-4d5a-9c75-08878ce9573b`
+
+### Current task state
+- Spec: done
+- Design visual system: done
+- Interactive wireframe: done
+- Build tasks: queued
+- QA: queued
+- Publish to here.now: queued
+
+That already tells part of the story: **the here.now task never ran**, so no link could exist from the launch task. But the wireframe failure is worse: the design-stage wireframe task itself also doesn’t show a real publish outcome.
+
+---
+
+## Actual evidence from the run
+
+### 1) Spec run had instability before it “passed”
+Audit trail shows:
+
+- spec started
+- deliverable created
+- deliverable rejected
+- task reset
+- multiple queued/in-progress flips
+- final successful run on 2026-04-11 02:29
+
+Important audit entries:
+- `DELIVERABLE_REJECTED`
+- `TASK_RESET`
+- final `TASKS_CREATED_FROM_PLAN`
+- `WIREFRAME_AUTO_CREATED`
+
+That means the spec workflow itself had enough trouble that:
+- first outputs were not acceptable
+- final output still omitted a required wireframe task
+- PS had to patch around it automatically
+
+That’s exactly the sort of workflow evidence you want visible.
+
+### 2) Wireframe task stored the wrong output
+Task:
+- `b3848548-a6e3-4eb7-99c2-1169275d9db3`
+- title: **Interactive wireframe**
+
+The saved deliverable content is not a wireframe, not a report, not a URL.
+
+It starts with:
+> “This task requires me to act as the Design department…  
+> …I will start by reading the core design system documentation…”
+
+So PS marked it done/auto-approved, but the saved content is basically **agent intent / preamble**, not the produced artifact.
+
+That’s a hard bug:
+- either capture grabbed the wrong assistant message
+- or completion detection accepted a non-terminal message
+- or validation didn’t require actual artifact existence / URL evidence
+
+Also:
+- no here.now URL exists in the stored deliverable
+- no evidence record ties this run to a publish artifact
+- no OS evidence row exists for the workflow
+
+### 3) Build pipeline failed hard
+Pipeline run shows:
+- started at build
+- 6 tasks in build
+- current task: `Project scaffolding`
+- task progress ticks for about 6.5 minutes
+- validation retry triggered
+- final event:
+  - `task_failed`
+  - error: **Stream error: terminated**
+
+Pipeline row ends with:
+> `Task reverted to queued unexpectedly — paused for review: Project scaffolding`
+
+Audit confirms:
+- `Project scaffolding: Queued → In Progress`
+- then
+- `Project scaffolding: In Progress → Queued`
+
+So this wasn’t a cosmetic hiccup. The build stage failed on the first build task.
+
+---
+
+## Why the Workflows page shows little/no evidence
+
+This is the core problem.
+
+### Legacy run data exists
+For Gloworm-local I found evidence in:
+- `task_run_attempts`
+- `task_deliverables`
+- `audit_log`
+- `pipeline_runs`
+
+Examples:
+- 2 attempts for scaffolding build task
+- 3 attempts for wireframe task
+- pipeline error log
+- audit entries for rejection/reset/auto-created wireframe/auto-advance
+
+### But OS evidence layer is empty
+For the same project:
+- `os_attempts` count = **0**
+- `os_artifacts` count = **0**
+- `os_evidence` count = **0**
+
+And the Workflows page evidence tab is powered by:
+- `osWorkflowEvidenceService`
+- which aggregates from `os_attempts` and validation-linked records
+
+So the page is looking in the new OS tables, while the run actually wrote nearly everything to old tables.
+
+### Likely cause
+`cliTaskRunner.js` does call `recordCliAttemptEvidence(...)`.
+
+But `osEvidenceWriter.js` only normalises CLI evidence for:
+- `cursor`
+- `claude-code`
+
+For unknown engines it explicitly skips:
+```js
+if (ctx.engine && ctx.engine !== 'claude-code') {
+  return null
+}
+```
+
+Gloworm-local’s successful early tasks were running via **OpenClaw / LM Studio**, not Claude Code.
+Those attempts therefore never become canonical OS attempts.
+
+There is a separate `recordOpenClawAttemptEvidence(attemptId)`, but I found no evidence that this run path populated `os_attempts` for these task runs.
+
+So:
+- **workflow UI depends on OS evidence**
+- **runtime mostly stored only legacy attempt/deliverable data**
+- result: **empty evidence tab even when failures happened**
+
+That’s the design break.
+
+---
+
+## Specific workflow-level failures that should be visible but aren’t
+
+### product-spec workflow
+Should show:
+- rejected first deliverable
+- reset/retry cycle
+- final task plan omitted wireframe
+- PS had to auto-create wireframe task
+
+This points to:
+- weak spec output validation
+- task-plan contract not enforced strongly enough
+- auto-approval too trusting
+
+### design-wireframe workflow
+Should show:
+- multiple attempts
+- final stored “deliverable” is actually planning chatter
+- no publish evidence
+- no URL artifact
+- no verification artifact
+
+This points to:
+- capture/parsing bug
+- completion marker bug
+- insufficient validation for wireframe tasks
+- probably no contract requiring a URL/report before success
+
+### build / engineering-scaffolding workflow
+Should show:
+- attempt started
+- retry
+- stream terminated
+- task bounced back to queued
+- pipeline error
+
+This points to:
+- execution/runtime instability
+- poor state reconciliation after aborted/terminated streams
+- evidence ingestion gap for failed runs
+
+---
+
+## The most important product conclusion
+
+Your stated goal for Workflows is right:
+> review playbooks, prompts, parsing, validation, and identify when agents fail and how to improve
+
+Right now the architecture undermines that goal because **the workflow review surface depends on a canonical evidence layer that the task runner is not reliably filling**.
+
+So the problem is not just “UI isn’t showing enough”.
+It’s deeper:
+
+- **runtime generated failures**
+- **legacy tables captured some of them**
+- **canonical workflow evidence did not**
+- therefore **workflow review cannot diagnose real project runs**
+
+That’s the real bug.
+
+---
+
+## Concrete failures by category
+
+### Prompt / playbook / task-planning issues
+- Spec produced weak/unstable outputs before acceptance
+- Spec omitted wireframe task
+- Publish task placed only in launch stage, so no design-stage publish proof path
+- Auto-approval allowed too much through
+
+### Parsing / completion detection issues
+- Wireframe deliverable captured a planning/intention message instead of output
+- Done state did not require proof of produced artifact
+- Attempt records for wireframe show 3 “completed” attempts on same session key with no meaningful transcript/result captured
+
+### Validation issues
+- Wireframe validation apparently did not require:
+  - actual HTML artifact presence
+  - a publish report
+  - a here.now URL
+  - verification of link/accessibility
+- Spec validation did not prevent bad task plan from being accepted
+
+### Evidence pipeline issues
+- OS evidence tables empty for this project
+- Workflow evidence service therefore had nothing useful to show
+- Failures live only in legacy tables and audit log
+
+### Runtime / state machine issues
+- Build task reverted from in_progress back to queued
+- Pipeline then errored on unexpected queued reversion
+- That suggests brittle state handling around stream termination / retry / recovery
+
+---
+
+## My blunt read
+
+Gloworm-local is actually a good test case for the Workflows page — because it exposed the exact thing the page is supposed to help diagnose.
+
+But right now the system failed twice:
+
+1. **the workflows themselves had real faults**
+2. **the workflow observability layer failed to record them properly**
+
+So the page looks empty precisely when it should be most useful. That’s not a minor miss; it breaks the point of the feature.
+
+---
+
+## What I recommend next
+
+Best path is this, in order:
+
+1. **Fix evidence ingestion first**
+   - Ensure every task attempt, including OpenClaw/LM Studio paths and failed attempts, writes canonical `os_attempts` + artifacts.
+   - Backfill from `task_run_attempts`, `task_deliverables`, `audit_log`, and `pipeline_runs` for existing runs like Gloworm-local.
+
+2. **Fix wireframe completion validation**
+   - A wireframe task should not pass unless:
+     - required files exist
+     - publish/report artifact exists if required
+     - URL extracted and stored when publish is expected
+   - Never accept planning chatter as a deliverable.
+
+3. **Add workflow evidence adapters for legacy data**
+   - Even before full backfill, the Evidence tab should show fallback evidence from legacy tables if canonical OS evidence is absent.
+
+4. **Tighten spec/task-plan validation**
+   - If UI work exists and wireframe mode is active, missing wireframe should be a validation failure, not just auto-created after the fact.
+   - If publish expectations exist, make them explicit in plan/contracts.
+
+5. **Improve build failure attribution**
+   - Surface pipeline failure events and task state regressions directly in workflow evidence.
+
+If you want, I can do the next step as a proper implementation plan:
+- exact files involved
+- where the evidence write path is broken
+- how to backfill Gloworm-local so it appears in Workflows
+- what validations/contracts to add for wireframes and here.now publishing
+
+My recommendation: **do that next**. That’s the real fix, not poking the UI."
