@@ -68,10 +68,10 @@ describe('runInventoryImport — coverage', () => {
     expect(seededKeys).toEqual(expected)
   })
 
-  it('seeds 10 prompt systems + 2 AI review prompts + 2 verification prompts (14 total)', () => {
+  it('seeds 10 system + 2 AI review + 2 verification + 4 CLI review prompts (18 total)', () => {
     importer.runInventoryImport()
     const prompts = defs.listAll({ definition_type: 'prompt' })
-    expect(prompts.length).toBe(14)
+    expect(prompts.length).toBe(18)
     const keys = prompts.map((d: any) => d.key).sort()
     expect(keys).toContain('task-prompt/engineering')
     expect(keys).toContain('project-chat/system-prompt')

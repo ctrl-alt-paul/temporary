@@ -16,12 +16,28 @@
 import { randomUUID } from 'node:crypto'
 import { spawnCliEngine } from './cliEngineService.js'
 import { ensureCliLogsDir, getTranscriptPath } from './transcriptService.js'
+import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
+import {
+  CLI_REVIEW_KEY, CLI_APPLY_KEY, CLI_VERIFY_KEY, CLI_REGISTRY_UPDATE_KEY,
+  CLI_REVIEW_PROMPT_DEFAULT, CLI_APPLY_PROMPT_DEFAULT,
+  CLI_VERIFY_PROMPT_DEFAULT, CLI_REGISTRY_UPDATE_PROMPT_DEFAULT,
+} from './osImportCliReviewPrompts.js'
 
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000  // 10 min
 const APPLY_TIMEOUT_MS = 15 * 60 * 1000   // 15 min
+
+/** Load a managed prompt from DB, falling back to hardcoded default. */
+function loadPrompt(key, fallback) {
+  try {
+    const def = defRepo.findByKey(key)
+    if (!def?.current_version_id) return fallback
+    const v = defRepo.findVersionById(def.current_version_id)
+    return v?.content_body || fallback
+  } catch { return fallback }
+}
 
 /** Get the project root path (parent of the server directory). */
 function getProjectPath() {
@@ -31,7 +47,11 @@ function getProjectPath() {
 // ─── prompts ─────────────────────────────────────────────────────────────
 
 function buildReviewPrompt(workflow) {
+  const baseInstruction = loadPrompt(CLI_REVIEW_KEY, CLI_REVIEW_PROMPT_DEFAULT)
   return `You are reviewing the "${workflow.title}" workflow (category: ${workflow.category}) in this project.
+
+## Base instructions
+${baseInstruction}
 
 Your job: find contradictions, gaps, missing instructions, and cross-file issues across ALL the files that make up this workflow.
 
@@ -106,7 +126,8 @@ Be specific — exact file paths, line numbers, quoted text.`
 }
 
 function buildApplyPrompt(acceptedRecs, feedback) {
-  let prompt = `The user has reviewed your recommendations and approved these changes:\n\n`
+  const baseInstruction = loadPrompt(CLI_APPLY_KEY, CLI_APPLY_PROMPT_DEFAULT)
+  let prompt = `## Base instructions\n${baseInstruction}\n\nThe user has reviewed your recommendations and approved these changes:\n\n`
 
   for (const rec of acceptedRecs) {
     prompt += `## [${rec.kind}] ${rec.title}\n`
@@ -154,7 +175,10 @@ Output a summary when done:
 }
 
 function buildVerifyPrompt() {
-  return `A previous agent just made changes to workflow files in this project.
+  const baseInstruction = loadPrompt(CLI_VERIFY_KEY, CLI_VERIFY_PROMPT_DEFAULT)
+  return `${baseInstruction}
+
+A previous agent just made changes to workflow files in this project.
 
 Your job: independently verify the changes are correct and don't break other workflows.
 
@@ -467,7 +491,10 @@ export async function dispatchRegistryUpdate(opts = {}) {
   const model = opts.model ?? null
   const taskId = `registry-update-${Date.now()}`
 
-  const prompt = `You need to update the workflow registry to accurately reflect the actual codebase.
+  const baseInstruction = loadPrompt(CLI_REGISTRY_UPDATE_KEY, CLI_REGISTRY_UPDATE_PROMPT_DEFAULT)
+  const prompt = `${baseInstruction}
+
+You need to update the workflow registry to accurately reflect the actual codebase.
 
 ## Step 1: Read the current registry
 Read server/services/osWorkflowRegistry.js to understand the structure (TASK_WORKFLOWS, OPERATIONAL_WORKFLOWS, META_WORKFLOWS, DEPARTMENT_DEFAULTS, cross-cutting validations/contracts).
@@ -517,16 +544,22 @@ Update server/services/osWorkflowRegistry.js so that:
 - For task workflows: DEPARTMENT_DEFAULTS must annotate alternatives with comments (e.g. "// alt: OC gateway path" and "// alt: CLI engine path")
 - The query service uses 'condition' and 'variant_group' fields on members to show alternatives in the UI. The expandTaskWorkflow function in osWorkflowQueryService.js adds these — verify they match reality
 
-## Step 4: Update importers if needed
+## Step 4: Check for unmanaged prompts
+
+Search ALL service files for hardcoded prompt template strings used in LLM calls (look for template literals passed to chatCompletion, sendAndStream, or spawnCliEngine).
+If any prompt string is NOT loaded from a managed definition via loadPrompt/loadManagedPrompt, FLAG IT.
+Every prompt used by the OS must be a managed definition — editable through the UI.
+
+## Step 5: Update importers if needed
 
 If new definition files need to be imported, update:
 - server/services/osInventoryImporter.js (main importer)
-- server/services/osImportPrompts.js, osImportValidations.js, osImportContracts.js, osImportPlaybooks.js, osImportScheduler.js, osImportAiPrompts.js, osImportVerificationPrompts.js
+- server/services/osImportPrompts.js, osImportValidations.js, osImportContracts.js, osImportPlaybooks.js, osImportScheduler.js, osImportAiPrompts.js, osImportVerificationPrompts.js, osImportCliReviewPrompts.js
 
-## Step 5: Verify
+## Step 6: Verify
 
-Run: npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.
-Run: npx vitest run tests/os-importer.test.ts to verify imports work.`
+Run: PATH=/home/linuxbrew/.linuxbrew/bin:$PATH npx vitest run tests/os-workflow-api.test.ts to verify the registry is valid.
+Run: PATH=/home/linuxbrew/.linuxbrew/bin:$PATH npx vitest run tests/os-importer.test.ts to verify imports work.`
 
   // Fire and forget — runs in background, route returns immediately
   spawnCliEngine(engine, {

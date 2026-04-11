@@ -518,7 +518,11 @@ export const OPERATIONAL_WORKFLOWS = [
     title: 'AI Review (the OS reviewing itself)',
     emoji: '🤖',
     description: "How the AI Review feature works — the OS managing its own prompts, via OC gateway or CLI agents",
-    members: ['prompt/ai-review-system', 'prompt/ai-review-apply', 'prompt/verify-review', 'prompt/verify-changes'],
+    members: [
+      'prompt/ai-review-system', 'prompt/ai-review-apply',
+      'prompt/verify-review', 'prompt/verify-changes',
+      'prompt/cli-review', 'prompt/cli-apply', 'prompt/cli-verify', 'prompt/cli-registry-update',
+    ],
     execution_flow:
       'Triggered via POST /api/os/workflows/:id/review (OC gateway) or /cli-review (CLI agents). ' +
       'OC gateway path (osAiReviewService + osWorkflowAiReview): ' +
