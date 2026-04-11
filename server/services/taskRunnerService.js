@@ -33,6 +33,7 @@ import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 import { discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, ensureCursorGitignore } from '../utils/git.js'
+import { recordOpenClawAttemptEvidence } from './osEvidenceWriter.js'
 import { runProjectTests } from '../utils/testRunner.js'
 import { getTranscriptPath, readTranscript } from './transcriptService.js'
 import { createSseClientManager } from '../utils/sse.js'
@@ -139,6 +140,10 @@ function recordAttemptEnd(attemptId, usage, model, status = 'completed') {
     cost_usd: cost,
     status,
   })
+  // Phase 5 — additive canonical evidence for OpenClaw-gateway attempts.
+  // Fire-and-forget; writer guards its own errors so a normaliser fault
+  // can never fail the task.
+  recordOpenClawAttemptEvidence(attemptId)
 }
 
 function getCumulativeUsage(taskId) {

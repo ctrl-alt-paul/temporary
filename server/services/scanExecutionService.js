@@ -31,6 +31,7 @@ import {
   extractDomainKeywords,
 } from './scanQueryBuilder.js'
 import { getStatus as getSchedulerStatus } from './scanScheduler.js'
+import { recordScanEvidence } from './osEvidenceWriter.js'
 
 const BRAVE_COST_PER_QUERY = 0.005
 
@@ -86,6 +87,9 @@ export async function executeScan(scanRunId) {
       proposals_created: result.proposalsCreated,
       result_summary: result.summary,
     })
+
+    // Phase 5 — canonical evidence for a completed scan run.
+    recordScanEvidence(scanRunId)
 
     maybeAutoEscalate(run, config, scanRunId)
   } catch (err) {
@@ -487,6 +491,8 @@ function failRun(scanRunId, errorMessage) {
     error: errorMessage,
     completed_at: new Date().toISOString(),
   })
+  // Phase 5 — record the failed run so it still lands in the canonical layer.
+  recordScanEvidence(scanRunId)
 }
 
 export function parseProposalsJson(text) {

@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto'
 import { getDb } from '../db/sqlite.js'
+import { recordScheduledJobEvidence } from './osEvidenceWriter.js'
 
 export function create({ job_id, status, started_at, model_used }) {
   const db = getDb()
@@ -28,6 +29,9 @@ export function complete(logId, { status, actual_cost_usd, result_summary, error
          actual_cost_usd = ?, result_summary = ?, error = ?
      WHERE id = ?`
   ).run(status, completedAt, durationSec, actual_cost_usd || 0, result_summary || null, error || null, logId)
+
+  // Phase 5 — canonical evidence for the scheduled job run. Fire-and-forget.
+  recordScheduledJobEvidence(logId)
 
   return db.prepare('SELECT * FROM job_run_log WHERE id = ?').get(logId)
 }

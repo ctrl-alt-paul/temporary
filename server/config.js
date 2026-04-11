@@ -44,3 +44,19 @@ export const SERVER_DIR = __dirname
 
 /** Maximum validation attempts before blocking a task (shared between taskRunnerService and orchestratorService) */
 export const MAX_VALIDATION_ATTEMPTS = 3
+
+/**
+ * Phase 5 evidence-normalisation toggles. Each flag gates a completion
+ * hook that writes canonical os_attempts + os_artifacts alongside existing
+ * legacy storage. Purely additive — setting a flag to `false` restores
+ * pre-Phase-5 behaviour exactly (no writes to the canonical layer, no
+ * change to task execution paths).
+ *
+ * Default on. Override via env, e.g. `OS_EVIDENCE_CLI=false`.
+ */
+export const EVIDENCE_TOGGLES = {
+  cli: process.env.OS_EVIDENCE_CLI !== 'false',
+  openclaw: process.env.OS_EVIDENCE_OPENCLAW !== 'false',
+  scan: process.env.OS_EVIDENCE_SCAN !== 'false',
+  scheduledJob: process.env.OS_EVIDENCE_SCHEDULED_JOB !== 'false',
+}
