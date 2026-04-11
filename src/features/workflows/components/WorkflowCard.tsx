@@ -16,6 +16,7 @@
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
   BookOpen, MessageSquare, ShieldCheck, FileCode, Gavel, ArrowRight, AlertTriangle,
+  Activity, XCircle, CheckCircle2,
 } from 'lucide-react'
 import type { OsWorkflowSummary } from '@/services/OsWorkflowService'
 import type { OsDefinitionType } from '@/services/OsDefinitionService'
@@ -53,6 +54,10 @@ function singularize(label: string, count: number) {
 export function WorkflowCard({ workflow }: Props) {
   const navigate = useNavigate()
   const location = useLocation()
+  const evidence = workflow.evidence ?? {
+    attempts: 0, failed: 0, blocked: 0, last_attempt_at: null,
+    validation_pass: 0, validation_fail: 0, validation_not_evaluable: 0,
+  }
 
   // Preserve the library's filter state on back-nav from the detail page.
   const goDetail = () => {
@@ -95,6 +100,30 @@ export function WorkflowCard({ workflow }: Props) {
             <h3 className="text-sm sm:text-base font-semibold text-text-primary leading-snug truncate">
               {workflow.title}
             </h3>
+            {evidence.attempts > 0 && (
+              <span
+                className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent-cyan/15 text-accent-cyan text-[10px] font-medium tabular-nums"
+                title={`${evidence.attempts} attempts captured`}
+              >
+                <Activity size={10} /> {evidence.attempts}
+              </span>
+            )}
+            {evidence.validation_pass > 0 && (
+              <span
+                className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent-green/15 text-accent-green text-[10px] font-medium tabular-nums"
+                title={`${evidence.validation_pass} validation passes`}
+              >
+                <CheckCircle2 size={10} /> {evidence.validation_pass}
+              </span>
+            )}
+            {evidence.validation_fail > 0 && (
+              <span
+                className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent-red/15 text-accent-red text-[10px] font-medium tabular-nums"
+                title={`${evidence.validation_fail} validation failures`}
+              >
+                <XCircle size={10} /> {evidence.validation_fail}
+              </span>
+            )}
             {workflow.missing_count > 0 && (
               <span
                 className="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-accent-amber/15 text-accent-amber text-[10px] font-medium"

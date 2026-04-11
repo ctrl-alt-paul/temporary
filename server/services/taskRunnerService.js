@@ -35,6 +35,7 @@ import { directAdvance } from './gateService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 import { discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, ensureCursorGitignore } from '../utils/git.js'
 import { recordOpenClawAttemptEvidence } from './osEvidenceWriter.js'
+import { captureTaskAttemptEvidence } from './osTaskEvidenceCapture.js'
 import { runProjectTests } from '../utils/testRunner.js'
 import { getTranscriptPath, readTranscript } from './transcriptService.js'
 import { createSseClientManager } from '../utils/sse.js'
@@ -160,10 +161,34 @@ function recordAttemptEnd(attemptId, usage, model, status = 'completed') {
     cost_usd: cost,
     status,
   })
-  // Phase 5 — additive canonical evidence for OpenClaw-gateway attempts.
-  // Fire-and-forget; writer guards its own errors so a normaliser fault
-  // can never fail the task.
+  // Phase 5 — write the skeleton evidence row (cost_record + session_transcript).
+  // Full artifact enrichment (final_message, file_manifest, validation_result)
+  // happens later via captureAttemptEvidencePostDeliverable, once the deliverable
+  // exists. For aborted/failed attempts that never produce a deliverable, this
+  // skeleton row is still the canonical evidence we have.
   recordOpenClawAttemptEvidence(attemptId)
+}
+
+/**
+ * Post-deliverable evidence capture for OC-gateway attempts. Delegates
+ * to the shared osTaskEvidenceCapture helper so the CLI runner can
+ * reuse the same logic.
+ */
+function captureAttemptEvidencePostDeliverable(attemptId, _taskId) {
+  captureTaskAttemptEvidence(attemptId, { engine: 'openclaw' })
+}
+
+/** Update a deliverable's validation_json column post-hoc. Used by the
+ *  engineering path where validation runs after createDeliverable. */
+function updateDeliverableValidationJson(taskId, validationResult) {
+  if (!validationResult) return
+  try {
+    getDb().prepare(
+      "UPDATE task_deliverables SET validation_json = ? WHERE task_id = ? AND archived_at IS NULL"
+    ).run(JSON.stringify(validationResult), taskId)
+  } catch (err) {
+    console.warn(`[TaskRunner] deliverable validation_json update failed: ${err?.message || err}`)
+  }
 }
 
 function getCumulativeUsage(taskId) {
@@ -500,10 +525,15 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
       emitProgress(projectId, 'task_blocked', {
         taskId, reason, attempt, failedChecks: failedChecks.map(c => ({ name: c.name, detail: c.detail })),
       })
+      // Still capture evidence for the blocked attempt so the Workflows
+      // page surfaces the failure. No deliverable → skeleton artifacts
+      // only, but executeValidation will run and produce a fail row.
+      captureAttemptEvidencePostDeliverable(attemptId, taskId)
       return
     }
 
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model, validation)
+    captureAttemptEvidencePostDeliverable(attemptId, taskId)
     return
   }
 }
@@ -600,6 +630,11 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
       return
     }
 
+    // Persist the validation result onto the just-created deliverable so
+    // downstream readers (Workflows page, os evidence enrichment) can see
+    // what was validated and how it graded.
+    updateDeliverableValidationJson(taskId, validationResult)
+
     console.log(`[CliTask] Validation result: passed=${validationResult.passed}, blocked=${validationResult.blocked}`)
     if (validationResult.passed) {
       const cumFinal = getCumulativeUsage(taskId)
@@ -611,6 +646,7 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
         taskId, tokensInput: cumFinal.total_input, tokensOutput: cumFinal.total_output,
         costUsd: cumFinal.total_cost, attempts: attempt,
       })
+      captureAttemptEvidencePostDeliverable(attemptId, taskId)
       return
     }
 
@@ -620,6 +656,7 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
         taskId, reason: `Validation failed ${attempt} time(s)`, attempt,
         totalCost: cumFinal.total_cost,
       })
+      captureAttemptEvidencePostDeliverable(attemptId, taskId)
       return
     }
 
@@ -628,6 +665,11 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
       taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
       feedback: typeof validationFeedback === 'string' ? validationFeedback.slice(0, 200) : 'Validation failed',
     })
+
+    // Capture evidence BEFORE the deliverable is wiped for the retry —
+    // otherwise the failing attempt has no persisted evidence. The writer
+    // reads from task_deliverables, so we must fire here while it exists.
+    captureAttemptEvidencePostDeliverable(attemptId, taskId)
 
     const db = getDb()
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(taskId)
@@ -736,6 +778,9 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
       emitProgress(projectId, 'task_blocked', {
         taskId, reason, attempt, issues: qaValidation.issues,
       })
+      // Capture evidence for blocked QA attempt so the Workflows page
+      // shows the failure — same pattern as runStandardTask.
+      captureAttemptEvidencePostDeliverable(attemptId, taskId)
       return
     }
 
@@ -744,6 +789,7 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
       checks: (qaValidation.issues || []).map(i => ({ name: 'qa_report', passed: false, detail: i })),
     }
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model, qaValidationJson)
+    captureAttemptEvidencePostDeliverable(attemptId, taskId)
     return
   }
 }

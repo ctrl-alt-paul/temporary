@@ -18,6 +18,7 @@ import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPr
 import { discardChanges, getGitDiffSummary, getHeadHash, ensureCursorGitignore } from '../utils/git.js'
 import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 import { recordCliAttemptEvidence } from './osEvidenceWriter.js'
+import { captureTaskAttemptEvidence } from './osTaskEvidenceCapture.js'
 
 // ─── Shared Helpers (from taskRunnerService) ───────────────────────────────
 
@@ -270,9 +271,11 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
         .run(result.transcriptSummary, attemptId)
     }
 
-    // Phase 5 — additive canonical evidence record. Fire-and-forget: the
-    // writer wraps its own errors so a normaliser fault cannot fail the task.
+    // Phase 5 — additive canonical evidence + definition-driven validation.
+    // Fire-and-forget: every step is guarded so a normaliser/validator fault
+    // cannot fail the task.
     recordCliAttemptEvidence(attemptId, { engine, taskId, attempt })
+    captureTaskAttemptEvidence(attemptId, { engine, taskId, attempt })
 
     // Handle abort
     if (result.error === 'Aborted') {
@@ -483,8 +486,9 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
         dbInner.prepare("UPDATE task_run_attempts SET transcript_summary = ? WHERE id = ?").run(resumeResult.transcriptSummary, resumeAttemptId)
       }
 
-      // Phase 5 — canonical evidence for the resume attempt.
+      // Phase 5 — canonical evidence + definition-driven validation for the resume attempt.
       recordCliAttemptEvidence(resumeAttemptId, { engine, taskId, attempt: attempt + 1 })
+      captureTaskAttemptEvidence(resumeAttemptId, { engine, taskId, attempt: attempt + 1 })
 
       if (resumeResult.error === 'Aborted') {
         setTaskStatusReason(taskId, 'Task cancelled by user during resume')
@@ -708,8 +712,9 @@ export async function runCliGenericTask(engine, taskId, projectId, abortControll
       .run(result.transcriptSummary, attemptId)
   }
 
-  // Phase 5 — canonical evidence for the generic (single-shot) CLI path.
+  // Phase 5 — canonical evidence + definition-driven validation for the single-shot CLI path.
   recordCliAttemptEvidence(attemptId, { engine, taskId, attempt: 1 })
+  captureTaskAttemptEvidence(attemptId, { engine, taskId, attempt: 1 })
 
   // Handle errors
   if (result.error === 'Aborted') {

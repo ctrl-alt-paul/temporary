@@ -21,6 +21,7 @@
  */
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as contractRepo from '../repos/osContractRepo.js'
+import { getDb } from '../db/sqlite.js'
 import { NotFoundError } from '../utils/errors.js'
 import {
   ALL_WORKFLOWS,
@@ -37,9 +38,10 @@ import {
 
 /** Return summary info for every workflow in display order. */
 export function listWorkflows() {
+  const evidenceIndex = buildEvidenceIndex()
   const workflows = ALL_WORKFLOWS.map((entry) => {
     const expanded = expandWorkflow(entry)
-    return toSummary(entry, expanded)
+    return toSummary(entry, expanded, evidenceIndex)
   })
   return {
     workflows,
@@ -56,9 +58,10 @@ export function getWorkflowDetail(id) {
   const entry = findWorkflowById(id)
   if (!entry) throw new NotFoundError('workflow', id)
   const expanded = expandWorkflow(entry)
+  const evidenceIndex = buildEvidenceIndex()
   return {
     workflow: {
-      ...toSummary(entry, expanded),
+      ...toSummary(entry, expanded, evidenceIndex),
       members: expanded.members,
     },
   }
@@ -233,11 +236,135 @@ function toMemberFromDefinition(def, role, extra = {}) {
   }
 }
 
+// ─── evidence summary ─────────────────────────────────────────────────────
+
+/**
+ * Aggregate canonical evidence by (department_id, task_type) in a single
+ * pass so listWorkflows() can attach per-workflow counts without an N+1
+ * query storm. Task workflows are scoped by dept+task_type; operational
+ * and meta workflows share a global evidence bucket keyed by workflow id,
+ * reserved for future use (currently empty).
+ *
+ * Returned shape:
+ *   {
+ *     task: Map<`${dept}::${task_type}`, {
+ *       attempts: number,
+ *       failed: number,
+ *       blocked: number,
+ *       last_attempt_at: string | null,
+ *       validation_pass: number,
+ *       validation_fail: number,
+ *       validation_not_evaluable: number,
+ *     }>
+ *   }
+ *
+ * Guarded: if the evidence tables are not yet seeded the whole index is
+ * empty and toSummary() falls back to zero counts.
+ */
+function buildEvidenceIndex() {
+  const index = { task: new Map() }
+  let db
+  try { db = getDb() } catch { return index }
+
+  // os_attempts keyed by (department_id, task_type) resolved via task join.
+  // task_type lives on tasks, not os_attempts, so we have to join through.
+  let rows = []
+  try {
+    rows = db.prepare(`
+      SELECT
+        t.department_id AS department_id,
+        t.task_type     AS task_type,
+        oa.status       AS status,
+        oa.finished_at  AS finished_at
+      FROM os_attempts oa
+      JOIN task_run_attempts tra ON tra.id = oa.source_id
+      JOIN tasks t ON t.id = tra.task_id
+      WHERE oa.source_type = 'task'
+        AND t.department_id IS NOT NULL
+        AND t.task_type IS NOT NULL
+    `).all()
+  } catch {
+    return index
+  }
+
+  for (const row of rows) {
+    const key = `${row.department_id}::${row.task_type}`
+    let bucket = index.task.get(key)
+    if (!bucket) {
+      bucket = {
+        attempts: 0,
+        failed: 0,
+        blocked: 0,
+        last_attempt_at: null,
+        validation_pass: 0,
+        validation_fail: 0,
+        validation_not_evaluable: 0,
+      }
+      index.task.set(key, bucket)
+    }
+    bucket.attempts++
+    if (row.status === 'failed') bucket.failed++
+    if (row.status === 'cancelled' || row.status === 'blocked') bucket.blocked++
+    if (row.finished_at && (!bucket.last_attempt_at || row.finished_at > bucket.last_attempt_at)) {
+      bucket.last_attempt_at = row.finished_at
+    }
+  }
+
+  // Overlay validation_result counts. Same join path — os_validation_results
+  // → os_attempts → task_run_attempts → tasks.
+  let vrows = []
+  try {
+    vrows = db.prepare(`
+      SELECT
+        t.department_id AS department_id,
+        t.task_type     AS task_type,
+        vr.status       AS status
+      FROM os_validation_results vr
+      JOIN os_attempts oa ON oa.id = vr.attempt_id
+      JOIN task_run_attempts tra ON tra.id = oa.source_id
+      JOIN tasks t ON t.id = tra.task_id
+      WHERE oa.source_type = 'task'
+        AND t.department_id IS NOT NULL
+        AND t.task_type IS NOT NULL
+    `).all()
+  } catch {
+    return index
+  }
+
+  for (const row of vrows) {
+    const key = `${row.department_id}::${row.task_type}`
+    const bucket = index.task.get(key)
+    if (!bucket) continue
+    if (row.status === 'pass') bucket.validation_pass++
+    else if (row.status === 'fail') bucket.validation_fail++
+    else if (row.status === 'not_evaluable') bucket.validation_not_evaluable++
+  }
+
+  return index
+}
+
+function pickEvidenceForEntry(entry, evidenceIndex) {
+  if (entry.category === 'task' && entry.department && entry.task_type) {
+    const bucket = evidenceIndex.task.get(`${entry.department}::${entry.task_type}`)
+    if (bucket) return bucket
+  }
+  return {
+    attempts: 0,
+    failed: 0,
+    blocked: 0,
+    last_attempt_at: null,
+    validation_pass: 0,
+    validation_fail: 0,
+    validation_not_evaluable: 0,
+  }
+}
+
 // ─── summary mapping ──────────────────────────────────────────────────────
 
-function toSummary(entry, expanded) {
+function toSummary(entry, expanded, evidenceIndex) {
   const memberCount = expanded.members.filter((m) => !m.missing).length
   const missingCount = expanded.members.filter((m) => m.missing).length
+  const evidence = pickEvidenceForEntry(entry, evidenceIndex ?? { task: new Map() })
   return {
     id: entry.id,
     category: entry.category,
@@ -251,6 +378,7 @@ function toSummary(entry, expanded) {
     member_count: memberCount,
     missing_count: missingCount,
     member_types: countMembersByType(expanded.members),
+    evidence,
   }
 }
 

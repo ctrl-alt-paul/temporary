@@ -54,6 +54,16 @@ export interface OsWorkflowMember {
   variant_group?: string
 }
 
+export interface OsWorkflowEvidenceSummary {
+  attempts: number
+  failed: number
+  blocked: number
+  last_attempt_at: string | null
+  validation_pass: number
+  validation_fail: number
+  validation_not_evaluable: number
+}
+
 export interface OsWorkflowSummary {
   id: string
   category: OsWorkflowCategory
@@ -67,6 +77,7 @@ export interface OsWorkflowSummary {
   member_count: number
   missing_count: number
   member_types: Partial<Record<OsDefinitionType, number>>
+  evidence: OsWorkflowEvidenceSummary
 }
 
 export interface OsWorkflowDetail extends OsWorkflowSummary {
