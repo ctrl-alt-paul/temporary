@@ -17,6 +17,7 @@
  */
 import { getDb } from '../db/sqlite.js'
 import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as pipelineRepo from '../repos/pipelineRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
@@ -111,14 +112,33 @@ initPipelineExecutor({
 
 // ─── File Path Extraction ───────────────────────────────────────────────────
 
-function extractFilePaths(text) {
+/**
+ * Extract file paths mentioned in a deliverable text. When a `projectPath`
+ * is supplied, results are filtered to paths that actually resolve to an
+ * existing file under that project directory — so the manifest reflects
+ * files that exist, not every path the model happened to name.
+ *
+ * The model frequently mentions files it *read* or *plans to touch*; those
+ * should not appear in the file manifest. Disk existence is a crude proxy
+ * for "was actually created", but it's correct more often than not.
+ */
+function extractFilePaths(text, projectPath = null) {
   const regex = /(?:docs|src|tests|scripts|public|assets|server|lib|config)\/[\w\-./]+\.(?:md|ts|tsx|js|jsx|json|css|html|sql|yaml|yml|toml|env)/g
   const paths = []
   let match
   while ((match = regex.exec(text)) !== null) {
     if (!paths.includes(match[0])) paths.push(match[0])
   }
-  return paths
+
+  if (!projectPath) return paths
+  const resolvedRoot = projectPath.replace(/^~/, homedir())
+  return paths.filter(p => {
+    try {
+      return existsSync(join(resolvedRoot, p))
+    } catch {
+      return false
+    }
+  })
 }
 
 // ─── Attempt Tracking ───────────────────────────────────────────────────────
@@ -483,7 +503,7 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
       return
     }
 
-    await captureDeliverable(taskId, projectId, responseText, sessionKey, model)
+    await captureDeliverable(taskId, projectId, responseText, sessionKey, model, validation)
     return
   }
 }
@@ -544,7 +564,8 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
     const cleanResponse = responseText.replace(TASK_COMPLETE_MARKER, '').trim()
 
     const cumulative = getCumulativeUsage(taskId)
-    const filePaths = extractFilePaths(cleanResponse)
+    const engProjectPath = projectRepo.findPathById(projectId)
+    const filePaths = extractFilePaths(cleanResponse, engProjectPath)
 
     try {
       createDeliverable({
@@ -718,17 +739,22 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
       return
     }
 
-    await captureDeliverable(taskId, projectId, responseText, sessionKey, model)
+    const qaValidationJson = {
+      passed: qaValidation.valid,
+      checks: (qaValidation.issues || []).map(i => ({ name: 'qa_report', passed: false, detail: i })),
+    }
+    await captureDeliverable(taskId, projectId, responseText, sessionKey, model, qaValidationJson)
     return
   }
 }
 
 // ─── Deliverable Capture ────────────────────────────────────────────────────
 
-async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
+async function captureDeliverable(taskId, projectId, text, sessionKey, model, validation = null) {
   const cleanResponse = text.replace(TASK_COMPLETE_MARKER, '').trim()
   const cumulative = getCumulativeUsage(taskId)
-  const filePaths = extractFilePaths(cleanResponse)
+  const projectPath = projectRepo.findPathById(projectId)
+  const filePaths = extractFilePaths(cleanResponse, projectPath)
   const task = getTask(taskId)
 
   try {
@@ -742,6 +768,7 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model) {
       tokens_output: cumulative.total_output,
       cost_usd: cumulative.total_cost,
       files_json: filePaths.length > 0 ? JSON.stringify(filePaths.map(p => ({ path: p, status: 'created' }))) : undefined,
+      validation_json: validation ? JSON.stringify(validation) : undefined,
     })
 
     emitProgress(projectId, 'task_complete', {

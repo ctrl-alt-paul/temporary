@@ -36,18 +36,39 @@ function safe(label, fn) {
 }
 
 /**
- * Hydrate a `task_run_attempts` row with the columns the normalisers expect
- * but that live on the parent `tasks` row: project_id, department_id, stage.
+ * Hydrate a `task_run_attempts` row with the columns the normalisers expect:
+ *   - project_id, department_id, stage — from the parent `tasks` row
+ *   - result_text, files_json, validation_json — from the most recent
+ *     `task_deliverables` row for the same task (the attempt row itself
+ *     only stores tokens/cost/status; the content lives on the deliverable).
+ *
  * Returns null when the attempt row cannot be found.
  */
 function loadEnrichedAttempt(attemptId) {
   const db = getDb()
-  return db.prepare(`
+  const row = db.prepare(`
     SELECT a.*, t.project_id, t.department_id, t.stage
     FROM task_run_attempts a
     LEFT JOIN tasks t ON t.id = a.task_id
     WHERE a.id = ?
-  `).get(attemptId) || null
+  `).get(attemptId)
+  if (!row) return null
+
+  if (row.task_id) {
+    const deliverable = db.prepare(`
+      SELECT content, files_json, validation_json
+      FROM task_deliverables
+      WHERE task_id = ?
+      ORDER BY created_at DESC LIMIT 1
+    `).get(row.task_id)
+    if (deliverable) {
+      row.result_text = row.result_text ?? deliverable.content ?? null
+      row.files_json = row.files_json ?? deliverable.files_json ?? null
+      row.validation_json = row.validation_json ?? deliverable.validation_json ?? null
+    }
+  }
+
+  return row
 }
 
 /**

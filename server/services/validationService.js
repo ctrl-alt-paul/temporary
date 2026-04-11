@@ -556,6 +556,9 @@ export async function validateDeliverable(projectId, taskId, deliverableContent)
     if (stage === 'design') {
       if (task.task_type === 'wireframe' || (task.title && task.title.toLowerCase().includes('wireframe'))) {
         checks.push(await checkWireframeExists(projectPath))
+        // A wireframe task must also publish — otherwise reviewers have no
+        // way to see it. The published URL is the proof the publish succeeded.
+        checks.push(checkPublishedUrl(deliverableContent))
       } else {
         checks.push(await checkDesignFilesExist(projectPath))
       }
