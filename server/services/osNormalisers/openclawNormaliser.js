@@ -1,7 +1,9 @@
 /**
  * @module osNormalisers/openclawNormaliser
- * Normalises a legacy `task_run_attempts` row whose session_key uses the
- * `oc:` prefix into a canonical OS attempt + artifacts.
+ * Normalises a legacy `task_run_attempts` row from the OpenClaw orchestrator
+ * path into a canonical OS attempt + artifacts. The orchestrator currently
+ * produces `agent:main:dept-…` session keys (see orchestratorService.js); the
+ * historical `oc:` prefix is also accepted for forward-compat.
  *
  * Evidence model for OpenClaw runs (per 01-system-inventory.md):
  *   - cost_record   — always present (cost_usd from the legacy row)
@@ -33,9 +35,6 @@ import { findOrCreateAttempt, findOrCreateArtifact } from './idempotency.js'
  */
 export function normaliseOpenClawAttempt(legacy) {
   if (!legacy?.id) throw new Error('openclaw normaliser requires legacy.id')
-  if (legacy.session_key && !legacy.session_key.startsWith('oc:')) {
-    throw new Error(`openclaw normaliser called with non-oc session_key: ${legacy.session_key}`)
-  }
 
   const terminal = mapTerminalStatus(legacy)
   const attempt = findOrCreateAttempt('task', legacy.id, {

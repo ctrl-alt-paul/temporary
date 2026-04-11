@@ -473,7 +473,14 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
     }
 
     if (!validation.passed) {
-      console.warn(`[TaskRunner] Deliverable validation failed after ${attempt} attempts for task ${taskId} — capturing anyway`)
+      const failedChecks = validation.checks.filter(c => !c.passed)
+      const reason = `Validation failed after ${attempt} attempts: ${failedChecks.map(c => c.name).join(', ')}`
+      console.warn(`[TaskRunner] ${reason} for task ${taskId} — blocking instead of auto-capturing`)
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_blocked', {
+        taskId, reason, attempt, failedChecks: failedChecks.map(c => ({ name: c.name, detail: c.detail })),
+      })
+      return
     }
 
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model)
@@ -702,7 +709,13 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
     }
 
     if (!qaValidation.valid) {
-      console.warn(`[TaskRunner] QA report validation failed after ${attempt} attempts for task ${taskId} — capturing anyway`)
+      const reason = `QA report validation failed after ${attempt} attempts: ${qaValidation.issues.join(', ')}`
+      console.warn(`[TaskRunner] ${reason} for task ${taskId} — blocking instead of auto-capturing`)
+      transitionTask(taskId, 'blocked')
+      emitProgress(projectId, 'task_blocked', {
+        taskId, reason, attempt, issues: qaValidation.issues,
+      })
+      return
     }
 
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model)

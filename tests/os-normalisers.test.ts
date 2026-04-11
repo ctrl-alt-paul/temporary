@@ -89,10 +89,13 @@ describe('openclawNormaliser', () => {
     expect(transcript.path_or_ref).toBe('oc:agent-abc')
   })
 
-  it('rejects non-oc session_keys', () => {
-    expect(() => normalisers.normaliseOpenClawAttempt({
-      ...sample, session_key: 'cli:cursor:x',
-    })).toThrow(/non-oc/)
+  it('accepts agent:main:dept-… orchestrator session keys (no prefix sniffing)', () => {
+    const sk = 'agent:main:dept-design:proj-p1:task-t1:run-deadbeef'
+    const { attempt } = normalisers.normaliseOpenClawAttempt({
+      ...sample, id: 'leg-agent-key', session_key: sk,
+    })
+    expect(attempt.session_ref).toBe(sk)
+    expect(attempt.engine_type).toBe('openclaw')
   })
 
   it('is idempotent (re-run produces no duplicates)', () => {

@@ -179,14 +179,16 @@ describe('recordOpenClawAttemptEvidence', () => {
     expect(attempts[0].session_ref).toBe('oc:agent-xyz')
   })
 
-  it('ignores rows with a non-oc session_key (prevents cross-engine leak)', () => {
+  it('accepts agent:main:dept-… orchestrator session keys', () => {
     seedTaskAndAttempt({
       attemptId: 'att-oc-2',
       taskId: 'task-oc-2',
-      sessionKey: 'cli:claude-code:task-oc-2:1',
+      sessionKey: 'agent:main:dept-design:proj-proj-w:task-task-oc-2:run-abcd1234',
     })
     writer.recordOpenClawAttemptEvidence('att-oc-2')
-    expect(evidence.findAttemptsForSource('task', 'att-oc-2').length).toBe(0)
+    const attempts = evidence.findAttemptsForSource('task', 'att-oc-2')
+    expect(attempts.length).toBe(1)
+    expect(attempts[0].engine_type).toBe('openclaw')
   })
 })
 

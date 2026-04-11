@@ -97,17 +97,16 @@ export function recordCliAttemptEvidence(attemptId, ctx = {}) {
 }
 
 /**
- * Record an OpenClaw-gateway task attempt as canonical evidence.
+ * Record an OpenClaw-orchestrator task attempt as canonical evidence.
  * Reads the terminal `task_run_attempts` row (joined with tasks) and invokes
- * the openclaw normaliser.
+ * the openclaw normaliser. The caller has already decided this is an OpenClaw
+ * attempt — we trust that and do not sniff the session_key format here.
  */
 export function recordOpenClawAttemptEvidence(attemptId) {
   if (!EVIDENCE_TOGGLES.openclaw) return null
   return safe('recordOpenClawAttemptEvidence', () => {
     const row = loadEnrichedAttempt(attemptId)
     if (!row) return null
-    // Guard: openclaw normaliser requires the oc: session prefix.
-    if (row.session_key && !String(row.session_key).startsWith('oc:')) return null
     return normaliseOpenClawAttempt(row)
   })
 }
