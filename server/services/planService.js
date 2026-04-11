@@ -17,6 +17,54 @@ import { logAudit } from '../utils/audit.js'
 import { getWireframeMode } from './stageSettingsService.js'
 import { configureProjectServices } from './serviceConfigService.js'
 
+// Every task_type that the workflow registry knows about. Kept in sync with
+// osWorkflowRegistry.TASK_WORKFLOWS — any new workflow adds to this set.
+// Before this was expanded, unknown task_types silently collapsed to
+// 'feature', which broke the (department, task_type) binding that powers
+// both the Workflows page evidence badges and the definition-driven
+// validation executor's binding_query.
+const VALID_TASK_TYPES = new Set([
+  // engineering
+  'feature', 'integration', 'launch', 'scaffolding', 'assessment', 'readme',
+  // product
+  'spec', 'task-sizing',
+  // design
+  'visual-system', 'wireframe',
+  // qa
+  'test-report',
+  // ops
+  'deploy',
+])
+
+/**
+ * Pick a sensible task_type default when the agent omits one, based on the
+ * task's (department, stage) tuple. Falling back to 'feature' globally was
+ * wrong for everything except engineering — a product/spec task defaulted
+ * to 'feature' and then couldn't match the product-spec workflow binding.
+ */
+function defaultTaskTypeFor(department, stage) {
+  if (department === 'product') {
+    return stage === 'spec' ? 'spec' : 'task-sizing'
+  }
+  if (department === 'design') {
+    // visual-system is the canonical first design task; the spec agent
+    // explicitly names wireframe tasks, so they hit VALID_TASK_TYPES directly.
+    return 'visual-system'
+  }
+  if (department === 'qa')  return 'test-report'
+  if (department === 'ops') return 'deploy'
+  if (department === 'engineering') {
+    if (stage === 'launch') return 'launch'
+    return 'feature'
+  }
+  return 'feature'
+}
+
+function pickTaskType(rawType, department, stage) {
+  if (rawType && VALID_TASK_TYPES.has(rawType)) return rawType
+  return defaultTaskTypeFor(department, stage)
+}
+
 // ─── Task Generation (parse LLM response) ───────────────────────────────
 
 export function createTasksFromGeneration(projectId, llmResponse) {
@@ -41,7 +89,6 @@ export function createTasksFromGeneration(projectId, llmResponse) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
 
   const created = []
   const warnings = []
@@ -62,7 +109,7 @@ export function createTasksFromGeneration(projectId, llmResponse) {
 
     const id = randomUUID()
     const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
-    const taskType = validTaskTypes.has(t.task_type) ? t.task_type : 'feature'
+    const taskType = pickTaskType(t.task_type, t.department_id, t.stage)
 
     db.prepare(`
       INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, created_at, updated_at)
@@ -186,7 +233,6 @@ export function createTasksFromPlan(projectId, taskPlan) {
   const validDepts = new Set(['product', 'design', 'engineering', 'qa', 'ops', 'marketing'])
   const validStages = new Set(['spec', 'design', 'build', 'test', 'launch'])
   const validPriorities = new Set(['low', 'medium', 'high', 'critical'])
-  const validTaskTypes = new Set(['scaffolding', 'feature', 'integration', 'wireframe', 'assessment', 'readme'])
 
   // Update project runtime type
   if (taskPlan.runtime_type && taskPlan.runtime_type !== 'none') {
@@ -240,9 +286,10 @@ export function createTasksFromPlan(projectId, taskPlan) {
 
     const id = randomUUID()
     const priority = validPriorities.has(t.priority) ? t.priority : 'medium'
-    const taskType = validTaskTypes.has(t.type) ? t.type : 'feature'
     const stage = validStages.has(t.stage) ? t.stage : 'build'
     const deptId = validDepts.has(t.department_id) ? t.department_id : null
+    // Spec TASK_PLAN emits `type`, generation path emits `task_type` — accept both.
+    const taskType = pickTaskType(t.type ?? t.task_type, deptId, stage)
 
     db.prepare(`
       INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, task_type, sort_order, created_at, updated_at)
