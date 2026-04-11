@@ -12,7 +12,9 @@
 import { randomUUID } from 'node:crypto'
 import * as attemptRepo from '../repos/osAttemptRepo.js'
 import * as artifactRepo from '../repos/osArtifactRepo.js'
+import * as validationResultRepo from '../repos/osValidationResultRepo.js'
 import * as storage from './osArtifactStorage.js'
+import { getDb } from '../db/sqlite.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
 const VALID_SOURCE_TYPES = [
@@ -194,6 +196,52 @@ export function listArtifacts(attemptId) {
 export function findArtifactsByType(attemptId, artifactType) {
   getAttempt(attemptId)
   return artifactRepo.findByAttemptAndType(attemptId, artifactType)
+}
+
+/**
+ * Delete all canonical evidence tied to a task — i.e. every os_attempts row
+ * whose source_id points at one of the task's task_run_attempts, plus the
+ * os_artifacts and os_validation_results rows attached to each of those
+ * attempts. Used by reset + send-back flows that wipe a task's run history.
+ *
+ * Must be called BEFORE the underlying `task_run_attempts` rows are
+ * deleted, because we resolve the source_id → task_run_attempts linkage
+ * through the live table.
+ *
+ * Returns a small counts object for audit logging.
+ */
+export function deleteEvidenceForTask(taskId) {
+  if (!taskId) return { attempts: 0, artifacts: 0, validationResults: 0 }
+  const db = getDb()
+
+  // Grab every task_run_attempts.id for this task before any deletions happen.
+  const tras = db.prepare('SELECT id FROM task_run_attempts WHERE task_id = ?').all(taskId)
+  if (tras.length === 0) return { attempts: 0, artifacts: 0, validationResults: 0 }
+
+  const placeholders = tras.map(() => '?').join(',')
+  const traIds = tras.map(t => t.id)
+
+  // Matching os_attempts for those task_run_attempts rows.
+  const osa = db.prepare(
+    `SELECT id FROM os_attempts WHERE source_type = 'task' AND source_id IN (${placeholders})`
+  ).all(...traIds)
+
+  let artifactCount = 0
+  let validationCount = 0
+  for (const row of osa) {
+    // Artifact cascade first, then validation results, then the attempt row.
+    const beforeArt = db.prepare('SELECT COUNT(*) c FROM os_artifacts WHERE attempt_id = ?').get(row.id)?.c || 0
+    artifactRepo.deleteByAttemptId(row.id)
+    artifactCount += beforeArt
+
+    const beforeVr = db.prepare('SELECT COUNT(*) c FROM os_validation_results WHERE attempt_id = ?').get(row.id)?.c || 0
+    validationResultRepo.deleteByAttemptId(row.id)
+    validationCount += beforeVr
+
+    attemptRepo.deleteById(row.id)
+  }
+
+  return { attempts: osa.length, artifacts: artifactCount, validationResults: validationCount }
 }
 
 /**

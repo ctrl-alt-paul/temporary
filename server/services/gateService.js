@@ -17,6 +17,7 @@ import { findById as findProjectById, findPathById as findProjectPathById, updat
 import { countDoneByStage } from '../repos/taskRepo.js'
 import { findPendingGateAdvance, findLatestPendingGateAdvance, updateMetadata as updateAuditMetadata } from '../repos/auditRepo.js'
 import { createTask as createTaskViaService } from './taskService.js'
+import { deleteEvidenceForTask } from './osEvidenceService.js'
 import * as taskRepo from '../repos/taskRepo.js'
 import { PROJECT_STAGES, gitCommitGate, gitResetToGate, getProject, resolveProjectPath } from './projectService.js'
 import { exec as execChild } from 'node:child_process'
@@ -337,6 +338,9 @@ export async function sendBack(projectId, reason = '') {
     : []
 
   for (const task of tasksToRemove) {
+    // Evidence cascade must run BEFORE task_run_attempts is deleted — the
+    // os_attempts linkage is via source_id = task_run_attempts.id.
+    deleteEvidenceForTask(task.id)
     db.prepare('DELETE FROM task_deliverables WHERE task_id = ?').run(task.id)
     db.prepare('DELETE FROM task_run_attempts WHERE task_id = ?').run(task.id)
     try { deleteTaskTranscripts(task.id) } catch { /* best effort */ }

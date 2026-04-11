@@ -46,6 +46,10 @@ export function deleteById(id, db = getDb()) {
   db.prepare('DELETE FROM os_validation_results WHERE id = ?').run(id)
 }
 
+export function deleteByAttemptId(attemptId, db = getDb()) {
+  db.prepare('DELETE FROM os_validation_results WHERE attempt_id = ?').run(attemptId)
+}
+
 /** Group result counts by status for a definition. */
 export function countByStatusForDefinition(definitionId, db = getDb()) {
   return db.prepare(

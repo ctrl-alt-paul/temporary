@@ -7,6 +7,7 @@
 import { gitRevertTaskCommit, resolveProjectPath } from './projectService.js'
 import { deleteTaskTranscripts } from './transcriptService.js'
 import { resetTaskStatus } from './taskService.js'
+import { deleteEvidenceForTask } from './osEvidenceService.js'
 import { existsSync, renameSync, readdirSync } from 'fs'
 import { join } from 'path'
 import * as taskRepo from '../repos/taskRepo.js'
@@ -83,6 +84,13 @@ export async function resetTask(taskId) {
   const now = new Date().toISOString()
   deliverableRepo.archiveByTaskId(taskId, now)
 
+  // ── Delete canonical evidence BEFORE task_run_attempts ──────────────────
+  // The evidence cascade (os_attempts → os_artifacts + os_validation_results)
+  // is keyed by source_id = task_run_attempts.id. Once those attempt rows
+  // are gone, the linkage is lost and orphaned evidence accumulates forever.
+  // Run this first, then the attempt delete.
+  const evidence = deleteEvidenceForTask(taskId)
+
   // ── Delete old task_run_attempts and CLI transcripts ─────────────────────
   attemptRepo.deleteByTaskId(taskId)
   try { deleteTaskTranscripts(taskId) } catch { /* best effort */ }
@@ -92,10 +100,14 @@ export async function resetTask(taskId) {
 
   auditRepo.logAudit('TASK_RESET', 'task', taskId, task.project_id,
     `Task reset to queued: ${task.title}`,
-    { taskId, stage: task.stage, department: task.department_id, gitReverted, filesRenamed, gitSkipReason }
+    {
+      taskId, stage: task.stage, department: task.department_id,
+      gitReverted, filesRenamed, gitSkipReason,
+      evidenceDeleted: evidence,
+    }
   )
 
-  return { ok: true, gitReverted, filesRenamed, gitSkipReason }
+  return { ok: true, gitReverted, filesRenamed, gitSkipReason, evidenceDeleted: evidence }
 }
 
 /**
