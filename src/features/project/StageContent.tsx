@@ -650,7 +650,7 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
               {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
-            {stageKey !== 'spec' && currentIdx > 0 ? (
+            {currentIdx > 0 ? (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Send Back
               </Button>
