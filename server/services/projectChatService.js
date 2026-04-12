@@ -410,12 +410,11 @@ export function setNeedsAssessment(projectId) {
 // ─── Data for Frontend ──────────────────────────────────────────────────────
 
 /** Get all data needed for the project chat page, scoped to the active session */
-export function getProjectChatData(projectId, sessionId = null) {
-  // If sessionId given, return messages for that session; otherwise all messages
+export function getProjectChatData(projectId, sessionId = null, sessionType = 'chat') {
   const messages = getMessages(projectId, sessionId)
   const canvas = getCanvasState(projectId)
-  const sessions = listSessions(projectId)
-  const activeSession = getActiveSession(projectId)
+  const sessions = listSessions(projectId, sessionType)
+  const activeSession = getActiveSession(projectId, sessionType)
   return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }
 

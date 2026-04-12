@@ -107,7 +107,8 @@ export default function ProjectChat() {
   const [messageQueue, setMessageQueue] = useState<Array<{ id: string; text: string }>>([])
   const queueIdCounter = useRef(0)
   // Response mode: streaming (real-time text) or structured (wait for validated JSON)
-  const [responseMode, setResponseMode] = useState<ResponseMode>('structured')
+  // Review sessions are always streaming — no canvas/operations.
+  const [responseMode, setResponseMode] = useState<ResponseMode>(isReviewMode ? 'streaming' : 'structured')
 
   // ─── Data ───────────────────────────────────────────────────────────────
 
@@ -119,10 +120,11 @@ export default function ProjectChat() {
   })
   const project = projectQuery.data?.project as any ?? null
 
-  // Chat messages + canvas state, scoped to active session
+  // Chat messages + canvas state, scoped to active session + session type
+  const sessionType = isReviewMode ? reviewMode! : 'chat'
   const chatQuery = useQuery({
-    queryKey: ['project-chat', projectId, activeSessionId],
-    queryFn: () => getProjectChatData(projectId!, activeSessionId),
+    queryKey: ['project-chat', projectId, activeSessionId, sessionType],
+    queryFn: () => getProjectChatData(projectId!, activeSessionId, sessionType),
     enabled: !!projectId,
   })
 
@@ -704,15 +706,17 @@ export default function ProjectChat() {
               <option value="claude-opus-4-6">Opus 4.6</option>
               <option value="claude-haiku-4-5">Haiku 4.5</option>
             </select>
-            <select
-              value={responseMode}
-              onChange={(e) => setResponseMode(e.target.value as ResponseMode)}
-              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[100px]"
-              title="Response mode: streaming shows text in real-time; structured waits for validated JSON output"
-            >
-              <option value="streaming">Stream</option>
-              <option value="structured">Structured</option>
-            </select>
+            {!isReviewMode && (
+              <select
+                value={responseMode}
+                onChange={(e) => setResponseMode(e.target.value as ResponseMode)}
+                className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[100px]"
+                title="Response mode: streaming shows text in real-time; structured waits for validated JSON output"
+              >
+                <option value="streaming">Stream</option>
+                <option value="structured">Structured</option>
+              </select>
+            )}
           </div>
         )}
 

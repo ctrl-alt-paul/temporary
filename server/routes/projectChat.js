@@ -20,7 +20,8 @@ export default function register(router) {
   router.get('/api/project-chat/:id', (req, res) => {
     try {
       const sessionId = req.query.sessionId || null
-      const data = projectChat.getProjectChatData(req.params.id, sessionId)
+      const sessionType = req.query.sessionType || 'chat'
+      const data = projectChat.getProjectChatData(req.params.id, sessionId, sessionType)
       res.json(200, data)
     } catch (err) {
       res.json(404, { error: err.message })

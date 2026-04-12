@@ -29,13 +29,16 @@ import type {
 // ─── API ────────────────────────────────────────────────────────────────────
 
 /** Get messages + canvas + sessions for a project, optionally scoped to a session */
-export async function getProjectChatData(projectId: string, sessionId?: string | null): Promise<{
+export async function getProjectChatData(projectId: string, sessionId?: string | null, sessionType?: string | null): Promise<{
   messages: ProjectChatMessage[]
   canvas: ProjectCanvasState
   sessions: ProjectChatSession[]
   activeSessionId: string | null
 }> {
-  const qs = sessionId ? `?sessionId=${sessionId}` : ''
+  const params = new URLSearchParams()
+  if (sessionId) params.set('sessionId', sessionId)
+  if (sessionType) params.set('sessionType', sessionType)
+  const qs = params.toString() ? `?${params}` : ''
   return fetchJson(`/project-chat/${projectId}${qs}`)
 }
 
