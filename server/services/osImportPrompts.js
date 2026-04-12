@@ -94,6 +94,22 @@ const PROMPT_SYSTEMS = [
     source_file: 'server/services/taskRunnerService.js',
     notes: 'Nudge protocol prompts (max 2 nudges, 30-min hard timeout)',
   },
+  {
+    key: 'review/project-run',
+    title: 'Project review system prompt',
+    owner_domain: 'project_chat',
+    source_file: 'server/prompts/projectChatPromptBuilder.js',
+    builder: 'buildReviewSystemPrompt',
+    notes: 'Read-only review mode for diagnosing project run failures — no canvas/operations',
+  },
+  {
+    key: 'review/task-run',
+    title: 'Task review system prompt',
+    owner_domain: 'project_chat',
+    source_file: 'server/prompts/projectChatPromptBuilder.js',
+    builder: 'buildReviewSystemPrompt',
+    notes: 'Single-task review mode — focuses on one task run with attempt history and session key',
+  },
 ]
 
 export function importPrompts(opts = {}) {

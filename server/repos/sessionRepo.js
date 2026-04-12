@@ -11,14 +11,17 @@ export function findById(id, db = getDb()) {
   return db.prepare('SELECT * FROM project_chat_sessions WHERE id = ?').get(id)
 }
 
-export function findByProjectId(projectId, db = getDb()) {
+export function findByProjectId(projectId, sessionType = null, db = getDb()) {
+  if (sessionType) {
+    return db.prepare('SELECT * FROM project_chat_sessions WHERE project_id = ? AND session_type = ? ORDER BY created_at DESC').all(projectId, sessionType)
+  }
   return db.prepare('SELECT * FROM project_chat_sessions WHERE project_id = ? ORDER BY created_at DESC').all(projectId)
 }
 
-export function findActiveByProjectId(projectId, db = getDb()) {
+export function findActiveByProjectId(projectId, sessionType = 'chat', db = getDb()) {
   return db.prepare(
-    "SELECT * FROM project_chat_sessions WHERE project_id = ? AND status = 'active' ORDER BY created_at DESC LIMIT 1"
-  ).get(projectId)
+    "SELECT * FROM project_chat_sessions WHERE project_id = ? AND status = 'active' AND session_type = ? ORDER BY created_at DESC LIMIT 1"
+  ).get(projectId, sessionType)
 }
 
 export function createSession(fields, db = getDb()) {

@@ -4,11 +4,12 @@
  * @module components/project/StageContent
  */
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ListTodo, Lock, Play, Loader2, Square, ChevronDown,
   Plus, Trash2, RotateCcw, CheckCircle2, Undo2,
-  MessageSquare, Hand, CheckCircle, XCircle, Clock, Calendar,
+  MessageSquare, Hand, CheckCircle, XCircle, Clock, Calendar, ClipboardCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
@@ -60,6 +61,7 @@ interface StageContentProps {
  */
 export function StageContent({ projectId, stageKey, currentStage, stages, tasks, brief, pipelineRunning, taskSessionKeys, pipelineCurrentTaskId, setResetTaskConfirm, resetTaskMut, onManualRunStart, lastActivity, onClearResumeStage }: StageContentProps) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const viewportClass = useViewportClass()
   const isNarrowMobile = viewportClass === 'narrow-mobile'
   const currentIdx = stages.findIndex(s => s.key === currentStage)
@@ -526,6 +528,14 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
                   >
                     <MessageSquare className="w-3 h-3" />
                     Session
+                  </button>
+                )}
+                {task.status !== 'queued' && task.status !== 'in_progress' && task.status !== 'validating' && (
+                  <button type="button"
+                    onClick={() => navigate(`/projects/${projectId}/chat?mode=review_task&taskId=${task.id}`)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium bg-accent-amber/10 text-accent-amber hover:bg-accent-amber/20 ring-1 ring-accent-amber/20 transition-all">
+                    <ClipboardCheck className="w-3 h-3" />
+                    Review
                   </button>
                 )}
                 {transitions.length > 0 && transitions.map(t => (

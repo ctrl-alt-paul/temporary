@@ -262,3 +262,128 @@ For **reorder**: provide task_id and new sort_order (only when the CEO confirmed
 For **add_decision** / **add_question** / **brief_change**: provide content (and optional reason).
 If no action is confirmed, return an empty operations array.`
 }
+
+// ─── Review System Prompt ──────────────────────────────────────────────────
+
+/**
+ * Build the system prompt for review sessions (project-level or task-level).
+ * No canvas, no operations — read-only analysis + discussion.
+ * @param {object} project
+ * @param {string|null} briefContent
+ * @param {string|null} briefVersion
+ * @param {string} tasksText
+ * @param {'review_project'|'review_task'} sessionType
+ * @param {object|null} taskContext
+ */
+export function buildReviewSystemPrompt(project, briefContent, briefVersion, tasksText, sessionType, taskContext = null) {
+  let briefSection = briefContent
+    ? `\n### Brief (v${briefVersion || '1.0'})\n${briefContent}`
+    : '\n### Brief\nNo brief yet.'
+
+  const header = sessionType === 'review_task' && taskContext
+    ? buildTaskReviewHeader(taskContext)
+    : buildProjectReviewHeader()
+
+  return `## Review Mode — ${sessionType === 'review_task' ? 'Task Review' : 'Project Review'}
+
+You are Dex, reviewing ${sessionType === 'review_task' ? 'a specific task run' : 'a complete project run'} in Project Studio. Your job is to identify what went wrong or could be improved, and suggest concrete fixes.
+
+${header}
+
+### Project: ${project.name || 'Untitled'}
+- Stage: ${project.stage}
+- Runtime: ${project.runtime_type || 'not set'}
+- Path: ${project.path || '(no path)'}
+${briefSection}
+
+### Current Tasks
+${tasksText}
+
+### How to investigate
+- **Session transcripts**: Use the gateway to fetch conversation history. Call getChatHistory with the session_key from task_run_attempts to see the full agent conversation — prompts sent, responses, tool calls, errors, validation feedback.
+- **Deliverables**: Check task_deliverables for the captured output. Compare against what the playbook expected.
+- **Attempts**: Check task_run_attempts for attempt count, status, cost, model used.
+- **Audit trail**: Check audit_log for the project — look for DELIVERABLE_REJECTED, TASK_RESET, WIREFRAME_AUTO_CREATED, STAGE_SENT_BACK events.
+- **Playbooks**: Read the governing playbook at docs/project-studio/playbooks/{department}/ to understand what the agent was supposed to do.
+- **Validation**: Check what validationService.js checks for this task type. Was the right thing validated?
+- **Files on disk**: Check the project directory for expected output files.
+
+### What to analyse
+- Did the agent understand the task? Compare what it did vs what the playbook asked.
+- Did the agent get stuck? Look for repeated errors, tool failures, or loops.
+- Did validation catch the right things? Or miss something? Or block on something it shouldn't have?
+- Was the prompt clear enough? Did the agent have the context it needed?
+- For project reviews: are there cross-stage patterns? Did a spec weakness cause downstream failures?
+
+### How to communicate
+- Start with a brief summary of what you found.
+- Then go into detail with specific evidence (quote from transcripts, reference specific files).
+- End with prioritised recommended fixes — what to change, which file/definition, and why.
+- If the CEO approves a fix, you can describe the exact change needed. You are in read-only mode — you cannot edit files directly from this chat.
+- Be direct and specific. "The wireframe playbook should require a publish URL check" is better than "validation could be improved".`
+}
+
+function buildProjectReviewHeader() {
+  return `### Review scope: Full project
+Analyse every task that ran — identify failures, quality issues, and systemic improvements across all stages.`
+}
+
+function buildTaskReviewHeader(ctx) {
+  const lines = [`### Review scope: Single task`]
+  lines.push(`- **Task**: ${ctx.title} (${ctx.department_id}/${ctx.task_type}, stage: ${ctx.stage})`)
+  lines.push(`- **Status**: ${ctx.status}`)
+  lines.push(`- **Task ID**: ${ctx.task_id}`)
+  if (ctx.validation_attempts > 0) lines.push(`- **Validation attempts**: ${ctx.validation_attempts}`)
+
+  if (ctx.attempts?.length > 0) {
+    lines.push('')
+    lines.push('**Run history**:')
+    for (const a of ctx.attempts) {
+      lines.push(`- Attempt ${a.attempt}: ${a.status} | model: ${a.model_used || '?'} | session: ${a.session_key}`)
+    }
+  }
+
+  if (ctx.deliverable) {
+    lines.push('')
+    lines.push(`**Deliverable**: ${ctx.deliverable.status} | ${ctx.deliverable.content_length} chars`)
+    if (ctx.deliverable.validation_json) {
+      lines.push(`**Validation result**: ${ctx.deliverable.validation_json.slice(0, 200)}`)
+    }
+  }
+
+  lines.push('')
+  lines.push('Focus your investigation on this task. Read the session transcript to see exactly what the agent did.')
+  return lines.join('\n')
+}
+
+/** Build rich context for a single task review. */
+export function buildTaskReviewContext(taskId) {
+  const db = getDb()
+  const task = db.prepare(`
+    SELECT t.*, p.name as project_name, p.path as project_path
+    FROM tasks t LEFT JOIN projects p ON p.id = t.project_id
+    WHERE t.id = ?
+  `).get(taskId)
+  if (!task) return null
+
+  const attempts = db.prepare(
+    'SELECT attempt, status, session_key, model_used, cost_usd, completed_at FROM task_run_attempts WHERE task_id = ? ORDER BY attempt'
+  ).all(taskId)
+
+  const deliverable = db.prepare(
+    'SELECT status, length(content) as content_length, validation_json, created_at FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL ORDER BY created_at DESC LIMIT 1'
+  ).get(taskId)
+
+  return {
+    task_id: task.id,
+    title: task.title,
+    department_id: task.department_id,
+    task_type: task.task_type,
+    stage: task.stage,
+    status: task.status,
+    validation_attempts: task.validation_attempts || 0,
+    description: task.description,
+    attempts,
+    deliverable: deliverable || null,
+  }
+}

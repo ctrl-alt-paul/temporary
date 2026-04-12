@@ -14,7 +14,7 @@ import {
   ArrowLeft, AlertCircle, RefreshCw,
   Play, Loader2, CheckCircle2,
   FolderOpen, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
-  MessageSquare, BarChart3, Calendar,
+  MessageSquare, BarChart3, Calendar, ClipboardCheck,
 } from 'lucide-react'
 import { formatDate } from '@/services/dateTimeFormat'
 import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
@@ -295,6 +295,12 @@ export default function ProjectDetail() {
           className={cn('shrink-0', isNarrowMobile ? 'px-3 text-xs' : 'px-4', showMarketAnalysis && 'border-accent-cyan/50 bg-accent-cyan/5')}>
           <BarChart3 className={cn('w-3.5 h-3.5', !isNarrowMobile && 'mr-1.5')} />
           {isNarrowMobile ? 'Market' : 'Market Analysis'}
+        </Button>
+        <Button variant="secondary" size="sm"
+          onClick={() => navigate(`/projects/${project.id}/chat?mode=review_project`)}
+          className={cn('shrink-0', isNarrowMobile ? 'px-3 text-xs' : 'px-4')}>
+          <ClipboardCheck className={cn('w-3.5 h-3.5', !isNarrowMobile && 'mr-1.5')} />
+          {isNarrowMobile ? 'Review' : 'Review Project'}
         </Button>
         {pipeline.isRunning ? (
           <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">

@@ -4,7 +4,7 @@
  * Phase D: Claude CLI integration, structured operations, SSE streaming.
  */
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin,
@@ -61,8 +61,13 @@ function formatTokens(usage: Record<string, number> | null | undefined): string 
 export default function ProjectChat() {
   const { id: projectId } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
+
+  const reviewMode = searchParams.get('mode') as 'review_project' | 'review_task' | null
+  const reviewTaskId = searchParams.get('taskId')
+  const isReviewMode = reviewMode === 'review_project' || reviewMode === 'review_task'
 
   // ─── State ──────────────────────────────────────────────────────────────
 
@@ -139,10 +144,13 @@ export default function ProjectChat() {
   useEffect(() => {
     if (!projectId || sessionInitRef.current) return
     sessionInitRef.current = true
-    ensureSession(projectId).then(session => {
+    const sessionOpts = isReviewMode
+      ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review' }
+      : {}
+    ensureSession(projectId, sessionOpts).then(session => {
       setActiveSessionId(session.id)
     }).catch(err => console.error('[ProjectChat] Failed to ensure session:', err))
-  }, [projectId])
+  }, [projectId, isReviewMode, reviewMode, reviewTaskId])
 
   // Sync activeSessionId from server response when it arrives
   useEffect(() => {
@@ -796,7 +804,7 @@ export default function ProjectChat() {
             <MessageSquare className="w-3.5 h-3.5" />
             Chat
           </button>
-          <button
+          {!isReviewMode && <button
             onClick={() => setMobileTab('canvas')}
             className={cn(
               'flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-medium transition-colors relative',
@@ -810,7 +818,7 @@ export default function ProjectChat() {
                 {canvas.actionableCount}
               </span>
             )}
-          </button>
+          </button>}
         </div>
       )}
 
@@ -819,16 +827,20 @@ export default function ProjectChat() {
         /* Desktop: split panel — chat 60%, canvas 40% */
         <div className="flex flex-1 overflow-hidden">
           {/* Left: Chat */}
-          <div className="flex flex-col flex-1 min-w-0 border-r border-border" style={{ flex: '6 1 0' }}>
+          <div className="flex flex-col flex-1 min-w-0 border-r border-border" style={{ flex: isReviewMode ? '1 1 0' : '6 1 0' }}>
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {messages.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
                   <div className="w-12 h-12 rounded-full bg-accent-cyan/10 flex items-center justify-center mb-4">
                     <MessageSquare className="w-6 h-6 text-accent-cyan" />
                   </div>
-                  <p className="text-text-secondary text-sm font-medium">Project Chat</p>
+                  <p className="text-text-secondary text-sm font-medium">
+                    {isReviewMode ? (reviewMode === 'review_task' ? 'Task Review' : 'Project Review') : 'Project Chat'}
+                  </p>
                   <p className="text-text-tertiary text-xs mt-1 max-w-xs">
-                    Start a conversation about this project. Dex has context on the brief, tasks, and current progress.
+                    {isReviewMode
+                      ? 'Ask Dex to review what happened. He can read session transcripts, check deliverables, and suggest fixes to playbooks and prompts.'
+                      : 'Start a conversation about this project. Dex has context on the brief, tasks, and current progress.'}
                   </p>
                 </div>
               )}
@@ -882,17 +894,19 @@ export default function ProjectChat() {
             />
           </div>
 
-          {/* Right: Canvas */}
-          <div className="shrink-0 bg-bg-primary flex flex-col" style={{ flex: '4 1 0' }}>
-            <ProjectChatCanvas
-              canvas={canvas}
-              onUpdateItem={handleUpdateCanvasItem}
-              onDeleteItem={handleDeleteCanvasItem}
-              onAddItem={handleAddCanvasItem}
-              onReviewApply={() => setShowApplyDialog(true)}
-              flashSections={flashSections}
-            />
-          </div>
+          {/* Right: Canvas (hidden in review mode) */}
+          {!isReviewMode && (
+            <div className="shrink-0 bg-bg-primary flex flex-col" style={{ flex: '4 1 0' }}>
+              <ProjectChatCanvas
+                canvas={canvas}
+                onUpdateItem={handleUpdateCanvasItem}
+                onDeleteItem={handleDeleteCanvasItem}
+                onAddItem={handleAddCanvasItem}
+                onReviewApply={() => setShowApplyDialog(true)}
+                flashSections={flashSections}
+              />
+            </div>
+          )}
         </div>
       ) : (
         /* Mobile: tabbed */

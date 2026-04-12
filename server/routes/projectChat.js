@@ -79,7 +79,12 @@ export default function register(router) {
 
   // Ensure active session
   router.post('/api/project-chat/:id/ensure-session', (req, res) => {
-    const session = projectChat.ensureActiveSession(req.params.id)
+    const { sessionType, taskId, title } = req.body || {}
+    const session = projectChat.ensureActiveSession(req.params.id, {
+      sessionType: sessionType || 'chat',
+      taskId: taskId || null,
+      title: title || null,
+    })
     res.json(200, { session })
   })
 
@@ -236,12 +241,24 @@ export default function register(router) {
     const chatModel = req.body.model || project.chat_model || project.default_model || null
     const responseMode = req.body.responseMode === 'structured' ? 'structured' : 'streaming'
 
-    // Build system prompt for first turn
+    // Build system prompt for first turn — review sessions get a different prompt
     let systemPromptContent = null
+    const currentSession = sessionId ? projectChat.getSession(sessionId) : null
+    const sessionType = currentSession?.session_type || 'chat'
+    const isReviewSession = sessionType === 'review_project' || sessionType === 'review_task'
+
     if (!cliSessionId) {
-      const { systemPrompt } = projectChat.getPromptState(projectId)
-      systemPromptContent = systemPrompt
-      console.log(`[ProjectChat] System prompt built: ${systemPromptContent.length} chars`)
+      if (isReviewSession) {
+        const { systemPrompt } = projectChat.getReviewPromptState(projectId, {
+          sessionType,
+          taskId: currentSession?.task_id || null,
+        })
+        systemPromptContent = systemPrompt
+      } else {
+        const { systemPrompt } = projectChat.getPromptState(projectId)
+        systemPromptContent = systemPrompt
+      }
+      console.log(`[ProjectChat] System prompt built (${sessionType}): ${systemPromptContent.length} chars`)
     } else {
       console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — skipping system prompt`)
     }

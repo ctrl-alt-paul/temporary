@@ -395,6 +395,20 @@ export const OPERATIONAL_WORKFLOWS = [
     connections: ['governance-scheduling'],
   },
   {
+    id: 'project-review-chat',
+    title: 'Project Review Chat',
+    emoji: '🔍',
+    description: 'Interactive review of a project run — reads session transcripts, deliverables, and audit trail to diagnose failures and suggest OS fixes',
+    members: ['review/project-run', 'review/task-run'],
+    execution_flow:
+      'Triggered from the project detail page (Review Project button or per-task Review button). ' +
+      'Opens a review chat session with a specialised system prompt. ' +
+      'The agent reads task_run_attempts, fetches session transcripts from the gateway, checks deliverables and validation results, ' +
+      'then suggests fixes to playbooks, prompts, and validation rules. ' +
+      'No canvas or operations — read-only analysis + discussion.',
+    connections: ['project-chat'],
+  },
+  {
     id: 'dex-review',
     title: 'Dex Review',
     emoji: '👁️',
