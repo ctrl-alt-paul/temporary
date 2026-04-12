@@ -447,7 +447,7 @@ export function spawnCliChatStream({
   abortController = null,
 }) {
   const isStructured = responseMode === 'structured'
-  const engineModule = ENGINES[engine] || claudeCodeEngine
+  const engineModule = engines[engine] || claudeCodeEngine
   const cmd = engineModule.getCommand?.() || 'claude'
 
   // Each engine builds its own args. Claude Code has the richest set;
