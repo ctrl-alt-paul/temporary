@@ -19,7 +19,7 @@ All three surfaces get an **engine dropdown** + **model dropdown** in the chat h
 |--------|---------|--------|--------|-------|
 | OC Gateway | gatewayHttpClient | session key | From gateway API | No file access — Ideas Lab only |
 | Claude Code | `claude` | `--resume <id>` | Sonnet 4.6, Opus 4.6, Haiku 4.5 | Full tool access |
-| Codex CLI | `codex` | `exec resume <id>` | o3, o4-mini | Full tool access |
+| Codex CLI | `codex` | `exec resume <id>` | gpt-5.4, gpt-5.4-mini, gpt-5.3-codex, gpt-5.3-codex-spark, gpt-5.2 | Full tool access |
 | Cursor CLI | `agent` | `--resume [chatId]` | cursor models | Full tool access, `-p --output-format stream-json` |
 
 **Project Chat + Review**: OC Gateway NOT available (needs file access to project repo).
@@ -116,7 +116,7 @@ Also add `parseStreamResult()` for JSONL parsing (same pattern as Codex).
 |--------|--------|--------|
 | OC Gateway | `GET /api/models` (gateway proxy) | Dynamic — LM Studio, Claude API, etc. |
 | Claude Code | Hardcoded | `claude-sonnet-4-6`, `claude-opus-4-6`, `claude-haiku-4-5` |
-| Codex CLI | Hardcoded | `o3`, `o4-mini` (check `codex` docs for full list) |
+| Codex CLI | Hardcoded | `gpt-5.4`, `gpt-5.4-mini`, `gpt-5.3-codex`, `gpt-5.3-codex-spark`, `gpt-5.2` |
 | Cursor CLI | Hardcoded | `claude-4.6-sonnet-medium` (check Cursor docs for full list) |
 
 Frontend: `getEngineModels()` already exists in `ProjectService.ts` — returns `EngineModelsMap`. Extend to include all engines.

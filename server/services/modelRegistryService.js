@@ -75,10 +75,11 @@ export const CURSOR_MODELS_FALLBACK = [
 // ─── Codex Models ─────────────────────────────────────────────────────────
 
 export const CODEX_MODELS = [
-  { id: 'o3', label: 'o3' },
-  { id: 'o4-mini', label: 'o4-mini' },
-  { id: 'gpt-4.1', label: 'GPT-4.1' },
-  { id: 'codex-mini', label: 'Codex Mini' },
+  { id: 'gpt-5.4', label: 'GPT-5.4' },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
+  { id: 'gpt-5.3-codex-spark', label: 'GPT-5.3 Codex Spark' },
+  { id: 'gpt-5.2', label: 'GPT-5.2' },
 ]
 
 // Cached cursor models (populated by fetchCursorModels)

@@ -145,7 +145,7 @@ export function getEffectiveModel(engine, task, stageModelOverride) {
 
   // Engine defaults
   if (engine === 'cursor') return 'claude-4.6-sonnet-medium'
-  if (engine === 'codex') return 'o3'
+  if (engine === 'codex') return 'gpt-5.3-codex'
   if (engine === 'claude-code') return null  // Uses subscription default
   return null
 }
