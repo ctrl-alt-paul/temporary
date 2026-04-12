@@ -29,6 +29,9 @@ export default defineConfig({
                 target: 'http://127.0.0.1:9091',
                 changeOrigin: true,
                 secure: false,
+                // Long timeout for SSE streams — CLI review sessions can take
+                // several minutes while the agent reads files and thinks.
+                timeout: 600000,
             },
         },
     },

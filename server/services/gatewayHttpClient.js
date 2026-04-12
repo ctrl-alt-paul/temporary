@@ -61,6 +61,7 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
   // Parse SSE stream (Responses API format)
   let accumulated = ''
   let usage = { prompt_tokens: 0, completion_tokens: 0 }
+  let deltaChars = 0  // fallback for providers that omit response.completed usage
   const reader = response.body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
@@ -87,6 +88,7 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
           // Text delta — accumulate
           if (event.type === 'response.output_text.delta' && event.delta) {
             accumulated += event.delta
+            deltaChars += event.delta.length
             if (onDelta) onDelta(event.delta)
           }
 
@@ -106,6 +108,12 @@ export async function sendAndStream(sessionKey, prompt, options = {}) {
   } catch (err) {
     if (err.name === 'AbortError') return { text: accumulated, usage, error: 'Aborted' }
     return { text: accumulated, usage, error: `Stream error: ${err.message}` }
+  }
+
+  // Fallback: if provider didn't emit usage (e.g. LM Studio), estimate from delta chars.
+  // ~4 chars/token is a rough approximation — good enough for cost=0 local models.
+  if (usage.completion_tokens === 0 && deltaChars > 0) {
+    usage.completion_tokens = Math.ceil(deltaChars / 4)
   }
 
   console.log(`[gateway] Response session=${sessionKey} tokens_in=${usage.prompt_tokens} tokens_out=${usage.completion_tokens} text_len=${accumulated.length}`)

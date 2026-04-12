@@ -112,7 +112,7 @@ The `index.html` must link to `styles.css` via `<link rel="stylesheet" href="sty
 After writing all wireframe files, publish the **wireframes directory only** to here.now:
 
 ```bash
-bash ~/.openclaw/workspace/skills/here-now/scripts/publish.sh {PROJECT_DIRECTORY}/docs/design/wireframes/ --client openclaw
+here-now {PROJECT_DIRECTORY}/docs/design/wireframes/ --client openclaw
 ```
 
 ⚠️ **Publish ONLY `docs/design/wireframes/`** — never the project root or any parent directory. The publish tool uploads the entire directory you point it at.

@@ -501,11 +501,16 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
 
     if (!validation.passed && attempt < MAX_VALIDATION_ATTEMPTS) {
       const failedChecks = validation.checks.filter(c => !c.passed)
-      const feedback = [
+      const hasTaskPlanFailure = failedChecks.some(c => c.name === 'task_plan_present' || c.name === 'task_plan_valid')
+      const feedbackLines = [
         '## Deliverable Validation Failed\n',
         ...failedChecks.map(c => `✗ **${c.name.replace(/_/g, ' ')}**: ${c.detail}`),
         '\n**Fix the issues above and try again. Follow the playbook output rules exactly.**',
-      ].join('\n')
+      ]
+      if (hasTaskPlanFailure) {
+        feedbackLines.push('\n> **Reminder:** The full spec and `<!--TASK_PLAN ... TASK_PLAN-->` block must be written to `docs/spec.md`. Your response should be a short summary only — do NOT put the TASK_PLAN in your response.')
+      }
+      const feedback = feedbackLines.join('\n')
 
       emitProgress(projectId, 'task_validation_failed', {
         taskId, attempt, maxAttempts: MAX_VALIDATION_ATTEMPTS,
@@ -521,6 +526,7 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
       const failedChecks = validation.checks.filter(c => !c.passed)
       const reason = `Validation failed after ${attempt} attempts: ${failedChecks.map(c => c.name).join(', ')}`
       console.warn(`[TaskRunner] ${reason} for task ${taskId} — blocking instead of auto-capturing`)
+      await saveRecoveryFile(projectId, taskId, cleanResponse)
       transitionTask(taskId, 'blocked')
       emitProgress(projectId, 'task_blocked', {
         taskId, reason, attempt, failedChecks: failedChecks.map(c => ({ name: c.name, detail: c.detail })),

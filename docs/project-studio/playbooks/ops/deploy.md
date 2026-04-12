@@ -2,7 +2,7 @@
 
 ## Static Projects (here.now)
 1. Verify build output exists (dist/ or project root files)
-2. Use the `here-now` skill to publish
+2. Run: `here-now {build-or-project-dir} --client openclaw`
 3. Verify the deployment is live: `curl -s -o /dev/null -w '%{http_code}' {URL}` → 200
 4. Smoke test: confirm app loads and key features work
 5. Include `### Published URL` in your report
