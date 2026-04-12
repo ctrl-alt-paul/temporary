@@ -399,7 +399,7 @@ export const OPERATIONAL_WORKFLOWS = [
     title: 'Project Review Chat',
     emoji: '🔍',
     description: 'Interactive review of a project run — reads session transcripts, deliverables, and audit trail to diagnose failures and suggest OS fixes',
-    members: ['review/project-run', 'review/task-run'],
+    members: ['review/task-execution', 'review/code-quality', 'review/workflow-rules', 'review/full'],
     execution_flow:
       'Triggered from the project detail page (Review Project button or per-task Review button). ' +
       'Opens a review chat session with a specialised system prompt. ' +

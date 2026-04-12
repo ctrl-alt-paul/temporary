@@ -56,13 +56,14 @@ export function getSession(sessionId) {
 }
 
 /** Create a new session — returns the created row */
-export function createSession(projectId, { title = null, modelUsed = null, cliSessionId = null, sessionType = 'chat', taskId = null } = {}) {
+export function createSession(projectId, { title = null, modelUsed = null, cliSessionId = null, sessionType = 'chat', taskId = null, reviewType = null } = {}) {
   const id = randomUUID()
   const now = new Date().toISOString()
   sessionRepo.createSession({
     id, project_id: projectId, title, status: 'active',
     model_used: modelUsed, cli_session_id: cliSessionId,
     session_type: sessionType, task_id: taskId,
+    review_type: reviewType || (sessionType !== 'chat' ? 'full' : null),
     created_at: now, updated_at: now,
   })
   return sessionRepo.findById(id)
@@ -104,10 +105,10 @@ export function getActiveSession(projectId, sessionType = 'chat') {
 }
 
 /** Ensure a project has an active session — creates one if none exists */
-export function ensureActiveSession(projectId, { sessionType = 'chat', taskId = null, title = null } = {}) {
+export function ensureActiveSession(projectId, { sessionType = 'chat', taskId = null, title = null, reviewType = null } = {}) {
   const existing = getActiveSession(projectId, sessionType)
   if (existing) return existing
-  return createSession(projectId, { sessionType, taskId, title })
+  return createSession(projectId, { sessionType, taskId, title, reviewType })
 }
 
 // ─── Messages ───────────────────────────────────────────────────────────────
@@ -212,7 +213,7 @@ export function getPromptState(projectId) {
 }
 
 /** Get review prompt state — builds system prompt for review sessions (no canvas) */
-export function getReviewPromptState(projectId, { sessionType = 'review_project', taskId = null } = {}) {
+export function getReviewPromptState(projectId, { sessionType = 'review_project', taskId = null, reviewType = 'full' } = {}) {
   const project = getProject(projectId)
   if (!project) throw new NotFoundError('Project', projectId)
 
@@ -220,7 +221,7 @@ export function getReviewPromptState(projectId, { sessionType = 'review_project'
   const tasksText = buildTasksTextForPrompt(projectId)
   const taskContext = (sessionType === 'review_task' && taskId) ? buildTaskReviewContext(taskId) : null
 
-  const systemPrompt = buildReviewSystemPrompt(project, briefContent, briefVersion, tasksText, sessionType, taskContext)
+  const systemPrompt = buildReviewSystemPrompt(project, briefContent, briefVersion, tasksText, sessionType, taskContext, reviewType)
   return { systemPrompt }
 }
 

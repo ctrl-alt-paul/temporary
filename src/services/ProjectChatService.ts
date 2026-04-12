@@ -220,7 +220,7 @@ export async function getSessionHistory(
 /** Ensure the project has an active session — creates one if needed */
 export async function ensureSession(
   projectId: string,
-  opts: { sessionType?: string; taskId?: string | null; title?: string | null } = {},
+  opts: { sessionType?: string; taskId?: string | null; title?: string | null; reviewType?: string | null } = {},
 ): Promise<ProjectChatSession> {
   const data = await fetchJson(`/project-chat/${projectId}/ensure-session`, {
     method: 'POST',

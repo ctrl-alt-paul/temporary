@@ -68,6 +68,7 @@ export default function ProjectChat() {
   const reviewMode = searchParams.get('mode') as 'review_project' | 'review_task' | null
   const reviewTaskId = searchParams.get('taskId')
   const isReviewMode = reviewMode === 'review_project' || reviewMode === 'review_task'
+  const [reviewType, setReviewType] = useState(searchParams.get('reviewType') || 'execution')
 
   // ─── State ──────────────────────────────────────────────────────────────
 
@@ -147,7 +148,7 @@ export default function ProjectChat() {
     if (!projectId || sessionInitRef.current) return
     sessionInitRef.current = true
     const sessionOpts = isReviewMode
-      ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review' }
+      ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review', reviewType }
       : {}
     ensureSession(projectId, sessionOpts).then(session => {
       setActiveSessionId(session.id)
@@ -706,7 +707,19 @@ export default function ProjectChat() {
               <option value="claude-opus-4-6">Opus 4.6</option>
               <option value="claude-haiku-4-5">Haiku 4.5</option>
             </select>
-            {!isReviewMode && (
+            {isReviewMode ? (
+              <select
+                value={reviewType}
+                onChange={(e) => setReviewType(e.target.value)}
+                className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-accent-amber cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-amber/30 max-w-[130px]"
+                title="Review type"
+              >
+                <option value="execution">Task Execution</option>
+                <option value="code">Code Quality</option>
+                <option value="workflow">Workflow Rules</option>
+                <option value="full">Full Review</option>
+              </select>
+            ) : (
               <select
                 value={responseMode}
                 onChange={(e) => setResponseMode(e.target.value as ResponseMode)}

@@ -263,32 +263,105 @@ For **add_decision** / **add_question** / **brief_change**: provide content (and
 If no action is confirmed, return an empty operations array.`
 }
 
-// ─── Review System Prompt ──────────────────────────────────────────────────
+// ─── Review System Prompts ─────────────────────────────────────────────────
+
+/** Review type definitions — each has a focused prompt section. */
+const REVIEW_TYPES = {
+  execution: {
+    label: 'Task Execution',
+    focus: `### Review focus: Task execution & errors
+
+You are reviewing HOW tasks ran — the process, not the output. Focus on the execution pipeline:
+
+**What to check for each task that ran:**
+1. **Prompt assembly** — Was the right playbook loaded? Read \`docs/project-studio/playbooks/{department}/{task_type}.md\` + \`common.md\`. Was brief context included?
+2. **Agent behaviour** — Read the session transcript (use the session_key from task_run_attempts to fetch chat history). Did the agent understand the task? Did it get stuck in loops? Did tool calls fail?
+3. **Completion detection** — Did the agent produce the \`<!--TASK_COMPLETE-->\` marker? Were nudges sent (up to 2 nudges after 5min stall)? Did it timeout (30min hard limit)?
+4. **Parsing** — For spec tasks: was the \`<!--TASK_PLAN...TASK_PLAN-->\` block valid JSON? For QA tasks: was the \`<!--BUG_FIXES...BUG_FIXES-->\` block parseable? For engineering: were files extracted from the response?
+5. **Validation** — What checks ran and which failed?
+   - Engineering: files_changed, tests_written, tests_pass, app_runs, architecture_doc
+   - Design wireframe: wireframe_files (index.html ≥500 bytes), published_url (here.now URL)
+   - Design other: design_files_exist (≥1 .md in docs/design/)
+   - Spec: task_plan_present + task_plan_valid
+   - QA: qa_report (file exists, recommendation line valid, BUG_FIXES JSON valid if fix/block)
+   - Launch: published_url + ops_report
+6. **Retry behaviour** — How many validation attempts (max 3)? What feedback was sent on each retry? Did the agent fix the issue or repeat the same mistake?
+7. **Auto-approval** — Was the deliverable auto-approved when it shouldn't have been? Check stage_settings approval_mode.
+8. **Gate/advance** — Did the stage advance correctly? Were all required tasks done before the gate opened?`,
+  },
+  code: {
+    label: 'Code Quality',
+    focus: `### Review focus: Output quality
+
+You are reviewing WHAT the agents produced — the actual files and deliverables. Focus on quality, correctness, and spec compliance:
+
+**What to check:**
+1. **Read the actual output files on disk** — For engineering: check the project directory for source files, tests, architecture docs. For design: check docs/design/ and docs/design/wireframes/. For spec: check docs/spec.md. For QA: check docs/qa/round-*.md.
+2. **Compare against the spec** — Read docs/spec.md and the brief. Does the output match the requirements? Are must-have features present? Are acceptance criteria met?
+3. **Check for bugs** — Read the code carefully. Look for: logic errors, missing error handling, broken imports, incorrect API usage, hardcoded values that should be configurable, CSS/layout issues, accessibility problems.
+4. **Check for spec violations** — Does the output contradict the spec? Missing features listed as must-have? Wrong behaviour described in the brief?
+5. **Check completeness** — Are all expected files present? Is the architecture doc up to date? Are tests written and do they cover the key paths?
+6. **Check deliverable content** — Read task_deliverables.content for each task. Is it a proper summary or is it agent preamble/thinking text?`,
+  },
+  workflow: {
+    label: 'Workflow Review',
+    focus: `### Review focus: OS workflow rules
+
+You are reviewing THE RULES — playbooks, prompts, validation definitions, and parser contracts. Focus on whether the OS itself is configured correctly:
+
+**What to check:**
+1. **Playbooks** — Read docs/project-studio/playbooks/{department}/ for each department that had issues. Are instructions clear? Are output rules explicit? Are required files/formats specified? Is the agent told WHERE to write files?
+2. **Validation rules** — Check server/services/validationService.js. Are the right things being validated for each task type? Are there missing checks? (e.g., wireframe should check publish URL, spec should validate task_type fields in the plan)
+3. **Prompt templates** — Check server/prompts/taskPromptBuilder.js. Does the prompt include enough project context? Is the acceptance criteria block clear?
+4. **Parser contracts** — For spec tasks: does the TASK_PLAN parser (planService.js) enforce required fields (task_type, department_id, stage)? For QA: does the BUG_FIXES parser validate bug structure?
+5. **Auto-approval settings** — Are the right stages set to auto-approve? Should any be manual instead?
+6. **Gate logic** — Are stage transition requirements correct? (e.g., build requires ALL tasks done, spec/design require ≥1)
+7. **Wireframe mode** — Is wireframe_mode set correctly? Does the wireframe playbook tell the agent to publish?
+8. **QA bug routing** — Is qa_bug_routing set to 'auto' or 'pause'? Is the max rounds (3) appropriate?
+
+**For each gap found, recommend:**
+- Which file to change (playbook .md, validationService.js, config, etc.)
+- What specific text/check to add or modify
+- Expected impact on future task runs`,
+  },
+  full: {
+    label: 'Full Review',
+    focus: `### Review focus: Comprehensive
+
+You are doing a full review — execution, output quality, and workflow rules. Cover everything:
+1. **Execution**: How did each task run? Errors, retries, timeouts, validation failures.
+2. **Output**: What did the agents produce? Quality, spec compliance, bugs.
+3. **Workflow**: Are the playbooks, prompts, and validations configured correctly?
+
+Structure your report by stage, then by task within each stage.`,
+  },
+}
 
 /**
- * Build the system prompt for review sessions (project-level or task-level).
- * No canvas, no operations — read-only analysis + discussion.
+ * Build the system prompt for review sessions.
  * @param {object} project
  * @param {string|null} briefContent
  * @param {string|null} briefVersion
  * @param {string} tasksText
  * @param {'review_project'|'review_task'} sessionType
  * @param {object|null} taskContext
+ * @param {string} reviewType — 'execution' | 'code' | 'workflow' | 'full'
  */
-export function buildReviewSystemPrompt(project, briefContent, briefVersion, tasksText, sessionType, taskContext = null) {
-  let briefSection = briefContent
+export function buildReviewSystemPrompt(project, briefContent, briefVersion, tasksText, sessionType, taskContext = null, reviewType = 'full') {
+  const briefSection = briefContent
     ? `\n### Brief (v${briefVersion || '1.0'})\n${briefContent}`
     : '\n### Brief\nNo brief yet.'
 
-  const header = sessionType === 'review_task' && taskContext
+  const type = REVIEW_TYPES[reviewType] || REVIEW_TYPES.full
+  const scopeHeader = sessionType === 'review_task' && taskContext
     ? buildTaskReviewHeader(taskContext)
     : buildProjectReviewHeader()
 
-  return `## Review Mode — ${sessionType === 'review_task' ? 'Task Review' : 'Project Review'}
+  return `## ${type.label} Review — ${sessionType === 'review_task' ? 'Task' : 'Project'}
 
-You are Dex, reviewing ${sessionType === 'review_task' ? 'a specific task run' : 'a complete project run'} in Project Studio. Your job is to identify what went wrong or could be improved, and suggest concrete fixes.
+You are Dex, reviewing ${sessionType === 'review_task' ? 'a specific task run' : 'a project run'} in Project Studio.
 
-${header}
+${scopeHeader}
 
 ### Project: ${project.name || 'Untitled'}
 - Stage: ${project.stage}
@@ -299,33 +372,43 @@ ${briefSection}
 ### Current Tasks
 ${tasksText}
 
+${type.focus}
+
 ### How to investigate
-- **Session transcripts**: Use the gateway to fetch conversation history. Call getChatHistory with the session_key from task_run_attempts to see the full agent conversation — prompts sent, responses, tool calls, errors, validation feedback.
-- **Deliverables**: Check task_deliverables for the captured output. Compare against what the playbook expected.
-- **Attempts**: Check task_run_attempts for attempt count, status, cost, model used.
-- **Audit trail**: Check audit_log for the project — look for DELIVERABLE_REJECTED, TASK_RESET, WIREFRAME_AUTO_CREATED, STAGE_SENT_BACK events.
-- **Playbooks**: Read the governing playbook at docs/project-studio/playbooks/{department}/ to understand what the agent was supposed to do.
-- **Validation**: Check what validationService.js checks for this task type. Was the right thing validated?
-- **Files on disk**: Check the project directory for expected output files.
+- **Session transcripts**: Read the full conversation. Find the session_key on each task_run_attempts row, then fetch chat history from the OC gateway. For CLI tasks, read the JSONL transcript files.
+- **Files on disk**: Read the project directory at ${project.path || '(no path)'}. Check what the agent actually wrote.
+- **Deliverables**: Query task_deliverables for captured output, validation_json, and files_json.
+- **Attempts**: Query task_run_attempts for attempt count, status, cost, model, session_key.
+- **Audit trail**: Query audit_log WHERE project_id = '${project.id}'. Look for DELIVERABLE_REJECTED, TASK_RESET, WIREFRAME_AUTO_CREATED, STAGE_SENT_BACK, AUTO_APPROVED, GATE_APPROVED events.
+- **Playbooks**: Read docs/project-studio/playbooks/{department}/*.md in the PS codebase (not the project directory).
+- **Validation code**: Read server/services/validationService.js for the checks that ran.
 
-### What to analyse
-- Did the agent understand the task? Compare what it did vs what the playbook asked.
-- Did the agent get stuck? Look for repeated errors, tool failures, or loops.
-- Did validation catch the right things? Or miss something? Or block on something it shouldn't have?
-- Was the prompt clear enough? Did the agent have the context it needed?
-- For project reviews: are there cross-stage patterns? Did a spec weakness cause downstream failures?
+### Output format
 
-### How to communicate
-- Start with a brief summary of what you found.
-- Then go into detail with specific evidence (quote from transcripts, reference specific files).
-- End with prioritised recommended fixes — what to change, which file/definition, and why.
-- If the CEO approves a fix, you can describe the exact change needed. You are in read-only mode — you cannot edit files directly from this chat.
-- Be direct and specific. "The wireframe playbook should require a publish URL check" is better than "validation could be improved".`
+**Structure your report by task.** For each task:
+
+\`\`\`
+## Task: {title} ({department}/{task_type}) — {status}
+
+### Findings
+1. [P0] {critical finding} — {evidence} — {suggested fix}
+2. [P1] {important finding} — {evidence} — {suggested fix}
+...
+
+### Recommended Actions
+- Fix {file}:{line} — {what to change}
+- Update {playbook} — {what to add/modify}
+\`\`\`
+
+Severity: P0 = blocks the project, P1 = should fix before next stage, P2 = quality improvement, P3 = nice to have.
+
+End with a **Summary** section listing all recommended actions sorted by priority.
+Be direct. Reference exact files and line numbers. Quote from transcripts when showing what went wrong.`
 }
 
 function buildProjectReviewHeader() {
   return `### Review scope: Full project
-Analyse every task that ran — identify failures, quality issues, and systemic improvements across all stages.`
+Review ALL tasks across ALL stages — not just the current stage. Include spec, design, build, test, and launch tasks that have run.`
 }
 
 function buildTaskReviewHeader(ctx) {
@@ -339,7 +422,7 @@ function buildTaskReviewHeader(ctx) {
     lines.push('')
     lines.push('**Run history**:')
     for (const a of ctx.attempts) {
-      lines.push(`- Attempt ${a.attempt}: ${a.status} | model: ${a.model_used || '?'} | session: ${a.session_key}`)
+      lines.push(`- Attempt ${a.attempt}: ${a.status} | model: ${a.model_used || '?'} | session: \`${a.session_key}\``)
     }
   }
 
@@ -347,12 +430,12 @@ function buildTaskReviewHeader(ctx) {
     lines.push('')
     lines.push(`**Deliverable**: ${ctx.deliverable.status} | ${ctx.deliverable.content_length} chars`)
     if (ctx.deliverable.validation_json) {
-      lines.push(`**Validation result**: ${ctx.deliverable.validation_json.slice(0, 200)}`)
+      lines.push(`**Validation result**: \`${ctx.deliverable.validation_json.slice(0, 300)}\``)
     }
   }
 
   lines.push('')
-  lines.push('Focus your investigation on this task. Read the session transcript to see exactly what the agent did.')
+  lines.push('Focus on this specific task. Read its session transcript to see exactly what the agent did and where it went wrong.')
   return lines.join('\n')
 }
 
@@ -387,3 +470,5 @@ export function buildTaskReviewContext(taskId) {
     deliverable: deliverable || null,
   }
 }
+
+export const REVIEW_TYPE_OPTIONS = Object.entries(REVIEW_TYPES).map(([value, { label }]) => ({ value, label }))

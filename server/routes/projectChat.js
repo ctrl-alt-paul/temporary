@@ -80,11 +80,12 @@ export default function register(router) {
 
   // Ensure active session
   router.post('/api/project-chat/:id/ensure-session', (req, res) => {
-    const { sessionType, taskId, title } = req.body || {}
+    const { sessionType, taskId, title, reviewType } = req.body || {}
     const session = projectChat.ensureActiveSession(req.params.id, {
       sessionType: sessionType || 'chat',
       taskId: taskId || null,
       title: title || null,
+      reviewType: reviewType || null,
     })
     res.json(200, { session })
   })
@@ -268,6 +269,7 @@ export default function register(router) {
         const { systemPrompt } = projectChat.getReviewPromptState(projectId, {
           sessionType,
           taskId: currentSession?.task_id || null,
+          reviewType: currentSession?.review_type || 'full',
         })
         systemPromptContent = systemPrompt
       } else {
