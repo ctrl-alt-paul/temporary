@@ -76,6 +76,8 @@ export default function IdeasLab() {
   const [mobileTab, setMobileTab] = useState<'chat' | 'canvas'>('chat')
   const { draft: input, setDraft: setInput } = useChatDraft(selectedIdeaId ? `idea:${selectedIdeaId}` : '')
   const [sending, setSending] = useState(false)
+  const [streamingText, setStreamingText] = useState('')
+  const [ideaEngine, setIdeaEngine] = useState<string>('openclaw')
 
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
@@ -115,6 +117,12 @@ export default function IdeasLab() {
 
   const idea = ideaQuery.data?.idea ?? null
   const messages = ideaQuery.data?.messages ?? []
+
+  // Load engine preference from idea
+  useEffect(() => {
+    if (idea?.chat_engine) setIdeaEngine(idea.chat_engine)
+    else setIdeaEngine('openclaw')
+  }, [idea?.chat_engine])
 
   // Auto-speak new assistant messages when TTS active
   // Must be after `messages` declaration to avoid temporal dead zone
@@ -276,29 +284,77 @@ export default function IdeasLab() {
   }, [queryClient, canvas, flashSection])
 
   const handleSend = async () => {
-    if (!input.trim() || !selectedIdeaId || sending || !isConnected) return
+    if (!input.trim() || !selectedIdeaId || sending) return
+    // CLI engines don't need gateway connection; OC does
+    if (ideaEngine === 'openclaw' && !isConnected) return
     const userText = input.trim()
     setInput('')
     setSending(true)
+    setStreamingText('')
 
     try {
-      await addMessage(selectedIdeaId, 'user', userText)
-      queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+      if (ideaEngine !== 'openclaw') {
+        // CLI engine path — SSE streaming like Project Chat
+        queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
 
-      const { systemPrompt } = await getPromptState(selectedIdeaId)
-      const sessionKey = `ideas-lab:${selectedIdeaId}`
-      const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${userText}`
+        const response = await fetch(`/api/ideas/${selectedIdeaId}/stream`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: userText, engine: ideaEngine, model: idea?.chat_model || null }),
+        })
 
-      const { runId, error } = await sendMessage(sessionKey, fullMessage)
-      if (error) throw new Error(error.message)
+        const reader = response.body?.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
 
-      // Store runId — the event listener above will handle the response
-      currentRunIdRef.current = runId
+        if (reader) {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            const lines = buffer.split('\n')
+            buffer = lines.pop() || ''
+            for (const line of lines) {
+              if (!line.startsWith('data: ')) continue
+              try {
+                const event = JSON.parse(line.slice(6))
+                if (event.type === 'text') setStreamingText(prev => prev + event.text)
+                else if (event.type === 'done') {
+                  setStreamingText('')
+                  queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+                  setSending(false)
+                } else if (event.type === 'error') {
+                  setStreamingText('')
+                  queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+                  setSending(false)
+                }
+              } catch { /* not JSON */ }
+            }
+          }
+        }
+        setSending(false)
+        setStreamingText('')
+        queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+      } else {
+        // OC Gateway path — existing WebSocket flow
+        await addMessage(selectedIdeaId, 'user', userText)
+        queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
+
+        const { systemPrompt } = await getPromptState(selectedIdeaId)
+        const sessionKey = `ideas-lab:${selectedIdeaId}`
+        const fullMessage = `${systemPrompt}\n\n---\n\nCEO:\n${userText}`
+
+        const { runId, error } = await sendMessage(sessionKey, fullMessage)
+        if (error) throw new Error(error.message)
+
+        currentRunIdRef.current = runId
+      }
     } catch (err) {
       console.error('[IdeasLab] Send failed:', err)
       await addMessage(selectedIdeaId, 'assistant', `⚠️ Error: ${(err as Error).message}`)
       queryClient.invalidateQueries({ queryKey: ['idea', selectedIdeaId] })
       setSending(false)
+      setStreamingText('')
     }
   }
 
@@ -496,6 +552,30 @@ export default function IdeasLab() {
             {statusInfo?.emoji} {statusInfo?.label}
           </Badge>
         )}
+        {isDesktop && (
+          <div className="flex items-center gap-1.5">
+            <select
+              value={ideaEngine}
+              onChange={async (e) => {
+                const eng = e.target.value
+                setIdeaEngine(eng)
+                if (selectedIdeaId) {
+                  await fetch(`/api/ideas/${selectedIdeaId}/engine`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_engine: eng, chat_model: null }),
+                  })
+                }
+              }}
+              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[100px]"
+              title="Chat engine"
+            >
+              <option value="openclaw">OC Gateway</option>
+              <option value="claude-code">Claude Code</option>
+              <option value="codex">Codex CLI</option>
+              <option value="cursor">Cursor CLI</option>
+            </select>
+          </div>
+        )}
         {tts.isSupported && (
           <button
             type="button"
@@ -574,9 +654,15 @@ export default function IdeasLab() {
               {messages.map(renderMessage)}
               {sending && (
                 <div className="flex justify-start">
-                  <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
-                    <span className="text-xs text-text-tertiary">Dex is thinking...</span>
+                  <div className="bg-bg-tertiary border border-border rounded-xl px-4 py-3 max-w-[85%]">
+                    {streamingText ? (
+                      <AssistantMarkdown text={streamingText} variant="secondary" />
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Loader2 className="w-4 h-4 text-accent-cyan animate-spin" />
+                        <span className="text-xs text-text-tertiary">Dex is thinking...</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -587,7 +673,7 @@ export default function IdeasLab() {
               onChange={setInput}
               onSend={handleSend}
               onVoiceSend={handleVoiceSend}
-              disabled={!isConnected || sending}
+              disabled={(ideaEngine === 'openclaw' && !isConnected) || sending}
               sending={sending}
               placeholder={isConnected ? undefined : 'Connect to gateway to chat…'}
               voice={voice}
@@ -637,7 +723,7 @@ export default function IdeasLab() {
               onChange={setInput}
               onSend={handleSend}
               onVoiceSend={handleVoiceSend}
-              disabled={!isConnected || sending}
+              disabled={(ideaEngine === 'openclaw' && !isConnected) || sending}
               sending={sending}
               placeholder={isConnected ? undefined : 'Connect to gateway to chat…'}
               voice={voice}

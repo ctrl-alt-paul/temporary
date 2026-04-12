@@ -1,11 +1,14 @@
 /**
- * Ideas Lab routes — idea CRUD, messages, canvas, briefs.
+ * Ideas Lab routes — idea CRUD, messages, canvas, briefs, CLI streaming.
  * @module server/routes/ideas
  */
 
+import { homedir } from 'node:os'
 import * as ideas from '../services/ideasService.js'
 import { parseCanvasExtractions } from '../services/canvasExtractor.js'
 import { buildIdeasLabSystemPrompt } from '../prompts/ideasLabPromptBuilder.js'
+import { spawnCliChatStream } from '../services/cliEngineService.js'
+import { setupSseResponse } from '../utils/sse.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -155,5 +158,138 @@ export default function register(router) {
       })
     }
     res.json(200, { brief: result.brief, projectId: result.projectId })
+  })
+
+  // ── CLI engine stream for Ideas Lab ──────────────────────────────────────
+  // SSE endpoint — same pattern as projectChat stream but for ideas.
+  // Only used when engine != 'openclaw'. OC gateway uses WebSocket path.
+  router.post('/api/ideas/:id/stream', async (req, res) => {
+    const ideaId = req.params.id
+    const idea = ideas.getIdea(ideaId)
+    if (!idea) return res.json(404, { error: 'Idea not found' })
+    if (!req.body.message?.trim()) return res.json(400, { error: 'message is required' })
+
+    const engine = req.body.engine || idea.chat_engine || 'claude-code'
+    const model = req.body.model || idea.chat_model || null
+
+    // Build system prompt from canvas state
+    const canvasText = ideas.buildCanvasStateForPrompt(ideaId)
+    const systemPrompt = buildIdeasLabSystemPrompt(canvasText, idea.name)
+
+    // CLI working directory — ideas don't have projects, use workspace root
+    const workspacePath = `${homedir()}/.openclaw/workspace`
+
+    // Resolve CLI session ID for resume
+    const sessionId = req.body.sessionId || null
+    let cliSessionId = null
+    if (idea.cli_session_id) cliSessionId = idea.cli_session_id
+
+    // Store user message
+    ideas.addMessage(ideaId, 'user', req.body.message.trim())
+
+    setupSseResponse(res)
+    const abortController = new AbortController()
+    req.on('close', () => abortController.abort())
+
+    const keepAlive = setInterval(() => {
+      try { res.write(': ping\n\n') } catch { clearInterval(keepAlive) }
+    }, 15_000)
+
+    let lastTextChunk = ''
+    try {
+      const result = await spawnCliChatStream({
+        projectPath: workspacePath,
+        prompt: req.body.message.trim(),
+        systemPrompt,
+        model,
+        resumeSessionId: cliSessionId,
+        engine,
+        responseMode: 'streaming',
+        onEvent: (event) => {
+          if (event.type === 'assistant' && event.message?.content) {
+            for (const block of event.message.content) {
+              if (block.type === 'text' && block.text) {
+                lastTextChunk = block.text
+                res.write(`data: ${JSON.stringify({ type: 'text', text: block.text })}\n\n`)
+              } else if (block.type === 'tool_use') {
+                res.write(`data: ${JSON.stringify({ type: 'tool', tool: block.name || 'tool' })}\n\n`)
+              }
+            }
+          }
+        },
+        timeout: 600_000,
+        abortController,
+      })
+
+      clearInterval(keepAlive)
+
+      if (result.error) {
+        res.write(`data: ${JSON.stringify({ type: 'error', message: result.error })}\n\n`)
+        res.end()
+        return
+      }
+
+      // Store CLI session ID for resume
+      if (result.sessionId) {
+        ideas.updateIdea(ideaId, { cli_session_id: result.sessionId })
+      }
+
+      const reply = result.result || lastTextChunk || ''
+
+      // Parse canvas extractions from response
+      const extractions = parseCanvasExtractions(reply, null)
+
+      // Store assistant message
+      ideas.addMessage(ideaId, 'assistant', reply, extractions.length > 0 ? JSON.stringify({ extractions }) : null)
+
+      // Auto-apply extractions to canvas
+      if (extractions.length > 0) {
+        for (const ext of extractions) {
+          try {
+            ideas.addCanvasItem(ideaId, {
+              section: ext.section,
+              content: ext.content,
+              priority: ext.priority || null,
+              severity: ext.severity || null,
+              blocking: ext.blocking || false,
+              rationale: ext.rationale || null,
+            })
+          } catch { /* best effort */ }
+        }
+      }
+
+      res.write(`data: ${JSON.stringify({
+        type: 'done',
+        reply,
+        extractions: extractions.length,
+        usage: result.usage || null,
+        cost: result.cost ?? null,
+        sessionId: result.sessionId || null,
+      })}\n\n`)
+
+    } catch (err) {
+      clearInterval(keepAlive)
+      res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
+    }
+
+    clearInterval(keepAlive)
+    res.end()
+  }, { sse: true })
+
+  // Engine + model preferences for an idea
+  router.get('/api/ideas/:id/engine', (req, res) => {
+    const idea = ideas.getIdea(req.params.id)
+    if (!idea) return res.json(404, { error: 'Idea not found' })
+    res.json(200, { chat_engine: idea.chat_engine || 'openclaw', chat_model: idea.chat_model || null })
+  })
+
+  router.put('/api/ideas/:id/engine', (req, res) => {
+    const idea = ideas.getIdea(req.params.id)
+    if (!idea) return res.json(404, { error: 'Idea not found' })
+    const updates = {}
+    if (req.body.chat_engine !== undefined) updates.chat_engine = req.body.chat_engine
+    if (req.body.chat_model !== undefined) updates.chat_model = req.body.chat_model
+    ideas.updateIdea(req.params.id, updates)
+    res.json(200, { ok: true, ...updates })
   })
 }

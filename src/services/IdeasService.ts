@@ -12,6 +12,9 @@ export interface Idea {
   status: 'exploring' | 'draft' | 'briefed' | 'approved' | 'shelved' | 'killed'
   summary: string | null
   project_id: string | null
+  chat_engine: string | null
+  chat_model: string | null
+  cli_session_id: string | null
   created_at: string
   updated_at: string
   archived_at: string | null

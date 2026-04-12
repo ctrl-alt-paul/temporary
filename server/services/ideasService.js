@@ -32,7 +32,7 @@ export function createIdea(name) {
 }
 
 export function updateIdea(id, updates) {
-  const allowed = ['name', 'status', 'summary', 'project_id']
+  const allowed = ['name', 'status', 'summary', 'project_id', 'chat_engine', 'chat_model', 'cli_session_id']
   const filtered = {}
   for (const key of allowed) {
     if (updates[key] !== undefined) {
