@@ -18,7 +18,7 @@ import {
 import type { StageSettingsMap, BuildEngine, EngineModelsMap, ExecutionSettings } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
-import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, MessageSquare } from 'lucide-react'
+import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, MessageSquare, ClipboardCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { renderModelOptions, getModelsForEngine, resolveAutoHint } from '@/utils/modelOptions'
 import { GitHubDocsTab } from '@/features/project/settings/GitHubDocsTab'
@@ -61,6 +61,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   const [buildEngine, setBuildEngine_] = useState<BuildEngine>('openclaw')
   const [defaultModel, setDefaultModel_] = useState<string | null>(null)
   const [chatModel, setChatModel_] = useState<string | null>(null)
+  const [reviewModel, setReviewModel_] = useState<string | null>(null)
   const [execSettings, setExecSettings] = useState<ExecutionSettings>({
     timeout_enabled: false, timeout_minutes: 15,
     auto_retry_enabled: false, auto_retry_max: 2,
@@ -128,6 +129,17 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
       setWireframeMode_(settingsQuery.data.design.wireframe_mode as 'off' | 'manual' | 'auto')
   }, [settingsQuery.data])
   useEffect(() => { if (chatModelQuery.data !== undefined) setChatModel_(chatModelQuery.data?.chat_model ?? null) }, [chatModelQuery.data])
+
+  const reviewModelQuery = useQuery<{ review_model: string | null }>({
+    queryKey: ['review-model', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/project-chat/${projectId}/review-model`)
+      if (!res.ok) return { review_model: null }
+      return res.json()
+    },
+    enabled: open && !!projectId, staleTime: 10_000,
+  })
+  useEffect(() => { if (reviewModelQuery.data !== undefined) setReviewModel_(reviewModelQuery.data?.review_model ?? null) }, [reviewModelQuery.data])
   useEffect(() => { if (open) setSaved(false) }, [open])
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -165,6 +177,20 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     onSuccess: (model) => {
       setChatModel_(model)
       queryClient.invalidateQueries({ queryKey: ['chat-model', projectId] })
+    },
+  })
+  const reviewModelMutation = useMutation({
+    mutationFn: async (model: string | null) => {
+      await fetch(`/api/project-chat/${projectId}/review-model`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ review_model: model }),
+      })
+      return model
+    },
+    onSuccess: (model) => {
+      setReviewModel_(model)
+      queryClient.invalidateQueries({ queryKey: ['review-model', projectId] })
     },
   })
   const saveMutation = useMutation({
@@ -345,6 +371,35 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                       className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
                       <option value="">Sonnet (default)</option>
+                      <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+                      <option value="claude-opus-4-6">Claude Opus 4.6</option>
+                      <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Review Model — Claude CLI model for Review sessions */}
+                <div className="rounded-lg border border-accent-amber/20 bg-accent-amber/5 p-2.5 sm:p-3 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <ClipboardCheck className="w-3.5 h-3.5 text-accent-amber" />
+                    <span className="text-xs font-semibold text-text-primary">Review Model</span>
+                  </div>
+                  <p className="text-[10px] text-text-tertiary leading-relaxed">
+                    Claude model used for Project Review and Task Review chat sessions. Defaults to Chat Model.
+                  </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
+                    <select
+                      value={reviewModel || ''}
+                      onChange={e => {
+                        const model = e.target.value || null
+                        setReviewModel_(model)
+                        reviewModelMutation.mutate(model)
+                      }}
+                      disabled={reviewModelMutation.isPending}
+                      className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-amber/30"
+                    >
+                      <option value="">Use Chat Model (default)</option>
                       <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
                       <option value="claude-opus-4-6">Claude Opus 4.6</option>
                       <option value="claude-haiku-4-5">Claude Haiku 4.5</option>

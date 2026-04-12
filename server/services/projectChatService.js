@@ -433,6 +433,18 @@ export function setChatModel(projectId, model) {
   return { chat_model: model || null }
 }
 
+/** Get the review model for a project */
+export function getReviewModel(projectId) {
+  const row = projectRepo.findById(projectId)
+  return { review_model: row?.review_model || null, default_model: row?.default_model || null }
+}
+
+/** Set the review model for a project */
+export function setReviewModel(projectId, model) {
+  projectRepo.updateField(projectId, 'review_model', model || null)
+  return { review_model: model || null }
+}
+
 // ─── Validation Context ────────────────────────────────────────────────────
 
 /** Build a concise validation summary for the system prompt (under 500 chars). */

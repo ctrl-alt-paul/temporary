@@ -199,6 +199,14 @@ export default function register(router) {
     res.json(200, projectChat.setChatModel(req.params.id, req.body.chat_model))
   })
 
+  router.get('/api/project-chat/:id/review-model', (req, res) => {
+    res.json(200, projectChat.getReviewModel(req.params.id))
+  })
+
+  router.put('/api/project-chat/:id/review-model', (req, res) => {
+    res.json(200, projectChat.setReviewModel(req.params.id, req.body.review_model))
+  })
+
   // Sync project context (manual refresh)
   router.get('/api/project-chat/:id/sync-context', (req, res) => {
     try {
@@ -238,7 +246,6 @@ export default function register(router) {
       if (session) cliSessionId = session.cli_session_id || null
     }
 
-    const chatModel = req.body.model || project.chat_model || project.default_model || null
     const responseMode = req.body.responseMode === 'structured' ? 'structured' : 'streaming'
 
     // Build system prompt for first turn — review sessions get a different prompt
@@ -246,6 +253,10 @@ export default function register(router) {
     const currentSession = sessionId ? projectChat.getSession(sessionId) : null
     const sessionType = currentSession?.session_type || 'chat'
     const isReviewSession = sessionType === 'review_project' || sessionType === 'review_task'
+
+    const chatModel = req.body.model
+      || (isReviewSession ? project.review_model : null)
+      || project.chat_model || project.default_model || null
 
     if (!cliSessionId) {
       if (isReviewSession) {
