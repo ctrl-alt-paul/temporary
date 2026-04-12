@@ -254,9 +254,13 @@ export default function register(router) {
     const sessionType = currentSession?.session_type || 'chat'
     const isReviewSession = sessionType === 'review_project' || sessionType === 'review_task'
 
+    // CLI sessions (Project Chat + Review) use Claude Code — only Anthropic
+    // models work. Don't fall back to project.default_model which may be an
+    // OC gateway model (e.g. lm-studio/gemma). Let Claude Code use its own
+    // default (Sonnet) when no explicit CLI model is configured.
     const chatModel = req.body.model
       || (isReviewSession ? project.review_model : null)
-      || project.chat_model || project.default_model || null
+      || project.chat_model || null
 
     if (!cliSessionId) {
       if (isReviewSession) {
