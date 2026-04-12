@@ -8,7 +8,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ListTodo, Lock, Play, Loader2, Square, ChevronDown,
-  Plus, Trash2, RotateCcw, CheckCircle2, Undo2,
+  Plus, Trash2, RotateCcw, CheckCircle2, Undo2, Lightbulb,
   MessageSquare, Hand, CheckCircle, XCircle, Clock, Calendar, ClipboardCheck,
 } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -22,7 +22,7 @@ import { useViewportClass } from '@/hooks/useMediaQuery'
 import { TASK_STATUS_CONFIG, TASK_TRANSITIONS } from '@/constants/projectStages'
 import { transitionTask, deleteTask, createTask, validateGate, directAdvance, sendBackStage, runTask, abortTask } from '@/services/TaskService'
 import { reviewDeliverable, approveEngineeringTask, rejectEngineeringTaskRevert, rejectEngineeringTaskNotes } from '@/services/OrchestratorService'
-import { claimTask, unclaimTask, completeManualTask } from '@/services/ProjectService'
+import { claimTask, unclaimTask, completeManualTask, returnToIdeas } from '@/services/ProjectService'
 import type { StageDefinition } from '@/services/ProjectService'
 import { listJobs, stopJob, pauseJob, deleteJob, type WorkQueueJob } from '@/services/WorkQueueService'
 import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
@@ -84,6 +84,7 @@ export function StageContent({ projectId, stageKey, currentStage, stages, tasks,
   const [rejectDialog, setRejectDialog] = useState<string | null>(null)
   const [sendBackDialog, setSendBackDialog] = useState(false)
   const [sendBackReason, setSendBackReason] = useState('')
+  const [returnToIdeasConfirm, setReturnToIdeasConfirm] = useState(false)
   const [errorNotice, setErrorNotice] = useState<string | null>(null)
   const [sessionViewer, setSessionViewer] = useState<{ sessionKey: string; taskTitle: string; taskId?: string; isCliTask?: boolean; isRunning?: boolean; attempt?: number; departmentId?: string } | null>(null)
 
@@ -130,6 +131,15 @@ export function StageContent({ projectId, stageKey, currentStage, stages, tasks,
       queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
       queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
       onClearResumeStage?.()
+    },
+  })
+
+  const returnToIdeasMut = useMutation({
+    mutationFn: () => returnToIdeas(projectId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })
+      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
+      navigate('/projects')
     },
   })
 
@@ -650,7 +660,12 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
               {advanceMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />}
               {gate.ok ? 'Approve & Advance' : 'Complete tasks to advance'}
             </Button>
-            {currentIdx > 0 ? (
+            {stageKey === 'spec' ? (
+              <Button variant="danger" size="sm" onClick={() => setReturnToIdeasConfirm(true)} disabled={returnToIdeasMut.isPending}>
+                {returnToIdeasMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Lightbulb className="w-3.5 h-3.5 mr-1.5" />}
+                Return to Ideas Lab
+              </Button>
+            ) : currentIdx > 0 ? (
               <Button variant="secondary" size="sm" onClick={handleSendBack} disabled={sendBackMut.isPending}>
                 <Undo2 className="w-3.5 h-3.5 mr-1.5" /> Send Back
               </Button>
@@ -659,7 +674,20 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
           {advanceMut.isSuccess && <p className="text-xs text-accent-green">✓ Stage advanced!</p>}
           {advanceMut.error && <p className="text-xs text-accent-red">{(advanceMut.error as Error).message}</p>}
           {sendBackMut.error && <p className="text-xs text-accent-red">{(sendBackMut.error as Error).message}</p>}
+          {returnToIdeasMut.error && <p className="text-xs text-accent-red">{(returnToIdeasMut.error as Error).message}</p>}
         </div>
+      )}
+
+      {/* Return to Ideas Lab confirmation */}
+      {returnToIdeasConfirm && (
+        <ConfirmDialog
+          open={true}
+          title="Return to Ideas Lab"
+          message="This will delete the project, all tasks, deliverables, and the project folder. The linked idea will be returned to the Ideas Lab for rework. This cannot be undone."
+          confirmLabel="Return to Ideas Lab"
+          onConfirm={() => { returnToIdeasMut.mutate(); setReturnToIdeasConfirm(false) }}
+          onCancel={() => setReturnToIdeasConfirm(false)}
+        />
       )}
 
       {/* Past stage summary */}
