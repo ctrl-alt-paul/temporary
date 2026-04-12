@@ -209,6 +209,22 @@ export default function register(router) {
     res.json(200, projectChat.setReviewModel(req.params.id, req.body.review_model))
   })
 
+  router.get('/api/project-chat/:id/chat-engine', (req, res) => {
+    res.json(200, projectChat.getChatEngine(req.params.id))
+  })
+
+  router.put('/api/project-chat/:id/chat-engine', (req, res) => {
+    res.json(200, projectChat.setChatEngine(req.params.id, req.body.chat_engine))
+  })
+
+  router.get('/api/project-chat/:id/review-engine', (req, res) => {
+    res.json(200, projectChat.getReviewEngine(req.params.id))
+  })
+
+  router.put('/api/project-chat/:id/review-engine', (req, res) => {
+    res.json(200, projectChat.setReviewEngine(req.params.id, req.body.review_engine))
+  })
+
   // Sync project context (manual refresh)
   router.get('/api/project-chat/:id/sync-context', (req, res) => {
     try {
@@ -316,6 +332,11 @@ export default function register(router) {
 
     let lastTextChunk = ''
     try {
+      // Resolve engine: review sessions use review_engine, chat uses chat_engine
+      const chatEngine = isReviewSession
+        ? (project.review_engine || 'claude-code')
+        : (project.chat_engine || 'claude-code')
+
       const result = await spawnCliChatStream({
         projectPath: resolvedProjectPath,
         prompt: fullPrompt,
@@ -324,6 +345,7 @@ export default function register(router) {
         model: chatModel,
         resumeSessionId: cliSessionId,
         responseMode,
+        engine: chatEngine,
         onEvent: (event) => {
           if (event.type === 'assistant' && event.message?.content) {
             for (const block of event.message.content) {

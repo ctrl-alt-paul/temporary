@@ -25,6 +25,54 @@ export function buildTaskArgs({ prompt, model }) {
 }
 
 /**
+ * Build CLI argument array for chat streaming (spawnCliChatStream path).
+ * Cursor agent supports -p (print) + --output-format stream-json + --resume.
+ * @param {Object} options
+ * @returns {string[]}
+ */
+export function buildChatArgs({ prompt, model, resumeSessionId, systemPrompt }) {
+  const args = ['-p', '--output-format', 'stream-json']
+  if (model && model !== 'subscription-default') args.push('--model', model)
+  if (resumeSessionId) args.push('--resume', resumeSessionId)
+  // Cursor doesn't have --append-system-prompt; system prompt goes via .cursor/rules/
+  // For chat, we prepend it to the prompt instead
+  const effectivePrompt = systemPrompt ? `${systemPrompt}\n\n---\n\n${prompt}` : prompt
+  args.push(effectivePrompt)
+  return args
+}
+
+/**
+ * Parse streaming JSONL output from Cursor agent (stream-json format).
+ * Same pattern as Codex — events are newline-delimited JSON.
+ */
+export function parseStreamResult(stdout, lastAssistantText) {
+  try {
+    const lines = stdout.split('\n').filter(l => l.trim())
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const event = JSON.parse(lines[i])
+        if (event.type === 'result') {
+          return {
+            result: event.result || lastAssistantText || '',
+            usage: normalizeUsage(event.usage || {}),
+            cost: null,
+            sessionId: event.session_id || null,
+            error: event.is_error ? (event.result || 'Unknown error') : null,
+            durationMs: event.duration_ms || null,
+          }
+        }
+        if (event.type === 'message' && event.role === 'assistant') {
+          lastAssistantText = event.content || lastAssistantText
+        }
+      } catch { /* not JSON */ }
+    }
+    return { result: lastAssistantText || '', usage: {}, cost: null, sessionId: null, error: null }
+  } catch {
+    return { result: lastAssistantText || stdout.trim(), usage: {}, cost: null, sessionId: null, error: null }
+  }
+}
+
+/**
  * Parse CLI JSON output into a normalized result object.
  */
 export function parseResult(stdout) {

@@ -62,6 +62,8 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
   const [defaultModel, setDefaultModel_] = useState<string | null>(null)
   const [chatModel, setChatModel_] = useState<string | null>(null)
   const [reviewModel, setReviewModel_] = useState<string | null>(null)
+  const [chatEngine, setChatEngine_] = useState<string>('claude-code')
+  const [reviewEngine, setReviewEngine_] = useState<string>('claude-code')
   const [execSettings, setExecSettings] = useState<ExecutionSettings>({
     timeout_enabled: false, timeout_minutes: 15,
     auto_retry_enabled: false, auto_retry_max: 2,
@@ -140,6 +142,29 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     enabled: open && !!projectId, staleTime: 10_000,
   })
   useEffect(() => { if (reviewModelQuery.data !== undefined) setReviewModel_(reviewModelQuery.data?.review_model ?? null) }, [reviewModelQuery.data])
+
+  // Engine queries
+  const chatEngineQuery = useQuery<{ chat_engine: string }>({
+    queryKey: ['chat-engine', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/project-chat/${projectId}/chat-engine`)
+      if (!res.ok) return { chat_engine: 'claude-code' }
+      return res.json()
+    },
+    enabled: open && !!projectId, staleTime: 10_000,
+  })
+  const reviewEngineQuery = useQuery<{ review_engine: string }>({
+    queryKey: ['review-engine', projectId],
+    queryFn: async () => {
+      const res = await fetch(`/api/project-chat/${projectId}/review-engine`)
+      if (!res.ok) return { review_engine: 'claude-code' }
+      return res.json()
+    },
+    enabled: open && !!projectId, staleTime: 10_000,
+  })
+  useEffect(() => { if (chatEngineQuery.data) setChatEngine_(chatEngineQuery.data.chat_engine || 'claude-code') }, [chatEngineQuery.data])
+  useEffect(() => { if (reviewEngineQuery.data) setReviewEngine_(reviewEngineQuery.data.review_engine || 'claude-code') }, [reviewEngineQuery.data])
+
   useEffect(() => { if (open) setSaved(false) }, [open])
 
   // ── Mutations ──────────────────────────────────────────────────────────
@@ -191,6 +216,34 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     onSuccess: (model) => {
       setReviewModel_(model)
       queryClient.invalidateQueries({ queryKey: ['review-model', projectId] })
+    },
+  })
+  const chatEngineMutation = useMutation({
+    mutationFn: async (engine: string) => {
+      await fetch(`/api/project-chat/${projectId}/chat-engine`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chat_engine: engine }),
+      })
+      return engine
+    },
+    onSuccess: (engine) => {
+      setChatEngine_(engine)
+      queryClient.invalidateQueries({ queryKey: ['chat-engine', projectId] })
+    },
+  })
+  const reviewEngineMutation = useMutation({
+    mutationFn: async (engine: string) => {
+      await fetch(`/api/project-chat/${projectId}/review-engine`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ review_engine: engine }),
+      })
+      return engine
+    },
+    onSuccess: (engine) => {
+      setReviewEngine_(engine)
+      queryClient.invalidateQueries({ queryKey: ['review-engine', projectId] })
     },
   })
   const saveMutation = useMutation({
@@ -349,15 +402,31 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   </div>
                 </div>
 
-                {/* Chat Model — Claude CLI model for Project Chat sessions */}
+                {/* Chat Engine + Model — for Project Chat sessions */}
                 <div className="rounded-lg border border-accent-cyan/20 bg-accent-cyan/5 p-2.5 sm:p-3 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <MessageSquare className="w-3.5 h-3.5 text-accent-cyan" />
-                    <span className="text-xs font-semibold text-text-primary">Chat Model</span>
+                    <span className="text-xs font-semibold text-text-primary">Project Chat</span>
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">
-                    Claude model used for Project Chat sessions via CLI. Defaults to Sonnet.
+                    Engine and model for Project Chat sessions. CLI engines have full file access.
                   </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-[10px] text-text-tertiary shrink-0">Engine:</span>
+                    <select
+                      value={chatEngine || 'claude-code'}
+                      onChange={e => {
+                        const eng = e.target.value
+                        setChatEngine_(eng)
+                        chatEngineMutation.mutate(eng)
+                      }}
+                      className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
+                    >
+                      <option value="claude-code">Claude Code</option>
+                      <option value="codex">Codex CLI</option>
+                      <option value="cursor">Cursor CLI</option>
+                    </select>
+                  </div>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
                     <select
@@ -378,15 +447,31 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   </div>
                 </div>
 
-                {/* Review Model — Claude CLI model for Review sessions */}
+                {/* Review Engine + Model — for Review sessions */}
                 <div className="rounded-lg border border-accent-amber/20 bg-accent-amber/5 p-2.5 sm:p-3 space-y-2">
                   <div className="flex items-center gap-1.5">
                     <ClipboardCheck className="w-3.5 h-3.5 text-accent-amber" />
-                    <span className="text-xs font-semibold text-text-primary">Review Model</span>
+                    <span className="text-xs font-semibold text-text-primary">Project Review</span>
                   </div>
                   <p className="text-[10px] text-text-tertiary leading-relaxed">
-                    Claude model used for Project Review and Task Review chat sessions. Defaults to Chat Model.
+                    Engine and model for Project Review and Task Review chat sessions.
                   </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <span className="text-[10px] text-text-tertiary shrink-0">Engine:</span>
+                    <select
+                      value={reviewEngine || 'claude-code'}
+                      onChange={e => {
+                        const eng = e.target.value
+                        setReviewEngine_(eng)
+                        reviewEngineMutation.mutate(eng)
+                      }}
+                      className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-amber/30"
+                    >
+                      <option value="claude-code">Claude Code</option>
+                      <option value="codex">Codex CLI</option>
+                      <option value="cursor">Cursor CLI</option>
+                    </select>
+                  </div>
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                     <span className="text-[10px] text-text-tertiary shrink-0">Model:</span>
                     <select

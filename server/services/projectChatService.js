@@ -445,6 +445,30 @@ export function setReviewModel(projectId, model) {
   return { review_model: model || null }
 }
 
+/** Get the chat engine for a project */
+export function getChatEngine(projectId) {
+  const row = projectRepo.findById(projectId)
+  return { chat_engine: row?.chat_engine || 'claude-code' }
+}
+
+/** Set the chat engine for a project */
+export function setChatEngine(projectId, engine) {
+  projectRepo.updateField(projectId, 'chat_engine', engine || 'claude-code')
+  return { chat_engine: engine || 'claude-code' }
+}
+
+/** Get the review engine for a project */
+export function getReviewEngine(projectId) {
+  const row = projectRepo.findById(projectId)
+  return { review_engine: row?.review_engine || 'claude-code' }
+}
+
+/** Set the review engine for a project */
+export function setReviewEngine(projectId, engine) {
+  projectRepo.updateField(projectId, 'review_engine', engine || 'claude-code')
+  return { review_engine: engine || 'claude-code' }
+}
+
 // ─── Validation Context ────────────────────────────────────────────────────
 
 /** Build a concise validation summary for the system prompt (under 500 chars). */

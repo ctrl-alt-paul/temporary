@@ -36,6 +36,8 @@ import type {
   ProjectCanvasState, ProjectChatSection,
   ProjectChatMessage, ApplyResult, ProjectChatSession,
 } from '@/services/ProjectChatService'
+import { getEngineModels } from '@/services/ProjectService'
+import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { getProjectDetail } from '@/services/ProjectService'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 
@@ -191,6 +193,27 @@ export default function ProjectChat() {
   })
 
   const effectiveChatModel = resolveEffectiveChatModel(chatModelQuery.data)
+
+  // Engine selection + engine-specific model list
+  const [chatEngine, setChatEngine_] = useState<string>('claude-code')
+  const engineModelsQuery = useQuery<EngineModelsMap>({
+    queryKey: ['engine-models'],
+    queryFn: getEngineModels,
+    staleTime: 60_000,
+  })
+  const chatEngineModels: EngineModel[] = engineModelsQuery.data?.[chatEngine] ?? []
+
+  // Load persisted engine from project
+  useEffect(() => {
+    if (!projectId) return
+    fetch(`/api/project-chat/${projectId}/${isReviewMode ? 'review-engine' : 'chat-engine'}`)
+      .then(r => r.json())
+      .then(d => {
+        const eng = isReviewMode ? d.review_engine : d.chat_engine
+        if (eng) setChatEngine_(eng)
+      })
+      .catch(() => {})
+  }, [projectId, isReviewMode])
 
   // ─── Scroll ─────────────────────────────────────────────────────────────
 
@@ -688,9 +711,29 @@ export default function ProjectChat() {
           </span>
         )}
 
-        {/* Model + mode selectors */}
+        {/* Engine + model + mode selectors */}
         {isDesktop && (
           <div className="flex items-center gap-1.5">
+            <select
+              value={chatEngine}
+              onChange={async (e) => {
+                if (!projectId) return
+                const eng = e.target.value
+                setChatEngine_(eng)
+                const endpoint = isReviewMode ? 'review-engine' : 'chat-engine'
+                const bodyKey = isReviewMode ? 'review_engine' : 'chat_engine'
+                await fetch(`/api/project-chat/${projectId}/${endpoint}`, {
+                  method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ [bodyKey]: eng }),
+                })
+              }}
+              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[100px]"
+              title="CLI engine"
+            >
+              <option value="claude-code">Claude Code</option>
+              <option value="codex">Codex CLI</option>
+              <option value="cursor">Cursor CLI</option>
+            </select>
             <select
               value={effectiveChatModel || ''}
               onChange={async (e) => {
@@ -702,10 +745,10 @@ export default function ProjectChat() {
               className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[110px]"
               title="Claude model for this chat"
             >
-              <option value="">Sonnet (default)</option>
-              <option value="claude-sonnet-4-6">Sonnet 4.6</option>
-              <option value="claude-opus-4-6">Opus 4.6</option>
-              <option value="claude-haiku-4-5">Haiku 4.5</option>
+              <option value="">Default model</option>
+              {chatEngineModels.map(m => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
             </select>
             {isReviewMode ? (
               <select

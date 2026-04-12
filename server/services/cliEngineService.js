@@ -441,12 +441,18 @@ export function spawnCliChatStream({
   allowedTools = null,
   disallowedTools = 'Write,Edit',
   responseMode = 'streaming',
+  engine = 'claude-code',
   onEvent = null,
   timeout = DEFAULT_HARD_TIMEOUT_MS,
   abortController = null,
 }) {
   const isStructured = responseMode === 'structured'
-  const args = claudeCodeEngine.buildChatArgs({
+  const engineModule = ENGINES[engine] || claudeCodeEngine
+  const cmd = engineModule.getCommand?.() || 'claude'
+
+  // Each engine builds its own args. Claude Code has the richest set;
+  // Codex and Cursor use their own buildChatArgs with the subset they support.
+  const args = (engineModule.buildChatArgs || claudeCodeEngine.buildChatArgs).call(null, {
     prompt,
     systemPromptFile,
     systemPrompt,
@@ -458,7 +464,7 @@ export function spawnCliChatStream({
     responseMode,
   })
 
-  console.log(`[spawnCliChatStream] cwd=${projectPath}, mode=${responseMode}, args=`, args.map((a, i) => a.length > 100 ? `[${i}] (${a.length} chars)` : `[${i}] ${a}`))
+  console.log(`[spawnCliChatStream] engine=${engine}, cwd=${projectPath}, mode=${responseMode}, args=`, args.map((a, i) => a.length > 100 ? `[${i}] (${a.length} chars)` : `[${i}] ${a}`))
 
   return new Promise((resolve) => {
     let stdout = ''
@@ -476,7 +482,7 @@ export function spawnCliChatStream({
       resolve(result)
     }
 
-    const child = spawn('claude', args, {
+    const child = spawn(cmd, args, {
       cwd: projectPath,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1' },
