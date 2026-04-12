@@ -306,6 +306,14 @@ export default function register(router) {
     const abortController = new AbortController()
     req.on('close', () => abortController.abort())
 
+    // Keep-alive ping every 15s — prevents proxy timeouts during long
+    // CLI operations where Claude is reading files and thinking without
+    // producing streamed output. SSE comments (: prefix) are ignored
+    // by the EventSource client but keep the connection alive.
+    const keepAlive = setInterval(() => {
+      try { res.write(': ping\n\n') } catch { clearInterval(keepAlive) }
+    }, 15_000)
+
     let lastTextChunk = ''
     try {
       const result = await spawnCliChatStream({
@@ -330,9 +338,11 @@ export default function register(router) {
             }
           }
         },
-        timeout: 300_000,
+        timeout: 600_000,
         abortController,
       })
+
+      clearInterval(keepAlive)
 
       if (result.error) {
         console.error('[ProjectChat SSE] CLI error:', result.error)
@@ -424,9 +434,11 @@ export default function register(router) {
       })}\n\n`)
 
     } catch (err) {
+      clearInterval(keepAlive)
       res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
     }
 
+    clearInterval(keepAlive)
     res.end()
   }, { sse: true })
 }
