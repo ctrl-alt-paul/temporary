@@ -419,6 +419,8 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         const eng = e.target.value
                         setChatEngine_(eng)
                         chatEngineMutation.mutate(eng)
+                        setChatModel_(null)
+                        chatModelMutation.mutate(null)
                       }}
                       className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
@@ -439,10 +441,8 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                       disabled={chatModelMutation.isPending}
                       className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
                     >
-                      <option value="">Sonnet (default)</option>
-                      <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                      <option value="claude-opus-4-6">Claude Opus 4.6</option>
-                      <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+                      <option value="">Engine default</option>
+                      {renderModelOptions(getModelsForEngine(chatEngine as BuildEngine, chatEngine as BuildEngine, gatewayModels, engineModelsMap))}
                     </select>
                   </div>
                 </div>
@@ -464,6 +464,8 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                         const eng = e.target.value
                         setReviewEngine_(eng)
                         reviewEngineMutation.mutate(eng)
+                        setReviewModel_(null)
+                        reviewModelMutation.mutate(null)
                       }}
                       className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-amber/30"
                     >
@@ -484,10 +486,8 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                       disabled={reviewModelMutation.isPending}
                       className="flex-1 min-h-[44px] text-xs bg-bg-primary border border-border rounded-md px-2 py-1 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-amber/30"
                     >
-                      <option value="">Use Chat Model (default)</option>
-                      <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-                      <option value="claude-opus-4-6">Claude Opus 4.6</option>
-                      <option value="claude-haiku-4-5">Claude Haiku 4.5</option>
+                      <option value="">Engine default</option>
+                      {renderModelOptions(getModelsForEngine(reviewEngine as BuildEngine, reviewEngine as BuildEngine, gatewayModels, engineModelsMap))}
                     </select>
                   </div>
                 </div>
