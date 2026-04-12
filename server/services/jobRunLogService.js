@@ -17,18 +17,19 @@ export function create({ job_id, status, started_at, model_used }) {
   return db.prepare('SELECT * FROM job_run_log WHERE id = ?').get(id)
 }
 
-export function complete(logId, { status, actual_cost_usd, result_summary, error }) {
+export function complete(logId, { status, actual_cost_usd, result_summary, error, output_json }) {
   const db = getDb()
   const completedAt = new Date().toISOString()
   const log = db.prepare('SELECT * FROM job_run_log WHERE id = ?').get(logId)
   const durationSec = log ? Math.round((new Date(completedAt) - new Date(log.started_at)) / 1000) : null
+  const outputStr = output_json ? (typeof output_json === 'string' ? output_json : JSON.stringify(output_json)) : null
 
   db.prepare(
     `UPDATE job_run_log
      SET status = ?, completed_at = ?, duration_sec = ?,
-         actual_cost_usd = ?, result_summary = ?, error = ?
+         actual_cost_usd = ?, result_summary = ?, error = ?, output_json = ?
      WHERE id = ?`
-  ).run(status, completedAt, durationSec, actual_cost_usd || 0, result_summary || null, error || null, logId)
+  ).run(status, completedAt, durationSec, actual_cost_usd || 0, result_summary || null, error || null, outputStr, logId)
 
   // Phase 5 — canonical evidence for the scheduled job run. Fire-and-forget.
   recordScheduledJobEvidence(logId)

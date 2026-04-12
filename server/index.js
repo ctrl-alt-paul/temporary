@@ -54,6 +54,7 @@ import registerOsDefinitions from './routes/osDefinitions.js'
 import registerOsAdmin from './routes/osAdmin.js'
 import registerOsEvidence from './routes/osEvidence.js'
 import registerOsWorkflows from './routes/osWorkflows.js'
+import registerNotifications from './routes/notifications.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 import { runInventoryImport } from './services/osInventoryImporter.js'
 
@@ -114,6 +115,7 @@ registerOsDefinitions(router)
 registerOsAdmin(router)
 registerOsEvidence(router)
 registerOsWorkflows(router)
+registerNotifications(router)
 
 // Auto-start the unified scheduler
 startScheduler()

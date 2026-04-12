@@ -16,6 +16,8 @@ import * as gatewayHttpClient from './gatewayHttpClient.js'
 import * as scanProfileRepo from '../repos/scanProfileRepo.js'
 import { setSessionLabel } from './gatewayWsUtil.js'
 import { ensureMemoryFile, getMemoryPath } from './jobMemoryService.js'
+import { calculateCost } from './costCalcService.js'
+import { emitNotification } from '../utils/notifications.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const MEMORY_PROMPT_TEMPLATE = readFileSync(join(__dirname, '..', 'prompts', 'scheduled-job-memory.md'), 'utf-8')
@@ -171,6 +173,7 @@ async function executeJob(job) {
       status: 'completed',
       actual_cost_usd: result?.cost_usd || 0,
       result_summary: result?.summary || 'Completed successfully',
+      output_json: result?.output_json || null,
     })
 
     if (job.schedule_type === 'recurring') {
@@ -244,11 +247,17 @@ async function dispatch(job) {
       const result = await gatewayHttpClient.chatCompletion('system:scheduled', [
         { role: 'user', content: prompt }
       ], { model: job.model_override })
-      return { summary: result.text?.substring(0, 200) || 'Task generation completed' }
+      const genModel = job.model_override || 'openclaw/main'
+      const genCost = calculateCost(genModel, result.usage?.prompt_tokens || 0, result.usage?.completion_tokens || 0)
+      return { summary: result.text?.substring(0, 200) || 'Task generation completed', cost_usd: genCost }
     }
 
     case 'general': {
       const config = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
+      // Prompt priority: config_json.prompt (advanced override) → description
+      // (the primary prompt field, required at creation) → title (last resort).
+      // Most jobs should just set description. config.prompt exists for
+      // programmatic callers that need to override without changing the job row.
       let prompt = config.prompt || job.description || job.title
 
       // Inject persistent memory for general jobs
@@ -263,12 +272,19 @@ async function dispatch(job) {
       } catch { /* label is nice-to-have */ }
       const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
       if (result.error) throw new Error(result.error)
+      // Calculate real cost from gateway token usage
+      const model = job.model_override || 'openclaw/main'
+      const cost = calculateCost(model, result.usage?.prompt_tokens || 0, result.usage?.completion_tokens || 0)
       // Store summary in notify_summary for notifications
       const db = (await import('../db/sqlite.js')).getDb()
       db.prepare("UPDATE work_queue SET notify_summary = ? WHERE id = ?")
         .run(result.text?.substring(0, 500) || null, job.id)
-      // Return sessionKey so markCompleted includes it in result_json
-      return { summary: result.text?.substring(0, 200) || 'Completed', sessionKey, cost_usd: 0 }
+      return {
+        summary: result.text?.substring(0, 200) || 'Completed',
+        sessionKey,
+        cost_usd: cost,
+        output_json: { sessionKey, usage: result.usage, model },
+      }
     }
 
     default:
@@ -289,8 +305,12 @@ async function sendCompletionNotification(job, result) {
 
   for (const channel of channels) {
     if (channel === 'dashboard') {
-      // TODO: Emit SSE event via WebSocket broadcast
-      console.log(`[Scheduler] Dashboard notification: ${summary}`)
+      emitNotification({
+        type: result?.error ? 'job_failed' : 'job_complete',
+        title: job.title,
+        message: summary,
+        metadata: { job_id: job.id, job_type: job.type },
+      })
     } else if (channel === 'telegram') {
       const { execFile } = await import('node:child_process')
       const message = summary.substring(0, 4000) // Telegram message limit
