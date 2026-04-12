@@ -56,6 +56,12 @@ interface CliReviewTaskCardProps {
   onReviewModeChange?: (mode: string) => void
   /** Available review mode options */
   reviewModeOptions?: ReviewModeOption[]
+  /** Evidence scope selector */
+  reviewScope?: string
+  /** Callback when scope changes */
+  onReviewScopeChange?: (scope: string) => void
+  /** Available scope options */
+  reviewScopeOptions?: ReviewModeOption[]
 }
 
 /** Persistent task card displayed at the top of the AI Review tab. */
@@ -78,6 +84,9 @@ export function CliReviewTaskCard({
   reviewMode,
   onReviewModeChange,
   reviewModeOptions,
+  reviewScope,
+  onReviewScopeChange,
+  reviewScopeOptions,
 }: CliReviewTaskCardProps) {
   const [showSession, setShowSession] = useState(false)
 
@@ -115,6 +124,17 @@ export function CliReviewTaskCard({
               className="text-[11px] bg-bg-tertiary text-text-primary border border-border rounded-md px-2 py-1 disabled:opacity-50"
             >
               {reviewModeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          )}
+
+          {reviewScopeOptions && onReviewScopeChange && (
+            <select
+              value={reviewScope ?? 'recent'}
+              onChange={(e) => onReviewScopeChange(e.target.value)}
+              disabled={isRunning}
+              className="text-[11px] bg-bg-tertiary text-text-primary border border-border rounded-md px-2 py-1 disabled:opacity-50"
+            >
+              {reviewScopeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
           )}
 

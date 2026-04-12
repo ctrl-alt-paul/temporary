@@ -38,6 +38,12 @@ const MODE_OPTIONS: Array<{ value: AiReviewMode; label: string }> = [
   { value: 'tighten',  label: 'Tighten' },
 ]
 
+const SCOPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'none',    label: 'No evidence (logic only)' },
+  { value: 'recent',  label: 'Recent evidence' },
+  { value: 'all',     label: 'All evidence' },
+]
+
 /** Workflow-scoped AI review panel with 3-step CLI agent pipeline. */
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const queryClient = useQueryClient()
@@ -45,10 +51,11 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [currentStep, setCurrentStep] = useState('review')
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set())
 
-  // Engine + model + review mode
+  // Engine + model + review mode + evidence scope
   const [engine, setEngine] = useState('claude-code')
   const [model, setModel] = useState<string | null>(null)
   const [mode, setMode] = useState<AiReviewMode>('default')
+  const [scope, setScope] = useState('recent')
 
   // Active review
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null)
@@ -114,14 +121,14 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const handleStartReview = useCallback(async () => {
     setActionError(null)
     try {
-      const result = await startCliReview(workflow.id, { engine, model, mode })
+      const result = await startCliReview(workflow.id, { engine, model, mode, scope })
       setActiveReviewId(result.review_id)
       setHasActiveReview(true)
       setCurrentStep('review')
       setCompletedSteps(new Set())
       setAccepted(new Set())
     } catch (err) { setActionError(`Start review failed: ${(err as Error).message}`) }
-  }, [workflow.id, engine, model, mode])
+  }, [workflow.id, engine, model, mode, scope])
 
   const handleStartApply = useCallback(async () => {
     if (!activeReviewId) return
@@ -199,6 +206,9 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           reviewMode={mode}
           onReviewModeChange={(m) => setMode(m as AiReviewMode)}
           reviewModeOptions={MODE_OPTIONS}
+          reviewScope={scope}
+          onReviewScopeChange={setScope}
+          reviewScopeOptions={SCOPE_OPTIONS}
         />
         <ReviewHistory reviews={historyQuery.data?.reviews ?? []} isLoading={historyQuery.isLoading} onSelect={loadReview} />
       </div>
