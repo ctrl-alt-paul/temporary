@@ -32,6 +32,12 @@ const STEPS: StepDef[] = [
   { key: 'apply',   label: 'Verify & Apply' },
 ]
 
+const MODE_OPTIONS: Array<{ value: AiReviewMode; label: string }> = [
+  { value: 'default',  label: 'Default review' },
+  { value: 'critique', label: 'Critique' },
+  { value: 'tighten',  label: 'Tighten' },
+]
+
 /** Workflow-scoped AI review panel with 3-step CLI agent pipeline. */
 export function WorkflowAiReviewPanel({ workflow }: Props) {
   const queryClient = useQueryClient()
@@ -39,9 +45,10 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const [currentStep, setCurrentStep] = useState('review')
   const [completedSteps, setCompletedSteps] = useState<Set<string>>(new Set())
 
-  // Engine + model
+  // Engine + model + review mode
   const [engine, setEngine] = useState('claude-code')
   const [model, setModel] = useState<string | null>(null)
+  const [mode, setMode] = useState<AiReviewMode>('default')
 
   // Active review
   const [activeReviewId, setActiveReviewId] = useState<string | null>(null)
@@ -107,14 +114,14 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
   const handleStartReview = useCallback(async () => {
     setActionError(null)
     try {
-      const result = await startCliReview(workflow.id, { engine, model })
+      const result = await startCliReview(workflow.id, { engine, model, mode })
       setActiveReviewId(result.review_id)
       setHasActiveReview(true)
       setCurrentStep('review')
       setCompletedSteps(new Set())
       setAccepted(new Set())
     } catch (err) { setActionError(`Start review failed: ${(err as Error).message}`) }
-  }, [workflow.id, engine, model])
+  }, [workflow.id, engine, model, mode])
 
   const handleStartApply = useCallback(async () => {
     if (!activeReviewId) return
@@ -190,6 +197,7 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           startLabel="Run Review"
           startTestId="workflow-ai-review-run"
         />
+        <ModeSelector mode={mode} onChange={setMode} disabled={false} />
         <ReviewHistory reviews={historyQuery.data?.reviews ?? []} isLoading={historyQuery.isLoading} onSelect={loadReview} />
       </div>
     )
@@ -218,6 +226,8 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         taskId={activeTaskId}
         disabled={currentStep === 'changes' && accepted.size === 0}
       />
+
+      <ModeSelector mode={mode} onChange={setMode} disabled={isStepRunning} />
 
       {/* Back to history link */}
       <button type="button" onClick={() => { setHasActiveReview(false); setActiveReviewId(null) }}
@@ -362,6 +372,31 @@ function ReviewHistory({ reviews, isLoading, onSelect }: {
         ))}
       </CardContent>
     </Card>
+  )
+}
+
+function ModeSelector({ mode, onChange, disabled }: { mode: AiReviewMode; onChange: (m: AiReviewMode) => void; disabled: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-[11px] text-text-tertiary">Review type</span>
+      <div className="flex gap-1">
+        {MODE_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            type="button"
+            disabled={disabled}
+            onClick={() => onChange(opt.value)}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+              mode === opt.value
+                ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30'
+                : 'bg-bg-tertiary text-text-secondary border border-transparent hover:border-border hover:text-text-primary'
+            } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
   )
 }
 

@@ -3,10 +3,8 @@
  * Aggregated evidence, validation, and version data across all members
  * of a workflow. Powers the Evidence / Validation / Versions tabs on the
  * workflow detail page.
- *
- * Pass 2.1 of the visual-parity sweep.
  */
-import * as evidenceQuery from './osEvidenceQueryService.js'
+import { getDb } from '../db/sqlite.js'
 import * as resultService from './osValidationResultService.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as resultRepo from '../repos/osValidationResultRepo.js'
@@ -17,7 +15,6 @@ import { _expandWorkflow } from './osWorkflowQueryService.js'
 
 /**
  * Resolve real (non-missing) definition_ids for a workflow.
- * @returns {{ members: Array<{definition_id: string, key: string, title: string, type: string, role: string}> }}
  */
 function resolveMembers(workflowId) {
   const entry = findWorkflowById(workflowId)
@@ -29,64 +26,68 @@ function resolveMembers(workflowId) {
 // ─── evidence (attempts) ─────────────────────────────────────────────────
 
 /**
- * Aggregated attempts across all workflow members, newest first.
- * Each attempt row carries a `member_key` and `member_title` so the UI
- * can render per-member sections.
+ * Aggregated attempts for a workflow, newest first.
  *
- * To avoid N+1 per-member calls, we collect all validation results
- * linked to any member's definition_id, then deduplicate by attempt_id.
+ * For task workflows (scoped by department + task_type), queries
+ * os_attempts directly via task_run_attempts → tasks join. This is
+ * the same path used by the badge index in osWorkflowQueryService,
+ * so badge counts and evidence tab contents always agree.
+ *
+ * For non-task workflows (operational/meta), returns empty for now —
+ * those don't map to a (department, task_type) tuple.
  */
 export function getWorkflowEvidence(workflowId, opts = {}) {
-  const members = resolveMembers(workflowId)
-  const validationMembers = members.filter((m) => m.type === 'validation')
+  const entry = findWorkflowById(workflowId)
+  if (!entry) throw new NotFoundError('workflow', workflowId)
 
-  // Collect all attempt ids that have validation results for any of
-  // this workflow's validation definitions. This is the primary link
-  // between "an execution attempt" and "a workflow".
-  const attemptIdSet = new Set()
-  const memberByAttempt = new Map()
-  for (const m of validationMembers) {
-    const results = resultRepo.findByDefinitionId(m.definition_id)
-    for (const r of results) {
-      attemptIdSet.add(r.attempt_id)
-      if (!memberByAttempt.has(r.attempt_id)) {
-        memberByAttempt.set(r.attempt_id, { key: m.key, title: m.title ?? m.key })
-      }
-    }
+  if (entry.category !== 'task' || !entry.department || !entry.task_type) {
+    return { workflow_id: workflowId, total_attempts: 0, attempts: [] }
   }
 
-  let attempts = [...attemptIdSet]
-    .map((id) => attemptRepo.findById(id))
-    .filter(Boolean)
-    .sort((a, b) => (b.started_at ?? '').localeCompare(a.started_at ?? ''))
+  const db = getDb()
+  let rows
+  try {
+    rows = db.prepare(`
+      SELECT oa.*, t.title AS task_title, t.task_type AS task_type
+      FROM os_attempts oa
+      JOIN task_run_attempts tra ON tra.id = oa.source_id
+      JOIN tasks t ON t.id = tra.task_id
+      WHERE oa.source_type = 'task'
+        AND t.department_id = ?
+        AND t.task_type = ?
+      ORDER BY oa.started_at DESC
+    `).all(entry.department, entry.task_type)
+  } catch {
+    rows = []
+  }
 
-  if (opts.limit) attempts = attempts.slice(0, opts.limit)
+  const limit = opts.limit ?? 100
+  const limited = rows.slice(0, limit)
 
   return {
     workflow_id: workflowId,
-    total_attempts: attemptIdSet.size,
-    attempts: attempts.map((row) => {
-      const member = memberByAttempt.get(row.id)
-      return {
-        id: row.id,
-        source_type: row.source_type,
-        source_id: row.source_id,
-        project_id: row.project_id,
-        department_id: row.department_id,
-        stage: row.stage,
-        engine_type: row.engine_type,
-        engine_name: row.engine_name,
-        model_used: row.model_used,
-        status: row.status,
-        started_at: row.started_at,
-        finished_at: row.finished_at,
-        summary: row.summary,
-        failure_reason: row.failure_reason,
-        cost_usd: row.cost_usd,
-        linked_member_key: member?.key ?? null,
-        linked_member_title: member?.title ?? null,
-      }
-    }),
+    total_attempts: rows.length,
+    attempts: limited.map((row) => ({
+      id: row.id,
+      source_type: row.source_type,
+      source_id: row.source_id,
+      project_id: row.project_id,
+      department_id: row.department_id,
+      stage: row.stage,
+      engine_type: row.engine_type,
+      engine_name: row.engine_name,
+      model_used: row.model_used,
+      status: row.status,
+      started_at: row.started_at,
+      finished_at: row.finished_at,
+      summary: row.summary,
+      failure_reason: row.failure_reason,
+      cost_usd: row.cost_usd,
+      task_title: row.task_title,
+      task_type: row.task_type,
+      linked_member_key: null,
+      linked_member_title: null,
+    })),
   }
 }
 
@@ -137,7 +138,6 @@ export function getWorkflowValidationSummary(workflowId) {
   totals.pass_rate = totals.total > 0 ? totals.counts.passed / totals.total : null
   totals.failure_rate = totals.total > 0 ? totals.counts.failed / totals.total : null
 
-  // Recent failures across all validation defs, newest first
   const recentFailures = []
   for (const m of validationMembers) {
     const rows = resultRepo.listAll
