@@ -14,6 +14,11 @@ const CLI_ENGINES = [
   { value: 'cursor', label: 'Cursor' },
 ]
 
+interface ReviewModeOption {
+  value: string
+  label: string
+}
+
 interface CliReviewTaskCardProps {
   /** Card title (e.g. "Review", "Apply Changes", "Verify") */
   title: string
@@ -45,6 +50,12 @@ interface CliReviewTaskCardProps {
   disabled?: boolean
   /** Optional data-testid for the start button (used by tests) */
   startTestId?: string
+  /** Review mode selector — when provided, renders a dropdown inline with engine/model */
+  reviewMode?: string
+  /** Callback when review mode changes */
+  onReviewModeChange?: (mode: string) => void
+  /** Available review mode options */
+  reviewModeOptions?: ReviewModeOption[]
 }
 
 /** Persistent task card displayed at the top of the AI Review tab. */
@@ -64,6 +75,9 @@ export function CliReviewTaskCard({
   taskId,
   disabled = false,
   startTestId,
+  reviewMode,
+  onReviewModeChange,
+  reviewModeOptions,
 }: CliReviewTaskCardProps) {
   const [showSession, setShowSession] = useState(false)
 
@@ -92,6 +106,17 @@ export function CliReviewTaskCard({
             <option value="">Default model</option>
             {engineModels.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
+
+          {reviewModeOptions && onReviewModeChange && (
+            <select
+              value={reviewMode ?? 'default'}
+              onChange={(e) => onReviewModeChange(e.target.value)}
+              disabled={isRunning}
+              className="text-[11px] bg-bg-tertiary text-text-primary border border-border rounded-md px-2 py-1 disabled:opacity-50"
+            >
+              {reviewModeOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+          )}
 
           <div className="flex items-center gap-1.5 ml-auto">
             {isRunning && startedAt && <ElapsedTimer startedAt={startedAt} />}

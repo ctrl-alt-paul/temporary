@@ -196,8 +196,10 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
           onStart={handleStartReview}
           startLabel="Run Review"
           startTestId="workflow-ai-review-run"
+          reviewMode={mode}
+          onReviewModeChange={(m) => setMode(m as AiReviewMode)}
+          reviewModeOptions={MODE_OPTIONS}
         />
-        <ModeSelector mode={mode} onChange={setMode} disabled={false} />
         <ReviewHistory reviews={historyQuery.data?.reviews ?? []} isLoading={historyQuery.isLoading} onSelect={loadReview} />
       </div>
     )
@@ -225,9 +227,10 @@ export function WorkflowAiReviewPanel({ workflow }: Props) {
         progressText={review?.progress_text}
         taskId={activeTaskId}
         disabled={currentStep === 'changes' && accepted.size === 0}
+        reviewMode={mode}
+        onReviewModeChange={(m) => setMode(m as AiReviewMode)}
+        reviewModeOptions={MODE_OPTIONS}
       />
-
-      <ModeSelector mode={mode} onChange={setMode} disabled={isStepRunning} />
 
       {/* Back to history link */}
       <button type="button" onClick={() => { setHasActiveReview(false); setActiveReviewId(null) }}
@@ -372,31 +375,6 @@ function ReviewHistory({ reviews, isLoading, onSelect }: {
         ))}
       </CardContent>
     </Card>
-  )
-}
-
-function ModeSelector({ mode, onChange, disabled }: { mode: AiReviewMode; onChange: (m: AiReviewMode) => void; disabled: boolean }) {
-  return (
-    <div className="flex items-center gap-2">
-      <span className="text-[11px] text-text-tertiary">Review type</span>
-      <div className="flex gap-1">
-        {MODE_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(opt.value)}
-            className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-              mode === opt.value
-                ? 'bg-accent-cyan/15 text-accent-cyan border border-accent-cyan/30'
-                : 'bg-bg-tertiary text-text-secondary border border-transparent hover:border-border hover:text-text-primary'
-            } ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-    </div>
   )
 }
 
