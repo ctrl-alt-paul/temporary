@@ -168,9 +168,11 @@ export function getCanvasState(ideaId) {
   for (const section of VALID_CANVAS_SECTIONS) {
     sections[section] = items.filter(i => i.section === section)
   }
-  const filledSections = VALID_CANVAS_SECTIONS.filter(s => sections[s].length > 0).length
-  const completionPct = Math.round((filledSections / VALID_CANVAS_SECTIONS.length) * 100)
-  return { sections, completionPct, filledSections, totalSections: VALID_CANVAS_SECTIONS.length }
+  // 'questions' is excluded from completion — open questions don't indicate incompleteness
+  const countableSections = VALID_CANVAS_SECTIONS.filter(s => s !== 'questions')
+  const filledSections = countableSections.filter(s => sections[s].length > 0).length
+  const completionPct = Math.round((filledSections / countableSections.length) * 100)
+  return { sections, completionPct, filledSections, totalSections: countableSections.length }
 }
 
 export function addCanvasItem(ideaId, fields) {
