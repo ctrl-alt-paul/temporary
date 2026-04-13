@@ -4,7 +4,7 @@
  * Phase C: drag-to-reorder proposed tasks, richer inline editing for tasks.
  */
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical, History } from 'lucide-react'
+import { ChevronDown, ChevronRight, Trash2, Edit2, Check, X, Undo2, Plus, Zap, GripVertical, History, ChevronsUpDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { ProjectCanvasItem, ProjectCanvasState, ProjectChatSection } from '@/services/ProjectChatService'
 import { CANVAS_SECTIONS, SECTION_LABELS } from '@/services/ProjectChatService'
@@ -399,6 +399,15 @@ export function ProjectChatCanvas({
     setCollapsed(prev => ({ ...prev, [section]: !prev[section] }))
   }
 
+  const sectionsWithItems = CANVAS_SECTIONS.filter(s => (canvas.sections[s] || []).length > 0)
+  const allCollapsed = sectionsWithItems.length > 0 && sectionsWithItems.every(s => collapsed[s])
+  const toggleAllSections = () => {
+    const next: Record<string, boolean> = {}
+    const targetState = !allCollapsed
+    for (const s of sectionsWithItems) next[s] = targetState
+    setCollapsed(prev => ({ ...prev, ...next }))
+  }
+
   /** Handle drag end — reorder items and persist */
   const handleDragEnd = (_section: ProjectChatSection, items: ProjectCanvasItem[]) => {
     if (dragIdx === null || dragOverIdx === null || dragIdx === dragOverIdx) {
@@ -439,6 +448,16 @@ export function ProjectChatCanvas({
             </span>
           )}
         </h3>
+        {sectionsWithItems.length > 0 && (
+          <button
+            type="button"
+            onClick={toggleAllSections}
+            className="p-1 rounded text-text-tertiary hover:text-accent-cyan hover:bg-bg-tertiary transition-colors"
+            title={allCollapsed ? 'Expand all sections' : 'Collapse all sections'}
+          >
+            <ChevronsUpDown className="w-3.5 h-3.5" />
+          </button>
+        )}
       </div>
 
       {/* Sections */}

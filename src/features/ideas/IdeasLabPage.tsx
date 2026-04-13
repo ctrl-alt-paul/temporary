@@ -714,7 +714,7 @@ export default function IdeasLab() {
           </div>
 
           {/* Right: Canvas */}
-          <div className="w-[380px] shrink-0 bg-bg-primary flex flex-col">
+          <div className="w-[380px] shrink-0 bg-bg-primary flex flex-col overflow-hidden">
             <CanvasPanel
               canvas={canvas}
               onUpdateItem={handleUpdateCanvasItem}

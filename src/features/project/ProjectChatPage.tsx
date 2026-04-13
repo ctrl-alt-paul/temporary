@@ -956,7 +956,7 @@ export default function ProjectChat() {
 
           {/* Right: Canvas (hidden in review mode) */}
           {!isReviewMode && (
-            <div className="shrink-0 bg-bg-primary flex flex-col" style={{ flex: '4 1 0' }}>
+            <div className="shrink-0 bg-bg-primary flex flex-col overflow-hidden" style={{ flex: '4 1 0' }}>
               <ProjectChatCanvas
                 canvas={canvas}
                 onUpdateItem={handleUpdateCanvasItem}

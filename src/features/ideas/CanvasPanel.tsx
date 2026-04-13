@@ -3,7 +3,7 @@
  * Shows sections with fill indicators, items, inline editing, and completion percentage.
  */
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, Plus, ChevronsUpDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { CanvasItem, CanvasState, CanvasSection } from '@/services/IdeasService'
 import { CANVAS_SECTIONS, SECTION_LABELS } from '@/services/IdeasService'
@@ -62,6 +62,15 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, onAddItem, fla
     setAddingToSection(null)
   }
 
+  const allExpanded = CANVAS_SECTIONS.every(s => expandedSections.has(s))
+  const toggleAll = () => {
+    if (allExpanded) {
+      setExpandedSections(new Set())
+    } else {
+      setExpandedSections(new Set(CANVAS_SECTIONS))
+    }
+  }
+
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
@@ -75,7 +84,17 @@ export function CanvasPanel({ canvas, onUpdateItem, onDeleteItem, onAddItem, fla
             {canvas.filledSections}/{canvas.totalSections} sections
           </span>
         </div>
-        <CompletionRing pct={canvas.completionPct} />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleAll}
+            className="p-1 rounded text-text-tertiary hover:text-accent-cyan hover:bg-bg-tertiary transition-colors"
+            title={allExpanded ? 'Collapse all sections' : 'Expand all sections'}
+          >
+            <ChevronsUpDown className="w-3.5 h-3.5" />
+          </button>
+          <CompletionRing pct={canvas.completionPct} />
+        </div>
       </div>
 
       {/* Sections */}
