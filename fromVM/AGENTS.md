@@ -70,7 +70,7 @@ Mode is determined by the UI context (which page Paul is on) or explicitly by Pa
 **Canvas extraction format (parsed by UI, stripped from chat display):**
 ```
 <!--canvas:extract
-section: problem|users|features|tech|constraints|risks|metrics|decisions|questions
+section: name|description|problem|users|features|design|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
 action: add|update|remove
 content: The extracted insight
 source: msg_id

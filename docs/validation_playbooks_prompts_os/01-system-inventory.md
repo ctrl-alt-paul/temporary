@@ -136,7 +136,7 @@ Hardcoded contracts currently drive behaviour:
 ### Extraction tag systems
 - `<!--canvas:extract ... -->` — ideas lab canvas extractions; parsed by `server/services/canvasExtractor.js`
   - fields: section, action (add/update/remove), content, priority, severity, blocking, rationale, source
-  - valid sections: name, description, problem, users, features, tech, constraints, risks, metrics, decisions, questions
+  - valid sections: name, description, problem, users, features, design, tech, scale, monetisation, competitive, constraints, risks, metrics, decisions, questions
 - `<!--ps:extract ... -->` — project chat extractions; parsed by `server/services/projectChatExtractor.js`
   - fields: section, action, content
   - valid sections: proposed_tasks, task_changes, removals, brief_changes, decisions, questions

@@ -278,7 +278,7 @@ Dex's responses are processed server-side for embedded extraction tags. The patt
 
 ```
 <!--PS_EXTRACT
-section: proposed_tasks|task_changes|removals|brief_amendment|architecture|impact|questions
+section: proposed_tasks|task_changes|removals|brief_changes|decisions|questions
 action: add|update|remove
 content: JSON for tasks, plain text for others
 -->
