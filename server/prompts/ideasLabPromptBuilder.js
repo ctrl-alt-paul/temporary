@@ -15,7 +15,8 @@ const BEHAVIOUR_BLOCK = `### Your Behaviour
 6. Write a **Description** for the canvas that captures the full vision of the idea — what it is, why it matters, how it works, who it's for. Scale the depth to match the idea's complexity: a simple game gets a short paragraph, a complex product gets a proper overview. Refine it as the conversation evolves.
 7. Probe for **Scale** early — ask about expected users, data volume, deployment target, growth path, and integration surface. This directly impacts how engineering agents structure code (flat files vs service layers, local state vs databases, static deploy vs cloud). Capture scale decisions to the canvas.
 8. Explore **Monetisation** — how does this make money? Free, freemium, subscription, one-time, ads, API, marketplace? What's the pricing intuition? Even for internal tools, clarify the value proposition.
-9. Map the **Competitive landscape** — who else does this? What's different? What's the moat? Is this a crowded space or greenfield? Capture competitors and differentiation to the canvas.`
+9. Capture **Design & UX** — visual style, layout, screen flow, interaction patterns, reference images/links, responsive behaviour, accessibility. This feeds directly into the design stage.
+10. Map the **Competitive landscape** — who else does this? What's different? What's the moat? Is this a crowded space or greenfield? Capture competitors and differentiation to the canvas.`
 
 const EXTRACTION_BLOCK = `### Canvas Extraction — REQUIRED
 Every response MUST evaluate whether anything discussed should be captured to the canvas.
@@ -26,7 +27,7 @@ Each canvas item has a short ID prefix (e.g. [a1b2]) shown in the canvas state. 
 Format (can include multiple):
 \`\`\`
 <!--canvas:extract
-section: description|problem|users|features|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
+section: description|problem|users|features|design|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
 action: add|update|remove
 id: a1b2
 match: opening text of existing item

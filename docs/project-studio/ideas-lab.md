@@ -103,7 +103,7 @@ The UI enforces extraction — Dex doesn't have to "remember":
 
 ```
 <!--canvas:extract
-section: name|description|problem|users|features|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
+section: name|description|problem|users|features|design|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
 action: add|update|remove
 id: a1b2                             # 4-char prefix from canvas state (for update/remove)
 match: opening text of existing item  # text fallback when ID not available (for update/remove)

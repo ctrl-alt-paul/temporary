@@ -56,7 +56,7 @@ describe('R19: createCanvasCrud factory', () => {
   })
 
   describe('Ideas Lab canvas (canvas_items table)', () => {
-    const VALID_SECTIONS = ['name', 'description', 'problem', 'users', 'features', 'tech', 'constraints', 'risks', 'metrics', 'decisions', 'questions']
+    const VALID_SECTIONS = ['name', 'description', 'problem', 'users', 'features', 'design', 'tech', 'scale', 'monetisation', 'competitive', 'constraints', 'risks', 'metrics', 'decisions', 'questions']
     let canvas: any
 
     beforeAll(() => {

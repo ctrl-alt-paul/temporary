@@ -51,7 +51,7 @@ The project chat system prompt (`projectChatPromptBuilder.js`) embeds several im
 The ideas lab prompt (`ideasLabPromptBuilder.js`) embeds:
 - canvas extraction tag format and valid sections
 - conversation guidance rules (challenge assumptions, signal gaps)
-- canvas section semantics (name, description, problem, users, features, tech, constraints, risks, metrics, decisions, questions)
+- canvas section semantics (name, description, problem, users, features, design, tech, scale, monetisation, competitive, constraints, risks, metrics, decisions, questions)
 
 ## 3. Validation systems
 
