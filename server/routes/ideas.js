@@ -255,7 +255,11 @@ export default function register(router) {
       const { displayText, extractions } = parseCanvasExtractions(reply, null)
 
       // Store assistant message
-      ideas.addMessage(ideaId, 'assistant', displayText || reply, extractions.length > 0 ? JSON.stringify({ extractions }) : null)
+      const meta = {
+        ...(extractions.length > 0 ? { extractions } : {}),
+        contextRule: injection.rule,
+      }
+      ideas.addMessage(ideaId, 'assistant', displayText || reply, JSON.stringify(meta))
 
       // Auto-apply extractions to canvas
       if (extractions.length > 0) {

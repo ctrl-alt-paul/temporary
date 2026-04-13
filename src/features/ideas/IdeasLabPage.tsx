@@ -472,6 +472,14 @@ export default function IdeasLab() {
 
   // ─── Shared: Message bubble ────────────────────────────────────────────
 
+  const CONTEXT_RULE_LABELS: Record<number, { label: string; color: string }> = {
+    1: { label: 'Full context', color: 'text-accent-cyan/60' },
+    2: { label: 'Gap line', color: 'text-text-tertiary/40' },
+    3: { label: 'Canvas refresh', color: 'text-accent-amber/60' },
+    4: { label: 'Re-injected (time gap)', color: 'text-accent-cyan/60' },
+    5: { label: 'Periodic reminder', color: 'text-accent-purple/60' },
+  }
+
   const renderMessage = (msg: IdeaMessage) => {
     const isUser = msg.role === 'user'
     const meta = msg.meta_json ? JSON.parse(msg.meta_json) : null
@@ -502,8 +510,15 @@ export default function IdeasLab() {
               <span>{meta.extractions.length} item{meta.extractions.length > 1 ? 's' : ''} captured to canvas</span>
             </div>
           )}
+          {!isUser && meta?.contextRule && (
+            <div className="flex items-center gap-1 mt-1 text-[10px]">
+              <span className={CONTEXT_RULE_LABELS[meta.contextRule]?.color || 'text-text-tertiary/40'}>
+                R{meta.contextRule}: {CONTEXT_RULE_LABELS[meta.contextRule]?.label || 'Unknown'}
+              </span>
+            </div>
+          )}
           {!isUser && (
-            <div className="mt-1 text-[10px] text-text-tertiary/40">
+            <div className="mt-0.5 text-[10px] text-text-tertiary/30">
               Right-click to pin to canvas
             </div>
           )}

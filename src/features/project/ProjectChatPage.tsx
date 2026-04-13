@@ -555,6 +555,14 @@ export default function ProjectChat() {
 
   // ─── Message rendering ──────────────────────────────────────────────────
 
+  const CONTEXT_RULE_LABELS: Record<number, { label: string; color: string }> = {
+    1: { label: 'Full context', color: 'text-accent-cyan/60' },
+    2: { label: 'Gap line', color: 'text-text-tertiary/40' },
+    3: { label: 'Canvas refresh', color: 'text-accent-amber/60' },
+    4: { label: 'Re-injected (time gap)', color: 'text-accent-cyan/60' },
+    5: { label: 'Periodic reminder', color: 'text-accent-purple/60' },
+  }
+
   const renderMessage = (msg: ProjectChatMessage) => {
     const isUser = msg.role === 'user'
     const meta = msg.meta_json ? (() => { try { return JSON.parse(msg.meta_json!) } catch { return null } })() : null
@@ -591,6 +599,13 @@ export default function ProjectChat() {
             <div className="flex items-center gap-2 mt-1 text-[10px] text-text-tertiary/50">
               {tokenStr && <span>{tokenStr}</span>}
               {costStr && <span>{costStr}</span>}
+            </div>
+          )}
+          {!isUser && meta?.contextRule && (
+            <div className="flex items-center gap-1 mt-1 text-[10px]">
+              <span className={CONTEXT_RULE_LABELS[meta.contextRule]?.color || 'text-text-tertiary/40'}>
+                R{meta.contextRule}: {CONTEXT_RULE_LABELS[meta.contextRule]?.label || 'Unknown'}
+              </span>
             </div>
           )}
           {!isUser && (

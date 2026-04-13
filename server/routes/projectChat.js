@@ -298,9 +298,11 @@ export default function register(router) {
     const surfaceType = isReviewSession ? 'project' : 'project'
     const settings = chatSettings.getSettings(surfaceType, projectId)
     let contextPrefix = ''
+    let contextRule = 2  // default: continuation (gap line only)
     if (!cliSessionId) {
       // First turn — full system prompt
       contextPrefix = systemPromptContent
+      contextRule = 1
       console.log(`[ProjectChat] First turn — full context (${sessionType}): ${contextPrefix.length} chars`)
     } else {
       // Resuming — check if we need full re-injection or just a lightweight reminder
@@ -310,6 +312,7 @@ export default function register(router) {
       const hoursSince = lastRow?.last_at ? (Date.now() - new Date(lastRow.last_at).getTime()) / 3_600_000 : 999
       if (hoursSince >= settings.threshold_hours) {
         contextPrefix = systemPromptContent
+        contextRule = 4
         console.log(`[ProjectChat] Resume after ${hoursSince.toFixed(1)}h gap — full re-injection (${contextPrefix.length} chars)`)
       } else {
         console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — gap line only`)
@@ -456,6 +459,7 @@ export default function register(router) {
         cost: result.cost ?? null,
         operations: valid.length > 0 ? valid : undefined,
         rejected: rejected.length > 0 ? rejected : undefined,
+        contextRule,
       }
       projectChat.addMessage(projectId, 'assistant', reply, meta, sessionId)
 
