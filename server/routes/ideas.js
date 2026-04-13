@@ -8,7 +8,7 @@ import * as ideas from '../services/ideasService.js'
 import { parseCanvasExtractions } from '../services/canvasExtractor.js'
 import { buildIdeasLabSystemPrompt } from '../prompts/ideasLabPromptBuilder.js'
 import { spawnCliChatStream } from '../services/cliEngineService.js'
-import { setupSseResponse } from '../utils/sse.js'
+import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -191,9 +191,7 @@ export default function register(router) {
     const abortController = new AbortController()
     req.on('close', () => abortController.abort())
 
-    const keepAlive = setInterval(() => {
-      try { res.write(': ping\n\n') } catch { clearInterval(keepAlive) }
-    }, 15_000)
+    const stopHeartbeat = startSseHeartbeat(res)
 
     let lastTextChunk = ''
     try {
@@ -221,7 +219,7 @@ export default function register(router) {
         abortController,
       })
 
-      clearInterval(keepAlive)
+      stopHeartbeat()
 
       if (result.error) {
         res.write(`data: ${JSON.stringify({ type: 'error', message: result.error })}\n\n`)
@@ -268,11 +266,11 @@ export default function register(router) {
       })}\n\n`)
 
     } catch (err) {
-      clearInterval(keepAlive)
+      stopHeartbeat()
       res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
     }
 
-    clearInterval(keepAlive)
+    stopHeartbeat()
     res.end()
   }, { sse: true })
 

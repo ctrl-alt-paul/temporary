@@ -15,6 +15,7 @@ const typeItems = [
   { label: 'Task', colour: 'bg-accent-cyan' },
   { label: 'Scan', colour: 'bg-accent-purple' },
   { label: 'General', colour: 'bg-accent-blue' },
+  { label: 'System', colour: 'bg-accent-orange' },
 ]
 
 interface ColourLegendProps {

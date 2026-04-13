@@ -6,7 +6,7 @@ import { fetchJson } from './apiClient'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
-export type JobType = 'task' | 'pipeline' | 'scan' | 'generate_tasks' | 'general'
+export type JobType = 'task' | 'pipeline' | 'scan' | 'generate_tasks' | 'general' | 'system'
 export type ScheduleType = 'immediate' | 'once' | 'recurring'
 export type JobPriority = 'critical' | 'high' | 'medium' | 'low'
 export type JobStatus = 'queued' | 'scheduled' | 'running' | 'completed' | 'failed' | 'cancelled' | 'paused'

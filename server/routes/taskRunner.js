@@ -5,7 +5,7 @@
 
 import * as taskRunner from '../services/taskRunnerService.js'
 import { getQaBugRouting, setQaBugRouting } from '../services/qaBugRoutingService.js'
-import { setupSseResponse } from '../utils/sse.js'
+import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -81,6 +81,7 @@ export default function register(router) {
     const projectId = req.query.projectId
     if (!projectId) { res.writeHead(400); res.end('projectId required'); return }
     setupSseResponse(res, { sendConnected: true })
+    startSseHeartbeat(res)
     taskRunner.addSseClient(projectId, res)
   }, { sse: true })
 }

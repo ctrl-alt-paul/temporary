@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain } from 'lucide-react'
+import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
 import { Badge, Modal } from '@/components/ui'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import {
@@ -271,6 +271,11 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
         </div>
       )}
 
+      {/* System job run output */}
+      {job.type === 'system' && logs.length > 0 && (
+        <SystemJobRunOutput logs={logs} />
+      )}
+
       {/* Error */}
       {job.error && (
         <div className="p-2 rounded-lg bg-accent-red/10 border border-accent-red/20 text-[11px] text-accent-red">
@@ -278,6 +283,106 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
         </div>
       )}
     </>
+  )
+}
+
+// ─── System job per-run output ─────────────────────────────────────────────
+
+interface SystemStepOutput {
+  step: number
+  command: string
+  args?: string[]
+  stdout?: string
+  stderr?: string
+  exitCode: number
+  durationSec?: number
+}
+
+function SystemJobRunOutput({ logs }: { logs: JobRunLog[] }) {
+  const [expandedRun, setExpandedRun] = useState<string | null>(null)
+
+  // Only show logs that have output_json
+  const logsWithOutput = logs.filter((l) => l.output_json)
+  if (logsWithOutput.length === 0) return null
+
+  return (
+    <div>
+      <h4 className="text-xs font-medium text-text-tertiary mb-2">Run Output</h4>
+      <div className="space-y-2">
+        {logsWithOutput.slice(0, 5).map((log) => {
+          const isOpen = expandedRun === log.id
+          let parsed: { steps?: SystemStepOutput[] } = {}
+          try { parsed = JSON.parse(log.output_json!) } catch { /* malformed */ }
+          const steps = parsed.steps ?? []
+
+          return (
+            <div key={log.id} className="rounded-lg border border-border-subtle bg-bg-tertiary overflow-hidden">
+              <button
+                onClick={() => setExpandedRun(isOpen ? null : log.id)}
+                className="w-full flex items-center justify-between px-3 py-2 text-[11px] text-text-secondary hover:bg-bg-hover transition-colors"
+              >
+                <span className="flex items-center gap-2">
+                  <Badge variant={log.status === 'completed' ? 'green' : 'red'} className="text-[9px]">{log.status}</Badge>
+                  <span>{new Date(log.started_at).toLocaleString()}</span>
+                  {log.duration_sec != null && <span className="text-text-tertiary">({log.duration_sec}s)</span>}
+                </span>
+                <ChevronDown size={12} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-3 space-y-2 border-t border-border-subtle">
+                  {steps.map((s, i) => (
+                    <SystemStepCard key={i} step={s} />
+                  ))}
+                  {steps.length === 0 && (
+                    <p className="text-[10px] text-text-tertiary py-1">No step data available.</p>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SystemStepCard({ step }: { step: SystemStepOutput }) {
+  const [showFull, setShowFull] = useState(false)
+  const cmdLine = [step.command, ...(step.args ?? [])].join(' ')
+  const hasOutput = !!(step.stdout?.trim() || step.stderr?.trim())
+  const isSuccess = step.exitCode === 0
+
+  return (
+    <div className="pt-2">
+      <div className="flex items-center justify-between text-[10px]">
+        <code className="text-accent-cyan truncate max-w-[70%]">{cmdLine}</code>
+        <span className="flex items-center gap-2 text-text-tertiary shrink-0">
+          {step.durationSec != null && <span>{step.durationSec}s</span>}
+          <Badge variant={isSuccess ? 'green' : 'red'} className="text-[9px]">
+            exit {step.exitCode}
+          </Badge>
+        </span>
+      </div>
+      {hasOutput && (
+        <>
+          <pre
+            className={`mt-1 text-[10px] leading-relaxed whitespace-pre-wrap break-all rounded p-2 border border-border-subtle overflow-hidden ${
+              isSuccess ? 'bg-bg-primary text-text-secondary' : 'bg-accent-red/5 text-accent-red'
+            } ${showFull ? 'max-h-[400px] overflow-y-auto' : 'max-h-[80px]'}`}
+          >
+            {step.stderr?.trim() ? step.stderr.trim() : step.stdout?.trim()}
+          </pre>
+          {(step.stdout?.trim() || '').length > 200 && (
+            <button
+              onClick={() => setShowFull(!showFull)}
+              className="text-[10px] text-accent-cyan hover:underline mt-0.5"
+            >
+              {showFull ? 'Show less' : 'Show more'}
+            </button>
+          )}
+        </>
+      )}
+    </div>
   )
 }
 

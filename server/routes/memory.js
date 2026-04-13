@@ -79,14 +79,11 @@ export default function register(router) {
     }
   })
 
-  // Reindex
-  router.post('/api/memory/reindex', async (req, res) => {
-    try {
-      await execAsync(qmdCmd("update 2>/dev/null"), { timeout: 30000 })
-      await execAsync(qmdCmd("embed 2>/dev/null"), { timeout: 60000 })
-      res.json(200, { ok: true })
-    } catch (err) {
-      res.json(500, { error: err.message })
-    }
+  // Reindex — retired. Use a scheduled system job instead of calling this directly.
+  router.post('/api/memory/reindex', (req, res) => {
+    res.json(410, {
+      error: 'This endpoint has been retired. Schedule a system job via the work queue to run memory reindex operations.',
+      code: 'ENDPOINT_RETIRED',
+    })
   })
 }

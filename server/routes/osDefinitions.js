@@ -13,7 +13,7 @@ import * as publishService from '../services/osPublishService.js'
 import * as diffService from '../services/osDiffService.js'
 import * as aiReviewService from '../services/osAiReviewService.js'
 import { createDraftFromReview } from '../services/osWorkflowAiReview.js'
-import { setupSseResponse } from '../utils/sse.js'
+import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
 import { AppError } from '../utils/errors.js'
 
 /** @param {import('../router.js').createRouter} router */
@@ -152,6 +152,7 @@ export default function register(router) {
  */
 async function streamAiReview(aiReviewService, req, res, definitionId) {
   setupSseResponse(res)
+  const stopHeartbeat = startSseHeartbeat(res)
   const sseWrite = (event, data) => {
     try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
   }
@@ -165,6 +166,7 @@ async function streamAiReview(aiReviewService, req, res, definitionId) {
   } catch (err) {
     sseWrite('error', errorBody(err))
   }
+  stopHeartbeat()
   res.end()
 }
 
@@ -175,6 +177,7 @@ async function streamAiReview(aiReviewService, req, res, definitionId) {
  */
 async function streamAiApply(aiReviewService, req, res, definitionId) {
   setupSseResponse(res)
+  const stopHeartbeat = startSseHeartbeat(res)
   const sseWrite = (event, data) => {
     try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`) } catch { /* client gone */ }
   }
@@ -192,6 +195,7 @@ async function streamAiApply(aiReviewService, req, res, definitionId) {
       sseWrite('error', errorBody(err))
     }
   }
+  stopHeartbeat()
   res.end()
 }
 

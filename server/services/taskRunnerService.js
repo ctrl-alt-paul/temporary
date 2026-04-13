@@ -48,7 +48,7 @@ import { executePipeline, cancelPipeline as cancelPipelineImpl, getPipelineStatu
 
 const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
 const STALL_CHECK_INTERVAL_MS = 2 * 60 * 1000
-const STALL_THRESHOLD_MS = 5 * 60 * 1000
+const STALL_THRESHOLD_MS = 25 * 60 * 1000
 const MAX_NUDGES = 2
 const TASK_TIMEOUT_MS = 30 * 60 * 1000
 const INTER_TASK_DELAY_MS = 1000

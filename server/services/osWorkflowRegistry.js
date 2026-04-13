@@ -563,11 +563,12 @@ export const META_WORKFLOWS = [
     member_query: { definition_type: 'governance' },
     execution_flow:
       'Members resolved dynamically via member_query (all definition_type=governance rows). ' +
-      'Includes: scheduler/work-queue, scheduler/unified, scheduler/job-run-log, scheduler/job-memory, scheduler/scan-scheduler. ' +
+      'Includes: scheduler/work-queue, scheduler/unified, scheduler/job-run-log, scheduler/job-memory, scheduler/scan-scheduler, scheduler/system-executor. ' +
       'schedulerService.tick runs every 60s: fetches due jobs from work queue, checks concurrency (MAX_CONCURRENT=2), checks per-job budget_cap_usd (pauses if avg cost > 120% of cap), checks global monthlyBudget (default $10). ' +
-      'dispatch routes by job.type: task → runTask, pipeline → runPipeline, scan → createAndExecuteScan, generate_tasks → chatCompletion, general → sendAndStream with job memory file. ' +
+      'dispatch routes by job.type: task → runTask, pipeline → runPipeline, scan → createAndExecuteScan, generate_tasks → chatCompletion, general → sendAndStream with job memory file, system → dispatchSystem with allowlisted execFile. ' +
       'Retry: exponential backoff [60s, 5m, 15m], max from job.max_retries (default 3). ' +
       'general jobs get persistent memory via jobMemoryService + MEMORY_PROMPT_TEMPLATE. ' +
+      'system jobs execute structured steps via execFile against SYSTEM_COMMAND_ALLOWLIST, with per-step timeouts and process cancellation. ' +
       'Notifications: notify_on_complete via dashboard, telegram, or both.',
     connections: ['discovery-scan', 'pipeline-execution'],
   },
