@@ -252,10 +252,10 @@ export default function register(router) {
       const reply = result.result || lastTextChunk || ''
 
       // Parse canvas extractions from response
-      const extractions = parseCanvasExtractions(reply, null)
+      const { displayText, extractions } = parseCanvasExtractions(reply, null)
 
       // Store assistant message
-      ideas.addMessage(ideaId, 'assistant', reply, extractions.length > 0 ? JSON.stringify({ extractions }) : null)
+      ideas.addMessage(ideaId, 'assistant', displayText || reply, extractions.length > 0 ? JSON.stringify({ extractions }) : null)
 
       // Auto-apply extractions to canvas
       if (extractions.length > 0) {
