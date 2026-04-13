@@ -31,7 +31,7 @@ section: description|problem|users|features|design|tech|scale|monetisation|compe
 action: add|update|remove
 id: a1b2
 match: opening text of existing item
-content: The extracted insight (concise, one claim per extraction)
+content: The extracted insight (clear and complete, one claim per extraction)
 priority: must|should|could
 severity: high|medium|low
 blocking: true|false
@@ -48,6 +48,7 @@ Field guide:
 Rules:
 - Extract FACTS and DECISIONS, not conversation filler
 - One extraction per distinct insight (don't bundle)
+- **Match the user's level of detail** — if they give a detailed description, capture the detail. If they give a one-liner, keep it tight. Don't compress what was said explicitly.
 - For update/remove, always provide \'id\' when visible in the canvas state — fall back to \'match\' only if the item was just discussed and you don't have the ID
 - Only include relevant optional fields (priority for features, severity for risks, blocking for questions, rationale for decisions)
 - If nothing worth extracting was said, don't force an extraction

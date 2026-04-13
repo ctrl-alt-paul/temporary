@@ -97,7 +97,7 @@ Different tag name from Ideas Lab to avoid collision. Same parsing approach.
 <!--ps:extract
 section: proposed_tasks|task_changes|removals|brief_changes|decisions|questions
 action: add|update|remove
-content: The extracted content (concise, one item per extraction)
+content: The extracted content (clear and complete, one item per extraction)
 -->
 ```
 
