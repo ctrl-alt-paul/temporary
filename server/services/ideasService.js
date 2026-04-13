@@ -201,7 +201,8 @@ export function buildCanvasStateForPrompt(ideaId) {
     } else {
       lines.push(`${section}:`)
       for (const item of items) {
-        let line = `  - ${item.content}`
+        const shortId = item.id.slice(0, 4)
+        let line = `  - [${shortId}] ${item.content}`
         if (item.priority) line += ` [${item.priority}]`
         if (item.severity) line += ` [severity: ${item.severity}]`
         if (item.blocking) line += ` [BLOCKING]`

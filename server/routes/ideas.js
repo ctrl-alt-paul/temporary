@@ -13,6 +13,23 @@ import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
 import * as chatSettings from '../services/chatSettingsService.js'
 
 /** @param {import('../router.js').createRouter} router */
+/**
+ * Find a canvas item by 4-char ID prefix or match text.
+ * ID takes priority; falls back to substring match on content.
+ */
+function findTargetItem(items, idPrefix, matchText) {
+  if (idPrefix) {
+    const byId = items.find(i => i.id.startsWith(idPrefix))
+    if (byId) return byId
+  }
+  if (matchText) {
+    const lower = matchText.toLowerCase()
+    const byMatch = items.find(i => i.content.toLowerCase().includes(lower))
+    if (byMatch) return byMatch
+  }
+  return null
+}
+
 export default function register(router) {
   // List ideas
   router.get('/api/ideas', (req, res) => {
@@ -261,18 +278,42 @@ export default function register(router) {
       }
       ideas.addMessage(ideaId, 'assistant', displayText || reply, meta)
 
-      // Auto-apply extractions to canvas
+      // Auto-apply extractions to canvas (handles add, update, remove)
       if (extractions.length > 0) {
+        const canvasState = ideas.getCanvasState(ideaId)
         for (const ext of extractions) {
           try {
-            ideas.addCanvasItem(ideaId, {
-              section: ext.section,
-              content: ext.content,
-              priority: ext.priority || null,
-              severity: ext.severity || null,
-              blocking: ext.blocking || false,
-              rationale: ext.rationale || null,
-            })
+            if (ext.action === 'add') {
+              ideas.addCanvasItem(ideaId, {
+                section: ext.section,
+                content: ext.content,
+                priority: ext.priority || null,
+                severity: ext.severity || null,
+                blocking: ext.blocking || false,
+                rationale: ext.rationale || null,
+              })
+            } else if (ext.action === 'update' || ext.action === 'remove') {
+              // Find target item by ID prefix or match text
+              const sectionItems = canvasState.sections[ext.section] || []
+              const target = findTargetItem(sectionItems, ext.id, ext.match)
+              if (ext.action === 'update' && target) {
+                ideas.updateCanvasItem(target.id, {
+                  content: ext.content,
+                  ...(ext.priority ? { priority: ext.priority } : {}),
+                  ...(ext.severity ? { severity: ext.severity } : {}),
+                  ...(ext.rationale ? { rationale: ext.rationale } : {}),
+                })
+              } else if (ext.action === 'update' && !target) {
+                // Fallback: add as new item if target not found
+                ideas.addCanvasItem(ideaId, {
+                  section: ext.section, content: ext.content,
+                  priority: ext.priority || null, severity: ext.severity || null,
+                  blocking: ext.blocking || false, rationale: ext.rationale || null,
+                })
+              } else if (ext.action === 'remove' && target) {
+                ideas.deleteCanvasItem(target.id)
+              }
+            }
           } catch { /* best effort */ }
         }
       }

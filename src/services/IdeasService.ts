@@ -94,6 +94,8 @@ export interface Extraction {
   section: CanvasSection
   action: 'add' | 'update' | 'remove'
   content: string
+  id?: string | null
+  match?: string | null
   priority?: string | null
   severity?: string | null
   blocking?: boolean

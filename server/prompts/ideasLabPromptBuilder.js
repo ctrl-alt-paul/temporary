@@ -21,11 +21,15 @@ const EXTRACTION_BLOCK = `### Canvas Extraction — REQUIRED
 Every response MUST evaluate whether anything discussed should be captured to the canvas.
 When you identify something worth capturing, include extraction tags at the END of your response.
 
+Each canvas item has a short ID prefix (e.g. [a1b2]) shown in the canvas state. Use this to target items for update or remove.
+
 Format (can include multiple):
 \`\`\`
 <!--canvas:extract
 section: description|problem|users|features|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
 action: add|update|remove
+id: a1b2
+match: opening text of existing item
 content: The extracted insight (concise, one claim per extraction)
 priority: must|should|could
 severity: high|medium|low
@@ -35,12 +39,18 @@ source: msg_id
 -->
 \`\`\`
 
+Field guide:
+- **action: add** — new item. Only \'content\' and \'section\' required.
+- **action: update** — modify existing item. Provide \'id\' (4-char prefix from canvas) OR \'match\' (opening text to find the item). \'content\' is the full replacement text.
+- **action: remove** — delete existing item. Provide \'id\' or \'match\' to identify the target. \'content\' can be a brief reason.
+
 Rules:
 - Extract FACTS and DECISIONS, not conversation filler
 - One extraction per distinct insight (don't bundle)
-- Use "add" for new items, "update" to refine existing, "remove" when explicitly rejected
+- For update/remove, always provide \'id\' when visible in the canvas state — fall back to \'match\' only if the item was just discussed and you don't have the ID
 - Only include relevant optional fields (priority for features, severity for risks, blocking for questions, rationale for decisions)
 - If nothing worth extracting was said, don't force an extraction
+- **Preserve all URLs, file paths, and references** the user provides — these are deliberate context that downstream agents (spec, design, engineering) will need. Never strip a URL to be concise.
 - The extraction tags will be stripped from the displayed message — Paul won't see them in chat`
 
 // ─── Exported builders ────────────────────────────────────────────────────

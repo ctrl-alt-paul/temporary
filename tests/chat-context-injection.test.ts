@@ -163,7 +163,7 @@ describe('ideasLabPromptBuilder', () => {
     expect(prompt).toContain('canvas:extract')
     expect(prompt).toContain('Challenge assumptions')
     // Should be short — no canvas state
-    expect(prompt.length).toBeLessThan(2000)
+    expect(prompt.length).toBeLessThan(3000)
   })
 
   it('full prompt is longer than refresh which is longer than reminder', async () => {
