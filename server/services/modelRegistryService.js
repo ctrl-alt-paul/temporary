@@ -1,10 +1,13 @@
 /**
  * @module server/services/modelRegistryService
- * CLI engine model registry — Claude Code aliases, Cursor model list, dynamic fetching.
+ * Engine model registry — OC gateway models + CLI engine models.
  * Extracted from cliEngineService.js (R33).
  */
 import { exec } from 'node:child_process'
 import { promisify } from 'node:util'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
 
 const execAsync = promisify(exec)
 
@@ -87,8 +90,40 @@ let _cachedCursorModels = null
 let _cursorModelsFetchedAt = 0
 const CURSOR_CACHE_TTL_MS = 3600_000  // 1 hour
 
+// Cached OC gateway models (from openclaw.json)
+let _cachedOcModels = null
+let _ocModelsFetchedAt = 0
+const OC_CACHE_TTL_MS = 60_000 // 1 minute
+
+/** Load OC gateway models from ~/.openclaw/openclaw.json */
+function loadOcModels() {
+  if (_cachedOcModels && Date.now() - _ocModelsFetchedAt < OC_CACHE_TTL_MS) {
+    return _cachedOcModels
+  }
+  try {
+    const configPath = join(homedir(), '.openclaw', 'openclaw.json')
+    const config = JSON.parse(readFileSync(configPath, 'utf8'))
+    const providers = config?.models?.providers || {}
+    const models = []
+    for (const [provName, prov] of Object.entries(providers)) {
+      for (const m of (prov.models || [])) {
+        models.push({
+          id: `${provName}/${m.id}`,
+          label: m.name || m.id,
+          group: provName,
+        })
+      }
+    }
+    _cachedOcModels = models
+    _ocModelsFetchedAt = Date.now()
+    return models
+  } catch {
+    return []
+  }
+}
+
 export const ENGINE_MODELS = {
-  'openclaw': [],  // Uses gateway models — fetched separately via models.list
+  get 'openclaw'() { return loadOcModels() },
   get 'claude-code'() { return CLAUDE_CODE_MODELS },
   get 'codex'() { return CODEX_MODELS },
   get 'cursor'() { return _cachedCursorModels || CURSOR_MODELS_FALLBACK },
