@@ -670,7 +670,7 @@ export default function IdeasLab() {
         /* Desktop: split panel */
         <div className="flex flex-1 overflow-hidden">
           {/* Left: Chat */}
-          <div className="flex flex-col flex-1 min-w-0 border-r border-border">
+          <div className="flex flex-col flex-1 min-w-0 border-r border-border overflow-hidden">
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {messages.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-16 text-center">

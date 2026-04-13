@@ -887,7 +887,7 @@ export default function ProjectChat() {
         /* Desktop: split panel — chat 60%, canvas 40% */
         <div className="flex flex-1 overflow-hidden">
           {/* Left: Chat */}
-          <div className="flex flex-col flex-1 min-w-0 border-r border-border" style={{ flex: isReviewMode ? '1 1 0' : '6 1 0' }}>
+          <div className="flex flex-col flex-1 min-w-0 border-r border-border overflow-hidden" style={{ flex: isReviewMode ? '1 1 0' : '6 1 0' }}>
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
               {messages.length === 0 && (
                 <div className="flex flex-col items-center justify-center py-16 text-center">
