@@ -16,6 +16,46 @@ interface ChatSettingsDialogProps {
   loading?: boolean
 }
 
+const RULES = [
+  {
+    id: 'R1',
+    name: 'First turn',
+    color: 'text-accent-cyan',
+    description: 'No CLI session exists yet. The full system prompt, complete canvas state, and gap line are sent. This gives the agent everything it needs to understand the idea and how to behave.',
+    configurable: false,
+  },
+  {
+    id: 'R2',
+    name: 'Continuation',
+    color: 'text-text-tertiary',
+    description: 'Active session, recent message, no changes. Only a lightweight gap line is sent (~30 tokens) showing canvas completion %, gaps, and thin sections. Keeps the agent steered without wasting context.',
+    configurable: false,
+  },
+  {
+    id: 'R3',
+    name: 'Canvas refresh',
+    color: 'text-accent-amber',
+    description: 'The canvas has been updated since the last message (e.g. manual pin, extraction from a previous turn). A mid-weight prompt is sent with the updated canvas state and extraction format rules, but without the full behavioural instructions.',
+    configurable: false,
+  },
+  {
+    id: 'R4',
+    name: 'Re-injection (time gap)',
+    color: 'text-accent-cyan',
+    description: 'You came back after a break longer than the threshold below. The full system prompt and canvas state are re-sent, same as R1. This prevents context loss when Claude Code\'s automatic compression has likely discarded earlier instructions.',
+    configurable: true,
+    setting: 'threshold_hours',
+  },
+  {
+    id: 'R5',
+    name: 'Periodic reminder',
+    color: 'text-accent-purple',
+    description: 'Every N user turns, a lightweight behavioural reminder is injected — key rules, extraction format, and the gap line. Counteracts instruction drift in long sessions where the original prompt is far back in context.',
+    configurable: true,
+    setting: 'turn_refresh_count',
+  },
+] as const
+
 export function ChatSettingsDialog({
   open, onClose, settings, onSave, loading = false,
 }: ChatSettingsDialogProps) {
@@ -55,14 +95,39 @@ export function ChatSettingsDialog({
       loading={saving || loading}
     >
       <div className="space-y-5">
-        {/* Threshold hours */}
+        {/* Rules reference */}
+        <div>
+          <label className="block text-xs font-medium text-text-primary mb-2">
+            Context injection rules
+          </label>
+          <p className="text-[10px] text-text-tertiary mb-3">
+            On each message, rules are evaluated top-to-bottom. The first match wins.
+            You can see which rule fired on each assistant message in the chat.
+          </p>
+          <div className="space-y-2">
+            {RULES.map((rule) => (
+              <div key={rule.id} className="bg-bg-tertiary border border-border rounded-md px-3 py-2">
+                <div className="flex items-center gap-2 mb-0.5">
+                  <span className={`text-[10px] font-bold ${rule.color}`}>{rule.id}</span>
+                  <span className="text-[11px] font-medium text-text-primary">{rule.name}</span>
+                </div>
+                <p className="text-[10px] text-text-tertiary leading-relaxed">
+                  {rule.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Threshold hours — linked to R4 */}
         <div>
           <label className="block text-xs font-medium text-text-primary mb-1">
+            <span className="text-accent-cyan font-bold mr-1">R4</span>
             Re-injection threshold (hours)
           </label>
           <p className="text-[10px] text-text-tertiary mb-2">
-            If you come back after this many hours, the full system prompt and canvas state
-            will be re-sent to the agent. This prevents context loss in long breaks.
+            How long a break before the full context is re-sent. Lower values
+            are safer but use more tokens. Default: 1 hour.
           </p>
           <input
             type="number"
@@ -75,15 +140,15 @@ export function ChatSettingsDialog({
           />
         </div>
 
-        {/* Turn refresh count */}
+        {/* Turn refresh count — linked to R5 */}
         <div>
           <label className="block text-xs font-medium text-text-primary mb-1">
+            <span className="text-accent-purple font-bold mr-1">R5</span>
             Periodic reminder interval (turns)
           </label>
           <p className="text-[10px] text-text-tertiary mb-2">
-            Every N user messages, a lightweight behavioural reminder is sent to keep the agent
-            aligned with extraction rules and conversation goals. Prevents instruction drift
-            in long sessions.
+            How many user messages between lightweight reminders. Lower values
+            keep the agent more aligned but add ~30 tokens per reminder. Default: 15.
           </p>
           <input
             type="number"
@@ -94,16 +159,6 @@ export function ChatSettingsDialog({
             onChange={(e) => setTurnRefreshCount(Math.round(Number(e.target.value) || 15))}
             className="w-full bg-bg-primary border border-border rounded-md px-3 py-1.5 text-sm text-text-primary focus:border-accent-cyan focus:outline-none focus:ring-1 focus:ring-accent-cyan/30"
           />
-        </div>
-
-        {/* Info block */}
-        <div className="bg-bg-tertiary border border-border rounded-md px-3 py-2">
-          <p className="text-[10px] text-text-tertiary leading-relaxed">
-            <strong className="text-text-secondary">How it works:</strong> On each message,
-            the system evaluates 5 rules (first match wins): (1) first turn → full context,
-            (2) continuation → gap line only, (3) canvas changed → refresh with updated state,
-            (4) time gap exceeded threshold → full re-injection, (5) periodic reminder every N turns.
-          </p>
         </div>
       </div>
     </FormDialog>
