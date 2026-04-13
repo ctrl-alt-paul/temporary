@@ -8,7 +8,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin,
-  X as XIcon, Plus, MoreVertical, History, Check, RefreshCw,
+  X as XIcon, Plus, MoreVertical, History, Check, RefreshCw, Settings,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,9 @@ import { getEngineModels } from '@/services/ProjectService'
 import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { getProjectDetail } from '@/services/ProjectService'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
+import { ChatSettingsDialog } from '@/components/ui/ChatSettingsDialog'
+import { getProjectChatSettings, updateProjectChatSettings } from '@/services/ChatSettingsService'
+import type { ChatSurfaceSettings } from '@/services/ChatSettingsService'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -112,10 +115,18 @@ export default function ProjectChat() {
   // Response mode: streaming (real-time text) or structured (wait for validated JSON)
   // Review sessions are always streaming — no canvas/operations.
   const [responseMode, setResponseMode] = useState<ResponseMode>(isReviewMode ? 'streaming' : 'structured')
+  const [showChatSettings, setShowChatSettings] = useState(false)
+  const [chatSettings, setChatSettings] = useState<ChatSurfaceSettings | null>(null)
 
   // ─── Data ───────────────────────────────────────────────────────────────
 
   // Project detail (for header, stage, pipeline status, needs_assessment)
+  // Load chat settings when project is available
+  useEffect(() => {
+    if (!projectId) return
+    getProjectChatSettings(projectId).then(setChatSettings).catch(() => {})
+  }, [projectId])
+
   const projectQuery = useQuery({
     queryKey: ['project-detail', projectId],
     queryFn: () => getProjectDetail(projectId!),
@@ -638,6 +649,19 @@ export default function ProjectChat() {
         onApply={handleApply}
       />
 
+      {/* Chat settings dialog */}
+      {projectId && (
+        <ChatSettingsDialog
+          open={showChatSettings}
+          onClose={() => setShowChatSettings(false)}
+          settings={chatSettings}
+          onSave={async (updates) => {
+            const result = await updateProjectChatSettings(projectId, updates)
+            setChatSettings(result)
+          }}
+        />
+      )}
+
       {/* Top bar */}
       <div className="flex items-center gap-3 px-4 py-2 border-b border-border bg-bg-secondary shrink-0">
         <button
@@ -774,6 +798,18 @@ export default function ProjectChat() {
               </select>
             )}
           </div>
+        )}
+
+        {/* Settings cog */}
+        {projectId && (
+          <button
+            type="button"
+            onClick={() => setShowChatSettings(true)}
+            className="p-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+            title="Chat context settings"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
         )}
 
         {/* Desktop session controls */}

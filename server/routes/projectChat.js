@@ -12,6 +12,8 @@ import { parseProjectChatExtractions } from '../services/projectChatExtractor.js
 import * as projects from '../services/projectService.js'
 import { spawnCliChatStream } from '../services/cliEngineService.js'
 import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
+import * as chatSettings from '../services/chatSettingsService.js'
+import { getDb } from '../db/sqlite.js'
 import { SERVER_DIR } from '../config.js'
 
 /** @param {import('../router.js').createRouter} router */
@@ -266,35 +268,52 @@ export default function register(router) {
 
     const responseMode = req.body.responseMode === 'structured' ? 'structured' : 'streaming'
 
-    // Build system prompt for first turn — review sessions get a different prompt
-    let systemPromptContent = null
+    // Resolve session type and model
     const currentSession = sessionId ? projectChat.getSession(sessionId) : null
     const sessionType = currentSession?.session_type || 'chat'
     const isReviewSession = sessionType === 'review_project' || sessionType === 'review_task'
 
-    // CLI sessions (Project Chat + Review) use Claude Code — only Anthropic
-    // models work. Don't fall back to project.default_model which may be an
-    // OC gateway model (e.g. lm-studio/gemma). Let Claude Code use its own
-    // default (Sonnet) when no explicit CLI model is configured.
+    // CLI sessions use Claude Code — only Anthropic models. Let Claude Code
+    // use its own default when no explicit CLI model is configured.
     const chatModel = req.body.model
       || (isReviewSession ? project.review_model : null)
       || project.chat_model || null
 
-    if (!cliSessionId) {
-      if (isReviewSession) {
-        const { systemPrompt } = projectChat.getReviewPromptState(projectId, {
-          sessionType,
-          taskId: currentSession?.task_id || null,
-          reviewType: currentSession?.review_type || 'full',
-        })
-        systemPromptContent = systemPrompt
-      } else {
-        const { systemPrompt } = projectChat.getPromptState(projectId)
-        systemPromptContent = systemPrompt
-      }
-      console.log(`[ProjectChat] System prompt built (${sessionType}): ${systemPromptContent.length} chars`)
+    // Always build system prompt — prepend to message instead of --append-system-prompt.
+    // This ensures context survives --resume (where --append-system-prompt is dropped).
+    let systemPromptContent = null
+    if (isReviewSession) {
+      const { systemPrompt } = projectChat.getReviewPromptState(projectId, {
+        sessionType,
+        taskId: currentSession?.task_id || null,
+        reviewType: currentSession?.review_type || 'full',
+      })
+      systemPromptContent = systemPrompt
     } else {
-      console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — skipping system prompt`)
+      const { systemPrompt } = projectChat.getPromptState(projectId)
+      systemPromptContent = systemPrompt
+    }
+
+    // Determine injection level: full context on first turn / after gap, lighter on continuation
+    const surfaceType = isReviewSession ? 'project' : 'project'
+    const settings = chatSettings.getSettings(surfaceType, projectId)
+    let contextPrefix = ''
+    if (!cliSessionId) {
+      // First turn — full system prompt
+      contextPrefix = systemPromptContent
+      console.log(`[ProjectChat] First turn — full context (${sessionType}): ${contextPrefix.length} chars`)
+    } else {
+      // Resuming — check if we need full re-injection or just a lightweight reminder
+      const lastRow = getDb().prepare(
+        'SELECT MAX(created_at) as last_at FROM project_chat_messages WHERE project_id = ? AND session_id = ?'
+      ).get(projectId, sessionId)
+      const hoursSince = lastRow?.last_at ? (Date.now() - new Date(lastRow.last_at).getTime()) / 3_600_000 : 999
+      if (hoursSince >= settings.threshold_hours) {
+        contextPrefix = systemPromptContent
+        console.log(`[ProjectChat] Resume after ${hoursSince.toFixed(1)}h gap — full re-injection (${contextPrefix.length} chars)`)
+      } else {
+        console.log(`[ProjectChat] Resuming CLI session: ${cliSessionId} — gap line only`)
+      }
     }
 
     // Load JSON schema for structured mode
@@ -307,8 +326,11 @@ export default function register(router) {
       }
     }
 
-    // Build prompt with optional context prefix
+    // Build prompt with context injection prefix
     let fullPrompt = req.body.message.trim()
+    if (contextPrefix) {
+      fullPrompt = contextPrefix + '\n\n---\n\n' + fullPrompt
+    }
     if (req.body.contextPrefix) {
       fullPrompt = req.body.contextPrefix + '\n\n' + fullPrompt
     }
@@ -334,7 +356,7 @@ export default function register(router) {
       const result = await spawnCliChatStream({
         projectPath: resolvedProjectPath,
         prompt: fullPrompt,
-        systemPrompt: systemPromptContent,
+        systemPrompt: null,  // context injected via message prefix
         jsonSchema: jsonSchemaStr,
         model: chatModel,
         resumeSessionId: cliSessionId,
@@ -457,4 +479,18 @@ export default function register(router) {
     stopHeartbeat()
     res.end()
   }, { sse: true })
+
+  // ── Chat surface settings (Project Chat / Review) ─────────────────────
+  router.get('/api/project-chat/:id/chat-settings', (req, res) => {
+    res.json(200, chatSettings.getSettings('project', req.params.id))
+  })
+
+  router.put('/api/project-chat/:id/chat-settings', (req, res) => {
+    try {
+      const result = chatSettings.updateSettings('project', req.params.id, req.body)
+      res.json(200, result)
+    } catch (err) {
+      res.json(400, { error: err.message })
+    }
+  })
 }

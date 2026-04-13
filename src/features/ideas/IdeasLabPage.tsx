@@ -10,7 +10,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Button } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
-import { ArrowLeft, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX, Undo2 } from 'lucide-react'
+import { ArrowLeft, Loader2, FileText, Pin, MessageSquare, LayoutGrid, Volume2, VolumeX, Undo2, Settings } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { IdeasList } from '@/features/ideas/IdeasList'
@@ -36,6 +36,9 @@ import { getEngineModels } from '@/services/ProjectService'
 import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { applyExtractions } from '@/utils/canvasExtractions'
 import { IdeaValidateButton, IdeaValidationReport } from './IdeaValidationPanel'
+import { ChatSettingsDialog } from '@/components/ui/ChatSettingsDialog'
+import { getIdeasChatSettings, updateIdeasChatSettings } from '@/services/ChatSettingsService'
+import type { ChatSurfaceSettings } from '@/services/ChatSettingsService'
 
 
 // ─── Main Component ──────────────────────────────────────────────────────
@@ -89,6 +92,8 @@ export default function IdeasLab() {
   const ideaEngineModels: EngineModel[] = engineModelsQuery.data?.[ideaEngine] ?? []
 
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
+  const [showChatSettings, setShowChatSettings] = useState(false)
+  const [chatSettings, setChatSettings] = useState<ChatSurfaceSettings | null>(null)
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const { isConnected } = useGatewayStatus()
@@ -115,6 +120,12 @@ export default function IdeasLab() {
   }
 
   // ─── Queries ───────────────────────────────────────────────────────────
+
+  // Load chat settings when idea is selected
+  useEffect(() => {
+    if (!selectedIdeaId) return
+    getIdeasChatSettings(selectedIdeaId).then(setChatSettings).catch(() => {})
+  }, [selectedIdeaId])
 
   const ideasQuery = useQuery({ queryKey: ['ideas'], queryFn: listIdeas })
 
@@ -547,6 +558,19 @@ export default function IdeasLab() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
+      {/* Chat settings dialog */}
+      {selectedIdeaId && (
+        <ChatSettingsDialog
+          open={showChatSettings}
+          onClose={() => setShowChatSettings(false)}
+          settings={chatSettings}
+          onSave={async (updates) => {
+            const result = await updateIdeasChatSettings(selectedIdeaId, updates)
+            setChatSettings(result)
+          }}
+        />
+      )}
+
       {/* Pin context menu */}
       {pinMenu && (
         <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
@@ -607,6 +631,16 @@ export default function IdeasLab() {
               ))}
             </select>
           </div>
+        )}
+        {selectedIdeaId && (
+          <button
+            type="button"
+            onClick={() => setShowChatSettings(true)}
+            className="p-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+            title="Chat context settings"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
         )}
         {tts.isSupported && (
           <button

@@ -7,8 +7,10 @@ import { homedir } from 'node:os'
 import * as ideas from '../services/ideasService.js'
 import { parseCanvasExtractions } from '../services/canvasExtractor.js'
 import { buildIdeasLabSystemPrompt } from '../prompts/ideasLabPromptBuilder.js'
+import { buildContextInjection } from '../services/ideaContextService.js'
 import { spawnCliChatStream } from '../services/cliEngineService.js'
 import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
+import * as chatSettings from '../services/chatSettingsService.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -111,7 +113,7 @@ export default function register(router) {
     res.json(200, { ok: true })
   })
 
-  // Canvas state for prompt
+  // Canvas state for prompt (used by OC gateway path on frontend)
   router.get('/api/ideas/:id/prompt-state', (req, res) => {
     const idea = ideas.getIdea(req.params.id)
     if (!idea) return res.json(404, { error: 'Idea not found' })
@@ -160,6 +162,20 @@ export default function register(router) {
     res.json(200, { brief: result.brief, projectId: result.projectId })
   })
 
+  // ── Chat surface settings (Ideas Lab) ───────────────────────────────────
+  router.get('/api/ideas/:id/chat-settings', (req, res) => {
+    res.json(200, chatSettings.getSettings('ideas', req.params.id))
+  })
+
+  router.put('/api/ideas/:id/chat-settings', (req, res) => {
+    try {
+      const result = chatSettings.updateSettings('ideas', req.params.id, req.body)
+      res.json(200, result)
+    } catch (err) {
+      res.json(400, { error: err.message })
+    }
+  })
+
   // ── CLI engine stream for Ideas Lab ──────────────────────────────────────
   // SSE endpoint — same pattern as projectChat stream but for ideas.
   // Only used when engine != 'openclaw'. OC gateway uses WebSocket path.
@@ -172,17 +188,18 @@ export default function register(router) {
     const engine = req.body.engine || idea.chat_engine || 'claude-code'
     const model = req.body.model || idea.chat_model || null
 
-    // Build system prompt from canvas state
-    const canvasText = ideas.buildCanvasStateForPrompt(ideaId)
-    const systemPrompt = buildIdeasLabSystemPrompt(canvasText, idea.name)
+    // Context injection — Rules 1-5 determine what to prepend
+    const injection = buildContextInjection(ideaId, idea)
+    console.log(`[IdeasLab] Context injection rule ${injection.rule} for idea ${ideaId} (${injection.content.length} chars)`)
+
+    // Prepend context to user message instead of using --append-system-prompt
+    const fullPrompt = `${injection.content}\n\n---\n\n${req.body.message.trim()}`
 
     // CLI working directory — ideas don't have projects, use workspace root
     const workspacePath = `${homedir()}/.openclaw/workspace`
 
     // Resolve CLI session ID for resume
-    const sessionId = req.body.sessionId || null
-    let cliSessionId = null
-    if (idea.cli_session_id) cliSessionId = idea.cli_session_id
+    let cliSessionId = idea.cli_session_id || null
 
     // Store user message
     ideas.addMessage(ideaId, 'user', req.body.message.trim())
@@ -197,8 +214,8 @@ export default function register(router) {
     try {
       const result = await spawnCliChatStream({
         projectPath: workspacePath,
-        prompt: req.body.message.trim(),
-        systemPrompt,
+        prompt: fullPrompt,
+        systemPrompt: null,
         model,
         resumeSessionId: cliSessionId,
         engine,
@@ -263,6 +280,7 @@ export default function register(router) {
         usage: result.usage || null,
         cost: result.cost ?? null,
         sessionId: result.sessionId || null,
+        contextRule: injection.rule,
       })}\n\n`)
 
     } catch (err) {
