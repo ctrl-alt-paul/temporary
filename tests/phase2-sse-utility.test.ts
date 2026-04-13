@@ -69,6 +69,85 @@ describe('R18: SSE utility', () => {
     })
   })
 
+  describe('startSseHeartbeat', () => {
+    it('sends SSE comment pings at the configured interval', async () => {
+      const { startSseHeartbeat } = await loadSse()
+      const write = vi.fn()
+      const on = vi.fn()
+      const res = { write, on } as any
+
+      vi.useFakeTimers()
+      try {
+        const stop = startSseHeartbeat(res, { intervalMs: 1000 })
+        expect(write).not.toHaveBeenCalled()
+
+        vi.advanceTimersByTime(1000)
+        expect(write).toHaveBeenCalledWith(': ping\n\n')
+        expect(write).toHaveBeenCalledTimes(1)
+
+        vi.advanceTimersByTime(1000)
+        expect(write).toHaveBeenCalledTimes(2)
+
+        stop()
+        vi.advanceTimersByTime(5000)
+        expect(write).toHaveBeenCalledTimes(2) // no more after stop
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('registers a close handler that stops the timer', async () => {
+      const { startSseHeartbeat } = await loadSse()
+      const write = vi.fn()
+      let closeHandler: Function | undefined
+      const on = vi.fn((event: string, cb: Function) => {
+        if (event === 'close') closeHandler = cb
+      })
+      const res = { write, on } as any
+
+      vi.useFakeTimers()
+      try {
+        startSseHeartbeat(res, { intervalMs: 500 })
+        expect(on).toHaveBeenCalledWith('close', expect.any(Function))
+
+        vi.advanceTimersByTime(500)
+        expect(write).toHaveBeenCalledTimes(1)
+
+        // Simulate disconnect
+        closeHandler!()
+        vi.advanceTimersByTime(2000)
+        expect(write).toHaveBeenCalledTimes(1) // stopped
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('clears timer on write error', async () => {
+      const { startSseHeartbeat } = await loadSse()
+      let callCount = 0
+      const write = vi.fn(() => {
+        callCount++
+        if (callCount >= 2) throw new Error('disconnected')
+      })
+      const on = vi.fn()
+      const res = { write, on } as any
+
+      vi.useFakeTimers()
+      try {
+        startSseHeartbeat(res, { intervalMs: 100 })
+        vi.advanceTimersByTime(100)
+        expect(write).toHaveBeenCalledTimes(1)
+        vi.advanceTimersByTime(100)
+        expect(write).toHaveBeenCalledTimes(2)
+        // After error, timer should be cleared
+        vi.advanceTimersByTime(500)
+        expect(write).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   describe('createSseClientManager', () => {
     it('tracks client count', async () => {
       const { createSseClientManager } = await loadSse()
@@ -133,10 +212,11 @@ describe('R18: SSE utility', () => {
 // ── Codebase integration checks ─────────────────────────────────────
 
 describe('R18: SSE code moved to utility', () => {
-  it('server/utils/sse.js exports the 3 functions', () => {
+  it('server/utils/sse.js exports the 4 functions', () => {
     const src = readSrc('server/utils/sse.js')
     expect(src).toContain('export function setupSseResponse')
     expect(src).toContain('export function formatSseEvent')
+    expect(src).toContain('export function startSseHeartbeat')
     expect(src).toContain('export function createSseClientManager')
   })
 
@@ -146,11 +226,24 @@ describe('R18: SSE code moved to utility', () => {
     expect(src).not.toMatch(/const sseClients = new Map/)
   })
 
-  it('route files import setupSseResponse from sse utility', () => {
+  it('route files import setupSseResponse and startSseHeartbeat from sse utility', () => {
     const projectChatSrc = readSrc('server/routes/projectChat.js')
     const taskRunnerSrc = readSrc('server/routes/taskRunner.js')
-    expect(projectChatSrc).toContain("import { setupSseResponse } from '../utils/sse.js'")
-    expect(taskRunnerSrc).toContain("import { setupSseResponse } from '../utils/sse.js'")
+    const notifSrc = readSrc('server/routes/notifications.js')
+    expect(projectChatSrc).toContain("import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'")
+    expect(taskRunnerSrc).toContain("import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'")
+    expect(notifSrc).toContain("import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'")
+  })
+
+  it('projectChat and ideas use startSseHeartbeat instead of manual setInterval', () => {
+    const pcSrc = readSrc('server/routes/projectChat.js')
+    const ideasSrc = readSrc('server/routes/ideas.js')
+    // Should not have manual keepAlive intervals
+    expect(pcSrc).not.toContain('setInterval')
+    expect(ideasSrc).not.toContain('setInterval')
+    // Should use the shared helper
+    expect(pcSrc).toContain('startSseHeartbeat')
+    expect(ideasSrc).toContain('startSseHeartbeat')
   })
 
   it('index.js no longer has inline SSE header blocks', () => {

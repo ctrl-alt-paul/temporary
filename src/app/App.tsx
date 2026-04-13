@@ -6,6 +6,8 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { StatusBar } from '@/features/status-bar'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { gateway } from '@/services'
+import { NotificationToast } from '@/components/ui/NotificationToast'
+import { useNotificationContext } from '@/contexts/NotificationContext'
 import DashboardPage from '@/features/dashboard/DashboardPage'
 import ActivityPage from '@/features/activity/ActivityPage'
 import ChatPage from '@/features/chat/ChatPage'
@@ -37,6 +39,7 @@ export default function App() {
   const isDesktop = useIsDesktop()
   const queryClient = useQueryClient()
   const prevConnectedRef = useRef(gateway.connected)
+  const notif = useNotificationContext()
 
   useEffect(() => {
     const unsubscribe = gateway.onStatusChange((status) => {
@@ -55,6 +58,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <NotificationToast notifications={notif.notifications} onDismiss={notif.dismiss} onMarkRead={notif.markRead} />
       <div className={isDesktop ? 'flex h-full bg-bg-primary' : 'flex flex-col h-full bg-bg-primary'}>
         {isDesktop ? <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(!sidebarCollapsed)} /> : <MobileAppBar />}
         <main className="flex-1 flex flex-col overflow-hidden min-w-0">

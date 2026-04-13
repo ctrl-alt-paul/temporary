@@ -29,6 +29,7 @@ export default {
           purple: '#aa55ff',
           blue: '#4488ff',
           yellow: '#f59e0b',
+          orange: '#ff6b2b',
         },
         border: {
           DEFAULT: '#2a2a40',

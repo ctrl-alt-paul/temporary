@@ -256,6 +256,7 @@ export default function CalendarPage() {
         defaultBudgetCap={editingJob?.budget_cap_usd ?? undefined}
         defaultDuration={editingJob?.estimated_duration_min}
         defaultCron={editingJob?.cron_expression ?? undefined}
+        defaultConfigJson={editingJob?.config_json}
         editJobId={editingJob?.id}
       />
     </PageContainer>

@@ -138,6 +138,7 @@ export function getJobColour(job: WorkQueueJob): JobColour {
   if (job.status === 'cancelled') return { border: 'border-l-text-tertiary', bg: 'bg-bg-tertiary', text: 'text-text-tertiary', badge: 'default' }
   if (job.type === 'scan') return { border: 'border-l-accent-purple', bg: 'bg-accent-purple/10', text: 'text-accent-purple', badge: 'purple' }
   if (job.type === 'general') return { border: 'border-l-accent-blue', bg: 'bg-accent-blue/10', text: 'text-accent-blue', badge: 'blue' }
+  if (job.type === 'system') return { border: 'border-l-accent-orange', bg: 'bg-accent-orange/10', text: 'text-accent-orange', badge: 'orange' }
   return { border: 'border-l-accent-cyan', bg: 'bg-accent-cyan/10', text: 'text-accent-cyan', badge: 'cyan' }
 }
 

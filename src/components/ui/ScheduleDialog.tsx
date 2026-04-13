@@ -9,12 +9,11 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { AlertTriangle, Zap, X } from 'lucide-react'
+import { Zap, X } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
 import { Select, type SelectOption } from '@/components/ui/Select'
-import { ModelSelector } from '@/components/ui/ModelSelector'
 import { useIsDesktop, useMediaQuery } from '@/hooks/useMediaQuery'
 import { cn } from '@/lib/utils'
 import {
@@ -33,6 +32,9 @@ import {
   configToPayload,
   payloadToConfig,
 } from './schedule/scheduleUtils'
+import { SystemStepsEditor, DEFAULT_SYSTEM_STEP, type SystemStep } from './schedule/SystemStepsEditor'
+import { ConflictWarning } from './schedule/ConflictWarning'
+import { ScheduleSettingsSection } from './schedule/ScheduleSettingsSection'
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -40,7 +42,7 @@ export interface ScheduleDialogProps {
   open: boolean
   onClose: () => void
   onScheduled?: () => void
-  defaultType?: 'task' | 'pipeline' | 'scan' | 'general'
+  defaultType?: 'task' | 'pipeline' | 'scan' | 'general' | 'system'
   defaultProjectId?: string
   defaultTaskId?: string
   defaultTime?: Date
@@ -52,6 +54,7 @@ export interface ScheduleDialogProps {
   defaultBudgetCap?: number
   defaultDuration?: number
   defaultCron?: string
+  defaultConfigJson?: string | null
   editJobId?: string
   bulkMode?: boolean
   bulkItems?: Array<{ type: string; projectId: string; taskId?: string; title: string }>
@@ -64,23 +67,27 @@ const TYPE_OPTIONS: SelectOption[] = [
   { value: 'pipeline', label: 'Full Pipeline' },
   { value: 'scan', label: 'D&V Scan' },
   { value: 'general', label: 'General Task' },
+  { value: 'system', label: 'System Job' },
 ]
 
-const PRIORITY_OPTIONS: SelectOption[] = [
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-  { value: 'critical', label: 'Critical' },
-]
 
-const NOTIFY_OPTIONS: SelectOption[] = [
-  { value: 'none', label: 'None' },
-  { value: 'dashboard', label: 'Dashboard' },
-  { value: 'telegram', label: 'Telegram' },
-  { value: 'both', label: 'Both' },
-]
+const DURATION_DEFAULTS: Record<string, number> = { task: 30, pipeline: 60, scan: 15, general: 15, system: 30 }
 
-const DURATION_DEFAULTS: Record<string, number> = { task: 30, pipeline: 60, scan: 15, general: 15 }
+/** Parse system steps from a job's config_json string, falling back to a single default step. */
+function parseSystemSteps(configJson: string | null | undefined): SystemStep[] {
+  if (!configJson) return [{ ...DEFAULT_SYSTEM_STEP }]
+  try {
+    const parsed = typeof configJson === 'string' ? JSON.parse(configJson) : configJson
+    if (!Array.isArray(parsed?.steps) || parsed.steps.length === 0) return [{ ...DEFAULT_SYSTEM_STEP }]
+    return parsed.steps.map((s: { argv?: string[]; timeoutMs?: number }) => ({
+      command: s.argv?.[0] ?? 'echo',
+      args: (s.argv?.slice(1) ?? []).join(' '),
+      timeoutMs: s.timeoutMs ?? 120000,
+    }))
+  } catch {
+    return [{ ...DEFAULT_SYSTEM_STEP }]
+  }
+}
 
 function toLocalDatetime(d: Date): { date: string; time: string } {
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -97,7 +104,7 @@ export function ScheduleDialog({
   defaultType, defaultProjectId, defaultTaskId, defaultTime,
   defaultTitle, defaultDescription, defaultModel, defaultPriority,
   defaultNotify, defaultBudgetCap, defaultDuration, defaultCron,
-  editJobId, bulkMode, bulkItems,
+  defaultConfigJson, editJobId, bulkMode, bulkItems,
 }: ScheduleDialogProps) {
   const qc = useQueryClient()
   const isDesktop = useIsDesktop()
@@ -116,6 +123,7 @@ export function ScheduleDialog({
   const [notify, setNotify] = useState<NotifyOption>((defaultNotify as NotifyOption) ?? 'none')
   const [autoStagger, setAutoStagger] = useState(true)
   const [bulkModels, setBulkModels] = useState<Record<number, string | null>>({})
+  const [systemSteps, setSystemSteps] = useState<SystemStep[]>([{ ...DEFAULT_SYSTEM_STEP }])
 
   // ── Schedule config (intent-first) ──
   const [schedIntent, setSchedIntent] = useState<ScheduleIntent>(() => {
@@ -155,6 +163,7 @@ export function ScheduleDialog({
     setBudgetCap(defaultBudgetCap ? String(defaultBudgetCap) : '')
     setNotify((defaultNotify as NotifyOption) ?? 'none')
     setBulkModels({})
+    setSystemSteps(parseSystemSteps(defaultConfigJson))
 
     if (defaultCron) {
       setSchedIntent('repeats')
@@ -178,7 +187,7 @@ export function ScheduleDialog({
       setCronExpr('0 */6 * * *')
       setSchedPattern('weekly')
     }
-  }, [open, defaultType, defaultProjectId, defaultTaskId, defaultTime, defaultTitle, defaultDescription, defaultModel, defaultPriority, defaultNotify, defaultBudgetCap, defaultDuration, defaultCron])
+  }, [open, defaultType, defaultProjectId, defaultTaskId, defaultTime, defaultTitle, defaultDescription, defaultModel, defaultPriority, defaultNotify, defaultBudgetCap, defaultDuration, defaultCron, defaultConfigJson])
 
   // ── Projects list ──
   const projectsQ = useQuery({
@@ -262,6 +271,16 @@ export function ScheduleDialog({
         budget_cap_usd: budgetCap ? Number(budgetCap) : undefined,
         model_override: model ?? undefined,
         notify_on_complete: notify === 'none' ? undefined : notify,
+        ...(jobType === 'system' ? {
+          config_json: {
+            steps: systemSteps
+              .filter(s => s.command)
+              .map(s => ({
+                argv: [s.command, ...s.args.split(/\s+/).filter(Boolean)],
+                timeoutMs: s.timeoutMs,
+              })),
+          },
+        } : {}),
       }
       if (editJobId) {
         const { updateJob } = await import('@/services/WorkQueueService')
@@ -315,6 +334,8 @@ export function ScheduleDialog({
       setDescription={setDescription}
       duration={duration}
       setDuration={setDuration}
+      systemSteps={systemSteps}
+      setSystemSteps={setSystemSteps}
     />
   )
 
@@ -361,7 +382,7 @@ export function ScheduleDialog({
   )
 
   const settingsSection = (
-    <SettingsSection
+    <ScheduleSettingsSection
       model={model}
       setModel={setModel}
       priority={priority}
@@ -551,12 +572,12 @@ function FormField({ label, children }: { label: string; children: React.ReactNo
   )
 }
 
-/** Job identity fields: type, project, title, description, bulk table */
+/** Job identity fields: type, project, title, description, system steps, bulk table */
 function JobFieldsSection({
   bulkMode, bulkItems, bulkModels, setBulkModels,
   jobType, setJobType, projectId, setProjectId, projectOptions,
   title, setTitle, description, setDescription,
-  duration, setDuration,
+  duration, setDuration, systemSteps, setSystemSteps,
 }: {
   bulkMode: boolean
   bulkItems?: Array<{ type: string; projectId: string; taskId?: string; title: string }>
@@ -573,6 +594,8 @@ function JobFieldsSection({
   setDescription: (d: string) => void
   duration: number
   setDuration: (d: number) => void
+  systemSteps: SystemStep[]
+  setSystemSteps: React.Dispatch<React.SetStateAction<SystemStep[]>>
 }) {
   if (bulkMode && bulkItems) {
     return (
@@ -648,108 +671,12 @@ function JobFieldsSection({
           />
         </FormField>
       )}
+
+      {jobType === 'system' && (
+        <SystemStepsEditor steps={systemSteps} onChange={setSystemSteps} />
+      )}
     </div>
   )
 }
 
-/** Settings: model, priority, budget, notify, duration */
-function SettingsSection({
-  model, setModel, priority, setPriority, budgetCap, setBudgetCap,
-  notify, setNotify, duration, setDuration, isDesktop,
-}: {
-  model: string | null
-  setModel: (m: string | null) => void
-  priority: JobPriority
-  setPriority: (p: JobPriority) => void
-  budgetCap: string
-  setBudgetCap: (b: string) => void
-  notify: NotifyOption
-  setNotify: (n: NotifyOption) => void
-  duration: number
-  setDuration: (d: number) => void
-  isDesktop: boolean
-}) {
-  return (
-    <div className="space-y-3">
-      <SectionLabel>Settings</SectionLabel>
 
-      <FormField label="Model">
-        <ModelSelector value={model} onChange={setModel} className="text-sm" />
-      </FormField>
-
-      <div className={`grid gap-3 ${isDesktop ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        <FormField label="Priority">
-          <Select
-            value={priority}
-            onChange={v => setPriority(v as JobPriority)}
-            options={PRIORITY_OPTIONS}
-            size="sm"
-          />
-        </FormField>
-        <FormField label="Duration (minutes)">
-          <Input
-            type="number"
-            min={1}
-            max={480}
-            value={duration}
-            onChange={e => setDuration(Number(e.target.value))}
-            className="h-9 text-sm w-24"
-          />
-        </FormField>
-      </div>
-
-      <div className={`grid gap-3 ${isDesktop ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        <FormField label="Budget Cap (USD)">
-          <Input
-            type="number"
-            min={0}
-            step={0.01}
-            value={budgetCap}
-            onChange={e => setBudgetCap(e.target.value)}
-            placeholder="No limit"
-            className="h-9 text-sm"
-          />
-        </FormField>
-        <FormField label="Notify">
-          <Select
-            value={notify}
-            onChange={v => setNotify(v as NotifyOption)}
-            options={NOTIFY_OPTIONS}
-            size="sm"
-          />
-        </FormField>
-      </div>
-    </div>
-  )
-}
-
-/** Conflict warning banner */
-function ConflictWarning({
-  conflicts,
-  onAutoStagger,
-}: {
-  conflicts: Array<{ id: string; title: string; scheduled_at: string | null; created_at: string; estimated_duration_min: number }>
-  onAutoStagger: () => void
-}) {
-  return (
-    <div className="rounded-lg border border-accent-yellow/30 bg-accent-yellow/5 p-3 space-y-2">
-      <div className="flex items-center gap-2 text-xs text-accent-yellow font-medium">
-        <AlertTriangle className="w-3.5 h-3.5" />
-        {conflicts.length} job{conflicts.length !== 1 ? 's' : ''} already scheduled
-      </div>
-      <div className="space-y-1">
-        {conflicts.slice(0, 3).map(c => (
-          <p key={c.id} className="text-[10px] text-text-secondary pl-5">
-            {c.title} ({new Date(c.scheduled_at ?? c.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}, ~{c.estimated_duration_min}m)
-          </p>
-        ))}
-      </div>
-      <div className="flex gap-2 pl-5">
-        <button type="button" onClick={onAutoStagger}
-          className="text-[10px] font-medium text-accent-cyan hover:underline">
-          Auto-stagger &rarr;
-        </button>
-      </div>
-    </div>
-  )
-}

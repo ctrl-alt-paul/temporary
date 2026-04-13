@@ -14,6 +14,7 @@ export type BadgeVariant =
   | 'red'
   | 'purple'
   | 'blue'
+  | 'orange'
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   variant?: BadgeVariant
@@ -34,6 +35,7 @@ const variants: Record<BadgeVariant, string> = {
   red: 'bg-accent-red/15 text-accent-red',
   purple: 'bg-accent-purple/15 text-accent-purple',
   blue: 'bg-accent-blue/15 text-accent-blue',
+  orange: 'bg-accent-orange/15 text-accent-orange',
 }
 
 const dotColors: Record<BadgeVariant, string> = {
@@ -49,6 +51,7 @@ const dotColors: Record<BadgeVariant, string> = {
   red: 'bg-accent-red',
   purple: 'bg-accent-purple',
   blue: 'bg-accent-blue',
+  orange: 'bg-accent-orange',
 }
 
 export function Badge({ className, variant = 'default', dot = false, children, ...props }: BadgeProps) {

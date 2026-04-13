@@ -11,7 +11,7 @@ import * as projectChat from '../services/projectChatService.js'
 import { parseProjectChatExtractions } from '../services/projectChatExtractor.js'
 import * as projects from '../services/projectService.js'
 import { spawnCliChatStream } from '../services/cliEngineService.js'
-import { setupSseResponse } from '../utils/sse.js'
+import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
 import { SERVER_DIR } from '../config.js'
 
 /** @param {import('../router.js').createRouter} router */
@@ -322,13 +322,7 @@ export default function register(router) {
     const abortController = new AbortController()
     req.on('close', () => abortController.abort())
 
-    // Keep-alive ping every 15s — prevents proxy timeouts during long
-    // CLI operations where Claude is reading files and thinking without
-    // producing streamed output. SSE comments (: prefix) are ignored
-    // by the EventSource client but keep the connection alive.
-    const keepAlive = setInterval(() => {
-      try { res.write(': ping\n\n') } catch { clearInterval(keepAlive) }
-    }, 15_000)
+    const stopHeartbeat = startSseHeartbeat(res)
 
     let lastTextChunk = ''
     try {
@@ -364,7 +358,7 @@ export default function register(router) {
         abortController,
       })
 
-      clearInterval(keepAlive)
+      stopHeartbeat()
 
       if (result.error) {
         console.error('[ProjectChat SSE] CLI error:', result.error)
@@ -456,11 +450,11 @@ export default function register(router) {
       })}\n\n`)
 
     } catch (err) {
-      clearInterval(keepAlive)
+      stopHeartbeat()
       res.write(`data: ${JSON.stringify({ type: 'error', message: err.message || 'Stream failed' })}\n\n`)
     }
 
-    clearInterval(keepAlive)
+    stopHeartbeat()
     res.end()
   }, { sse: true })
 }

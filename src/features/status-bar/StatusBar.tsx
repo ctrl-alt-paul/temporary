@@ -9,6 +9,8 @@ import { GitBranchChip } from './GitBranchChip'
 import { ClaudeMiniCard, CursorMiniCard, CodexMiniCard, MiniMaxMiniCard, GatewayMiniCard } from './StatusBarCards'
 import { GitOperationsDialog } from './GitOperationsDialog'
 import { gateway } from '@/services'
+import { NotificationBell } from '@/components/ui/NotificationBell'
+import { useNotificationContext } from '@/contexts/NotificationContext'
 
 type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
@@ -69,6 +71,7 @@ export function StatusBar() {
   const isNarrowMobile = useIsNarrowMobile()
   const { chips, todayUsd, sessionCount, credits } = useStatusData()
   const git = useGitStatus()
+  const notif = useNotificationContext()
   const panelRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -113,6 +116,14 @@ export function StatusBar() {
 
             {git?.branch && <GitBranchChip git={git} onClick={(e) => { e.stopPropagation(); setGitDialogOpen(true) }} />}
 
+            <NotificationBell
+              notifications={notif.notifications}
+              unreadCount={notif.unreadCount}
+              onMarkRead={notif.markRead}
+              onMarkAllRead={notif.markAllRead}
+              onClearAll={notif.clearAll}
+            />
+
             <span className="text-text-tertiary text-[11px] ml-1 flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>
@@ -152,6 +163,13 @@ export function StatusBar() {
               <StatusChip key={chip.id} chip={chip} compact />
             ))}
             {!isNarrowMobile && git?.branch && <GitBranchChip git={git} compact onClick={(e) => { e.stopPropagation(); setGitDialogOpen(true) }} />}
+            <NotificationBell
+              notifications={notif.notifications}
+              unreadCount={notif.unreadCount}
+              onMarkRead={notif.markRead}
+              onMarkAllRead={notif.markAllRead}
+              onClearAll={notif.clearAll}
+            />
             <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
               {expanded ? '▴' : '▾'}
             </span>

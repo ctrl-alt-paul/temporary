@@ -9,7 +9,7 @@ import { CronExpressionParser } from 'cron-parser'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general']
+const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system']
 const VALID_SCHEDULE_TYPES = ['immediate', 'once', 'recurring']
 const VALID_PRIORITIES = ['critical', 'high', 'medium', 'low']
 const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused']
@@ -22,6 +22,7 @@ const DEFAULT_DURATIONS = {
   scan: 15,
   general: 15,
   generate_tasks: 20,
+  system: 30,
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -80,6 +81,35 @@ function validate(data) {
   }
   if (data.type === 'pipeline' && !data.project_id) {
     throw Object.assign(new Error('project_id is required for type=pipeline'), { statusCode: 400 })
+  }
+  if (data.type === 'system') {
+    validateSystemSteps(data)
+  }
+}
+
+/**
+ * Validate config_json.steps for system jobs.
+ * Each step must have an argv array whose first element is an allowlisted command.
+ */
+function validateSystemSteps(data) {
+  const config = typeof data.config_json === 'string' ? JSON.parse(data.config_json) : data.config_json
+  if (!config || !Array.isArray(config.steps) || config.steps.length === 0) {
+    throw Object.assign(new Error('config_json.steps (non-empty array) is required for type=system'), { statusCode: 400 })
+  }
+  for (let i = 0; i < config.steps.length; i++) {
+    const step = config.steps[i]
+    if (!Array.isArray(step.argv) || step.argv.length === 0) {
+      throw Object.assign(new Error(`config_json.steps[${i}].argv must be a non-empty string array`), { statusCode: 400 })
+    }
+    if (typeof step.argv[0] !== 'string') {
+      throw Object.assign(new Error(`config_json.steps[${i}].argv[0] must be a string (command name)`), { statusCode: 400 })
+    }
+    if (step.timeoutMs !== undefined && (typeof step.timeoutMs !== 'number' || step.timeoutMs <= 0)) {
+      throw Object.assign(new Error(`config_json.steps[${i}].timeoutMs must be a positive number`), { statusCode: 400 })
+    }
+    if (step.cwd !== undefined && typeof step.cwd !== 'string') {
+      throw Object.assign(new Error(`config_json.steps[${i}].cwd must be a string`), { statusCode: 400 })
+    }
   }
 }
 
@@ -178,6 +208,28 @@ export function update(id, data) {
   }
 
   if (fields.length === 0) return existing
+
+  // Build a merged view of existing + incoming patch for revalidation.
+  // Parse existing config_json back to object so validateSystemSteps can inspect it.
+  const existingConfig = existing.config_json ? JSON.parse(existing.config_json) : null
+  const incomingConfig = data.config_json !== undefined
+    ? (typeof data.config_json === 'string' ? JSON.parse(data.config_json) : data.config_json)
+    : undefined
+  const merged = {
+    type: data.type ?? existing.type,
+    title: data.title ?? existing.title,
+    description: data.description ?? existing.description,
+    schedule_type: data.schedule_type ?? existing.schedule_type,
+    cron_expression: data.cron_expression !== undefined ? data.cron_expression : existing.cron_expression,
+    scheduled_at: data.scheduled_at !== undefined ? data.scheduled_at : existing.scheduled_at,
+    priority: data.priority ?? existing.priority,
+    task_id: data.task_id ?? existing.task_id,
+    project_id: data.project_id ?? existing.project_id,
+    budget_cap_usd: data.budget_cap_usd !== undefined ? data.budget_cap_usd : existing.budget_cap_usd,
+    notify_on_complete: data.notify_on_complete !== undefined ? data.notify_on_complete : existing.notify_on_complete,
+    config_json: incomingConfig !== undefined ? incomingConfig : existingConfig,
+  }
+  validate(merged)
 
   // Recompute next_run_at if schedule changed
   const scheduleType = data.schedule_type || existing.schedule_type

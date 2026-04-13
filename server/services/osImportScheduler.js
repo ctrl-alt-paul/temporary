@@ -17,14 +17,21 @@ const SCHEDULER_SYSTEMS = [
     title: 'Work queue',
     owner_domain: 'system',
     source_file: 'server/services/workQueueService.js',
-    scope: 'job CRUD, status transitions, retry, cost tracking',
+    scope: 'job CRUD, status transitions, retry, cost tracking, system job validation',
   },
   {
     key: 'scheduler/unified',
     title: 'Unified scheduler',
     owner_domain: 'system',
     source_file: 'server/services/schedulerService.js',
-    scope: 'cron scheduling, monthly budget enforcement',
+    scope: 'cron scheduling, monthly budget enforcement, system job execution',
+  },
+  {
+    key: 'scheduler/system-executor',
+    title: 'System job executor',
+    owner_domain: 'system',
+    source_file: 'server/services/schedulerService.js',
+    scope: 'allowlisted OS command execution for system jobs, per-step timeouts, process lifecycle',
   },
   {
     key: 'scheduler/job-run-log',

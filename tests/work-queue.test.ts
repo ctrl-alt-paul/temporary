@@ -216,6 +216,63 @@ describe('workQueueService.update()', () => {
     const updated = wq.update(job.id, { title: 'Changed' })
     expect(updated.updated_at).toBeTruthy()
   })
+
+  it('revalidates merged payload — rejects clearing required fields', () => {
+    const job = wq.create(makeGeneral({
+      schedule_type: 'recurring',
+      cron_expression: '0 9 * * *',
+    }))
+    // Clearing cron_expression while schedule_type stays recurring should fail
+    expect(() => wq.update(job.id, { cron_expression: '' }))
+      .toThrow(/cron_expression/)
+  })
+
+  it('revalidates merged payload — rejects invalid priority', () => {
+    const job = wq.create(makeGeneral())
+    expect(() => wq.update(job.id, { priority: 'ultra' }))
+      .toThrow(/priority must be one of/)
+  })
+
+  it('revalidates merged payload — rejects invalid notify_on_complete', () => {
+    const job = wq.create(makeGeneral())
+    expect(() => wq.update(job.id, { notify_on_complete: 'email' }))
+      .toThrow(/notify_on_complete/)
+  })
+
+  it('revalidates system job steps on update', () => {
+    const job = wq.create({
+      type: 'system',
+      title: 'Sys job',
+      schedule_type: 'immediate',
+      config_json: { steps: [{ argv: ['qmd', 'status'] }] },
+    })
+    // Updating config_json with empty steps should fail
+    expect(() => wq.update(job.id, { config_json: { steps: [] } }))
+      .toThrow(/config_json.steps/)
+  })
+
+  it('allows valid partial updates without errors', () => {
+    const job = wq.create(makeGeneral())
+    const updated = wq.update(job.id, { description: 'Updated desc' })
+    expect(updated.description).toBe('Updated desc')
+  })
+
+  it('revalidates schedule_type change requires cron_expression', () => {
+    const job = wq.create(makeGeneral())
+    // Changing to recurring without providing cron_expression should fail
+    expect(() => wq.update(job.id, { schedule_type: 'recurring' }))
+      .toThrow(/cron_expression/)
+  })
+
+  it('allows changing to recurring with cron_expression', () => {
+    const job = wq.create(makeGeneral())
+    const updated = wq.update(job.id, {
+      schedule_type: 'recurring',
+      cron_expression: '0 12 * * *',
+    })
+    expect(updated.schedule_type).toBe('recurring')
+    expect(updated.cron_expression).toBe('0 12 * * *')
+  })
 })
 
 // ─── cancel() ───────────────────────────────────────────────────────────────
