@@ -259,7 +259,7 @@ export default function register(router) {
         ...(extractions.length > 0 ? { extractions } : {}),
         contextRule: injection.rule,
       }
-      ideas.addMessage(ideaId, 'assistant', displayText || reply, JSON.stringify(meta))
+      ideas.addMessage(ideaId, 'assistant', displayText || reply, meta)
 
       // Auto-apply extractions to canvas
       if (extractions.length > 0) {
