@@ -32,6 +32,8 @@ import { useVoiceInput, applyVoiceCommands } from '@/hooks/useVoiceInput'
 import { useVoiceTTS } from '@/hooks/useVoiceTTS'
 import { ChatInputBar } from '@/features/chat/ChatInputBar'
 import { extractTextFromEventMessage } from '@/utils/chatUtils'
+import { getEngineModels } from '@/services/ProjectService'
+import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { applyExtractions } from '@/utils/canvasExtractions'
 import { IdeaValidateButton, IdeaValidationReport } from './IdeaValidationPanel'
 
@@ -78,6 +80,13 @@ export default function IdeasLab() {
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [ideaEngine, setIdeaEngine] = useState<string>('openclaw')
+  const [ideaModel, setIdeaModel] = useState<string | null>(null)
+  const engineModelsQuery = useQuery<EngineModelsMap>({
+    queryKey: ['engine-models'],
+    queryFn: getEngineModels,
+    staleTime: 60_000,
+  })
+  const ideaEngineModels: EngineModel[] = engineModelsQuery.data?.[ideaEngine] ?? []
 
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [pinMenu, setPinMenu] = useState<{ x: number; y: number; messageId: string; text: string } | null>(null)
@@ -118,11 +127,13 @@ export default function IdeasLab() {
   const idea = ideaQuery.data?.idea ?? null
   const messages = ideaQuery.data?.messages ?? []
 
-  // Load engine preference from idea
+  // Load engine + model preference from idea
   useEffect(() => {
     if (idea?.chat_engine) setIdeaEngine(idea.chat_engine)
     else setIdeaEngine('openclaw')
-  }, [idea?.chat_engine])
+    if (idea?.chat_model) setIdeaModel(idea.chat_model)
+    else setIdeaModel(null)
+  }, [idea?.chat_engine, idea?.chat_model])
 
   // Auto-speak new assistant messages when TTS active
   // Must be after `messages` declaration to avoid temporal dead zone
@@ -300,7 +311,7 @@ export default function IdeasLab() {
         const response = await fetch(`/api/ideas/${selectedIdeaId}/stream`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: userText, engine: ideaEngine, model: idea?.chat_model || null }),
+          body: JSON.stringify({ message: userText, engine: ideaEngine, model: ideaModel }),
         })
 
         const reader = response.body?.getReader()
@@ -560,6 +571,7 @@ export default function IdeasLab() {
                 const eng = e.target.value
                 setIdeaEngine(eng)
                 if (selectedIdeaId) {
+                  setIdeaModel(null)
                   await fetch(`/api/ideas/${selectedIdeaId}/engine`, {
                     method: 'PUT', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ chat_engine: eng, chat_model: null }),
@@ -573,6 +585,26 @@ export default function IdeasLab() {
               <option value="claude-code">Claude Code</option>
               <option value="codex">Codex CLI</option>
               <option value="cursor">Cursor CLI</option>
+            </select>
+            <select
+              value={ideaModel || ''}
+              onChange={async (e) => {
+                const model = e.target.value || null
+                setIdeaModel(model)
+                if (selectedIdeaId) {
+                  await fetch(`/api/ideas/${selectedIdeaId}/engine`, {
+                    method: 'PUT', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ chat_model: model }),
+                  })
+                }
+              }}
+              className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[120px]"
+              title="Model"
+            >
+              <option value="">Default model</option>
+              {ideaEngineModels.map(m => (
+                <option key={m.id} value={m.id}>{m.label}</option>
+              ))}
             </select>
           </div>
         )}
