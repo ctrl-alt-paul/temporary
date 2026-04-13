@@ -128,7 +128,7 @@ source: <msg_id>
 
 **Required fields:** section, content. Default action: `add`.
 
-**Valid sections:** name, description, problem, users, features, tech, constraints, risks, metrics, decisions, questions
+**Valid sections:** name, description, problem, users, features, design, tech, scale, monetisation, competitive, constraints, risks, metrics, decisions, questions
 
 **Storage:** `canvas_items` table
 

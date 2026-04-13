@@ -103,9 +103,11 @@ The UI enforces extraction — Dex doesn't have to "remember":
 
 ```
 <!--canvas:extract
-section: problem|users|features|tech|constraints|risks|metrics|decisions|questions
+section: name|description|problem|users|features|design|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions
 action: add|update|remove
-content: The extracted insight (plain text, concise)
+id: a1b2                             # 4-char prefix from canvas state (for update/remove)
+match: opening text of existing item  # text fallback when ID not available (for update/remove)
+content: The extracted insight (clear and complete — preserve URLs/references)
 priority: must|should|could          # (features section only)
 severity: high|medium|low            # (risks section only)
 blocking: true|false                 # (questions section only)
@@ -116,6 +118,7 @@ source: msg_id                       # Links back to the chat message
 
 ### Extraction Rules
 - Extract **facts and decisions**, not conversation filler
+- **Match the user's level of detail** — if they provide a detailed description, capture the detail. Don't compress explicit input.
 - One extraction per distinct insight (don't bundle)
 - Use `update` when refining something already captured (reference existing item)
 - Use `remove` when something is explicitly rejected or reversed

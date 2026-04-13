@@ -10,7 +10,7 @@ import { VALID_CANVAS_SECTIONS } from '../constants/sections.js'
  * 
  * @param {string} rawContent - Full assistant response (may contain <!--canvas:extract--> tags)
  * @param {string} sourceMessageId - ID of the message for linking
- * @returns {{ displayText: string, extractions: Array<{ section, action, content, priority?, severity?, blocking?, rationale?, sourceMessageId }> }}
+ * @returns {{ displayText: string, extractions: Array }}
  */
 export function parseCanvasExtractions(rawContent, sourceMessageId) {
   const extractions = []
@@ -64,6 +64,8 @@ function parseExtractionBlock(block, sourceMessageId) {
     section: fields.section,
     action: fields.action,
     content: fields.content,
+    id: fields.id || null,
+    match: fields.match || null,
     priority: fields.priority || null,
     severity: fields.severity || null,
     blocking: fields.blocking === 'true',

@@ -20,7 +20,7 @@ Key differences to preserve:
 |--------|-------------------------|-----------------------------------|
 | Table | `canvas_items` | `project_chat_canvas` |
 | Foreign key | `idea_id` | `project_id` |
-| VALID_SECTIONS | 11 sections: name, description, problem, users, features, tech, constraints, risks, metrics, decisions, questions | 6 sections: proposed_tasks, task_changes, removals, brief_changes, decisions, questions |
+| VALID_SECTIONS | 15 sections: name, description, problem, users, features, design, tech, scale, monetisation, competitive, constraints, risks, metrics, decisions, questions | 6 sections: proposed_tasks, task_changes, removals, brief_changes, decisions, questions |
 | Extra columns (add) | priority, severity, blocking, rationale, sourceMessageId | sourceMessageId only |
 | Extra columns (update) | priority, severity, blocking, rationale | (none beyond content, section, sort_order) |
 | Side effects (add) | Syncs idea `name` when canvas `name` section has 1 item; touches `ideas.updated_at` | No side effects beyond INSERT |

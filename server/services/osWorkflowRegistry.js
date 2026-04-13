@@ -349,7 +349,7 @@ export const OPERATIONAL_WORKFLOWS = [
     execution_flow:
       'Runs on Dex chat messages in Ideas Lab mode. ' +
       'ideasLabPromptBuilder assembles system prompt → gateway streaming session. ' +
-      'CANVAS_EXTRACT parses structured idea canvases from responses (sections: name, description, problem, users, features, tech, constraints, risks, metrics, decisions, questions). ' +
+      'CANVAS_EXTRACT parses structured idea canvases from responses (sections: name, description, problem, users, features, design, tech, scale, monetisation, competitive, constraints, risks, metrics, decisions, questions). ' +
       'generateBrief requires ≥4 filled canvas sections; produces brief with MoSCoW features (must/should/could/wontHave). ' +
       'approveBrief → createProjectFromBrief creates a new project record. ' +
       'On brief v2+ with existing project tasks: triggers impact-assessment workflow (createImpactAssessment diffs old vs new brief).',

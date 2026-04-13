@@ -993,7 +993,8 @@ describe('Phase D: SSE stream endpoint', () => {
   it('SSE route passes system prompt inline (not file) to spawnCliChatStream', () => {
     const src = readFileSync(chatRoutePath, 'utf8')
     expect(src).toContain('getPromptState(projectId)')
-    expect(src).toContain('systemPrompt: systemPromptContent')
+    // Context injection moved to message prefix — systemPrompt is now null
+    expect(src).toContain('systemPrompt: null')
     // Should NOT use file-based approach for chat
     expect(src).not.toContain('writeSystemPromptFile')
   })

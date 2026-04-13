@@ -5,7 +5,7 @@
  * Used by canvasExtractor and ideasService.
  */
 export const VALID_CANVAS_SECTIONS = [
-  'name', 'description', 'problem', 'users', 'features',
+  'name', 'description', 'problem', 'users', 'features', 'design',
   'tech', 'scale', 'monetisation', 'competitive', 'constraints',
   'risks', 'metrics', 'decisions', 'questions'
 ];

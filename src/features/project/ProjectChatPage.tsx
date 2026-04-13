@@ -8,7 +8,7 @@ import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, Loader2, MessageSquare, LayoutGrid, Pin,
-  X as XIcon, Plus, MoreVertical, History, Check, RefreshCw,
+  X as XIcon, Plus, MoreVertical, History, Check, RefreshCw, Settings,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { cn } from '@/lib/utils'
@@ -40,6 +40,9 @@ import { getEngineModels } from '@/services/ProjectService'
 import type { EngineModelsMap, EngineModel } from '@/types/project'
 import { getProjectDetail } from '@/services/ProjectService'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
+import { ChatSettingsDialog } from '@/components/ui/ChatSettingsDialog'
+import { getProjectChatSettings, updateProjectChatSettings } from '@/services/ChatSettingsService'
+import type { ChatSurfaceSettings } from '@/services/ChatSettingsService'
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -112,10 +115,18 @@ export default function ProjectChat() {
   // Response mode: streaming (real-time text) or structured (wait for validated JSON)
   // Review sessions are always streaming — no canvas/operations.
   const [responseMode, setResponseMode] = useState<ResponseMode>(isReviewMode ? 'streaming' : 'structured')
+  const [showChatSettings, setShowChatSettings] = useState(false)
+  const [chatSettings, setChatSettings] = useState<ChatSurfaceSettings | null>(null)
 
   // ─── Data ───────────────────────────────────────────────────────────────
 
   // Project detail (for header, stage, pipeline status, needs_assessment)
+  // Load chat settings when project is available
+  useEffect(() => {
+    if (!projectId) return
+    getProjectChatSettings(projectId).then(setChatSettings).catch(() => {})
+  }, [projectId])
+
   const projectQuery = useQuery({
     queryKey: ['project-detail', projectId],
     queryFn: () => getProjectDetail(projectId!),
@@ -544,6 +555,14 @@ export default function ProjectChat() {
 
   // ─── Message rendering ──────────────────────────────────────────────────
 
+  const CONTEXT_RULE_LABELS: Record<number, { label: string; color: string }> = {
+    1: { label: 'Full context', color: 'text-accent-cyan/60' },
+    2: { label: 'Gap line', color: 'text-text-tertiary/40' },
+    3: { label: 'Canvas refresh', color: 'text-accent-amber/60' },
+    4: { label: 'Re-injected (time gap)', color: 'text-accent-cyan/60' },
+    5: { label: 'Periodic reminder', color: 'text-accent-purple/60' },
+  }
+
   const renderMessage = (msg: ProjectChatMessage) => {
     const isUser = msg.role === 'user'
     const meta = msg.meta_json ? (() => { try { return JSON.parse(msg.meta_json!) } catch { return null } })() : null
@@ -580,6 +599,13 @@ export default function ProjectChat() {
             <div className="flex items-center gap-2 mt-1 text-[10px] text-text-tertiary/50">
               {tokenStr && <span>{tokenStr}</span>}
               {costStr && <span>{costStr}</span>}
+            </div>
+          )}
+          {!isUser && meta?.contextRule && (
+            <div className="flex items-center gap-1 mt-1 text-[10px]">
+              <span className={CONTEXT_RULE_LABELS[meta.contextRule]?.color || 'text-text-tertiary/40'}>
+                R{meta.contextRule}: {CONTEXT_RULE_LABELS[meta.contextRule]?.label || 'Unknown'}
+              </span>
             </div>
           )}
           {!isUser && (
@@ -637,6 +663,19 @@ export default function ProjectChat() {
         currentStage={project?.stage || 'build'}
         onApply={handleApply}
       />
+
+      {/* Chat settings dialog */}
+      {projectId && (
+        <ChatSettingsDialog
+          open={showChatSettings}
+          onClose={() => setShowChatSettings(false)}
+          settings={chatSettings}
+          onSave={async (updates) => {
+            const result = await updateProjectChatSettings(projectId, updates)
+            setChatSettings(result)
+          }}
+        />
+      )}
 
       {/* Top bar */}
       <div className="flex items-center gap-3 px-4 py-2 border-b border-border bg-bg-secondary shrink-0">
@@ -774,6 +813,18 @@ export default function ProjectChat() {
               </select>
             )}
           </div>
+        )}
+
+        {/* Settings cog */}
+        {projectId && (
+          <button
+            type="button"
+            onClick={() => setShowChatSettings(true)}
+            className="p-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+            title="Chat context settings"
+          >
+            <Settings className="w-3.5 h-3.5" />
+          </button>
         )}
 
         {/* Desktop session controls */}
