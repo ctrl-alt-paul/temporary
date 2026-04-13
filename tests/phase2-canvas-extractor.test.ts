@@ -213,6 +213,58 @@ content: Real-time notifications
     expect(result.extractions[0].action).toBe('update')
     expect(result.extractions[1].action).toBe('remove')
   })
+
+  it('parses id field for update targeting', () => {
+    const input = `<!--canvas:extract
+section: features
+action: update
+id: a1b2
+content: Updated feature description with more detail
+priority: must
+-->`
+    const result = parseExtractions(input)
+    expect(result.extractions).toHaveLength(1)
+    expect(result.extractions[0].id).toBe('a1b2')
+    expect(result.extractions[0].action).toBe('update')
+    expect(result.extractions[0].content).toBe('Updated feature description with more detail')
+  })
+
+  it('parses match field for update targeting', () => {
+    const input = `<!--canvas:extract
+section: tech
+action: update
+match: React with TypeScript
+content: React 19 with TypeScript and Vite bundler
+-->`
+    const result = parseExtractions(input)
+    expect(result.extractions).toHaveLength(1)
+    expect(result.extractions[0].match).toBe('React with TypeScript')
+    expect(result.extractions[0].id).toBeUndefined()
+  })
+
+  it('parses id field for remove targeting', () => {
+    const input = `<!--canvas:extract
+section: decisions
+action: remove
+id: f3e9
+content: No longer relevant
+-->`
+    const result = parseExtractions(input)
+    expect(result.extractions).toHaveLength(1)
+    expect(result.extractions[0].action).toBe('remove')
+    expect(result.extractions[0].id).toBe('f3e9')
+  })
+
+  it('id and match are null when not provided', () => {
+    const input = `<!--canvas:extract
+section: problem
+action: add
+content: Users need better onboarding
+-->`
+    const result = parseExtractions(input)
+    expect(result.extractions[0].id).toBeUndefined()
+    expect(result.extractions[0].match).toBeUndefined()
+  })
 })
 
 describe('Phase 2: Frontend IdeasService types', () => {

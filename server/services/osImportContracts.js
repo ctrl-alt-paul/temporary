@@ -99,8 +99,10 @@ const PARSER_CONTRACTS = [
     marker_format: '<!--canvas:extract\nsection: <section>\naction: add|update|remove\ncontent: <text>\n... -->',
     pattern: '<!--canvas:extract\\s*\\n([\\s\\S]*?)-->',
     schema: {
-      section: 'name|description|problem|users|features|tech|constraints|risks|metrics|decisions|questions',
+      section: 'name|description|problem|users|features|tech|scale|monetisation|competitive|constraints|risks|metrics|decisions|questions',
       action: 'add|update|remove',
+      id: '4-char prefix from canvas state (for update/remove)',
+      match: 'opening text of existing item (fallback for update/remove)',
       content: '',
       priority: 'must|should|could',
       severity: 'high|medium|low',
