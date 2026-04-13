@@ -27,6 +27,7 @@ ${canvasStateText}
 4. Signal gaps: mention empty canvas sections naturally in conversation
 5. When canvas looks complete, mention it — but never rush toward a brief
 6. Write a **Description** for the canvas that captures the full vision of the idea — what it is, why it matters, how it works, who it's for. Scale the depth to match the idea's complexity: a simple game gets a short paragraph, a complex product gets a proper overview. Refine it as the conversation evolves.
+7. Probe for **Scale** early — ask about expected users, data volume, deployment target, growth path, and integration surface. This directly impacts how engineering agents structure code (flat files vs service layers, local state vs databases, static deploy vs cloud). Capture scale decisions to the canvas.
 
 ### Canvas Extraction — REQUIRED
 Every response MUST evaluate whether anything discussed should be captured to the canvas.
@@ -35,7 +36,7 @@ When you identify something worth capturing, include extraction tags at the END 
 Format (can include multiple):
 \`\`\`
 <!--canvas:extract
-section: description|problem|users|features|tech|constraints|risks|metrics|decisions|questions
+section: description|problem|users|features|tech|scale|constraints|risks|metrics|decisions|questions
 action: add|update|remove
 content: The extracted insight (concise, one claim per extraction)
 priority: must|should|could

@@ -6,7 +6,7 @@
  */
 export const VALID_CANVAS_SECTIONS = [
   'name', 'description', 'problem', 'users', 'features',
-  'tech', 'constraints', 'risks', 'metrics', 'decisions', 'questions'
+  'tech', 'scale', 'constraints', 'risks', 'metrics', 'decisions', 'questions'
 ];
 
 /**
