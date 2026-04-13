@@ -546,7 +546,7 @@ export default function IdeasLab() {
   // ─── Render: Detail view ───────────────────────────────────────────────
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full overflow-hidden">
       {/* Pin context menu */}
       {pinMenu && (
         <PinToCanvasMenu x={pinMenu.x} y={pinMenu.y} sections={CANVAS_SECTIONS} labels={SECTION_LABELS} onPin={handleManualPin} onClose={() => setPinMenu(null)} />
@@ -668,7 +668,7 @@ export default function IdeasLab() {
       {/* Content */}
       {isDesktop ? (
         /* Desktop: split panel */
-        <div className="flex flex-1 overflow-hidden">
+        <div className="flex flex-1 min-h-0 overflow-hidden">
           {/* Left: Chat */}
           <div className="flex flex-col flex-1 min-w-0 min-h-0 border-r border-border overflow-hidden">
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3">
