@@ -732,7 +732,7 @@ export function updateExecutionSettings(projectId, settings) {
   // Enforce minimum 5 minutes
   let timeoutMinutes = settings.timeout_minutes !== undefined ? settings.timeout_minutes : current.timeout_minutes
   if (timeoutMinutes < 5) timeoutMinutes = 5
-  if (timeoutMinutes > 120) timeoutMinutes = 120
+  if (timeoutMinutes > 480) timeoutMinutes = 480
 
   const autoRetryEnabled = settings.auto_retry_enabled !== undefined ? (settings.auto_retry_enabled ? 1 : 0) : (current.auto_retry_enabled ? 1 : 0)
   let autoRetryMax = settings.auto_retry_max !== undefined ? settings.auto_retry_max : current.auto_retry_max

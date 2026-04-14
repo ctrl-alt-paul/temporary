@@ -228,11 +228,9 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
       taskId,
       attempt,
       onProgress: (type, message) => {
-        if (abortController._resetTimeout) abortController._resetTimeout()
         emitProgress(projectId, 'task_progress', { taskId, message })
       },
       onEvent: (event) => {
-        if (abortController._resetTimeout) abortController._resetTimeout()
         if (event.type === 'assistant' && event.message?.content) {
           for (const block of event.message.content) {
             if (block.type === 'tool_use') {
@@ -671,11 +669,9 @@ export async function runCliGenericTask(engine, taskId, projectId, abortControll
     taskId,
     attempt: 1,
     onProgress: (type, message) => {
-      if (abortController._resetTimeout) abortController._resetTimeout()
       emitProgress(projectId, 'task_progress', { taskId, message })
     },
     onEvent: (event) => {
-      if (abortController._resetTimeout) abortController._resetTimeout()
       if (event.type === 'assistant' && event.message?.content) {
         for (const block of event.message.content) {
           if (block.type === 'tool_use') {

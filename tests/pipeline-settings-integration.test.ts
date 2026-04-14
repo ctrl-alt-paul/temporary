@@ -357,9 +357,9 @@ describe('Backend routes all task types to CLI', () => {
     // Should have auto-retry in runTask
     expect(content).toContain('auto_retry_enabled')
     expect(content).toContain('_isRetry')
-    // Should have activity-based timeout
-    expect(content).toContain('_resetTimeout')
-    expect(content).toContain('activityTimeoutMs')
+    // Should have hard-timeout plumbing (unified project-level timeout)
+    expect(content).toContain('_hardTimeoutMs')
+    expect(content).toContain('hardTimeoutMs')
     // Should have OC activity callback
     expect(content).toContain('onOcActivity')
     expect(content).toContain('OC_PROGRESS_THROTTLE_MS')
@@ -388,7 +388,7 @@ describe('Backend routes all task types to CLI', () => {
     expect(content).toContain('resolveAutoEngine')
     // Minimum timeout enforcement (moved to projectService.js)
     expect(projectContent).toContain('timeoutMinutes < 5')
-    expect(projectContent).toContain('timeoutMinutes > 120')
+    expect(projectContent).toContain('timeoutMinutes > 480')
     // Max retry enforcement (moved to projectService.js)
     expect(projectContent).toContain('autoRetryMax < 1')
     expect(projectContent).toContain('autoRetryMax > 5')

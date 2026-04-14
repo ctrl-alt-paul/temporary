@@ -19,6 +19,7 @@ import { setSessionLabel } from './gatewayWsUtil.js'
 import { ensureMemoryFile, getMemoryPath } from './jobMemoryService.js'
 import { calculateCost } from './costCalcService.js'
 import { emitNotification } from '../utils/notifications.js'
+import { extractFinalOutput } from '../utils/extractFinalOutput.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const MEMORY_PROMPT_TEMPLATE = readFileSync(join(__dirname, '..', 'prompts', 'scheduled-job-memory.md'), 'utf-8')
@@ -294,18 +295,25 @@ async function dispatch(job) {
       } catch { /* label is nice-to-have */ }
       const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
       if (result.error) throw new Error(result.error)
-      // Calculate real cost from gateway token usage
       const model = job.model_override || 'openclaw/main'
       const cost = calculateCost(model, result.usage?.prompt_tokens || 0, result.usage?.completion_tokens || 0)
-      // Store summary in notify_summary for notifications
+      // Extract final deliverable content, stripping conversational/process text
+      const { output: finalOutput } = extractFinalOutput(result.text || '')
+      const cleanSummary = finalOutput || 'Completed'
       const db = (await import('../db/sqlite.js')).getDb()
       db.prepare("UPDATE work_queue SET notify_summary = ? WHERE id = ?")
-        .run(result.text?.substring(0, 500) || null, job.id)
+        .run(cleanSummary.substring(0, 500), job.id)
       return {
-        summary: result.text?.substring(0, 200) || 'Completed',
+        summary: cleanSummary.substring(0, 200),
         sessionKey,
         cost_usd: cost,
-        output_json: { sessionKey, usage: result.usage, model },
+        output_json: {
+          sessionKey,
+          usage: result.usage,
+          model,
+          final_output: finalOutput || '',
+          marker_found: Boolean(finalOutput),
+        },
       }
     }
 
