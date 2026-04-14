@@ -5,6 +5,7 @@ import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff, Cpu } from 'lucide-r
 import { gateway } from '@/services/GatewayService'
 import { getAppState, putAppState } from '@/services/AppStateService'
 import LMStudioSettingsTab from './LMStudioSettingsTab'
+import OllamaSettingsTab from './ollama/OllamaSettingsTab'
 
 const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
@@ -108,6 +109,12 @@ export default function SettingsPage() {
             <span className="flex items-center gap-1.5">
               <Cpu className="w-3.5 h-3.5" />
               LM Studio
+            </span>
+          </TabsTrigger>
+          <TabsTrigger value="ollama">
+            <span className="flex items-center gap-1.5">
+              <Server className="w-3.5 h-3.5" />
+              Ollama
             </span>
           </TabsTrigger>
         </TabsList>
@@ -231,6 +238,10 @@ export default function SettingsPage() {
 
         <TabsContent value="lm-studio">
           <LMStudioSettingsTab />
+        </TabsContent>
+
+        <TabsContent value="ollama">
+          <OllamaSettingsTab />
         </TabsContent>
       </Tabs>
     </PageContainer>

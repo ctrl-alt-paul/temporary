@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Indeterminate progress bar sliding animation (used by OllamaPullModel) */
+@keyframes slide {
+  0%   { left: -33%; }
+  100% { left: 100%; }
+}
+
 * {
   box-sizing: border-box;
 }
