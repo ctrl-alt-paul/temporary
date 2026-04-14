@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -39,7 +40,9 @@ export function Modal({ open, onClose, title, size = 'md', children, className }
   const isLarge = size === 'xl' || size === 'fullscreen'
   const mobileFullscreen = isNarrowMobile && size !== 'sm'
 
-  return (
+  if (typeof document === 'undefined') return null
+
+  return createPortal(
     <AnimatePresence>
       {open && (
         <>
@@ -86,6 +89,7 @@ export function Modal({ open, onClose, title, size = 'md', children, className }
           </div>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body,
   )
 }
