@@ -12,15 +12,17 @@ import { useState, useEffect, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Card, CardContent, CardHeader, CardTitle, Button, Badge, Input, EmptyState,
+  ConfirmDialog,
 } from '@/components/ui'
 import {
   Cpu, RefreshCw, Play, CheckCircle, AlertCircle, HardDrive, Layers, Zap,
-  Server, Info, Power,
+  Server, Info, Power, Trash2,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch'
 import {
   getLmStudioSettings, listLmsModels, loadLmsModel, saveLmsSettings,
+  clearLmStudioProvider,
   type LMSModel, type LMSSettings, type LMSLoadedInstance,
 } from '@/services/LMStudioService'
 
@@ -43,6 +45,7 @@ export default function LMStudioSettingsTab() {
   const [maxTokens, setMaxTokens] = useState('4096')
 
   const [saveMsg, setSaveMsg] = useState<string | null>(null)
+  const [confirmRemoveProvider, setConfirmRemoveProvider] = useState(false)
 
   // Load saved settings on mount
   useEffect(() => {
@@ -117,6 +120,19 @@ export default function LMStudioSettingsTab() {
 
   const handleRefresh = useCallback(() => {
     qc.invalidateQueries({ queryKey: ['lms-models'] })
+  }, [qc])
+
+  const handleRemoveProvider = useCallback(async () => {
+    setConfirmRemoveProvider(false)
+    try {
+      await clearLmStudioProvider()
+      setSaveMsg('Removed lm-studio provider from OpenClaw')
+      qc.invalidateQueries({ queryKey: ['models'] })
+      setTimeout(() => setSaveMsg(null), 2500)
+    } catch {
+      setSaveMsg('Failed to remove provider')
+      setTimeout(() => setSaveMsg(null), 2500)
+    }
   }, [qc])
 
   // Derive the single loaded model (if any) from loadedInstances
@@ -400,10 +416,19 @@ export default function LMStudioSettingsTab() {
             />
           </div>
 
-          <div className="flex gap-2 items-center pt-2">
+          <div className="flex flex-wrap gap-2 items-center pt-2">
             <Button variant="primary" size="sm" onClick={handleSaveSettings}>
               <Power className="w-3.5 h-3.5" />
               Save & Sync Config
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => setConfirmRemoveProvider(true)}
+              title="Remove the lm-studio provider from openclaw.json and models.json"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Remove from OpenClaw
             </Button>
             {saveMsg && (
               <span className={`text-sm ${saveMsg.includes('Failed') ? 'text-accent-red' : 'text-accent-green'}`}>
@@ -418,6 +443,16 @@ export default function LMStudioSettingsTab() {
           </p>
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmRemoveProvider}
+        title="Remove lm-studio provider?"
+        message="This removes the lm-studio provider and all its models from openclaw.json and models.json. Your LM Studio host is untouched — you can re-sync any model later."
+        confirmLabel="Remove"
+        confirmVariant="danger"
+        onConfirm={handleRemoveProvider}
+        onCancel={() => setConfirmRemoveProvider(false)}
+      />
     </div>
   )
 }

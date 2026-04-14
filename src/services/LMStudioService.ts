@@ -93,6 +93,11 @@ export async function loadLmsModel(params: {
   return handleRes(res)
 }
 
+export async function clearLmStudioProvider(): Promise<{ ok: boolean; cleared: boolean }> {
+  const res = await fetch(`${API}/clear-provider`, { method: 'POST' })
+  return handleRes(res)
+}
+
 export async function saveLmsSettings(params: {
   host: string
   port: number

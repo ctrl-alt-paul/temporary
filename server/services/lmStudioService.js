@@ -240,6 +240,36 @@ export function readModelsJsonLmStudioProvider() {
 }
 
 /**
+ * Remove the lm-studio provider from both OC config files.
+ * Also removes any matching `lm-studio/...` entries from agent defaults.
+ */
+export function clearOcLmStudioProvider() {
+  // --- openclaw.json ---
+  const ocConfig = readJsonSafe(OC_CONFIG_PATH)
+  if (ocConfig?.models?.providers?.[PROVIDER_KEY]) {
+    delete ocConfig.models.providers[PROVIDER_KEY]
+  }
+  if (ocConfig?.agents?.defaults?.models) {
+    const defaultModels = ocConfig.agents.defaults.models
+    for (const key of Object.keys(defaultModels)) {
+      if (key.startsWith(`${PROVIDER_KEY}/`)) {
+        delete defaultModels[key]
+      }
+    }
+  }
+  writeJson(OC_CONFIG_PATH, ocConfig)
+
+  // --- models.json ---
+  const modelsConfig = readJsonSafe(OC_MODELS_PATH)
+  if (modelsConfig?.providers?.[PROVIDER_KEY]) {
+    delete modelsConfig.providers[PROVIDER_KEY]
+  }
+  writeJson(OC_MODELS_PATH, modelsConfig)
+
+  return { cleared: true }
+}
+
+/**
  * Sync the active LM Studio model into both OC config files.
  *
  * @param {{
@@ -277,16 +307,18 @@ export function syncModelToOcConfig({ modelId, name, contextWindow, maxTokens, h
     models: [modelEntry],
   }
 
-  // Update agent defaults model reference
-  if (ocConfig.agents?.defaults?.models) {
-    const defaultModels = ocConfig.agents.defaults.models
-    for (const key of Object.keys(defaultModels)) {
-      if (key.startsWith(`${PROVIDER_KEY}/`)) {
-        delete defaultModels[key]
-      }
+  // Update agent defaults model reference — create path if missing so a fresh
+  // config (without an existing agents section) still gets the default wired up.
+  if (!ocConfig.agents) ocConfig.agents = {}
+  if (!ocConfig.agents.defaults) ocConfig.agents.defaults = {}
+  if (!ocConfig.agents.defaults.models) ocConfig.agents.defaults.models = {}
+  const defaultModels = ocConfig.agents.defaults.models
+  for (const key of Object.keys(defaultModels)) {
+    if (key.startsWith(`${PROVIDER_KEY}/`)) {
+      delete defaultModels[key]
     }
-    defaultModels[`${PROVIDER_KEY}/${modelId}`] = {}
   }
+  defaultModels[`${PROVIDER_KEY}/${modelId}`] = {}
 
   writeJson(OC_CONFIG_PATH, ocConfig)
 

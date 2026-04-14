@@ -11,6 +11,7 @@ import {
   getLoadedInstances,
   loadModelExclusive,
   syncModelToOcConfig,
+  clearOcLmStudioProvider,
   getLmStudioSettings,
 } from '../services/lmStudioService.js'
 
@@ -119,6 +120,17 @@ export default function register(router) {
 
       const settings = getLmStudioSettings()
       res.json(200, { ok: true, settings })
+    } catch (err) {
+      res.json(500, { error: err.message })
+    }
+  })
+
+  // ─── POST /api/lm-studio/clear-provider ────────────────────────────────
+  // Remove the lm-studio provider entirely from openclaw.json + models.json.
+  router.post('/api/lm-studio/clear-provider', (req, res) => {
+    try {
+      const result = clearOcLmStudioProvider()
+      res.json(200, { ok: true, ...result })
     } catch (err) {
       res.json(500, { error: err.message })
     }
