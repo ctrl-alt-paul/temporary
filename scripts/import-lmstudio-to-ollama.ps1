@@ -4,6 +4,14 @@
 # identifies main model vs projector (mmproj) files, and lets you choose which
 # to import.
 #
+# Two modes:
+#   - Copy (default): ollama create copies the GGUF into its blob store.
+#     Simple and safe; uses 2x disk per imported model.
+#   - Hardlink: after ollama create, the newly-copied blob is deleted and
+#     replaced with a Windows hardlink (mklink /H) to the original GGUF.
+#     Result: one physical copy on disk, both LM Studio and Ollama read it.
+#     Requires both paths on the same NTFS volume.
+#
 # Note: Ollama's current GGUF loader does not support vision projector files
 # (PROJECTOR / multi-FROM syntax was removed). This script only imports the
 # main GGUF - vision capability stays in LM Studio for multimodal models.
@@ -76,6 +84,35 @@ if (-not (Test-Path $LMStudioPath)) {
     Write-Host "LM Studio models folder not found: $LMStudioPath" -ForegroundColor Red
     Pause-AndExit 1
 }
+
+# --- Hardlink mode prompt ---
+# Hardlink mode: after ollama create copies the GGUF into its blob store,
+# we delete that blob and replace it with a Windows hardlink to the original
+# file. Result: one physical copy on disk, both LM Studio and Ollama see it.
+# Requires both locations on the same NTFS volume (C: drive in both cases
+# for default setups).
+
+Write-Host "Choose import mode:" -ForegroundColor White
+Write-Host "  [1] " -NoNewline -ForegroundColor Yellow
+Write-Host "Copy (default)  " -NoNewline -ForegroundColor White
+Write-Host "- Uses 2x disk per model. Safe if LM Studio folder moves." -ForegroundColor DarkGray
+Write-Host "  [2] " -NoNewline -ForegroundColor Yellow
+Write-Host "Hardlink        " -NoNewline -ForegroundColor White
+Write-Host "- One disk copy shared between LM Studio and Ollama." -ForegroundColor DarkGray
+Write-Host "                        " -NoNewline
+Write-Host "Deleting via LM Studio OR Ollama leaves the other working;" -ForegroundColor DarkGray
+Write-Host "                        " -NoNewline
+Write-Host "disk space only reclaims when BOTH are deleted." -ForegroundColor DarkGray
+Write-Host ""
+
+$modeInput = Read-Host "Mode (1 or 2, blank = 1)"
+$hardlinkMode = ($modeInput.Trim() -eq '2')
+if ($hardlinkMode) {
+    Write-Host "Hardlink mode enabled." -ForegroundColor Green
+} else {
+    Write-Host "Copy mode (default)." -ForegroundColor Gray
+}
+Write-Host ""
 
 try {
     $null = & ollama --version 2>&1
@@ -258,9 +295,19 @@ Write-Host ""
 $successCount = 0
 $failedCount = 0
 
+$blobsDir = Join-Path $env:USERPROFILE ".ollama\models\blobs"
+
 foreach ($plan in $importPlan) {
     Write-Host "  Importing: " -NoNewline -ForegroundColor White
     Write-Host $plan.Name -ForegroundColor Cyan
+
+    # Snapshot existing blob sha256-* filenames so we can detect new ones
+    $blobsBefore = @{}
+    if (Test-Path $blobsDir) {
+        Get-ChildItem $blobsDir -Filter "sha256-*" -File | ForEach-Object {
+            $blobsBefore[$_.Name] = $true
+        }
+    }
 
     # Build Modelfile content.
     # Note: we intentionally DO NOT include the vision projector (mmproj) file.
@@ -283,6 +330,38 @@ foreach ($plan in $importPlan) {
         if ($exitCode -eq 0) {
             Write-Host "    OK" -ForegroundColor Green
             $successCount++
+
+            # Hardlink swap: find the new blob that matches our source file size
+            # and replace it with a hardlink to the original GGUF.
+            if ($hardlinkMode) {
+                $sourceSize = (Get-Item $plan.MainFile).Length
+                $newBlob = $null
+                if (Test-Path $blobsDir) {
+                    $newBlob = Get-ChildItem $blobsDir -Filter "sha256-*" -File |
+                        Where-Object { -not $blobsBefore.ContainsKey($_.Name) -and $_.Length -eq $sourceSize } |
+                        Select-Object -First 1
+                }
+
+                if ($newBlob) {
+                    $blobPath = $newBlob.FullName
+                    try {
+                        Remove-Item $blobPath -Force
+                        # mklink /H creates a hardlink. Requires same NTFS volume.
+                        $mkOut = & cmd /c mklink /H "`"$blobPath`"" "`"$($plan.MainFile)`"" 2>&1
+                        if ($LASTEXITCODE -eq 0) {
+                            Write-Host "    Hardlinked blob to original file (no duplication)" -ForegroundColor Green
+                        } else {
+                            Write-Host "    Hardlink failed: $mkOut" -ForegroundColor Red
+                            Write-Host "    Model is now broken - blob is missing!" -ForegroundColor Red
+                            Write-Host "    Run: ollama rm $($plan.Name)" -ForegroundColor Yellow
+                        }
+                    } catch {
+                        Write-Host "    Hardlink step error: $_" -ForegroundColor Red
+                    }
+                } else {
+                    Write-Host "    (Could not find new blob matching source size - skipping hardlink)" -ForegroundColor DarkYellow
+                }
+            }
         } else {
             Write-Host "    FAILED - exit code $exitCode" -ForegroundColor Red
             foreach ($outLine in $output) {
