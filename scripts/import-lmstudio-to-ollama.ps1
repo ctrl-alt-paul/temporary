@@ -1,7 +1,37 @@
 # Import LM Studio models into Ollama - interactive
 #
 # Scans the LM Studio models folder for GGUF files, groups them by directory,
-# identifies main model vs projector files, and lets you choose which to import.
+# identifies main model vs projector (mmproj) files, and lets you choose which
+# to import.
+#
+# Note: Ollama's current GGUF loader does not support vision projector files
+# (PROJECTOR / multi-FROM syntax was removed). This script only imports the
+# main GGUF - vision capability stays in LM Studio for multimodal models.
+#
+# Designed to work when right-clicked in File Explorer > Run with PowerShell.
+
+$ErrorActionPreference = 'Continue'
+
+function Pause-AndExit {
+    param([int]$Code = 0)
+    Write-Host ""
+    Write-Host "Press any key to close..." -ForegroundColor DarkGray
+    try {
+        $null = $Host.UI.RawUI.ReadKey('NoEcho,IncludeKeyDown')
+    } catch {
+        Read-Host "Press Enter to close"
+    }
+    exit $Code
+}
+
+# Trap unhandled errors so the user sees them before the window closes
+trap {
+    Write-Host ""
+    Write-Host "SCRIPT ERROR:" -ForegroundColor Red
+    Write-Host $_ -ForegroundColor Red
+    Write-Host $_.ScriptStackTrace -ForegroundColor DarkRed
+    Pause-AndExit 1
+}
 
 $LMStudioPath = "C:\Users\Paul\.lmstudio\models"
 $TempModelfile = [System.IO.Path]::Combine($env:TEMP, "Modelfile")
@@ -44,14 +74,14 @@ Write-Host ""
 
 if (-not (Test-Path $LMStudioPath)) {
     Write-Host "LM Studio models folder not found: $LMStudioPath" -ForegroundColor Red
-    exit 1
+    Pause-AndExit 1
 }
 
 try {
     $null = & ollama --version 2>&1
 } catch {
     Write-Host "Ollama not found. Make sure it is installed and in your PATH." -ForegroundColor Red
-    exit 1
+    Pause-AndExit 1
 }
 
 Write-Host "Scanning: $LMStudioPath" -ForegroundColor Gray
@@ -61,7 +91,7 @@ $allGgufs = Get-ChildItem -Path $LMStudioPath -Recurse -Filter "*.gguf" -File
 
 if ($allGgufs.Count -eq 0) {
     Write-Host "No GGUF files found." -ForegroundColor Yellow
-    exit 0
+    Pause-AndExit 0
 }
 
 $groups = $allGgufs | Group-Object { $_.DirectoryName }
@@ -98,7 +128,7 @@ foreach ($group in $groups) {
 
 if ($modelList.Count -eq 0) {
     Write-Host "No importable GGUF models found." -ForegroundColor Yellow
-    exit 0
+    Pause-AndExit 0
 }
 
 # --- Check existing Ollama models ---
@@ -160,7 +190,7 @@ $selection = Read-Host "Select models to import"
 $selTrimmed = $selection.Trim().ToLower()
 if ($selTrimmed -eq 'q') {
     Write-Host "Cancelled." -ForegroundColor Yellow
-    exit 0
+    Pause-AndExit 0
 }
 
 $selectedIndices = [System.Collections.ArrayList]::new()
@@ -185,7 +215,7 @@ if ($selTrimmed -eq 'all') {
 
 if ($selectedIndices.Count -eq 0) {
     Write-Host "No valid models selected." -ForegroundColor Yellow
-    exit 0
+    Pause-AndExit 0
 }
 
 # --- Confirm names ---
@@ -232,12 +262,15 @@ foreach ($plan in $importPlan) {
     Write-Host "  Importing: " -NoNewline -ForegroundColor White
     Write-Host $plan.Name -ForegroundColor Cyan
 
-    # Build Modelfile content
+    # Build Modelfile content.
+    # Note: we intentionally DO NOT include the vision projector (mmproj) file.
+    # Current Ollama removed support for PROJECTOR / multi-FROM syntax, so the
+    # only path that works is importing the main GGUF alone. Vision will not
+    # function through Ollama; use LM Studio for multimodal use of these models.
     $mfContent = "FROM $($plan.MainFile)"
     if ($plan.Projector -ne $null -and $plan.Projector.Length -gt 0) {
         $projLeaf = Split-Path -Leaf $plan.Projector
-        $mfContent = $mfContent + "`nPROJECTOR $($plan.Projector)"
-        Write-Host "    + vision projector: $projLeaf" -ForegroundColor Gray
+        Write-Host "    (Skipping vision projector: $projLeaf - unsupported by current Ollama)" -ForegroundColor DarkYellow
     }
 
     $mfContent | Set-Content -Path $TempModelfile -Encoding UTF8
@@ -284,4 +317,5 @@ if ($failedCount -gt 0) {
 }
 Write-Host ""
 Write-Host "Run 'ollama list' to see your models." -ForegroundColor Gray
-Write-Host ""
+
+Pause-AndExit 0

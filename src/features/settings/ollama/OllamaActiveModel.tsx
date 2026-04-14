@@ -3,8 +3,9 @@
  * Animated entry/exit via framer-motion.
  */
 
+import { useEffect, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, Button, Badge } from '@/components/ui'
-import { Zap, Power } from 'lucide-react'
+import { Zap, Power, MemoryStick, HardDrive, Clock } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { OllamaRunningModel } from '@/services/OllamaService'
 import { tagToChips, explainTag, type TagChip } from './tagInfo'
@@ -46,7 +47,33 @@ function formatSize(bytes: number): string {
   return `${bytes} B`
 }
 
+/** Compute human-readable "time until keep-alive expires" from an ISO timestamp. */
+function formatKeepAlive(expiresAt: string | undefined): string | null {
+  if (!expiresAt) return null
+  const ms = new Date(expiresAt).getTime() - Date.now()
+  if (!Number.isFinite(ms) || ms <= 0) return 'expiring'
+  const secs = Math.floor(ms / 1000)
+  if (secs < 60) return `${secs}s`
+  const mins = Math.floor(secs / 60)
+  if (mins < 60) return `${mins}m ${secs % 60}s`
+  const hours = Math.floor(mins / 60)
+  return `${hours}h ${mins % 60}m`
+}
+
+/** Live ticking hook — re-renders every 1s so countdown displays stay fresh. */
+function useTicker(enabled: boolean) {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    if (!enabled) return
+    const id = setInterval(() => setTick((n) => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [enabled])
+}
+
 export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeSummary, isUnloading, onUnload }: Props) {
+  // Re-render every second so the keep-alive countdown stays fresh
+  useTicker(activeModel != null)
+
   // Show the card when either a model is running locally OR one is synced to OC (e.g. cloud)
   if (!activeModel && !syncedModelId) return null
 
@@ -54,6 +81,14 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
   const isRunningLocally = activeModel != null
   const tag = displayName.split(':')[1] || ''
   const chips = tagToChips(tag)
+
+  // Memory stats from /api/ps: `size` = total loaded (RAM + VRAM combined),
+  // `size_vram` = bytes in VRAM. The difference is system RAM.
+  const totalBytes = activeModel?.size ?? 0
+  const vramBytes = activeModel?.size_vram ?? 0
+  const ramBytes = Math.max(totalBytes - vramBytes, 0)
+  const vramPct = totalBytes > 0 ? Math.round((vramBytes / totalBytes) * 100) : 0
+  const keepAliveStr = formatKeepAlive(activeModel?.expires_at)
 
   return (
     <AnimatePresence mode="wait">
@@ -80,12 +115,6 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   {isRunningLocally && <Badge variant="green" dot>Running</Badge>}
                   {syncedModelId === displayName && <Badge variant="cyan">Synced to OpenClaw</Badge>}
-                  {activeModel && (
-                    <Badge variant="default">{formatSize(activeModel.size)}</Badge>
-                  )}
-                  {activeModel?.size_vram != null && activeModel.size_vram > 0 && (
-                    <Badge variant="purple">VRAM: {formatSize(activeModel.size_vram)}</Badge>
-                  )}
                   {chips.map((chip, i) => <ChipPill key={i} chip={chip} />)}
                 </div>
               </div>
@@ -101,6 +130,52 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
                 {isRunningLocally ? 'Unload' : 'Clear'}
               </Button>
             </div>
+
+            {/* Live memory + keep-alive stats (only for locally running models) */}
+            {isRunningLocally && totalBytes > 0 && (
+              <div className="p-3 bg-bg-tertiary rounded-lg space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-medium text-text-secondary">Memory</p>
+                  <p className="text-xs text-text-tertiary">
+                    Total: <span className="text-text-primary font-medium">{formatSize(totalBytes)}</span>
+                  </p>
+                </div>
+
+                {/* VRAM / RAM split bar */}
+                <div
+                  className="w-full h-2 rounded-full overflow-hidden flex bg-bg-secondary"
+                  title={`VRAM: ${formatSize(vramBytes)} (${vramPct}%) · System RAM: ${formatSize(ramBytes)} (${100 - vramPct}%)`}
+                >
+                  <div className="h-full bg-accent-cyan" style={{ width: `${vramPct}%` }} />
+                  <div className="h-full bg-accent-purple" style={{ width: `${100 - vramPct}%` }} />
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <HardDrive className="w-3 h-3 text-accent-cyan" />
+                    <span className="text-text-tertiary">VRAM:</span>
+                    <span className="text-text-primary font-medium">{formatSize(vramBytes)}</span>
+                    <span className="text-text-tertiary">({vramPct}%)</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <MemoryStick className="w-3 h-3 text-accent-purple" />
+                    <span className="text-text-tertiary">System RAM:</span>
+                    <span className="text-text-primary font-medium">{formatSize(ramBytes)}</span>
+                    <span className="text-text-tertiary">({100 - vramPct}%)</span>
+                  </div>
+                </div>
+
+                {keepAliveStr && (
+                  <div className="flex items-center gap-1.5 text-xs pt-1 border-t border-border">
+                    <Clock className="w-3 h-3 text-accent-amber" />
+                    <span className="text-text-tertiary">Keep-alive expires in:</span>
+                    <span className={`font-medium ${keepAliveStr === 'expiring' ? 'text-accent-amber' : 'text-text-primary'}`}>
+                      {keepAliveStr}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="p-3 bg-bg-tertiary rounded-lg">
               <p className="text-xs font-medium text-text-secondary mb-2">Runtime Settings</p>
