@@ -351,10 +351,11 @@ export default function register(router) {
 
     let lastTextChunk = ''
     try {
-      // Resolve engine: review sessions use review_engine, chat uses chat_engine
-      const chatEngine = isReviewSession
-        ? (project.review_engine || 'claude-code')
-        : (project.chat_engine || 'claude-code')
+      // Resolve engine: frontend-sent engine wins (prevents race when user
+      // just changed the dropdown); fall back to project record.
+      const chatEngine = req.body.engine
+        || (isReviewSession ? project.review_engine : project.chat_engine)
+        || 'claude-code'
 
       const result = await spawnCliChatStream({
         projectPath: resolvedProjectPath,

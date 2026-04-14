@@ -49,6 +49,15 @@ const TABS = [
 
 type TabKey = typeof TABS[number]['key']
 
+const TIMEOUT_PRESETS: { label: string; minutes: number }[] = [
+  { label: '30m', minutes: 30 },
+  { label: '1h', minutes: 60 },
+  { label: '2h', minutes: 120 },
+  { label: '4h', minutes: 240 },
+  { label: '8h', minutes: 480 },
+]
+
+
 export function StageSettingsDialog({ open, onClose, projectId }: {
   open: boolean; onClose: () => void; projectId: string
 }) {
@@ -689,7 +698,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Timer className="w-4 h-4 text-accent-amber" />
-                      <span className="text-sm font-semibold text-text-primary">Task Timeout</span>
+                      <span className="text-sm font-semibold text-text-primary">Task Timeout (hard limit)</span>
                     </div>
                     <button type="button" onClick={() => {
                       const next = { ...execSettings, timeout_enabled: !execSettings.timeout_enabled }
@@ -704,21 +713,42 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                     </button>
                   </div>
                   <p className="text-[11px] text-text-tertiary">
-                    If no activity for N minutes, task transitions to blocked. Activity = stream events (Claude Code), messages (OC Gateway). Cursor uses elapsed time only.
+                    Task is aborted after this many minutes, even if the agent is still generating. Raise this for slow local models on long-running or overnight work. When off, no hard cap is applied.
                   </p>
                   {execSettings.timeout_enabled && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-text-secondary">Timeout after</span>
-                      <input type="number" min={5} max={120} value={execSettings.timeout_minutes}
-                        onChange={e => {
-                          const v = Math.max(5, Math.min(120, parseInt(e.target.value) || 15))
-                          setExecSettings(prev => ({ ...prev, timeout_minutes: v }))
-                        }}
-                        onBlur={() => execMutation.mutate(execSettings)}
-                        className="w-16 min-h-[44px] text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
-                      />
-                      <span className="text-xs text-text-secondary">minutes</span>
-                      <span className="text-[10px] text-text-quaternary">(min 5, max 120)</span>
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-text-secondary">Timeout after</span>
+                        <input type="number" min={5} max={480} value={execSettings.timeout_minutes}
+                          onChange={e => {
+                            const v = Math.max(5, Math.min(480, parseInt(e.target.value) || 30))
+                            setExecSettings(prev => ({ ...prev, timeout_minutes: v }))
+                          }}
+                          onBlur={() => execMutation.mutate(execSettings)}
+                          className="w-20 min-h-[44px] text-xs bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-primary text-center focus:outline-none focus:border-accent-cyan/50"
+                        />
+                        <span className="text-xs text-text-secondary">minutes</span>
+                        <span className="text-[10px] text-text-quaternary">(min 5, max 480)</span>
+                      </div>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        {TIMEOUT_PRESETS.map(preset => {
+                          const active = execSettings.timeout_minutes === preset.minutes
+                          return (
+                            <button key={preset.minutes} type="button"
+                              onClick={() => {
+                                const next = { ...execSettings, timeout_minutes: preset.minutes }
+                                setExecSettings(next); execMutation.mutate(next)
+                              }}
+                              className={cn('text-[11px] px-2 py-1 rounded-md border transition-colors min-h-[28px]',
+                                active
+                                  ? 'bg-accent-cyan/10 border-accent-cyan text-accent-cyan'
+                                  : 'bg-bg-tertiary border-border text-text-secondary hover:border-accent-cyan/40 hover:text-text-primary'
+                              )}>
+                              {preset.label}
+                            </button>
+                          )
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

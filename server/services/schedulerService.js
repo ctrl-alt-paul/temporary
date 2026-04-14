@@ -19,6 +19,7 @@ import { setSessionLabel } from './gatewayWsUtil.js'
 import { ensureMemoryFile, getMemoryPath } from './jobMemoryService.js'
 import { calculateCost } from './costCalcService.js'
 import { emitNotification } from '../utils/notifications.js'
+import { extractFinalOutput } from '../utils/extractFinalOutput.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const MEMORY_PROMPT_TEMPLATE = readFileSync(join(__dirname, '..', 'prompts', 'scheduled-job-memory.md'), 'utf-8')
@@ -294,18 +295,25 @@ async function dispatch(job) {
       } catch { /* label is nice-to-have */ }
       const result = await gatewayHttpClient.sendAndStream(sessionKey, prompt, { model: job.model_override })
       if (result.error) throw new Error(result.error)
-      // Calculate real cost from gateway token usage
       const model = job.model_override || 'openclaw/main'
       const cost = calculateCost(model, result.usage?.prompt_tokens || 0, result.usage?.completion_tokens || 0)
-      // Store summary in notify_summary for notifications
+      // Extract final deliverable content, stripping conversational/process text
+      const { output: finalOutput } = extractFinalOutput(result.text || '')
+      const cleanSummary = finalOutput || 'Completed'
       const db = (await import('../db/sqlite.js')).getDb()
       db.prepare("UPDATE work_queue SET notify_summary = ? WHERE id = ?")
-        .run(result.text?.substring(0, 500) || null, job.id)
+        .run(cleanSummary.substring(0, 500), job.id)
       return {
-        summary: result.text?.substring(0, 200) || 'Completed',
+        summary: cleanSummary.substring(0, 200),
         sessionKey,
         cost_usd: cost,
-        output_json: { sessionKey, usage: result.usage, model },
+        output_json: {
+          sessionKey,
+          usage: result.usage,
+          model,
+          final_output: finalOutput || '',
+          marker_found: Boolean(finalOutput),
+        },
       }
     }
 
@@ -400,21 +408,20 @@ async function sendCompletionNotification(job, result) {
 
   const raw = job.notify_on_complete
   const channels = raw === 'both' ? ['dashboard', 'telegram'] : raw.split(',').map(s => s.trim())
-  const summary = result?.error
-    ? `❌ Scheduled job failed: ${job.title}\n${result.error}`
-    : `✅ Scheduled job complete: ${job.title}\n${result?.summary || ''}`
+  const successMessage = (result?.summary || '').trim()
+  const failureMessage = `❌ Scheduled job failed: ${job.title}\n${result?.error || 'Unknown error'}`
 
   for (const channel of channels) {
     if (channel === 'dashboard') {
       emitNotification({
         type: result?.error ? 'job_failed' : 'job_complete',
         title: job.title,
-        message: summary,
+        message: result?.error ? failureMessage : successMessage,
         metadata: { job_id: job.id, job_type: job.type },
       })
     } else if (channel === 'telegram') {
       const { execFile } = await import('node:child_process')
-      const message = summary.substring(0, 4000) // Telegram message limit
+      const message = (result?.error ? failureMessage : successMessage).substring(0, 4000) // Telegram message limit
       execFile('openclaw', ['message', 'send', '--channel', 'telegram', '--target', '6869966788', '--message', message],
         { timeout: 30_000 },
         (err) => {

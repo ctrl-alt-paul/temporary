@@ -16,13 +16,13 @@ export type {
   StreamTextEvent, StreamToolEvent, StreamDoneEvent, StreamErrorEvent, StreamEvent,
   ProjectChatMessage, ProjectCanvasItem, ProjectCanvasState, ProjectChatExtraction,
   TaskModifiedApplyEntry, ApplyResult, BriefVersion, AnalysisResult,
-  ChatModelInfo, ResponseMode,
+  ChatModelInfo, ReviewModelInfo, ResponseMode,
 } from '@/types/projectChat'
 
 import type {
   ProjectChatSection, ProjectChatSession,
   ProjectChatMessage, ProjectCanvasItem, ProjectCanvasState, ProjectChatExtraction,
-  ApplyResult, BriefVersion, AnalysisResult, ChatModelInfo, StreamEvent,
+  ApplyResult, BriefVersion, AnalysisResult, ChatModelInfo, ReviewModelInfo, StreamEvent,
   ResponseMode,
 } from '@/types/projectChat'
 
@@ -160,10 +160,34 @@ export async function getChatModelInfo(projectId: string): Promise<ChatModelInfo
   return fetchJson(`/project-chat/${projectId}/chat-model`)
 }
 
-/** Resolve effective model: chat_model -> default_model -> null (gateway default) */
+/** Resolve effective model for chat: chat_model only.
+ * default_model is NOT used here — it's a project-wide OC Gateway fallback for
+ * task runners, not Project Chat (which is CLI-only). Mixing them caused CLI
+ * engines to receive unsupported model names and silently fall back to their
+ * defaults (usually Sonnet).
+ */
 export function resolveEffectiveChatModel(info: ChatModelInfo | undefined): string | null {
   if (!info) return null
-  return info.chat_model || info.default_model || null
+  return info.chat_model || null
+}
+
+/** Get the review model for a project */
+export async function getReviewModelInfo(projectId: string): Promise<ReviewModelInfo> {
+  return fetchJson(`/project-chat/${projectId}/review-model`)
+}
+
+/** Resolve effective model for review: review_model only (same rationale as chat). */
+export function resolveEffectiveReviewModel(info: ReviewModelInfo | undefined): string | null {
+  if (!info) return null
+  return info.review_model || null
+}
+
+/** Set the review model preference for a project */
+export async function setReviewModel(projectId: string, reviewModel: string | null): Promise<void> {
+  await fetchJson(`/project-chat/${projectId}/review-model`, {
+    method: 'PUT',
+    body: JSON.stringify({ review_model: reviewModel }),
+  })
 }
 
 /** Set the chat model preference for a project */
@@ -258,6 +282,7 @@ export function streamChatMessage(
   options: {
     sessionId?: string | null
     model?: string | null
+    engine?: string | null
     contextPrefix?: string | null
     responseMode?: ResponseMode
   },
@@ -269,6 +294,7 @@ export function streamChatMessage(
     message,
     sessionId: options.sessionId || null,
     model: options.model || null,
+    engine: options.engine || null,
     contextPrefix: options.contextPrefix || null,
     responseMode: options.responseMode || 'structured',
   })

@@ -50,7 +50,8 @@ const TASK_COMPLETE_MARKER = '<!--TASK_COMPLETE-->'
 const STALL_CHECK_INTERVAL_MS = 2 * 60 * 1000
 const STALL_THRESHOLD_MS = 25 * 60 * 1000
 const MAX_NUDGES = 2
-const TASK_TIMEOUT_MS = 30 * 60 * 1000
+// Fallback used only when a project has execution timeout disabled — keeps runaway sessions bounded.
+const DEFAULT_HARD_TIMEOUT_MS = 30 * 60 * 1000
 const INTER_TASK_DELAY_MS = 1000
 const STAGE_EMOJIS = { spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈' }
 
@@ -197,16 +198,18 @@ function getCumulativeUsage(taskId) {
 
 // ─── Core: Send Prompt with Stall Detection ─────────────────────────────────
 
-async function sendWithStallDetection(sessionKey, prompt, model, abortController, timeoutMs = TASK_TIMEOUT_MS, onActivity = null) {
+async function sendWithStallDetection(sessionKey, prompt, model, abortController, timeoutMs = DEFAULT_HARD_TIMEOUT_MS, onActivity = null) {
   let totalUsage = { prompt_tokens: 0, completion_tokens: 0 }
   let nudgeCount = 0
 
-  const timeoutHandle = setTimeout(() => {
-    if (!abortController.signal.aborted) {
-      console.log(`[TaskRunner] Task timed out after ${timeoutMs / 60000} minutes`)
-      abortController.abort()
-    }
-  }, timeoutMs)
+  const timeoutHandle = timeoutMs && timeoutMs > 0
+    ? setTimeout(() => {
+        if (!abortController.signal.aborted) {
+          console.log(`[TaskRunner] Task timed out after ${timeoutMs / 60000} minutes`)
+          abortController.abort()
+        }
+      }, timeoutMs)
+    : null
 
   try {
     const result = await sendAndStream(sessionKey, prompt, {
@@ -256,7 +259,7 @@ async function sendWithStallDetection(sessionKey, prompt, model, abortController
 
     return { text: result.text, usage: totalUsage, error: null }
   } finally {
-    clearTimeout(timeoutHandle)
+    if (timeoutHandle) clearTimeout(timeoutHandle)
   }
 }
 
@@ -335,33 +338,28 @@ function executeTask(taskId, projectId, abortController) {
   const task = getTask(taskId)
 
   const execSettings = getExecutionSettings(projectId)
-  let timeoutHandle = null
-  let activityTimeoutMs = null
 
-  const resetTimeout = () => {
-    if (timeoutHandle) clearTimeout(timeoutHandle)
-    if (!activityTimeoutMs || abortController.signal.aborted) return
-    timeoutHandle = setTimeout(() => {
-      if (!abortController.signal.aborted) {
-        console.log(`[TaskRunner] Activity timeout fired: ${execSettings.timeout_minutes}m for task ${taskId}`)
-        setTaskStatusReason(taskId, `Task timed out after ${execSettings.timeout_minutes}m with no activity`)
-        abortController.abort()
-      }
-    }, activityTimeoutMs)
-  }
+  // Hard timeout: aborts the task even if the agent is still generating. When disabled, no cap is applied.
+  const hardTimeoutMs = execSettings.timeout_enabled
+    ? execSettings.timeout_minutes * 60 * 1000
+    : null
+  abortController._hardTimeoutMs = hardTimeoutMs
 
-  if (execSettings.timeout_enabled) {
-    activityTimeoutMs = execSettings.timeout_minutes * 60 * 1000
-    resetTimeout()
-  }
-
-  abortController._resetTimeout = execSettings.timeout_enabled ? resetTimeout : null
+  const hardTimeoutHandle = hardTimeoutMs && hardTimeoutMs > 0
+    ? setTimeout(() => {
+        if (!abortController.signal.aborted) {
+          console.log(`[TaskRunner] Hard timeout fired: ${execSettings.timeout_minutes}m for task ${taskId}`)
+          setTaskStatusReason(taskId, `Task aborted after ${execSettings.timeout_minutes}m hard-timeout limit`)
+          abortController.abort()
+        }
+      }, hardTimeoutMs)
+    : null
 
   return (async () => {
     try {
       await executeTaskInner(taskId, projectId, abortController)
     } finally {
-      if (timeoutHandle) clearTimeout(timeoutHandle)
+      if (hardTimeoutHandle) clearTimeout(hardTimeoutHandle)
     }
   })()
 }
@@ -423,7 +421,6 @@ async function executeTaskInner(taskId, projectId, abortController) {
   let lastOcProgressEmit = 0
   const OC_PROGRESS_THROTTLE_MS = 10_000
   const onOcActivity = () => {
-    if (abortController._resetTimeout) abortController._resetTimeout()
     const now = Date.now()
     if (now - lastOcProgressEmit > OC_PROGRESS_THROTTLE_MS) {
       lastOcProgressEmit = now
@@ -462,7 +459,7 @@ async function runStandardTask(taskId, projectId, sessionKey, model, prompt, abo
       })
     }
 
-    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController, TASK_TIMEOUT_MS, onOcActivity)
+    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController, abortController._hardTimeoutMs, onOcActivity)
 
     if (error === 'Aborted') {
       recordAttemptEnd(attemptId, usage, model, 'aborted')
@@ -564,7 +561,7 @@ async function runEngineeringTaskWithValidation(taskId, projectId, sessionKey, m
       taskId, message: attempt === 1 ? 'Running...' : `Validation retry ${attempt}/${MAX_VALIDATION_ATTEMPTS}...`,
     })
 
-    const { text, usage, error } = await sendWithStallDetection(sessionKey, prompt, model, abortController, TASK_TIMEOUT_MS, onOcActivity)
+    const { text, usage, error } = await sendWithStallDetection(sessionKey, prompt, model, abortController, abortController._hardTimeoutMs, onOcActivity)
 
     if (error === 'Aborted') {
       recordAttemptEnd(attemptId, usage, model, 'aborted')
@@ -721,7 +718,7 @@ async function runQaTaskWithValidation(taskId, projectId, sessionKey, model, pro
       })
     }
 
-    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController, TASK_TIMEOUT_MS, onOcActivity)
+    const { text, usage, error } = await sendWithStallDetection(sessionKey, currentPrompt, model, abortController, abortController._hardTimeoutMs, onOcActivity)
 
     if (error === 'Aborted') {
       recordAttemptEnd(attemptId, usage, model, 'aborted')
