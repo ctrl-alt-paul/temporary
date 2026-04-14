@@ -7,6 +7,28 @@ import { Card, CardContent, CardHeader, CardTitle, Button, Badge } from '@/compo
 import { Zap, Power } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import type { OllamaRunningModel } from '@/services/OllamaService'
+import { tagToChips, explainTag, type TagChip } from './tagInfo'
+
+/** Colour-coded pill for a tag attribute. */
+function ChipPill({ chip }: { chip: TagChip }) {
+  const toneClass = {
+    blue:   'bg-accent-blue/10 text-accent-blue border-accent-blue/20',
+    green:  'bg-accent-green/10 text-accent-green border-accent-green/25',
+    amber:  'bg-accent-amber/10 text-accent-amber border-accent-amber/25',
+    red:    'bg-accent-red/10 text-accent-red border-accent-red/25',
+    purple: 'bg-accent-purple/10 text-accent-purple border-accent-purple/25',
+    cyan:   'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/25',
+    gray:   'bg-bg-tertiary text-text-secondary border-border',
+  }[chip.tone]
+  return (
+    <span
+      title={chip.tooltip}
+      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${toneClass}`}
+    >
+      {chip.label}
+    </span>
+  )
+}
 
 type Props = {
   activeModel: OllamaRunningModel | null
@@ -29,8 +51,9 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
   if (!activeModel && !syncedModelId) return null
 
   const displayName = activeModel?.name ?? syncedModelId ?? ''
-  const isCloud = /-cloud$/i.test(displayName)
   const isRunningLocally = activeModel != null
+  const tag = displayName.split(':')[1] || ''
+  const chips = tagToChips(tag)
 
   return (
     <AnimatePresence mode="wait">
@@ -51,10 +74,11 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
           <CardContent className="space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-base font-medium text-text-primary">{displayName}</p>
-                <div className="flex flex-wrap items-center gap-2">
+                <p className="text-base font-medium text-text-primary" title={explainTag(tag)}>
+                  {displayName}
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 mt-1">
                   {isRunningLocally && <Badge variant="green" dot>Running</Badge>}
-                  {isCloud && <Badge variant="blue">Cloud</Badge>}
                   {syncedModelId === displayName && <Badge variant="cyan">Synced to OpenClaw</Badge>}
                   {activeModel && (
                     <Badge variant="default">{formatSize(activeModel.size)}</Badge>
@@ -62,6 +86,7 @@ export default function OllamaActiveModel({ activeModel, syncedModelId, runtimeS
                   {activeModel?.size_vram != null && activeModel.size_vram > 0 && (
                     <Badge variant="purple">VRAM: {formatSize(activeModel.size_vram)}</Badge>
                   )}
+                  {chips.map((chip, i) => <ChipPill key={i} chip={chip} />)}
                 </div>
               </div>
               <Button

@@ -7,6 +7,28 @@ import { Card, CardContent, CardHeader, CardTitle, Button, Input, Badge } from '
 import { Download, AlertCircle, AlertTriangle, CheckCircle, Library, X } from 'lucide-react'
 import { getOllamaCapabilities, type OllamaPullProgress } from '@/services/OllamaService'
 import OllamaLibraryDialog from './OllamaLibraryDialog'
+import { tagToChips, type TagChip } from './tagInfo'
+
+/** Colour-coded pill for a tag attribute. Mirrors the one in OllamaLibraryDialog. */
+function ChipPill({ chip }: { chip: TagChip }) {
+  const toneClass = {
+    blue:   'bg-accent-blue/10 text-accent-blue border-accent-blue/20',
+    green:  'bg-accent-green/10 text-accent-green border-accent-green/25',
+    amber:  'bg-accent-amber/10 text-accent-amber border-accent-amber/25',
+    red:    'bg-accent-red/10 text-accent-red border-accent-red/25',
+    purple: 'bg-accent-purple/10 text-accent-purple border-accent-purple/25',
+    cyan:   'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/25',
+    gray:   'bg-bg-tertiary text-text-secondary border-border',
+  }[chip.tone]
+  return (
+    <span
+      title={chip.tooltip}
+      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${toneClass}`}
+    >
+      {chip.label}
+    </span>
+  )
+}
 
 type Props = {
   isPulling: boolean
@@ -60,6 +82,9 @@ export default function OllamaPullModel({
 
   const hasCaps = capabilities != null && capabilities.length > 0
   const lacksTools = hasCaps && !capabilities!.includes('tools')
+  const typedTag = modelId.trim().split(':')[1] || ''
+  const typedChips = tagToChips(typedTag)
+  const typedRecommended = typedChips.some((c) => c.recommended)
 
   const progressPct = pullProgress?.total && pullProgress?.completed
     ? Math.round((pullProgress.completed / pullProgress.total) * 100)
@@ -84,6 +109,16 @@ export default function OllamaPullModel({
               disabled={isPulling}
               onKeyDown={e => e.key === 'Enter' && handlePull()}
             />
+            {typedChips.length > 0 && !isPulling && (
+              <div className="mt-1.5 flex flex-wrap gap-1 items-center">
+                {typedRecommended && (
+                  <span className="text-[10px] uppercase tracking-wide font-semibold text-accent-green mr-1">
+                    ★ Recommended
+                  </span>
+                )}
+                {typedChips.map((chip, i) => <ChipPill key={i} chip={chip} />)}
+              </div>
+            )}
             {modelId.trim() && !isPulling && (
               <div className="mt-1.5 flex items-center gap-1.5 flex-wrap text-xs">
                 {checkingCaps ? (

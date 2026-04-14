@@ -10,6 +10,28 @@ import {
   HardDrive, RefreshCw, Play, CheckCircle, AlertCircle, Search, Trash2, ArrowUpCircle,
 } from 'lucide-react'
 import type { OllamaModel, OllamaRunningModel } from '@/services/OllamaService'
+import { tagToChips, explainTag, type TagChip } from './tagInfo'
+
+/** Colour-coded pill for a tag attribute. */
+function ChipPill({ chip }: { chip: TagChip }) {
+  const toneClass = {
+    blue:   'bg-accent-blue/10 text-accent-blue border-accent-blue/20',
+    green:  'bg-accent-green/10 text-accent-green border-accent-green/25',
+    amber:  'bg-accent-amber/10 text-accent-amber border-accent-amber/25',
+    red:    'bg-accent-red/10 text-accent-red border-accent-red/25',
+    purple: 'bg-accent-purple/10 text-accent-purple border-accent-purple/25',
+    cyan:   'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/25',
+    gray:   'bg-bg-tertiary text-text-secondary border-border',
+  }[chip.tone]
+  return (
+    <span
+      title={chip.tooltip}
+      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${toneClass}`}
+    >
+      {chip.label}
+    </span>
+  )
+}
 
 type Props = {
   models: OllamaModel[]
@@ -137,7 +159,9 @@ function ModelRow({
   onDelete: () => void
 }) {
   const isActive = isRunning || isSynced
-  const isCloud = /-cloud$/i.test(model.name)
+  const tag = model.name.split(':')[1] || ''
+  const chips = tagToChips(tag)
+  const isRecommended = chips.some((c) => c.recommended)
 
   return (
     <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg border transition-colors ${
@@ -152,15 +176,21 @@ function ModelRow({
           <HardDrive className="w-4 h-4 text-text-tertiary flex-shrink-0" />
         )}
         <div className="min-w-0">
-          <p className="text-sm font-medium text-text-primary truncate">{model.name}</p>
-          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-sm font-medium text-text-primary truncate" title={explainTag(tag)}>
+              {model.name}
+            </p>
+            {isRecommended && (
+              <span className="text-[10px] uppercase tracking-wide font-semibold text-accent-green">
+                ★ Recommended
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-1 mt-1">
             {isRunning && <Badge variant="green" dot>Running</Badge>}
             {isSynced && <Badge variant="cyan" dot>Synced to OC</Badge>}
-            {isCloud && <Badge variant="blue">Cloud</Badge>}
             <Badge variant="default">{formatSize(model.size)}</Badge>
-            {model.family && <Badge variant="default">{model.family}</Badge>}
-            {model.parameter_size && <Badge variant="purple">{model.parameter_size}</Badge>}
-            {model.quantization_level && <Badge variant="blue">{model.quantization_level}</Badge>}
+            {chips.map((chip, i) => <ChipPill key={i} chip={chip} />)}
           </div>
         </div>
       </div>
