@@ -408,21 +408,20 @@ async function sendCompletionNotification(job, result) {
 
   const raw = job.notify_on_complete
   const channels = raw === 'both' ? ['dashboard', 'telegram'] : raw.split(',').map(s => s.trim())
-  const summary = result?.error
-    ? `❌ Scheduled job failed: ${job.title}\n${result.error}`
-    : `✅ Scheduled job complete: ${job.title}\n${result?.summary || ''}`
+  const successMessage = (result?.summary || '').trim()
+  const failureMessage = `❌ Scheduled job failed: ${job.title}\n${result?.error || 'Unknown error'}`
 
   for (const channel of channels) {
     if (channel === 'dashboard') {
       emitNotification({
         type: result?.error ? 'job_failed' : 'job_complete',
         title: job.title,
-        message: summary,
+        message: result?.error ? failureMessage : successMessage,
         metadata: { job_id: job.id, job_type: job.type },
       })
     } else if (channel === 'telegram') {
       const { execFile } = await import('node:child_process')
-      const message = summary.substring(0, 4000) // Telegram message limit
+      const message = (result?.error ? failureMessage : successMessage).substring(0, 4000) // Telegram message limit
       execFile('openclaw', ['message', 'send', '--channel', 'telegram', '--target', '6869966788', '--message', message],
         { timeout: 30_000 },
         (err) => {
