@@ -3,6 +3,11 @@
 # Lists installed models, lets you pick one (or several), confirms, and runs
 # `ollama rm` to delete them from both Ollama's registry and from disk.
 #
+# Also detects models that were imported with hardlink mode (blobs linked to
+# LM Studio source GGUFs) and offers to delete the original LM Studio files
+# as well - otherwise `ollama rm` alone won't actually free disk space on
+# hardlinked models.
+#
 # Designed to work when right-clicked in File Explorer > Run with PowerShell.
 
 # --- Setup: make sure console stays open when launched via right-click ---
@@ -19,6 +24,121 @@ function Pause-AndExit {
         Read-Host "Press Enter to close"
     }
     exit $Code
+}
+
+# Paths for blob/manifest inspection
+$OllamaRoot = Join-Path $env:USERPROFILE ".ollama\models"
+$OllamaBlobsDir = Join-Path $OllamaRoot "blobs"
+$OllamaManifestDir = Join-Path $OllamaRoot "manifests"
+$LmStudioRoot = Join-Path $env:USERPROFILE ".lmstudio\models"
+
+# --- Hardlink detection helpers ---
+
+# Resolve the manifest path for a given "name:tag" model name.
+# Ollama stores manifests under .ollama/models/manifests/<registry>/<namespace>/<name>/<tag>
+# For library models: registry.ollama.ai/library/<name>/<tag>
+# For HF models: hf.co/<user>/<repo>/<tag>
+function Get-ManifestPath {
+    param([string]$ModelName)
+
+    $parts = $ModelName -split ':', 2
+    $baseName = $parts[0]
+    $tag = if ($parts.Count -ge 2) { $parts[1] } else { 'latest' }
+
+    # Most common path: library/<name>
+    $libraryPath = Join-Path $OllamaManifestDir "registry.ollama.ai\library\$baseName\$tag"
+    if (Test-Path $libraryPath) { return $libraryPath }
+
+    # HuggingFace pulls: hf.co/<user>/<repo>/<tag>
+    if ($baseName -like 'hf.co/*') {
+        $hfPath = Join-Path $OllamaManifestDir ($baseName -replace '/', '\') | Join-Path -ChildPath $tag
+        if (Test-Path $hfPath) { return $hfPath }
+    }
+
+    # Fallback: search for a manifest whose relative path ends with "$baseName\$tag"
+    if (Test-Path $OllamaManifestDir) {
+        $all = Get-ChildItem $OllamaManifestDir -Recurse -File -ErrorAction SilentlyContinue
+        foreach ($f in $all) {
+            if ($f.Name -eq $tag) {
+                $parentName = Split-Path $f.DirectoryName -Leaf
+                if ($parentName -eq $baseName -or $f.FullName -like "*$baseName\$tag") {
+                    return $f.FullName
+                }
+            }
+        }
+    }
+    return $null
+}
+
+# Return the list of blob file paths referenced by a model's manifest.
+function Get-ModelBlobs {
+    param([string]$ModelName)
+
+    $manifestPath = Get-ManifestPath $ModelName
+    if (-not $manifestPath) { return @() }
+
+    try {
+        $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        return @()
+    }
+
+    $blobs = [System.Collections.ArrayList]::new()
+    if ($manifest.config -and $manifest.config.digest) {
+        $digest = $manifest.config.digest -replace ':', '-'
+        $null = $blobs.Add((Join-Path $OllamaBlobsDir $digest))
+    }
+    if ($manifest.layers) {
+        foreach ($layer in $manifest.layers) {
+            $digest = $layer.digest -replace ':', '-'
+            $null = $blobs.Add((Join-Path $OllamaBlobsDir $digest))
+        }
+    }
+    return ($blobs | Where-Object { Test-Path $_ })
+}
+
+# If the given blob is hardlinked to a file under LM Studio's models folder,
+# return that LM Studio path. Otherwise return $null.
+function Get-HardlinkedLmStudioSource {
+    param([string]$BlobPath)
+
+    if (-not (Test-Path $BlobPath)) { return $null }
+
+    $lines = & fsutil hardlink list $BlobPath 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+
+    # fsutil prints paths without the drive letter, e.g. "\Users\Paul\.ollama\..."
+    # We need to prepend the drive of the blob file to match.
+    $drive = Split-Path -Qualifier $BlobPath
+    foreach ($line in $lines) {
+        $p = $line.Trim()
+        if (-not $p) { continue }
+        if ($p.StartsWith('\')) { $p = "$drive$p" }
+        if ($p -like "$LmStudioRoot*") { return $p }
+    }
+    return $null
+}
+
+# Summarize all hardlink sources found for the selected models.
+# Returns a hashtable: modelName -> array of LM Studio source paths
+function Get-HardlinkSources {
+    param([array]$SelectedModels)
+
+    $result = @{}
+    foreach ($m in $SelectedModels) {
+        $sources = [System.Collections.ArrayList]::new()
+        $blobs = Get-ModelBlobs $m.Name
+        foreach ($blob in $blobs) {
+            $lmsPath = Get-HardlinkedLmStudioSource $blob
+            if ($lmsPath -and -not $sources.Contains($lmsPath)) {
+                $null = $sources.Add($lmsPath)
+            }
+        }
+        if ($sources.Count -gt 0) {
+            $result[$m.Name] = $sources
+        }
+    }
+    return $result
 }
 
 # --- Banner ---
@@ -161,6 +281,14 @@ if ($selectedIndices.Count -eq 0) {
     Pause-AndExit 0
 }
 
+# --- Detect hardlinks to LM Studio ---
+
+Write-Host "Checking for hardlinked LM Studio sources..." -ForegroundColor Gray
+
+$selectedModels = @()
+foreach ($idx in $selectedIndices) { $selectedModels += $models[$idx] }
+$hardlinkSources = Get-HardlinkSources $selectedModels
+
 # --- Confirm ---
 
 Write-Host ""
@@ -175,6 +303,12 @@ foreach ($idx in $selectedIndices) {
     $isRunning = $runningNames -contains $m.Name
     $tag = if ($isRunning) { " [RUNNING - may fail]" } else { "" }
     Write-Host "  - $($m.Name) ($($m.Size))$tag" -ForegroundColor Yellow
+
+    if ($hardlinkSources.ContainsKey($m.Name)) {
+        foreach ($src in $hardlinkSources[$m.Name]) {
+            Write-Host "      hardlinked to: $src" -ForegroundColor DarkCyan
+        }
+    }
 
     # Rough byte estimate for total
     $sizeMatch = [regex]::Match($m.Size, '([\d.]+)\s*([GM]B)')
@@ -193,6 +327,22 @@ Write-Host "This will permanently delete the models from disk on this PC." -Fore
 Write-Host "Ollama cloud models only have their registry entry removed (no local storage)." -ForegroundColor DarkGray
 Write-Host ""
 
+# If any selected model has a hardlinked source, prompt about the LM Studio files.
+$deleteLmsSources = $false
+if ($hardlinkSources.Count -gt 0) {
+    Write-Host "Some models are hardlinked to LM Studio source GGUFs." -ForegroundColor Cyan
+    Write-Host "Running 'ollama rm' alone will NOT free disk space for these." -ForegroundColor DarkYellow
+    Write-Host ""
+    Write-Host "  [y] Delete from Ollama AND delete the LM Studio source file(s)" -ForegroundColor White
+    Write-Host "      (frees disk space; removes from LM Studio too)" -ForegroundColor DarkGray
+    Write-Host "  [n] Delete from Ollama only (leaves LM Studio files intact)" -ForegroundColor White
+    Write-Host "      (no disk reclaim for hardlinked models)" -ForegroundColor DarkGray
+    Write-Host ""
+    $lmsChoice = Read-Host "Delete LM Studio source files too? (y/n)"
+    $deleteLmsSources = ($lmsChoice.Trim().ToLower() -eq 'y')
+    Write-Host ""
+}
+
 $confirm = Read-Host "Type 'yes' to proceed, anything else to cancel"
 if ($confirm.Trim().ToLower() -ne 'yes') {
     Write-Host "Cancelled." -ForegroundColor Yellow
@@ -209,6 +359,8 @@ Write-Host ""
 
 $successCount = 0
 $failedCount = 0
+$lmsDeletedCount = 0
+$lmsFailedCount = 0
 
 foreach ($idx in $selectedIndices) {
     $m = $models[$idx]
@@ -218,6 +370,21 @@ foreach ($idx in $selectedIndices) {
     if ($LASTEXITCODE -eq 0) {
         Write-Host "   OK" -ForegroundColor Green
         $successCount++
+
+        # If user opted in, delete the hardlinked LM Studio source file(s) too.
+        if ($deleteLmsSources -and $hardlinkSources.ContainsKey($m.Name)) {
+            foreach ($lmsPath in $hardlinkSources[$m.Name]) {
+                Write-Host "    LMS source: $lmsPath" -NoNewline -ForegroundColor DarkCyan
+                try {
+                    Remove-Item $lmsPath -Force -ErrorAction Stop
+                    Write-Host "   DELETED" -ForegroundColor Green
+                    $lmsDeletedCount++
+                } catch {
+                    Write-Host "   FAILED ($_)" -ForegroundColor Red
+                    $lmsFailedCount++
+                }
+            }
+        }
     } else {
         Write-Host "   FAILED" -ForegroundColor Red
         foreach ($line in $output) {
@@ -233,11 +400,20 @@ Write-Host ""
 Write-Host "----------------------------------------" -ForegroundColor Gray
 Write-Host ""
 Write-Host "Done! " -NoNewline -ForegroundColor Green
-Write-Host "$successCount deleted" -NoNewline -ForegroundColor White
+Write-Host "$successCount Ollama entries deleted" -NoNewline -ForegroundColor White
 if ($failedCount -gt 0) {
     Write-Host ", $failedCount failed" -ForegroundColor Red
 } else {
     Write-Host ""
+}
+if ($lmsDeletedCount -gt 0 -or $lmsFailedCount -gt 0) {
+    Write-Host "LM Studio source files: " -NoNewline -ForegroundColor White
+    Write-Host "$lmsDeletedCount deleted" -NoNewline -ForegroundColor Green
+    if ($lmsFailedCount -gt 0) {
+        Write-Host ", $lmsFailedCount failed" -ForegroundColor Red
+    } else {
+        Write-Host ""
+    }
 }
 Write-Host ""
 Write-Host "Run 'ollama list' to verify." -ForegroundColor Gray
