@@ -1,10 +1,11 @@
 /**
  * Extracts final user-facing output from streamed model text for scheduled general jobs.
- * Supports an explicit marker contract; falls back to last substantial text block.
+ * Supports explicit marker contracts and falls back to the last substantial text block.
  */
 
-const OPEN_TAG = '<!--FINAL_OUTPUT-->'
-const CLOSE_TAG = '<!--/FINAL_OUTPUT-->'
+const HTML_OPEN_TAG = '<!--FINAL_OUTPUT-->'
+const HTML_CLOSE_TAG = '<!--/FINAL_OUTPUT-->'
+const PLAIN_MARKER = 'FINAL_OUTPUT'
 
 /**
  * Extract the final deliverable content from raw model output.
@@ -18,20 +19,44 @@ export function extractFinalOutput(rawText) {
     return { output: '', markerFound: false }
   }
 
-  const openIdx = rawText.lastIndexOf(OPEN_TAG)
-  if (openIdx !== -1) {
-    const contentStart = openIdx + OPEN_TAG.length
-    const closeIdx = rawText.indexOf(CLOSE_TAG, contentStart)
-    const content = closeIdx !== -1
-      ? rawText.slice(contentStart, closeIdx).trim()
-      : rawText.slice(contentStart).trim()
+  const htmlMarked = extractHtmlCommentMarkers(rawText)
+  if (htmlMarked) return { output: htmlMarked, markerFound: true }
 
-    if (content.length > 0) {
-      return { output: content, markerFound: true }
-    }
-  }
+  const plainMarked = extractPlainLineMarkers(rawText)
+  if (plainMarked) return { output: plainMarked, markerFound: true }
 
   return { output: fallbackExtract(rawText), markerFound: false }
+}
+
+/** @param {string} rawText */
+function extractHtmlCommentMarkers(rawText) {
+  const openIdx = rawText.lastIndexOf(HTML_OPEN_TAG)
+  if (openIdx === -1) return ''
+
+  const contentStart = openIdx + HTML_OPEN_TAG.length
+  const closeIdx = rawText.indexOf(HTML_CLOSE_TAG, contentStart)
+  const content = closeIdx !== -1
+    ? rawText.slice(contentStart, closeIdx).trim()
+    : rawText.slice(contentStart).trim()
+
+  return content || ''
+}
+
+/** @param {string} rawText */
+function extractPlainLineMarkers(rawText) {
+  const lines = rawText.split('\n')
+  const markerLines = []
+
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].trim() === PLAIN_MARKER) markerLines.push(i)
+  }
+
+  if (markerLines.length < 2) return ''
+
+  const start = markerLines[markerLines.length - 2] + 1
+  const end = markerLines[markerLines.length - 1]
+  const content = lines.slice(start, end).join('\n').trim()
+  return content || ''
 }
 
 /**

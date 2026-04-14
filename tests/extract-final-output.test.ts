@@ -29,6 +29,20 @@ Updated the memory file with today's context.`
     expect(result.output).not.toContain('let me check')
   })
 
+  it('extracts content between plain FINAL_OUTPUT markers', () => {
+    const raw = `I'll do the work first.
+
+FINAL_OUTPUT
+✅ Smoke test passed. Final output only.
+FINAL_OUTPUT
+
+Done.`
+
+    const result = extractFinalOutput(raw)
+    expect(result.markerFound).toBe(true)
+    expect(result.output).toBe('✅ Smoke test passed. Final output only.')
+  })
+
   it('uses the last FINAL_OUTPUT marker if multiple exist', () => {
     const raw = `<!--FINAL_OUTPUT-->
 Draft output
