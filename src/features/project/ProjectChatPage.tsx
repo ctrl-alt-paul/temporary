@@ -29,9 +29,10 @@ import {
   ensureSession, createSession, updateSession,
   deleteSession, clearNeedsAssessment, setChatModel,
   streamChatMessage, getSyncContext, getPostApplyContext,
+  getReviewModelInfo, resolveEffectiveReviewModel, setReviewModel,
   CANVAS_SECTIONS, SECTION_LABELS,
 } from '@/services/ProjectChatService'
-import type { ChatModelInfo, StreamEvent, ResponseMode } from '@/services/ProjectChatService'
+import type { ChatModelInfo, ReviewModelInfo, StreamEvent, ResponseMode } from '@/services/ProjectChatService'
 import type {
   ProjectCanvasState, ProjectChatSection,
   ProjectChatMessage, ApplyResult, ProjectChatSession,
@@ -202,8 +203,18 @@ export default function ProjectChat() {
     queryFn: () => getChatModelInfo(projectId!),
     enabled: !!projectId,
   })
+  const reviewModelQuery = useQuery<ReviewModelInfo>({
+    queryKey: ['review-model', projectId],
+    queryFn: () => getReviewModelInfo(projectId!),
+    enabled: !!projectId && isReviewMode,
+  })
 
-  const effectiveChatModel = resolveEffectiveChatModel(chatModelQuery.data)
+  // Use the right model per mode: review_model in review, chat_model in chat.
+  // default_model is intentionally NOT used — it's an OC Gateway fallback for
+  // task runners and would leak invalid models into CLI engines.
+  const storedModel = isReviewMode
+    ? resolveEffectiveReviewModel(reviewModelQuery.data)
+    : resolveEffectiveChatModel(chatModelQuery.data)
 
   // Engine selection + engine-specific model list
   const [chatEngine, setChatEngine_] = useState<string>('claude-code')
@@ -213,6 +224,13 @@ export default function ProjectChat() {
     staleTime: 60_000,
   })
   const chatEngineModels: EngineModel[] = engineModelsQuery.data?.[chatEngine] ?? []
+
+  // Guard against engine/model mismatch: if the stored model isn't in the
+  // current engine's list, fall back to null so the CLI uses its own default
+  // rather than being handed a model name it doesn't recognise.
+  const effectiveChatModel = storedModel && chatEngineModels.some(m => m.id === storedModel)
+    ? storedModel
+    : null
 
   // Load persisted engine from project
   useEffect(() => {
@@ -272,6 +290,7 @@ export default function ProjectChat() {
         {
           sessionId: activeSessionId,
           model: effectiveChatModel,
+          engine: chatEngine,
           contextPrefix,
           responseMode,
         },
@@ -778,11 +797,18 @@ export default function ProjectChat() {
               onChange={async (e) => {
                 if (!projectId) return
                 const val = e.target.value || null
-                await setChatModel(projectId, val)
-                queryClient.invalidateQueries({ queryKey: ['chat-model', projectId] })
+                // Write to review_model in review mode, chat_model otherwise —
+                // previously always wrote to chat_model regardless of mode.
+                if (isReviewMode) {
+                  await setReviewModel(projectId, val)
+                  queryClient.invalidateQueries({ queryKey: ['review-model', projectId] })
+                } else {
+                  await setChatModel(projectId, val)
+                  queryClient.invalidateQueries({ queryKey: ['chat-model', projectId] })
+                }
               }}
               className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[110px]"
-              title="Claude model for this chat"
+              title={isReviewMode ? 'Model for review sessions' : 'Model for chat sessions'}
             >
               <option value="">Default model</option>
               {chatEngineModels.map(m => (

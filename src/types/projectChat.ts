@@ -164,5 +164,10 @@ export interface ChatModelInfo {
   default_model: string | null
 }
 
+export interface ReviewModelInfo {
+  review_model: string | null
+  default_model: string | null
+}
+
 /** Response mode — controls streaming vs structured output */
 export type ResponseMode = 'streaming' | 'structured'
