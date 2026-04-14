@@ -23,6 +23,9 @@ import {
 } from '@/services/IdeasService'
 import type { CanvasState, CanvasSection, IdeaMessage } from '@/services/IdeasService'
 import { sendMessage, getChatHistory } from '@/services/ChatService'
+import { listModels } from '@/services/ModelService'
+import { patchSession } from '@/services/SessionService'
+import type { Model } from '@/types'
 import { gateway } from '@/services'
 import { useGatewayStatus } from '@/hooks/useGatewayStatus'
 import { useChatDraft } from '@/hooks/useChatDraft'
@@ -89,7 +92,20 @@ export default function IdeasLab() {
     queryFn: getEngineModels,
     staleTime: 60_000,
   })
-  const ideaEngineModels: EngineModel[] = engineModelsQuery.data?.[ideaEngine] ?? []
+  // OC Gateway models come from the live gateway (same source as Chat page).
+  // CLI engines use the static/config-based engine-models endpoint.
+  const gatewayModelsQuery = useQuery({
+    queryKey: ['gateway-models'],
+    queryFn: async () => {
+      const { models } = await listModels()
+      return models
+    },
+    staleTime: 60_000,
+    enabled: ideaEngine === 'openclaw',
+  })
+  const ideaEngineModels: EngineModel[] = ideaEngine === 'openclaw'
+    ? (gatewayModelsQuery.data ?? []).map((m: Model) => ({ id: m.id, label: m.name || m.id, group: (m as any).provider || '' }))
+    : (engineModelsQuery.data?.[ideaEngine] ?? [])
 
   const [flashSections, setFlashSections] = useState<Set<string>>(new Set())
   const [showChatSettings, setShowChatSettings] = useState(false)
@@ -145,6 +161,13 @@ export default function IdeasLab() {
     if (idea?.chat_model) setIdeaModel(idea.chat_model)
     else setIdeaModel(null)
   }, [idea?.chat_engine, idea?.chat_model])
+
+  // When OC engine is active and a model is set, push it to the OC session
+  // so chat.send uses the right model (prevents Sonnet-default fallback).
+  useEffect(() => {
+    if (ideaEngine !== 'openclaw' || !selectedIdeaId || !ideaModel) return
+    patchSession(`ideas-lab:${selectedIdeaId}`, { model: ideaModel }).catch(() => {})
+  }, [ideaEngine, ideaModel, selectedIdeaId])
 
   // Auto-speak new assistant messages when TTS active
   // Must be after `messages` declaration to avoid temporal dead zone
@@ -635,6 +658,11 @@ export default function IdeasLab() {
                     method: 'PUT', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ chat_model: model }),
                   })
+                  // For OC Gateway, also apply the model to the OC session so
+                  // chat.send actually uses it (patchSession pattern — same as ChatPage).
+                  if (ideaEngine === 'openclaw' && model) {
+                    patchSession(`ideas-lab:${selectedIdeaId}`, { model }).catch(() => {})
+                  }
                 }
               }}
               className="text-[10px] bg-bg-primary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 max-w-[120px]"
