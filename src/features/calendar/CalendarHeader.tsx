@@ -1,9 +1,11 @@
-import { ChevronLeft, ChevronRight, Palette, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Palette, Plus, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { PageHeader } from '@/components/layout'
 import { cn } from '@/lib/utils'
 import { useViewportClass } from '@/hooks/useMediaQuery'
+import { usePulseMetrics } from '@/hooks/usePulseMetrics'
 
-export type CalendarView = 'day' | '4day' | 'week' | 'month'
+export type CalendarView = 'day' | '4day' | 'week' | 'month' | 'history'
 
 interface CalendarHeaderProps {
   view: CalendarView
@@ -15,6 +17,8 @@ interface CalendarHeaderProps {
   legendOpen: boolean
   onToggleLegend: () => void
   onSchedule?: () => void
+  /** Triggered by the "Rerun failed (N)" header button — caller handles confirm + API call. */
+  onRerunFailed?: () => void
 }
 
 const views: { value: CalendarView; label: string }[] = [
@@ -22,20 +26,40 @@ const views: { value: CalendarView; label: string }[] = [
   { value: '4day', label: '4-Day' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
+  { value: 'history', label: 'History' },
 ]
 
 export function CalendarHeader({
-  view, onViewChange, dateLabel, onPrev, onNext, onToday, legendOpen, onToggleLegend, onSchedule,
+  view, onViewChange, dateLabel, onPrev, onNext, onToday, legendOpen, onToggleLegend, onSchedule, onRerunFailed,
 }: CalendarHeaderProps) {
   const viewportClass = useViewportClass()
   const isNarrowMobile = viewportClass === 'narrow-mobile'
+  const { failuresToday } = usePulseMetrics()
   return (
-    <div className="flex flex-col gap-3 mb-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <h1 className="text-2xl font-semibold text-text-primary flex items-center gap-2">
-          <span>Calendar</span>
-        </h1>
+    <>
+      {/* Title row matches PageHeader styling (Dashboard, etc.) so the heading
+          aligns vertically with other top-level pages. Schedule + Rerun-failed
+          live here as page-level actions. */}
+      <PageHeader
+        title="Calendar"
+        actions={
+          <div className="flex items-center gap-2">
+            {failuresToday > 0 && onRerunFailed && (
+              <Button variant="secondary" onClick={onRerunFailed} className="gap-1.5" title="Re-fire every job that failed today">
+                <RotateCcw size={14} />
+                Rerun failed ({failuresToday})
+              </Button>
+            )}
+            <Button onClick={onSchedule} className="gap-1.5">
+              <Plus size={16} />
+              Schedule
+            </Button>
+          </div>
+        }
+      />
 
+      {/* Toolbar — view tabs, date nav, legend toggle */}
+      <div className="flex flex-col gap-3 mb-3 lg:flex-row lg:items-center lg:justify-between">
         {/* View tabs */}
         <div className={cn('flex bg-bg-secondary border border-border-subtle rounded-lg p-0.5', isNarrowMobile && 'w-full')}>
           {views.map((v) => (
@@ -82,11 +106,6 @@ export function CalendarHeader({
           <Palette size={14} />
         </button>
       </div>
-
-      <Button onClick={onSchedule} className={cn('gap-1.5', isNarrowMobile ? 'w-full' : 'w-full sm:w-auto self-start')}>
-        <Plus size={16} />
-        Schedule
-      </Button>
-    </div>
+    </>
   )
 }

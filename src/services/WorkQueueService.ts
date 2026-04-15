@@ -194,6 +194,88 @@ export async function getJobMemory(id: string) {
   return fetchJson<JobMemory>(`/work-queue/${id}/memory`)
 }
 
+// ─── 07d: Calendar overlays + history + bulk rerun ──────────────────────────
+
+export interface MonthOverlayDay {
+  failed_count: number
+  cost_usd_total: number
+}
+
+export interface MonthOverlaysResponse {
+  /** Keyed by YYYY-MM-DD in target timezone. */
+  days: Record<string, MonthOverlayDay>
+  daily_avg_usd: number
+}
+
+/** Per-day failure counts + cost totals for month-view overlays. */
+export async function getMonthOverlays(year: number, month: number, tz?: string) {
+  const params = new URLSearchParams({ year: String(year), month: String(month) })
+  if (tz) params.set('tz', tz)
+  return fetchJson<MonthOverlaysResponse>(`/work-queue/month-overlays?${params.toString()}`)
+}
+
+export interface HistoryRun {
+  run_id: number
+  job_id: string
+  run_status: string
+  started_at: string
+  completed_at: string | null
+  duration_sec: number | null
+  actual_cost_usd: number
+  model_used: string | null
+  result_summary: string | null
+  error: string | null
+  title: string
+  type: JobType
+  project_id: string | null
+  schedule_type: ScheduleType
+}
+
+export interface HistoryFilters {
+  project_id?: string | string[]
+  type?: string | string[]
+  status?: string | string[]
+  since?: string
+  until?: string
+  limit?: number
+  offset?: number
+}
+
+export interface HistoryResponse {
+  items: HistoryRun[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** Paginated reverse-chrono history of past job runs. */
+export async function getHistory(filters: HistoryFilters = {}) {
+  const params = new URLSearchParams()
+  const join = (v: string | string[] | undefined) => Array.isArray(v) ? v.join(',') : v
+  if (filters.project_id) params.set('project_id', join(filters.project_id) ?? '')
+  if (filters.type)       params.set('type',       join(filters.type) ?? '')
+  if (filters.status)     params.set('status',     join(filters.status) ?? '')
+  if (filters.since)      params.set('since', filters.since)
+  if (filters.until)      params.set('until', filters.until)
+  if (filters.limit != null)  params.set('limit',  String(filters.limit))
+  if (filters.offset != null) params.set('offset', String(filters.offset))
+  const qs = params.toString()
+  return fetchJson<HistoryResponse>(`/work-queue/history${qs ? `?${qs}` : ''}`)
+}
+
+export interface RerunFailedResponse {
+  rerun_count: number
+  errors: Array<{ job_id: string; error: string }>
+}
+
+/** Re-fire every job that had a failed run today. */
+export async function rerunFailedToday(tz?: string) {
+  return fetchJson<RerunFailedResponse>('/work-queue/rerun-failed-today', {
+    method: 'POST',
+    body: JSON.stringify({ tz }),
+  })
+}
+
 // ─── Scheduler API ─────────────────────────────────────────────────────────
 
 export async function getSchedulerStatus() {

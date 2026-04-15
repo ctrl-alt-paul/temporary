@@ -5,6 +5,7 @@ import {
   getNextRuns,
   configToPayload,
   payloadToConfig,
+  tryParseFriendlyCron,
   type ScheduleConfig,
 } from '../src/components/ui/schedule/scheduleUtils'
 
@@ -187,5 +188,59 @@ describe('payloadToConfig', () => {
     const config = payloadToConfig('recurring', null, '*/15 * * * *')
     expect(config.intent).toBe('repeats')
     expect(config.pattern).toBe('custom')
+  })
+})
+
+describe('tryParseFriendlyCron — extended patterns (07b fix)', () => {
+  it('parses simple daily', () => {
+    expect(tryParseFriendlyCron('0 9 * * *')).toMatchObject({ pattern: 'daily', time: '09:00' })
+  })
+
+  it('parses weekday list (weekdays)', () => {
+    const r = tryParseFriendlyCron('30 14 * * 1-5')
+    expect(r.pattern).toBe('weekly')
+    expect(r.time).toBe('14:30')
+    expect(r.selectedDays).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])
+  })
+
+  it('parses weekend list (0,6)', () => {
+    const r = tryParseFriendlyCron('0 0 * * 0,6')
+    expect(r.pattern).toBe('weekly')
+    expect(r.selectedDays).toEqual(['Sun', 'Sat'])
+  })
+
+  it('parses simple monthly day', () => {
+    const r = tryParseFriendlyCron('0 9 15 * *')
+    expect(r).toMatchObject({ pattern: 'monthly', time: '09:00', monthDay: 15 })
+  })
+
+  it('parses bare day-of-month range as monthly using first day', () => {
+    // Without dow constraint, this is a "fires on days 1-7 monthly" pattern → monthly day 1
+    const r = tryParseFriendlyCron('0 9 1-7 * *')
+    expect(r).toMatchObject({ pattern: 'monthly', time: '09:00', monthDay: 1 })
+  })
+
+  it('falls back to custom when both DOM and DOW constrained (first-weekday-of-month idiom)', () => {
+    // "0 9 1-7 * 1" relies on daemon's AND-semantic; not friendly-representable, stays as custom
+    const r = tryParseFriendlyCron('0 9 1-7 * 1')
+    expect(r.pattern).toBe('custom')
+  })
+
+  it('parses day list as monthly using first day', () => {
+    const r = tryParseFriendlyCron('0 9 15,30 * *')
+    expect(r).toMatchObject({ pattern: 'monthly', time: '09:00', monthDay: 15 })
+  })
+
+  it('falls back to custom for hour step expressions', () => {
+    expect(tryParseFriendlyCron('0 */4 * * *').pattern).toBe('custom')
+  })
+
+  it('falls back to custom for minute step expressions', () => {
+    expect(tryParseFriendlyCron('*/15 * * * *').pattern).toBe('custom')
+  })
+
+  it('falls back to custom for malformed input', () => {
+    expect(tryParseFriendlyCron('garbage').pattern).toBe('custom')
+    expect(tryParseFriendlyCron('0 0 0').pattern).toBe('custom')
   })
 })

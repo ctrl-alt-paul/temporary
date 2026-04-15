@@ -2,14 +2,20 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
+import { X, Play, Pause, Square, RotateCcw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
 import { Badge, Modal } from '@/components/ui'
+import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useElapsedTime } from '@/hooks/useElapsedTime'
+import { elapsedSeconds, formatDuration, durationDeltaMinutes } from '@/utils/duration'
 import {
   type WorkQueueJob, type JobRunLog,
   getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
 } from '@/services/WorkQueueService'
-import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
+import { cronToHuman, getModelShort } from './calendarUtils'
+import { formatDateTime, formatDate } from '@/services/dateTimeFormat'
+import { getStatusFill } from '@/components/ui/StatusFill'
+import { ProjectPill } from '@/components/ui/ProjectPill'
 
 interface JobDetailPanelProps {
   job: WorkQueueJob | null
@@ -72,37 +78,97 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 
   if (inline && job) return <InlineContent job={job} logs={logsQ.data?.logs ?? []} />
 
-  const panelWidth = isDesktop ? 'w-[360px]' : 'w-full'
-
+  // Spec 03 §3.4: desktop = slide-in overlay on right (grid stays visible underneath, no opaque backdrop).
+  // Mobile = bottom sheet.
   return (
     <AnimatePresence>
       {job && (
         <>
-          {/* Backdrop */}
-          <motion.div
-            className="fixed inset-0 bg-black/50 z-40"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+          {/* Transparent click-catch — closes panel when grid is clicked. No opaque tint. */}
+          <div
+            className="fixed inset-0 z-40"
             onClick={onClose}
+            aria-hidden
           />
-          {/* Panel */}
-          <motion.div
-            className={`fixed top-0 right-0 h-full ${panelWidth} bg-bg-secondary border-l border-border z-50 flex flex-col overflow-y-auto`}
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-border">
-              <h3 className="text-sm font-semibold text-text-primary truncate">{job.title}</h3>
-              <button onClick={onClose} className="text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] p-1 flex items-center justify-center">
-                <X size={16} />
+          {isDesktop ? (
+            /* Desktop: right-anchored slide-in. 40vw with sensible min/max so it scales. */
+            <motion.div
+              className="fixed top-0 right-0 h-full bg-bg-secondary border-l border-border z-50 flex flex-col overflow-y-auto shadow-[0_0_40px_rgba(0,0,0,0.4)]"
+              style={{ width: 'min(640px, max(360px, 40vw))' }}
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            >
+              {renderPanelBody(job)}
+            </motion.div>
+          ) : (
+            /* Mobile: bottom sheet. */
+            <motion.div
+              className="fixed bottom-0 left-0 right-0 max-h-[85vh] bg-bg-secondary border-t border-border rounded-t-2xl z-50 flex flex-col overflow-y-auto shadow-[0_-8px_32px_rgba(0,0,0,0.4)]"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            >
+              <div className="w-10 h-1 rounded-full bg-border mx-auto my-3" />
+              {renderPanelBody(job)}
+            </motion.div>
+          )}
+
+          {job.type === 'general' && realJobId && (
+            <JobMemoryDialog jobId={realJobId} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+          )}
+        </>
+      )}
+    </AnimatePresence>
+  )
+
+  function renderPanelBody(job: WorkQueueJob): JSX.Element {
+    const fill = getStatusFill(job.type === 'system' ? 'system' : job.status)
+    const modelShort = getModelShort(job.model_override)
+    const modelUsed = logsQ.data?.logs?.[0]?.model_used ?? modelShort
+    return (
+      <>
+            {/* Status-tinted top stripe — picks up the same accent as the calendar block */}
+            <div className={cn('h-1', fill.fill)} />
+
+            {/* Header — title prominent, supporting badges row below */}
+            <div className="flex items-start justify-between gap-3 p-5 border-b border-border-subtle">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-semibold text-text-primary leading-snug" title={job.title}>{job.title}</h2>
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                  {/* Status badge */}
+                  <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border', fill.fill, fill.border)}>
+                    <span className={cn('w-1.5 h-1.5 rounded-full', fill.dot)} aria-hidden />
+                    <span className="capitalize text-text-primary">{job.status}</span>
+                  </span>
+                  {/* Type badge */}
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-tertiary border border-border-subtle text-text-secondary capitalize">
+                    {job.type}
+                  </span>
+                  {/* Model badge — used when known, override otherwise */}
+                  {modelUsed && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-tertiary border border-border-subtle text-text-secondary font-mono text-[11px]" title={`Model: ${modelUsed}`}>
+                      {modelUsed}
+                    </span>
+                  )}
+                  {/* Recurring badge */}
+                  {job.schedule_type === 'recurring' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent-purple/15 border border-accent-purple/40 text-accent-purple">
+                      ↻ Recurring
+                    </span>
+                  )}
+                  {/* Project pill */}
+                  {job.project_id && <ProjectPill projectId={job.project_id} variant="pill" />}
+                </div>
+              </div>
+              <button onClick={onClose} aria-label="Close" className="shrink-0 text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] -mr-2 -mt-2 p-1 flex items-center justify-center">
+                <X size={18} />
               </button>
             </div>
 
-            <div className="p-4 space-y-4 flex-1">
+            <div className="p-5 space-y-5 flex-1">
               <DetailContent job={job} logs={logsQ.data?.logs ?? []} />
 
               {/* Actions */}
@@ -136,80 +202,78 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
                 <ActionBtn label="Delete" icon={Trash2} onClick={handleDelete} loading={deleteMut.isPending} variant="danger" />
               </div>
             </div>
-          </motion.div>
-
-          {job.type === 'general' && realJobId && (
-            <JobMemoryDialog jobId={realJobId} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
-          )}
-        </>
-      )}
-    </AnimatePresence>
-  )
+      </>
+    )
+  }
 }
 
 function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
-  const colour = getJobColour(job)
-  const modelShort = getModelShort(job.model_override)
+  // Last run time — used for the third stat tile when present (helpful context
+  // for completed/failed jobs); falls back to '—' for never-run.
+  // formatDateTime → DD/MM/YYYY, HH:MM:SS am/pm in user's timezone (en-AU).
+  const lastRunLabel = job.last_run_at
+    ? formatDateTime(job.last_run_at)
+    : job.completed_at
+      ? formatDateTime(job.completed_at)
+      : '—'
+  const lastRunHint = logs[0]?.status ? `last status: ${logs[0].status}` : undefined
 
   return (
     <>
-      {/* Badges */}
-      <div className="flex flex-wrap gap-1.5">
-        <Badge variant={colour.badge as 'cyan'}>{job.type}</Badge>
-        <Badge variant={colour.badge as 'cyan'} dot>{job.status}</Badge>
-        {modelShort && <Badge>{modelShort}</Badge>}
-        {job.schedule_type === 'recurring' && (
-          <Badge variant="purple"><RefreshCw size={10} className="mr-1" />Recurring</Badge>
-        )}
+      {/* Elapsed-time readout (live for running, frozen for completed) */}
+      <ElapsedSection job={job} />
+
+      {/* Stat tiles — three across, all numeric / time data. Model moved to a
+          badge in the panel header (more compact + matches calendar block style). */}
+      <div className="grid grid-cols-3 gap-2">
+        <StatTile label="Duration" value={`~${job.estimated_duration_min}m`} hint={job.estimated_duration_min ? 'estimate' : undefined} />
+        <StatTile
+          label="Cost"
+          value={job.actual_cost_usd > 0 ? `$${job.actual_cost_usd.toFixed(2)}` : '—'}
+          hint={job.budget_cap_usd ? `cap $${job.budget_cap_usd.toFixed(2)}` : undefined}
+          tone={job.budget_cap_usd && job.actual_cost_usd >= job.budget_cap_usd ? 'danger' : undefined}
+        />
+        <StatTile label="Last run" value={lastRunLabel} hint={lastRunHint} />
       </div>
 
-      {/* Schedule info */}
-      <div className="space-y-2 text-xs text-text-secondary">
-        {job.scheduled_at && (
-          <div><span className="text-text-tertiary">Scheduled:</span> {new Date(job.scheduled_at).toLocaleString()}</div>
-        )}
-        <div><span className="text-text-tertiary">Duration:</span> ~{job.estimated_duration_min} min</div>
-        {job.cron_expression && (
-          <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
-        )}
-      </div>
-
-      {/* Task description / prompt */}
-      {job.description && (
-        <div>
-          <h4 className="text-xs font-medium text-text-tertiary mb-1">Description</h4>
-          <p className="text-xs text-text-secondary whitespace-pre-wrap bg-bg-tertiary rounded-lg p-3 border border-border-subtle">
-            {job.description}
-          </p>
-        </div>
+      {/* Schedule card — date/time + cron summary if recurring */}
+      {(job.scheduled_at || job.cron_expression) && (
+        <Section title="Schedule">
+          {job.scheduled_at && (
+            <Row label="Next" value={formatDateTime(job.scheduled_at)} />
+          )}
+          {job.cron_expression && (
+            <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
+          )}
+        </Section>
       )}
 
-      {/* Model used (from run log if available, otherwise from override) */}
-      {(logs.length > 0 && logs[0].model_used) && (
-        <div className="text-xs text-text-secondary">
-          <span className="text-text-tertiary">Model used:</span> {logs[0].model_used}
-        </div>
+      {/* Budget bar — kept as a visual element since it's a progress indicator */}
+      {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
+        <Section title="Budget">
+          <div className="flex justify-between text-[11px] text-text-secondary mb-1.5">
+            <span className="font-mono tabular-nums">${job.actual_cost_usd.toFixed(2)}</span>
+            <span className="text-text-tertiary font-mono tabular-nums">${job.budget_cap_usd.toFixed(2)}</span>
+          </div>
+          <div className="h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
+            <div
+              className={cn('h-full rounded-full transition-all', job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan')}
+              style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
+            />
+          </div>
+        </Section>
+      )}
+
+      {/* Description / prompt */}
+      {job.description && (
+        <Section title={job.type === 'general' ? 'Prompt' : 'Description'}>
+          <p className="text-xs text-text-secondary whitespace-pre-wrap leading-relaxed">{job.description}</p>
+        </Section>
       )}
 
       {/* Notification indicator */}
       {job.notify_on_complete && (
         <NotifyBadge value={job.notify_on_complete} />
-      )}
-
-      {/* Budget bar */}
-      {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
-        <div>
-          <div className="flex justify-between text-[10px] text-text-tertiary mb-1">
-            <span>Budget</span>
-            <span>${job.actual_cost_usd.toFixed(2)} / ${job.budget_cap_usd.toFixed(2)}</span>
-          </div>
-          <div className="h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full ${job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan'}`}
-              style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
-            />
-          </div>
-        </div>
       )}
 
       {/* Result / Output */}
@@ -255,7 +319,7 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
               <tbody>
                 {logs.slice(0, 10).map((log) => (
                   <tr key={log.id} className="border-b border-border-subtle/50 text-text-secondary">
-                    <td className="py-1 pr-2">{new Date(log.started_at).toLocaleDateString()}</td>
+                    <td className="py-1 pr-2">{formatDate(log.started_at)}</td>
                     <td className="py-1 pr-2">{log.duration_sec != null ? `${log.duration_sec}s` : '--'}</td>
                     <td className="py-1 pr-2">${log.actual_cost_usd.toFixed(3)}</td>
                     <td className="py-1">
@@ -323,7 +387,7 @@ function SystemJobRunOutput({ logs }: { logs: JobRunLog[] }) {
               >
                 <span className="flex items-center gap-2">
                   <Badge variant={log.status === 'completed' ? 'green' : 'red'} className="text-[9px]">{log.status}</Badge>
-                  <span>{new Date(log.started_at).toLocaleString()}</span>
+                  <span>{formatDateTime(log.started_at)}</span>
                   {log.duration_sec != null && <span className="text-text-tertiary">({log.duration_sec}s)</span>}
                 </span>
                 <ChevronDown size={12} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -396,6 +460,85 @@ function InlineContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
     >
       <DetailContent job={job} logs={logs} />
     </motion.div>
+  )
+}
+
+/** Compact stat tile used in the detail panel header strip. */
+function StatTile({ label, value, hint, tone, mono }: {
+  label: string
+  value: string
+  hint?: string
+  tone?: 'danger' | 'success'
+  mono?: boolean
+}): JSX.Element {
+  const valueClass = tone === 'danger' ? 'text-accent-red' : tone === 'success' ? 'text-accent-green' : 'text-text-primary'
+  return (
+    <div className="rounded-lg bg-bg-tertiary/60 border border-border-subtle px-3 py-2.5">
+      <div className="text-[10px] uppercase tracking-wider text-text-tertiary mb-0.5">{label}</div>
+      <div className={cn('text-sm font-semibold leading-tight truncate', mono && 'font-mono', valueClass)} title={value}>{value}</div>
+      {hint && <div className="text-[10px] text-text-tertiary mt-0.5 truncate" title={hint}>{hint}</div>}
+    </div>
+  )
+}
+
+/** Titled card section in the detail panel body. */
+function Section({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="rounded-lg bg-bg-tertiary/40 border border-border-subtle px-3 py-2.5">
+      <div className="text-[10px] uppercase tracking-wider text-text-tertiary mb-1.5">{title}</div>
+      {children}
+    </div>
+  )
+}
+
+/** Label / value row used inside Section. */
+function Row({ label, value }: { label: string; value: string }): JSX.Element {
+  return (
+    <div className="flex items-center justify-between text-xs">
+      <span className="text-text-tertiary">{label}</span>
+      <span className="text-text-primary font-medium">{value}</span>
+    </div>
+  )
+}
+
+/**
+ * Elapsed-time readout for a job: live tick while running, frozen duration on completion,
+ * with signed delta vs estimate. Returns null for jobs that haven't started.
+ */
+function ElapsedSection({ job }: { job: WorkQueueJob }) {
+  const liveElapsed = useElapsedTime(job.last_run_at, job.status === 'running')
+  if (!job.last_run_at) return null
+
+  // Completed: freeze at completed_at (fall back to now if missing, defensive).
+  const completedSec = job.status === 'completed'
+    ? elapsedSeconds(job.last_run_at, job.completed_at ? new Date(job.completed_at).getTime() : Date.now())
+    : null
+  const completedLabel = completedSec != null ? formatDuration(completedSec) : null
+
+  const label = job.status === 'running' ? liveElapsed : completedLabel
+  if (!label) return null
+
+  // Delta chip only when we have a completed duration AND an estimate.
+  const deltaMin = job.status === 'completed'
+    ? durationDeltaMinutes(completedSec, job.estimated_duration_min)
+    : null
+
+  const deltaClass = deltaMin == null
+    ? null
+    : deltaMin > 0 ? 'bg-accent-red/15 text-accent-red' : deltaMin < 0 ? 'bg-accent-green/15 text-accent-green' : 'bg-bg-tertiary text-text-secondary'
+
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <span className="text-text-tertiary">
+        {job.status === 'running' ? 'Running for' : 'Ran for'}
+      </span>
+      <span className="font-mono tabular-nums text-text-primary">{label}</span>
+      {deltaMin != null && (
+        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${deltaClass}`} title="vs estimate">
+          {deltaMin > 0 ? '+' : ''}{deltaMin}m
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -487,12 +630,12 @@ function RecurringInfo({ cronExpression, nextRunAt }: { cronExpression: string; 
           <span className="text-text-tertiary">Next 3 runs:</span>
           <ul className="mt-1 space-y-0.5 ml-2">
             {nextRuns.map((d, i) => (
-              <li key={i} className="text-[11px] text-text-secondary">{d.toLocaleString()}</li>
+              <li key={i} className="text-[11px] text-text-secondary">{formatDateTime(d)}</li>
             ))}
           </ul>
         </div>
       ) : nextRunAt ? (
-        <div><span className="text-text-tertiary">Next run:</span> {new Date(nextRunAt).toLocaleString()}</div>
+        <div><span className="text-text-tertiary">Next run:</span> {formatDateTime(nextRunAt)}</div>
       ) : null}
     </>
   )

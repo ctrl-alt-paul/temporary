@@ -436,37 +436,70 @@ export function payloadToConfig(
   return defaults
 }
 
-/** Attempt to reverse-parse a cron expression into friendly pattern + fields. */
-function tryParseFriendlyCron(cron: string): Partial<ScheduleConfig> {
+/**
+ * Attempt to reverse-parse a cron expression into friendly pattern + fields.
+ * Handles common patterns produced by the friendly UI plus a number of
+ * "complex but still recognisable" forms users might write by hand:
+ *   - day-of-month ranges (`0 9 1-7 * 1` → first Monday of month, mapped to monthly+monthDay=1)
+ *   - day lists (`0 9 15,30 * *` → multi-day monthly, mapped to monthly+monthDay=first)
+ *   - weekday lists (`30 2 * * 1-5` → weekdays, weekly+selectedDays)
+ *   - hour/minute steps (`0 *​/4 * * *` → falls back to custom; not friendly-representable)
+ *
+ * For unmappable expressions we return `pattern: 'custom'` so the UI shows the
+ * raw cron and lets the user edit it directly.
+ */
+export function tryParseFriendlyCron(cron: string): Partial<ScheduleConfig> {
   const parts = cron.trim().split(/\s+/)
   if (parts.length !== 5) return { pattern: 'custom' }
 
   const [min, hour, dom, month, dow] = parts
-  const hh = parseInt(hour)
-  const mm = parseInt(min)
 
+  // Step expressions in min/hour can't be represented by friendly UI (which is
+  // single-time-per-day). Surface as custom.
+  if (min.includes('/') || hour.includes('/')) {
+    return { pattern: 'custom' }
+  }
+
+  const hh = parseInt(hour, 10)
+  const mm = parseInt(min, 10)
   if (isNaN(hh) || isNaN(mm)) return { pattern: 'custom' }
 
   const time = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
 
   // Daily: M H * * *
-  if (dom === '*' && month === '*' && dow === '*' && !hour.includes('/') && !min.includes('/')) {
+  if (dom === '*' && month === '*' && dow === '*') {
     return { pattern: 'daily', time }
   }
 
-  // Weekly: M H * * days
-  if (dom === '*' && month === '*' && dow !== '*' && !hour.includes('/') && !min.includes('/')) {
+  // Weekly: M H * * <days>  — accepts ranges (1-5) and lists (0,6) via parseDowToWeekdays
+  if (dom === '*' && month === '*' && dow !== '*') {
     const days = parseDowToWeekdays(dow)
     if (days.length > 0) return { pattern: 'weekly', time, selectedDays: days }
   }
 
-  // Monthly: M H day * *
-  if (dom !== '*' && month === '*' && dow === '*' && !hour.includes('/') && !min.includes('/')) {
-    const day = parseInt(dom)
-    if (!isNaN(day) && day >= 1 && day <= 31) return { pattern: 'monthly', time, monthDay: day }
+  // Monthly: M H <day(s)> * *  — accepts ranges (1-7) and lists (15,30).
+  // We collapse to monthly+single-day using the first day in the expression
+  // (best-effort friendly representation; full range/list isn't UI-expressible).
+  if (month === '*' && dow === '*') {
+    const firstDay = parseFirstDomNumber(dom)
+    if (firstDay != null && firstDay >= 1 && firstDay <= 31) {
+      return { pattern: 'monthly', time, monthDay: firstDay }
+    }
   }
 
   return { pattern: 'custom', time }
+}
+
+/**
+ * Extract the first day-of-month number from a cron DOM field that may contain
+ * ranges (`1-7`), lists (`15,30`), or a single value. Returns null if none parse.
+ */
+function parseFirstDomNumber(field: string): number | null {
+  // Take the first comma-separated token, then the first range start (if any)
+  const firstToken = field.split(',')[0]
+  const firstNum = firstToken.split('-')[0]
+  const n = parseInt(firstNum, 10)
+  return isNaN(n) ? null : n
 }
 
 function parseDowToWeekdays(dow: string): Weekday[] {

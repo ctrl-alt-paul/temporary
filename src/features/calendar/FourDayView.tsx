@@ -12,6 +12,7 @@ import { X } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
+import { formatDateTime } from '@/services/dateTimeFormat'
 import { JobBlock } from './JobBlock'
 import {
   getNDays,
@@ -26,11 +27,17 @@ import {
   jobDurationToHeight,
   cronToHuman,
 } from './calendarUtils'
+import { layoutOverlaps } from './overlapLayout'
 
-const START_HOUR = 6
-const END_HOUR = 21
-const HOUR_HEIGHT = 60
+// Full 24-hour grid, 12 hours visible by default (6am-6pm). Hour-row height
+// computed dynamically from availableHeight so the daytime band fills the viewport.
+const START_HOUR = 0
+const END_HOUR = 23
 const TOTAL_HOURS = END_HOUR - START_HOUR + 1
+const INITIAL_VISIBLE_HOUR = 6
+const VISIBLE_HOURS = 12
+const MIN_HOUR_HEIGHT = 40
+const FALLBACK_HOUR_HEIGHT = 60
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 interface FourDayViewProps {
@@ -38,14 +45,35 @@ interface FourDayViewProps {
   jobs: WorkQueueJob[]
   onSelectJob: (job: WorkQueueJob) => void
   onScheduleAt?: (date: Date, hour: number) => void
+  /** Pixels available for the scrollable grid body. When null, fallback HOUR_HEIGHT used. */
+  availableHeight?: number | null
 }
 
-export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: FourDayViewProps) {
+export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availableHeight }: FourDayViewProps) {
   const days = useMemo(() => getNDays(dateAnchor, 4), [dateAnchor])
   const [trayJob, setTrayJob] = useState<WorkQueueJob | null>(null)
   const [nowPos, setNowPos] = useState(0)
   const scrollRef = useRef<HTMLDivElement>(null)
   const nowLineRef = useRef<HTMLDivElement>(null)
+
+  // Direct measurement of scroll body — same pattern as WeekView. Reliable
+  // because it accounts for day-headers row inside FourDayView.
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const update = () => setMeasuredHeight(el.clientHeight)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
+
+  const hourHeight = useMemo(() => {
+    const source = measuredHeight ?? availableHeight ?? null
+    return source ? Math.max(MIN_HOUR_HEIGHT, Math.floor(source / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT
+  }, [measuredHeight, availableHeight])
 
   // Group jobs by day
   const jobsByDay = useMemo(() => {
@@ -68,20 +96,28 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: Fou
     const update = () => {
       const now = new Date()
       const hours = now.getHours() + now.getMinutes() / 60
-      setNowPos((hours - START_HOUR) * HOUR_HEIGHT)
+      setNowPos((hours - START_HOUR) * hourHeight)
     }
     update()
     const iv = setInterval(update, 60_000)
     return () => clearInterval(iv)
-  }, [])
+  }, [hourHeight])
 
-  // Auto-scroll to now line
+  // Scroll grid to 6am on mount; if today and now is outside the daytime band, scroll to now.
   useEffect(() => {
     const timer = setTimeout(() => {
-      nowLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }, 100)
+      const scroll = scrollRef.current
+      if (!scroll) return
+      const now = new Date()
+      const currentHour = now.getHours() + now.getMinutes() / 60
+      const todayInView = days.some((d) => isToday(d))
+      const target = todayInView && (currentHour < 6 || currentHour > 18)
+        ? Math.max(0, (currentHour - 1 - START_HOUR) * hourHeight)
+        : (INITIAL_VISIBLE_HOUR - START_HOUR) * hourHeight
+      scroll.scrollTop = target
+    }, 80)
     return () => clearTimeout(timer)
-  }, [])
+  }, [days, hourHeight])
 
   const handleJobClick = useCallback((job: WorkQueueJob) => {
     if (trayJob && getJobKey(trayJob) === getJobKey(job)) {
@@ -129,13 +165,13 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: Fou
         <div
           ref={scrollRef}
           className="overflow-y-auto"
-          style={{ maxHeight: trayJob ? 'calc(100vh - 420px)' : 'calc(100vh - 280px)' }}
+          style={{ maxHeight: availableHeight != null ? `${availableHeight}px` : (trayJob ? 'calc(100vh - 420px)' : 'calc(100vh - 280px)') }}
         >
           <div className="grid relative" style={{ gridTemplateColumns: '40px repeat(4, 1fr)' }}>
             {/* Time column */}
             <div className="border-r border-border-subtle">
               {Array.from({ length: TOTAL_HOURS }, (_, i) => (
-                <div key={i} className="h-[60px] px-1 pt-0.5 text-[10px] font-medium text-text-tertiary text-right leading-none">
+                <div key={i} style={{ height: hourHeight }} className="px-1 pt-0.5 text-[10px] font-medium text-text-tertiary text-right leading-none">
                   {formatHour(START_HOUR + i)}
                 </div>
               ))}
@@ -155,13 +191,14 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: Fou
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (
                     <div
                       key={i}
-                      className="h-[60px] border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors"
+                      style={{ height: hourHeight }}
+                      className="border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors"
                       onClick={() => onScheduleAt?.(day, START_HOUR + i)}
                     />
                   ))}
 
                   {/* Now line */}
-                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * HOUR_HEIGHT && (
+                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * hourHeight && (
                     <div
                       ref={nowLineRef}
                       className="absolute left-0 right-0 h-0.5 bg-accent-cyan z-10"
@@ -171,24 +208,34 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: Fou
                     </div>
                   )}
 
-                  {/* Job blocks */}
-                  {dayJobs.map((job) => {
+                  {/* Job blocks — laid out into lanes for overlap, with running min-height */}
+                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
                     const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
-                    const top = jobTimeToPixels(scheduledAt, START_HOUR)
-                    const height = jobDurationToHeight(job.estimated_duration_min)
-                    if (top < 0 || top > TOTAL_HOURS * HOUR_HEIGHT) return null
+                    const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
+                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
+                    if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
                     const selected = trayJob && getJobKey(trayJob) === getJobKey(job)
+                    const widthPct = 100 / totalLanes
+                    const leftPct = lane * widthPct
                     return (
                       <div
                         key={getJobKey(job)}
-                        style={{ position: 'absolute', top, height, left: 3, right: 3 }}
-                        className={cn(selected && 'z-20 scale-[1.02]')}
+                        style={{
+                          position: 'absolute',
+                          top,
+                          height,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          zIndex: selected ? 20 : (job.status === 'running' ? 5 : 1),
+                        }}
+                        className={cn(selected && 'scale-[1.02]')}
                       >
                         <JobBlock
                           job={job}
-                          compact
+                          compact={totalLanes > 1}
                           style={{ height: '100%' }}
-                          className={cn(selected && 'ring-1 ring-accent-cyan/40 shadow-[0_0_12px_rgba(0,240,255,0.2)]')}
+                          className={cn(selected && 'ring-1 ring-accent-cyan/40')}
                           onClick={() => handleJobClick(job)}
                         />
                       </div>
@@ -232,11 +279,8 @@ function TrayContent({ job, onClose, onFullDetails }: {
 }) {
   const colour = getJobColour(job)
   const modelShort = getModelShort(job.model_override)
-  const time = new Date(job.scheduled_at ?? job.next_run_at ?? job.created_at)
-  const timeStr = time.toLocaleString([], {
-    weekday: 'short', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit',
-  })
+  const time = job.scheduled_at ?? job.next_run_at ?? job.created_at
+  const timeStr = formatDateTime(time)
 
   return (
     <>
@@ -278,7 +322,7 @@ function TrayContent({ job, onClose, onFullDetails }: {
           <div>
             <div className="text-text-tertiary font-medium mb-0.5">Last run</div>
             <div className="text-text-secondary">
-              {new Date(job.last_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {formatDateTime(job.last_run_at)}
             </div>
           </div>
         )}
@@ -286,7 +330,7 @@ function TrayContent({ job, onClose, onFullDetails }: {
           <div>
             <div className="text-text-tertiary font-medium mb-0.5">Next run</div>
             <div className="text-text-secondary">
-              {new Date(job.next_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {formatDateTime(job.next_run_at)}
             </div>
           </div>
         )}

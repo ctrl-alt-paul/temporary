@@ -108,13 +108,30 @@ This table updated in place as tasks complete. Update memory file (`MEMORY.md`) 
 
 | Task | Started | Completed | Branch / PR | Notes |
 |---|---|---|---|---|
-| 07a |  |  |  |  |
-| 07b |  |  |  |  |
-| 07c |  |  |  |  |
-| 07d |  |  |  |  |
-| 07e |  |  |  |  |
+| 07a | 2026-04-15 | 2026-04-15 | feat/phase-a-07a-elapsed-time | Hook + duration util + 27 tests; calendar/detail/project-page wiring; SQLite-tz parser fix; existing ElapsedTimer consolidated |
+| 07b | 2026-04-15 | 2026-04-15 | feat/phase-a-07b-calendar-bugfixes | 5 audit fixes: cron parser extended (ranges/lists), useAvailableViewportHeight hook + tests, month 5-pills+140px+tooltips, agenda type sub-grouping, legend default-open with localStorage persist |
+| 07c | 2026-04-15 | 2026-04-15 | feat/phase-a-07c-calendar-visual | Foundation components (AgentIcon, StatusFill, ProjectPill), JobBlock redesign with status fill + agent icon + cost chip + hover actions, PulseStrip, RunningNowBand, detail panel as overlay + sectioned content, ScheduleDialog polish (sectioned + sticky footer + portal'd Select dropdowns). 14 iterative commits + 7 unit tests. Three-way recurrence edit DEFERRED to Phase B (needs scheduler skip_dates backend work) |
+| 07d | 2026-04-15 | 2026-04-15 | feat/phase-a-07d-new-views | New calendar views & overlays: HistoryView tab with Period/Status/Type/Project filters, failure-heatmap dot + cost-intensity tint overlays on month view (toggleable, persisted), "Rerun failed (N)" header action with confirm. New backend: getMonthOverlays, getHistory, getFailedJobIdsForToday + 3 routes. New frontend service methods + tokens (calendar.cost*, indicatorSm). Failure-dot click navigates to History pre-filtered. Calendar timestamps unified to formatDateTime (DD/MM/YYYY HH:MM:SS am/pm en-AU). |
+| 07e | 2026-04-15 | 2026-04-15 | feat/phase-a-07e-activity-feed | Cross-project activity feed at /activity. Reusable `<ActivityFeed>` component (used standalone now, embedded in Dex HQ in Phase B). Backend `activityFeedService.getActivityFeed()` + `/api/activity/feed` route reading from audit_log with project_name + task cost/duration enrichment. `useActivityFeed` hook with infinite-scroll pagination + 10s head-poll for new items. Replaces the old gateway-logs activity page. |
 
 ---
+
+## Follow-ups (deferred from Phase A)
+
+These items came up during 07a-e iteration but weren't part of Phase A's scope.
+None block Phase B; revisit when the relevant page/feature gets next attention.
+
+- **Global date/time format audit.** `src/services/dateTimeFormat.ts` provides
+  `formatDate` / `formatTime` / `formatDateTime` (DD/MM/YYYY, HH:MM:SS am/pm,
+  en-AU). Calendar surfaces unified to use these in 07d.4. Other pages
+  (Projects, Proposals, Discover, Credits, Settings, etc.) still have ad-hoc
+  `toLocaleString` calls — `grep -r toLocaleString src/` to find them. Replace
+  with the centralized formatters so timestamps are consistent across the app.
+- **Three-way recurrence edit dialog** (deferred from 07c per spec). Needs
+  scheduler `skip_dates` support — fits Phase B autonomy plumbing.
+- **Backend memory leak.** `node server/index.js` grows ~100MB/hour. Restart
+  via `systemctl --user restart mission-control-dev.service`. Root-cause
+  investigation is Phase B/C — likely chat session / DB pool growth.
 
 ## When Phase A is done
 

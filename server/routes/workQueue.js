@@ -47,6 +47,45 @@ export default function register(router) {
     res.json(200, summary)
   })
 
+  // Month-view overlays — per-day failure counts + cost totals (07d)
+  router.get('/api/work-queue/month-overlays', (req, res) => {
+    const now = new Date()
+    const year = Number(req.query.year) || now.getFullYear()
+    const month = Number(req.query.month) || (now.getMonth() + 1)
+    const tz = req.query.tz || 'Australia/Brisbane'
+    const data = workQueueService.getMonthOverlays(year, month, tz)
+    res.json(200, data)
+  })
+
+  // History — paginated reverse-chrono past runs (07d)
+  router.get('/api/work-queue/history', (req, res) => {
+    const data = workQueueService.getHistory(req.query)
+    res.json(200, data)
+  })
+
+  // Rerun all failed jobs from today (07d). Iterates over the failed-today set
+  // and fires run-now on each. Returns a summary; partial failures don't abort.
+  router.post('/api/work-queue/rerun-failed-today', async (req, res) => {
+    try {
+      const tz = req.body?.tz || 'Australia/Brisbane'
+      const jobIds = workQueueService.getFailedJobIdsForToday(tz)
+      const { runJobNow } = await import('../services/schedulerService.js')
+      const errors = []
+      let rerun_count = 0
+      for (const jobId of jobIds) {
+        try {
+          await runJobNow(jobId)
+          rerun_count += 1
+        } catch (err) {
+          errors.push({ job_id: jobId, error: err?.message ?? String(err) })
+        }
+      }
+      res.json(200, { rerun_count, errors })
+    } catch (err) {
+      res.json(400, { error: err?.message ?? String(err) })
+    }
+  })
+
   // Create job
   router.post('/api/work-queue', (req, res) => {
     try {

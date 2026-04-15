@@ -9,21 +9,24 @@
  *
  * @module features/calendar/CalendarPage
  */
-import { useState, useMemo, useCallback, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
+import { useAvailableViewportHeight } from '@/hooks/useAvailableViewportHeight'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, Plus } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
 import { EmptyState } from '@/components/ui'
-import { getUpcoming, getRunningJobs, type WorkQueueJob } from '@/services/WorkQueueService'
+import { getUpcoming, getRunningJobs, rerunFailedToday, type WorkQueueJob } from '@/services/WorkQueueService'
 import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
-import { CalendarStats } from './CalendarStats'
+import { PulseStrip } from './PulseStrip'
+import { RunningNowBand } from './RunningNowBand'
 import { ColourLegend } from './ColourLegend'
 import { DayView } from './DayView'
 import { FourDayView } from './FourDayView'
 import { WeekView } from './WeekView'
 import { MonthView } from './MonthView'
+import { HistoryView } from './HistoryView'
 import { JobDetailPanel } from './JobDetailPanel'
 import { startOfWeek, endOfWeek, endOfNDays, getWeekDays } from './calendarUtils'
 
@@ -72,7 +75,32 @@ export default function CalendarPage() {
 
   const [view, setView] = useState<CalendarView>(() => defaultViewForViewport(viewportClass))
   const [dateAnchor, setDateAnchor] = useState(() => anchorForView(defaultViewForViewport(viewportClass), new Date()))
-  const [legendOpen, setLegendOpen] = useState(false)
+  // Legend visible by default on first visit; subsequent visits respect last-toggled state.
+  // Stored as 'open' | 'closed' under 'calendar.legend.open' so absence (first visit) → open.
+  const [legendOpen, setLegendOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    return window.localStorage.getItem('calendar.legend.open') !== 'closed'
+  })
+
+  // Persist legend toggle so user preference survives reloads.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    window.localStorage.setItem('calendar.legend.open', legendOpen ? 'open' : 'closed')
+  }, [legendOpen])
+
+  // Measure chrome (header + pulse + legend + running-band) so the grid can fill
+  // the rest of the viewport. Buffer of 90 covers:
+  //   PageContainer p-6 bottom padding (24)
+  //   WeekView/FourDayView day-headers row (~50)
+  //   safety margin against page-scroll (~16)
+  // WeekView's own ResizeObserver still measures its scroll body's actual
+  // clientHeight and divides by 12 — so any over-budget here just makes the
+  // grid a few pixels shorter, never causes a page scrollbar.
+  const chromeRef = useRef<HTMLDivElement>(null)
+  const bandRef = useRef<HTMLDivElement>(null)
+  const chromeRefs = useMemo(() => [chromeRef, bandRef], [])
+  const availableHeight = useAvailableViewportHeight(chromeRefs, 90)
+  const qc = useQueryClient()
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
   const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -159,7 +187,9 @@ export default function CalendarPage() {
 
   const handleViewChange = useCallback((v: CalendarView) => {
     setView(v)
-    setDateAnchor(anchorForView(v, dateAnchor))
+    // Day view always anchors to TODAY when entered (avoids landing on a past
+    // Monday after switching from week view). Other views preserve current anchor.
+    setDateAnchor(anchorForView(v, v === 'day' ? new Date() : dateAnchor))
   }, [dateAnchor])
 
   /** DayView callback when user picks a different day in the strip */
@@ -187,22 +217,49 @@ export default function CalendarPage() {
     setScheduleOpen(true)
   }, [])
 
+  // Day-key passed when the user clicks a failure-heatmap dot in MonthView →
+  // jumps to History tab pre-filtered to that day's failed runs.
+  const [historyInitialDay, setHistoryInitialDay] = useState<string | null>(null)
+  const handleShowDayFailures = useCallback((dateIso: string) => {
+    setHistoryInitialDay(dateIso)
+    setView('history')
+  }, [])
+  // Reset the history-day filter when the user manually navigates away from history
+  useEffect(() => { if (view !== 'history') setHistoryInitialDay(null) }, [view])
+
+  // Rerun-failed-today — wired to the header button. Confirms then fires the bulk endpoint.
+  const rerunMut = useMutation({
+    mutationFn: () => rerunFailedToday(),
+    onSuccess: (data) => {
+      // Refresh anything that watches running/failed counts
+      qc.invalidateQueries({ queryKey: ['work-queue-running'] })
+      qc.invalidateQueries({ queryKey: ['work-queue-jobs', 'failed'] })
+      window.alert(`Re-fired ${data.rerun_count} failed job${data.rerun_count === 1 ? '' : 's'}${data.errors.length > 0 ? ` · ${data.errors.length} error${data.errors.length === 1 ? '' : 's'}` : ''}`)
+    },
+  })
+  const handleRerunFailed = useCallback(() => {
+    if (window.confirm('Re-fire every job that failed today?')) rerunMut.mutate()
+  }, [rerunMut])
+
   return (
     <PageContainer>
-      <CalendarHeader
-        view={view}
-        onViewChange={handleViewChange}
-        dateLabel={dateLabel}
-        onPrev={navigatePrev}
-        onNext={navigateNext}
-        onToday={goToday}
-        legendOpen={legendOpen}
-        onToggleLegend={() => setLegendOpen(!legendOpen)}
-        onSchedule={onSchedule}
-      />
+      <div ref={chromeRef}>
+        <CalendarHeader
+          view={view}
+          onViewChange={handleViewChange}
+          dateLabel={dateLabel}
+          onPrev={navigatePrev}
+          onNext={navigateNext}
+          onToday={goToday}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen(!legendOpen)}
+          onSchedule={onSchedule}
+          onRerunFailed={handleRerunFailed}
+        />
 
-      <ColourLegend open={legendOpen} />
-      <CalendarStats />
+        <PulseStrip />
+        <ColourLegend open={legendOpen} />
+      </div>
 
       {allJobs.length === 0 && !upcomingQ.isLoading && !runningQ.isLoading ? (
         <EmptyState
@@ -221,17 +278,29 @@ export default function CalendarPage() {
         />
       ) : (
         <>
+          <div ref={bandRef}>
+            <RunningNowBand onSelectJob={setSelectedJob} />
+          </div>
           {view === 'day' && (
             <DayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onDayChange={handleDayChange} />
           )}
           {view === '4day' && (
-            <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
+            <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} availableHeight={availableHeight} />
           )}
           {view === 'week' && (
-            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
+            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} availableHeight={availableHeight} />
           )}
           {view === 'month' && (
-            <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleMonthDayClick} onSelectJob={setSelectedJob} />
+            <MonthView
+              dateAnchor={dateAnchor}
+              jobs={allJobs}
+              onDayClick={handleMonthDayClick}
+              onSelectJob={setSelectedJob}
+              onShowDayFailures={handleShowDayFailures}
+            />
+          )}
+          {view === 'history' && (
+            <HistoryView onSelectJob={setSelectedJob} initialDateKey={historyInitialDay} availableHeight={availableHeight} />
           )}
         </>
       )}

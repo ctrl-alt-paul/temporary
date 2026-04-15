@@ -5,12 +5,35 @@ import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
 import { getAgendaGroups, getJobColour, getModelShort, getJobKey, type AgendaGroup } from './calendarUtils'
 import { JobDetailPanel } from './JobDetailPanel'
+import { formatTime } from '@/services/dateTimeFormat'
 
 interface AgendaViewProps {
   jobs: WorkQueueJob[]
 }
 
 const groupOrder: AgendaGroup[] = ['Today', 'Tomorrow', 'This Week', 'Next Week', 'Later']
+
+/** Display order for type sub-sections within each date group. */
+const TYPE_ORDER: Array<{ key: string; label: string }> = [
+  { key: 'task', label: 'Tasks' },
+  { key: 'pipeline', label: 'Pipelines' },
+  { key: 'scan', label: 'Scans' },
+  { key: 'general', label: 'General' },
+  { key: 'system', label: 'System' },
+  { key: 'generate_tasks', label: 'Generate Tasks' },
+]
+
+/** Group a flat job list by type, preserving input order within each bucket. */
+function groupByType(jobs: WorkQueueJob[]): Map<string, WorkQueueJob[]> {
+  const map = new Map<string, WorkQueueJob[]>()
+  for (const job of jobs) {
+    const key = job.type ?? 'general'
+    const bucket = map.get(key)
+    if (bucket) bucket.push(job)
+    else map.set(key, [job])
+  }
+  return map
+}
 
 export function AgendaView({ jobs }: AgendaViewProps) {
   const [expandedJob, setExpandedJob] = useState<string | null>(null)
@@ -59,9 +82,46 @@ function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
   expandedJob: string | null
   onToggleExpand: (id: string | null) => void
 }) {
+  // Sub-group by type so system jobs visually separate from tasks/scans/etc.
+  // Skip sub-headings entirely when the section has only one type (avoids visual noise).
+  const byType = groupByType(jobs)
+  const showTypeHeadings = byType.size > 1
+  const orderedTypes = TYPE_ORDER.filter((t) => byType.has(t.key))
+  // Append any unknown types we haven't pre-listed, alphabetised
+  const extraKeys = Array.from(byType.keys()).filter((k) => !TYPE_ORDER.some((t) => t.key === k)).sort()
+  const renderOrder = [...orderedTypes, ...extraKeys.map((k) => ({ key: k, label: k.charAt(0).toUpperCase() + k.slice(1) }))]
+
   return (
     <div>
       {title && <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">{title}</h3>}
+      <div className="space-y-2">
+        {renderOrder.map((typeInfo) => {
+          const typeJobs = byType.get(typeInfo.key) ?? []
+          if (typeJobs.length === 0) return null
+          return (
+            <div key={typeInfo.key}>
+              {showTypeHeadings && (
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-text-tertiary px-1 mb-1">
+                  {typeInfo.label} <span className="text-text-quaternary">({typeJobs.length})</span>
+                </div>
+              )}
+              <AgendaTypeBlock jobs={typeJobs} expandedJob={expandedJob} onToggleExpand={onToggleExpand} />
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+/** Inner block that renders a flat list of rows for jobs already filtered to a single type. */
+function AgendaTypeBlock({ jobs, expandedJob, onToggleExpand }: {
+  jobs: WorkQueueJob[]
+  expandedJob: string | null
+  onToggleExpand: (id: string | null) => void
+}) {
+  return (
+    <div>
       <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden divide-y divide-border-subtle">
         {jobs.map((job) => {
           const colour = getJobColour(job)
@@ -80,7 +140,7 @@ function AgendaSection({ title, jobs, expandedJob, onToggleExpand }: {
               >
                 {/* Time */}
                 <span className="text-xs text-text-tertiary w-auto sm:w-16 flex-shrink-0">
-                  {new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  {formatTime(time)}
                 </span>
 
                 {/* Type indicator + recurring icon */}

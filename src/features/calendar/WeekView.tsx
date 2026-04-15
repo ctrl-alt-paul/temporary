@@ -13,11 +13,18 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
 import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
+import { layoutOverlaps } from './overlapLayout'
 
-const START_HOUR = 6
+// Full 24-hour grid. The hour-row height is computed dynamically so 12 hours
+// (the daytime band 6am-6pm) fit exactly in the available viewport — see the
+// hourHeight memo below. Min 40px keeps things readable on short windows.
+const START_HOUR = 0
 const END_HOUR = 23
-const HOUR_HEIGHT = 60
 const TOTAL_HOURS = END_HOUR - START_HOUR + 1
+const INITIAL_VISIBLE_HOUR = 6
+const VISIBLE_HOURS = 12
+const MIN_HOUR_HEIGHT = 40
+const FALLBACK_HOUR_HEIGHT = 60
 const DRAGGABLE_STATUSES = new Set(['queued', 'scheduled'])
 
 interface WeekViewProps {
@@ -25,9 +32,11 @@ interface WeekViewProps {
   jobs: WorkQueueJob[]
   onSelectJob: (job: WorkQueueJob) => void
   onScheduleAt?: (date: Date, hour: number) => void
+  /** Pixels available for the scrollable grid body. When null, falls back to a viewport-relative default. */
+  availableHeight?: number | null
 }
 
-export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekViewProps) {
+export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availableHeight }: WeekViewProps) {
   const isCoarsePointer = useMediaQuery('(pointer: coarse)')
   const canDrag = !isCoarsePointer
   const days = getWeekDays(dateAnchor)
@@ -35,6 +44,27 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
   const scrollRef = useRef<HTMLDivElement>(null)
   const nowLineRef = useRef<HTMLDivElement>(null)
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null)
+
+  // Measure the scroll container directly (more reliable than parent-passed
+  // availableHeight which doesn't account for WeekView's own day-headers row).
+  // This guarantees 12 hours fit exactly inside the visible scroll area.
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const update = () => setMeasuredHeight(el.clientHeight)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
+
+  // hourHeight = measured/12 (preferred); falls back to availableHeight/12, then 60.
+  const hourHeight = useMemo(() => {
+    const source = measuredHeight ?? availableHeight ?? null
+    return source ? Math.max(MIN_HOUR_HEIGHT, Math.floor(source / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT
+  }, [measuredHeight, availableHeight])
 
   const qc = useQueryClient()
   const rescheduleMut = useMutation({
@@ -47,16 +77,17 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
     },
   })
 
-  // Snap to 15-min increments from a pixel Y offset within a day column
+  // Snap to 15-min increments from a pixel Y offset within a day column.
+  // Depends on hourHeight which changes with viewport.
   const snapToTime = useCallback((day: Date, yInColumn: number): Date => {
-    const totalMin = Math.max(0, (yInColumn / HOUR_HEIGHT) * 60) + START_HOUR * 60
+    const totalMin = Math.max(0, (yInColumn / hourHeight) * 60) + START_HOUR * 60
     const snapped = Math.round(totalMin / 15) * 15
     const hours = Math.floor(snapped / 60)
     const mins = snapped % 60
     const d = new Date(day)
     d.setHours(hours, mins, 0, 0)
     return d
-  }, [])
+  }, [hourHeight])
 
   const handleDragStart = useCallback((e: React.DragEvent, job: WorkQueueJob) => {
     if (!canDrag || !DRAGGABLE_STATUSES.has(job.status)) { e.preventDefault(); return }
@@ -87,25 +118,36 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
     rescheduleMut.mutate({ jobId, scheduled_at: newTime.toISOString() })
   }, [snapToTime, rescheduleMut])
 
-  // Now line position
+  // Now line position — recomputes when hourHeight changes (viewport resize).
   useEffect(() => {
     const update = () => {
       const now = new Date()
       const hours = now.getHours() + now.getMinutes() / 60
-      setNowPos((hours - START_HOUR) * HOUR_HEIGHT)
+      setNowPos((hours - START_HOUR) * hourHeight)
     }
     update()
     const iv = setInterval(update, 60_000)
     return () => clearInterval(iv)
-  }, [])
+  }, [hourHeight])
 
-  // Auto-scroll to now line on mount
+  // On mount, scroll the grid so the daytime band (6am-6pm) is visible without
+  // user interaction. If today is in view and the current time falls outside the
+  // daytime band, prefer the now-line so user sees what's happening NOW.
   useEffect(() => {
     const timer = setTimeout(() => {
-      nowLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }, 100)
+      const scroll = scrollRef.current
+      if (!scroll) return
+      const now = new Date()
+      const currentHour = now.getHours() + now.getMinutes() / 60
+      const todayInView = days.some((d) => isToday(d))
+      // If today is showing and now is outside 6am-6pm, scroll to now-line; else scroll to 6am.
+      const target = todayInView && (currentHour < 6 || currentHour > 18)
+        ? Math.max(0, (currentHour - 1 - START_HOUR) * hourHeight)
+        : (INITIAL_VISIBLE_HOUR - START_HOUR) * hourHeight
+      scroll.scrollTop = target
+    }, 80)
     return () => clearTimeout(timer)
-  }, [])
+  }, [days, hourHeight])
 
   // Group jobs by day
   const jobsByDay = useMemo(() => {
@@ -152,13 +194,13 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
           })}
         </div>
 
-        {/* Grid body */}
-        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 320px)' }}>
+        {/* Grid body — height set dynamically by useAvailableViewportHeight in CalendarPage. Fallback used pre-measurement. */}
+        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: availableHeight != null ? `${availableHeight}px` : 'calc(100vh - 320px)' }}>
           <div className="grid relative" style={{ gridTemplateColumns: '52px repeat(7, 1fr)' }}>
             {/* Time column */}
             <div className="border-r border-border-subtle">
               {Array.from({ length: TOTAL_HOURS }, (_, i) => (
-                <div key={i} className="h-[60px] px-1.5 pt-1 text-[10px] font-medium text-text-tertiary text-right leading-none">
+                <div key={i} style={{ height: hourHeight }} className="px-1.5 pt-1 text-[10px] font-medium text-text-tertiary text-right leading-none">
                   {formatHour(START_HOUR + i)}
                 </div>
               ))}
@@ -181,8 +223,9 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (
                     <div
                       key={i}
+                      style={{ height: hourHeight }}
                       className={cn(
-                        'h-[60px] border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors',
+                        'border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors',
                         dragOverSlot === `${dayIdx}-${i}` && 'bg-accent-cyan/10 border-accent-cyan/30'
                       )}
                       onClick={() => onScheduleAt?.(day, START_HOUR + i)}
@@ -191,7 +234,7 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
                   ))}
 
                   {/* Now line */}
-                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * HOUR_HEIGHT && (
+                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * hourHeight && (
                     <div
                       ref={nowLineRef}
                       className="absolute left-0 right-0 h-0.5 bg-accent-cyan z-10"
@@ -201,20 +244,34 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
                     </div>
                   )}
 
-                  {/* Job blocks */}
-                  {dayJobs.map((job) => {
+                  {/* Job blocks — laid out into lanes so overlapping jobs render side-by-side */}
+                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
                     const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
-                    const top = jobTimeToPixels(scheduledAt, START_HOUR)
-                    const height = jobDurationToHeight(job.estimated_duration_min)
-                    if (top < 0 || top > TOTAL_HOURS * HOUR_HEIGHT) return null
+                    const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
+                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    // Running blocks get a min-render height so they always show meta + progress
+                    // even for short-duration tasks; z-index lifts them above non-running peers.
+                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
+                    if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
                     const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
+                    // Width / left as percentages within the day column for lane layout.
+                    // 2px gap between lanes; first lane gets 4px left edge inset for readability.
+                    const widthPct = 100 / totalLanes
+                    const leftPct = lane * widthPct
                     return (
                       <div
                         key={getJobKey(job)}
                         draggable={isDraggable}
                         onDragStart={(e) => handleDragStart(e, job)}
                         onDragEnd={handleDragEnd}
-                        style={{ position: 'absolute', top, height, left: 4, right: 4 }}
+                        style={{
+                          position: 'absolute',
+                          top,
+                          height,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          zIndex: job.status === 'running' ? 5 : 1,
+                        }}
                         className={isDraggable ? 'cursor-grab active:cursor-grabbing' : undefined}
                       >
                         <JobBlock

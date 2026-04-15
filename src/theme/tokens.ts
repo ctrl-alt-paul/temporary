@@ -52,6 +52,14 @@ export const tokens = {
       cos: '#ffaa00',
       department: '#aa55ff',
     },
+    /** Calendar overlay tints — applied as cell background for cost-intensity heatmap (07d) */
+    calendar: {
+      costNone: 'transparent',
+      costLow:  'rgba(0, 255, 136, 0.06)',   // neon green, very faint (low spend)
+      costMid:  'rgba(255, 170, 0, 0.10)',   // amber (around daily average)
+      costHigh: 'rgba(255, 51, 85, 0.10)',   // red (over budget)
+      costPeak: 'rgba(255, 51, 85, 0.18)',   // red, deeper (well over)
+    },
   },
   spacing: {
     xs: '4px',
@@ -60,6 +68,10 @@ export const tokens = {
     lg: '24px',
     xl: '32px',
     '2xl': '48px',
+    /** Minimum height for a calendar month-view day cell (per spec 03 §4.4) */
+    calendarMonthCellMin: '140px',
+    /** Small status indicator dot diameter (failure heatmap, per spec 07d §2) */
+    indicatorSm: '6px',
   },
   radius: {
     sm: '4px',

@@ -9,7 +9,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Zap, X } from 'lucide-react'
+import { Zap, X, Briefcase, Clock, Sliders, Eye } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { Textarea } from '@/components/ui/Textarea'
@@ -315,6 +315,12 @@ export function ScheduleDialog({
       ? `Schedule ${bulkItems?.length ?? 0} Tasks`
       : 'Schedule Job'
 
+  const dialogSubtitle = editJobId
+    ? 'Update the details, timing, or settings for this job.'
+    : bulkMode
+      ? 'Configure shared timing and settings for the selected tasks.'
+      : 'Pick what to run, when to run it, and how it should behave.'
+
   // ─── Render ───────────────────────────────────────────────────────────────
 
   const jobFields = (
@@ -341,7 +347,6 @@ export function ScheduleDialog({
 
   const scheduleSection = (
     <div className="space-y-4">
-      <SectionLabel>When should this run?</SectionLabel>
       <ScheduleWhenPicker
         intent={schedIntent}
         pattern={schedPattern}
@@ -471,24 +476,31 @@ export function ScheduleDialog({
               exit={isMobile ? { opacity: 0, y: '100%' } : { opacity: 0, y: 20 }}
               transition={{ duration: 0.2 }}
             >
-              {/* Header */}
+              {/* Cyan accent stripe — matches the calendar block styling */}
+              <div className="h-1 bg-accent-cyan/60 shrink-0" />
+
+              {/* Header — title + subtitle, close button on right */}
               <div className={cn(
-                'flex items-center justify-between px-5 py-4 border-b border-border shrink-0',
+                'flex items-start justify-between gap-3 px-6 py-5 border-b border-border-subtle shrink-0',
                 isMobile && 'flex-col items-stretch gap-2',
               )}>
                 {isMobile && (
-                  <div className="w-9 h-1 rounded-full bg-text-tertiary mx-auto mb-2" />
+                  <div className="w-9 h-1 rounded-full bg-text-tertiary mx-auto mb-1" />
                 )}
-                <div className="flex items-center justify-between w-full">
-                  <h2 className={cn(
-                    'font-semibold text-text-primary',
-                    isMobile ? 'text-2xl' : 'text-lg',
-                  )}>
-                    {dialogTitle}
-                  </h2>
+                <div className="flex items-start justify-between w-full gap-3">
+                  <div className="min-w-0 flex-1">
+                    <h2 className={cn(
+                      'font-semibold text-text-primary leading-tight',
+                      isMobile ? 'text-2xl' : 'text-xl',
+                    )}>
+                      {dialogTitle}
+                    </h2>
+                    <p className="mt-1 text-xs text-text-tertiary">{dialogSubtitle}</p>
+                  </div>
                   <button
                     onClick={onClose}
-                    className="p-1 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
+                    aria-label="Close"
+                    className="shrink-0 -mr-2 -mt-1 p-1 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center"
                   >
                     <X size={20} />
                   </button>
@@ -497,52 +509,57 @@ export function ScheduleDialog({
 
               {/* Body */}
               {isDesktop && !bulkMode ? (
-                /* Desktop: two-column layout */
+                /* Desktop: two-column layout — builder left, live preview right */
                 <div className="flex flex-1 min-h-0 overflow-hidden">
-                  {/* Left: builder */}
-                  <div className="flex-[3] p-5 overflow-y-auto border-r border-border-subtle space-y-5">
+                  {/* Left: builder, sectioned with icon headers */}
+                  <div className="flex-[3] p-6 overflow-y-auto border-r border-border-subtle space-y-6">
+                    <SectionHeader icon={Briefcase} title="What" hint="Job type, title, and the work to do" />
                     {jobFields}
-                    <div className="h-px bg-border" />
+                    <SectionHeader icon={Clock} title="When" hint="Run immediately, schedule once, or repeat" />
                     {scheduleSection}
-                    <div className="h-px bg-border" />
+                    <SectionHeader icon={Sliders} title="Settings" hint="Model, priority, budget, notifications" />
                     {settingsSection}
                   </div>
-                  {/* Right: preview */}
-                  <div className="flex-[2] p-5 overflow-y-auto bg-bg-tertiary space-y-5">
-                    {summarySection}
-                    {/* Error */}
-                    {submitMut.error && (
-                      <p className="text-xs text-accent-red">{(submitMut.error as Error).message}</p>
-                    )}
-                    {actionButtons}
+                  {/* Right: live preview + action footer (sticky) */}
+                  <div className="flex-[2] flex flex-col bg-bg-tertiary/40 min-h-0">
+                    <div className="flex-1 overflow-y-auto p-6 space-y-5">
+                      <SectionHeader icon={Eye} title="Preview" hint="What will happen" />
+                      {summarySection}
+                      {submitMut.error && (
+                        <p className="text-xs text-accent-red">{(submitMut.error as Error).message}</p>
+                      )}
+                    </div>
+                    <div className="shrink-0 border-t border-border-subtle px-6 py-4 bg-bg-secondary">
+                      {actionButtons}
+                    </div>
                   </div>
                 </div>
               ) : (
-                /* Mobile / tablet: single column */
-                <div className="flex-1 min-h-0 overflow-y-auto p-4">
-                  <div className="space-y-5">
-                    {jobFields}
-                    {scheduleSection}
-                    {summarySection}
-                    <div className="h-px bg-border" />
-                    {settingsSection}
-                    {/* Error */}
-                    {submitMut.error && (
-                      <p className="text-xs text-accent-red">{(submitMut.error as Error).message}</p>
-                    )}
+                /* Mobile / tablet: single column with sticky footer */
+                <div className="flex flex-1 min-h-0 flex-col">
+                  <div className="flex-1 min-h-0 overflow-y-auto p-5">
+                    <div className="space-y-6">
+                      <SectionHeader icon={Briefcase} title="What" />
+                      {jobFields}
+                      <SectionHeader icon={Clock} title="When" />
+                      {scheduleSection}
+                      <SectionHeader icon={Eye} title="Preview" />
+                      {summarySection}
+                      <SectionHeader icon={Sliders} title="Settings" />
+                      {settingsSection}
+                      {submitMut.error && (
+                        <p className="text-xs text-accent-red">{(submitMut.error as Error).message}</p>
+                      )}
+                    </div>
                   </div>
-                </div>
-              )}
-
-              {/* Footer (mobile/tablet only — desktop has buttons in right column) */}
-              {(!isDesktop || bulkMode) && (
-                <div className={cn(
-                  'shrink-0 border-t border-border',
-                  isMobile
-                    ? 'sticky bottom-0 px-4 py-4 bg-gradient-to-t from-bg-primary/95 via-bg-primary/80 to-transparent'
-                    : 'px-4 py-3',
-                )}>
-                  {actionButtons}
+                  <div className={cn(
+                    'shrink-0 border-t border-border',
+                    isMobile
+                      ? 'sticky bottom-0 px-5 py-4 bg-bg-secondary'
+                      : 'px-5 py-3 bg-bg-secondary',
+                  )}>
+                    {actionButtons}
+                  </div>
                 </div>
               )}
             </motion.div>
@@ -555,18 +572,30 @@ export function ScheduleDialog({
 
 // ─── Sub-components ─────────────────────────────────────────────────────────
 
-function SectionLabel({ children }: { children: React.ReactNode }) {
+/**
+ * Section heading for the dialog body. Uppercase title with an icon glyph
+ * and an optional hint subtitle. Used to break the form into clear "What /
+ * When / Settings / Preview" zones.
+ */
+function SectionHeader({ icon: Icon, title, hint }: { icon: typeof Zap; title: string; hint?: string }) {
   return (
-    <p className="text-xs text-text-secondary font-semibold uppercase tracking-wide">
-      {children}
-    </p>
+    <div className="flex items-center gap-2 pb-2 border-b border-border-subtle">
+      <Icon size={14} className="text-accent-cyan shrink-0" />
+      <div className="flex-1 min-w-0">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-text-primary leading-none">{title}</h3>
+        {hint && <p className="text-[10px] text-text-tertiary mt-1 leading-tight">{hint}</p>}
+      </div>
+    </div>
   )
 }
 
-function FormField({ label, children }: { label: string; children: React.ReactNode }) {
+function FormField({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
   return (
     <div className="space-y-1.5">
-      <label className="text-[10px] text-text-secondary uppercase tracking-wide font-medium">{label}</label>
+      <label className="block text-[11px] text-text-secondary uppercase tracking-wide font-semibold">
+        {label}
+        {hint && <span className="ml-1.5 text-text-tertiary normal-case font-normal tracking-normal">{hint}</span>}
+      </label>
       {children}
     </div>
   )
