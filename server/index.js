@@ -61,6 +61,7 @@ import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as sc
 import { runInventoryImport } from './services/osInventoryImporter.js'
 import * as agentConfigService from './services/agentConfigService.js'
 import registerDexAgents from './routes/dexAgents.js'
+import registerDexLedger from './routes/dexLedger.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -129,6 +130,7 @@ registerOsEvidence(router)
 registerOsWorkflows(router)
 registerNotifications(router)
 registerDexAgents(router)
+registerDexLedger(router)
 
 // Auto-start the unified scheduler
 startScheduler()
