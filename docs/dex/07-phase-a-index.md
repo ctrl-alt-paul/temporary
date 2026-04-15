@@ -110,7 +110,7 @@ This table updated in place as tasks complete. Update memory file (`MEMORY.md`) 
 |---|---|---|---|---|
 | 07a | 2026-04-15 | 2026-04-15 | feat/phase-a-07a-elapsed-time | Hook + duration util + 27 tests; calendar/detail/project-page wiring; SQLite-tz parser fix; existing ElapsedTimer consolidated |
 | 07b | 2026-04-15 | 2026-04-15 | feat/phase-a-07b-calendar-bugfixes | 5 audit fixes: cron parser extended (ranges/lists), useAvailableViewportHeight hook + tests, month 5-pills+140px+tooltips, agenda type sub-grouping, legend default-open with localStorage persist |
-| 07c |  |  |  |  |
+| 07c | 2026-04-15 | 2026-04-15 | feat/phase-a-07c-calendar-visual | Foundation components (AgentIcon, StatusFill, ProjectPill), JobBlock redesign with status fill + agent icon + cost chip + hover actions, PulseStrip, RunningNowBand, detail panel as overlay + sectioned content, ScheduleDialog polish (sectioned + sticky footer + portal'd Select dropdowns). 14 iterative commits + 7 unit tests. Three-way recurrence edit DEFERRED to Phase B (needs scheduler skip_dates backend work) |
 | 07d |  |  |  |  |
 | 07e |  |  |  |  |
 
