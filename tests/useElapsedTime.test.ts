@@ -2,7 +2,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { formatDuration, elapsedSeconds, durationDeltaMinutes } from '../src/utils/duration'
+import { formatDuration, elapsedSeconds, durationDeltaMinutes, parseServerTimestamp } from '../src/utils/duration'
 import { useElapsedTime } from '../src/hooks/useElapsedTime'
 
 describe('formatDuration', () => {
@@ -32,6 +32,13 @@ describe('formatDuration', () => {
     expect(formatDuration(3660)).toBe('1h 1m')
   })
 
+  it('rolls to days at 86400', () => {
+    expect(formatDuration(86400)).toBe('1d')
+    expect(formatDuration(86400 + 3600)).toBe('1d 1h')
+    // 17-day stuck task case
+    expect(formatDuration(17 * 86400)).toBe('17d')
+  })
+
   it('clamps negative to 0s', () => {
     expect(formatDuration(-5)).toBe('0s')
   })
@@ -52,7 +59,7 @@ describe('elapsedSeconds', () => {
     expect(elapsedSeconds('not-a-date')).toBeNull()
   })
 
-  it('computes positive delta', () => {
+  it('computes positive delta from ISO', () => {
     const now = Date.parse('2026-04-15T10:00:00Z')
     const start = '2026-04-15T09:58:30Z'
     expect(elapsedSeconds(start, now)).toBe(90)
@@ -62,6 +69,31 @@ describe('elapsedSeconds', () => {
     const now = Date.parse('2026-04-15T10:00:00Z')
     const future = '2026-04-15T10:05:00Z'
     expect(elapsedSeconds(future, now)).toBe(0)
+  })
+
+  it('treats SQLite timestamps as UTC, not local time', () => {
+    // SQLite datetime('now') writes "YYYY-MM-DD HH:MM:SS" with no offset.
+    // Browsers default-parse this as local time; we must treat it as UTC.
+    const now = Date.parse('2026-04-15T10:00:00Z')
+    expect(elapsedSeconds('2026-04-15 09:58:30', now)).toBe(90)
+  })
+})
+
+describe('parseServerTimestamp', () => {
+  it('parses SQLite format as UTC', () => {
+    expect(parseServerTimestamp('2026-04-15 09:58:30')).toBe(Date.parse('2026-04-15T09:58:30Z'))
+  })
+
+  it('parses SQLite with milliseconds', () => {
+    expect(parseServerTimestamp('2026-04-15 09:58:30.123')).toBe(Date.parse('2026-04-15T09:58:30.123Z'))
+  })
+
+  it('passes through ISO strings unchanged', () => {
+    expect(parseServerTimestamp('2026-04-15T09:58:30Z')).toBe(Date.parse('2026-04-15T09:58:30Z'))
+  })
+
+  it('returns NaN for unparseable input', () => {
+    expect(Number.isNaN(parseServerTimestamp('garbage'))).toBe(true)
   })
 })
 
