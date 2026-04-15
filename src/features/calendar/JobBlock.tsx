@@ -133,14 +133,16 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
       <div className={cn('relative group', className)} style={style}>
         <div
           className={cn(
-            'h-full rounded-md border cursor-pointer transition-transform duration-100 overflow-hidden',
+            // Notion-style: minimal rounding (rounded-sm), strong left bar (4px solid),
+            // hairline border on other edges so blocks read as clean strips not pills.
+            'h-full rounded-sm border-l-4 cursor-pointer transition-transform duration-100 overflow-hidden',
             fill.fill,
             fill.border,
-            'border-l-[3px]',
+            'border-y border-r border-y-border-subtle border-r-border-subtle',
             fill.glow,
-            job._virtual && 'border-dashed opacity-60',
+            job._virtual && 'opacity-60',
             job.status === 'completed' && 'opacity-75',
-            isOvertime && 'border-accent-red/60'
+            isOvertime && 'border-l-accent-red'
           )}
           onClick={onClick}
           onContextMenu={handleContextMenu}

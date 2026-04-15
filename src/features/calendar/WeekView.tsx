@@ -13,6 +13,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
 import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
+import { layoutOverlaps } from './overlapLayout'
 
 // Full 24-hour grid. The hour-row height is computed dynamically so 12 hours
 // (the daytime band 6am-6pm) fit exactly in the available viewport — see the
@@ -44,13 +45,26 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
   const nowLineRef = useRef<HTMLDivElement>(null)
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null)
 
-  // Dynamic hour-row height: divide available pixels by the 12 visible hours so
-  // the daytime band fills the viewport exactly. Falls back to 60px until the
-  // useAvailableViewportHeight hook lands its first measurement.
-  const hourHeight = useMemo(
-    () => (availableHeight ? Math.max(MIN_HOUR_HEIGHT, Math.floor(availableHeight / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT),
-    [availableHeight]
-  )
+  // Measure the scroll container directly (more reliable than parent-passed
+  // availableHeight which doesn't account for WeekView's own day-headers row).
+  // This guarantees 12 hours fit exactly inside the visible scroll area.
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const update = () => setMeasuredHeight(el.clientHeight)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
+
+  // hourHeight = measured/12 (preferred); falls back to availableHeight/12, then 60.
+  const hourHeight = useMemo(() => {
+    const source = measuredHeight ?? availableHeight ?? null
+    return source ? Math.max(MIN_HOUR_HEIGHT, Math.floor(source / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT
+  }, [measuredHeight, availableHeight])
 
   const qc = useQueryClient()
   const rescheduleMut = useMutation({
@@ -230,20 +244,34 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
                     </div>
                   )}
 
-                  {/* Job blocks */}
-                  {dayJobs.map((job) => {
+                  {/* Job blocks — laid out into lanes so overlapping jobs render side-by-side */}
+                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
                     const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
                     const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
-                    const height = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    // Running blocks get a min-render height so they always show meta + progress
+                    // even for short-duration tasks; z-index lifts them above non-running peers.
+                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
                     if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
                     const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
+                    // Width / left as percentages within the day column for lane layout.
+                    // 2px gap between lanes; first lane gets 4px left edge inset for readability.
+                    const widthPct = 100 / totalLanes
+                    const leftPct = lane * widthPct
                     return (
                       <div
                         key={getJobKey(job)}
                         draggable={isDraggable}
                         onDragStart={(e) => handleDragStart(e, job)}
                         onDragEnd={handleDragEnd}
-                        style={{ position: 'absolute', top, height, left: 4, right: 4 }}
+                        style={{
+                          position: 'absolute',
+                          top,
+                          height,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          zIndex: job.status === 'running' ? 5 : 1,
+                        }}
                         className={isDraggable ? 'cursor-grab active:cursor-grabbing' : undefined}
                       >
                         <JobBlock

@@ -26,6 +26,7 @@ import {
   jobDurationToHeight,
   cronToHuman,
 } from './calendarUtils'
+import { layoutOverlaps } from './overlapLayout'
 
 // Full 24-hour grid, 12 hours visible by default (6am-6pm). Hour-row height
 // computed dynamically from availableHeight so the daytime band fills the viewport.
@@ -54,10 +55,24 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt, avail
   const scrollRef = useRef<HTMLDivElement>(null)
   const nowLineRef = useRef<HTMLDivElement>(null)
 
-  const hourHeight = useMemo(
-    () => (availableHeight ? Math.max(MIN_HOUR_HEIGHT, Math.floor(availableHeight / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT),
-    [availableHeight]
-  )
+  // Direct measurement of scroll body — same pattern as WeekView. Reliable
+  // because it accounts for day-headers row inside FourDayView.
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const update = () => setMeasuredHeight(el.clientHeight)
+    update()
+    const ro = new ResizeObserver(update)
+    ro.observe(el)
+    window.addEventListener('resize', update)
+    return () => { ro.disconnect(); window.removeEventListener('resize', update) }
+  }, [])
+
+  const hourHeight = useMemo(() => {
+    const source = measuredHeight ?? availableHeight ?? null
+    return source ? Math.max(MIN_HOUR_HEIGHT, Math.floor(source / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT
+  }, [measuredHeight, availableHeight])
 
   // Group jobs by day
   const jobsByDay = useMemo(() => {
@@ -192,24 +207,34 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt, avail
                     </div>
                   )}
 
-                  {/* Job blocks */}
-                  {dayJobs.map((job) => {
+                  {/* Job blocks — laid out into lanes for overlap, with running min-height */}
+                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
                     const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
                     const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
-                    const height = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
                     if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
                     const selected = trayJob && getJobKey(trayJob) === getJobKey(job)
+                    const widthPct = 100 / totalLanes
+                    const leftPct = lane * widthPct
                     return (
                       <div
                         key={getJobKey(job)}
-                        style={{ position: 'absolute', top, height, left: 3, right: 3 }}
-                        className={cn(selected && 'z-20 scale-[1.02]')}
+                        style={{
+                          position: 'absolute',
+                          top,
+                          height,
+                          left: `calc(${leftPct}% + 2px)`,
+                          width: `calc(${widthPct}% - 4px)`,
+                          zIndex: selected ? 20 : (job.status === 'running' ? 5 : 1),
+                        }}
+                        className={cn(selected && 'scale-[1.02]')}
                       >
                         <JobBlock
                           job={job}
-                          compact
+                          compact={totalLanes > 1}
                           style={{ height: '100%' }}
-                          className={cn(selected && 'ring-1 ring-accent-cyan/40 shadow-[0_0_12px_rgba(0,240,255,0.2)]')}
+                          className={cn(selected && 'ring-1 ring-accent-cyan/40')}
                           onClick={() => handleJobClick(job)}
                         />
                       </div>
