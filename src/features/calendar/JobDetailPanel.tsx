@@ -74,28 +74,55 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 
   if (inline && job) return <InlineContent job={job} logs={logsQ.data?.logs ?? []} />
 
-  const panelWidth = isDesktop ? 'w-[360px]' : 'w-full'
-
+  // Spec 03 §3.4: desktop = slide-in overlay on right (grid stays visible underneath, no opaque backdrop).
+  // Mobile = bottom sheet.
   return (
     <AnimatePresence>
       {job && (
         <>
-          {/* Backdrop */}
-          <motion.div
-            className="fixed inset-0 bg-black/50 z-40"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+          {/* Transparent click-catch — closes panel when grid is clicked. No opaque tint. */}
+          <div
+            className="fixed inset-0 z-40"
             onClick={onClose}
+            aria-hidden
           />
-          {/* Panel */}
-          <motion.div
-            className={`fixed top-0 right-0 h-full ${panelWidth} bg-bg-secondary border-l border-border z-50 flex flex-col overflow-y-auto`}
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-          >
+          {isDesktop ? (
+            /* Desktop: right-anchored slide-in. 40vw with sensible min/max so it scales. */
+            <motion.div
+              className="fixed top-0 right-0 h-full bg-bg-secondary border-l border-border z-50 flex flex-col overflow-y-auto shadow-[0_0_40px_rgba(0,0,0,0.4)]"
+              style={{ width: 'min(640px, max(360px, 40vw))' }}
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            >
+              {renderPanelBody(job)}
+            </motion.div>
+          ) : (
+            /* Mobile: bottom sheet. */
+            <motion.div
+              className="fixed bottom-0 left-0 right-0 max-h-[85vh] bg-bg-secondary border-t border-border rounded-t-2xl z-50 flex flex-col overflow-y-auto shadow-[0_-8px_32px_rgba(0,0,0,0.4)]"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'spring', damping: 30, stiffness: 300 }}
+            >
+              <div className="w-10 h-1 rounded-full bg-border mx-auto my-3" />
+              {renderPanelBody(job)}
+            </motion.div>
+          )}
+
+          {job.type === 'general' && realJobId && (
+            <JobMemoryDialog jobId={realJobId} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+          )}
+        </>
+      )}
+    </AnimatePresence>
+  )
+
+  function renderPanelBody(job: WorkQueueJob): JSX.Element {
+    return (
+      <>
             {/* Header */}
             <div className="flex items-center justify-between p-4 border-b border-border">
               <h3 className="text-sm font-semibold text-text-primary truncate">{job.title}</h3>
@@ -138,15 +165,9 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
                 <ActionBtn label="Delete" icon={Trash2} onClick={handleDelete} loading={deleteMut.isPending} variant="danger" />
               </div>
             </div>
-          </motion.div>
-
-          {job.type === 'general' && realJobId && (
-            <JobMemoryDialog jobId={realJobId} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
-          )}
-        </>
-      )}
-    </AnimatePresence>
-  )
+      </>
+    )
+  }
 }
 
 function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
