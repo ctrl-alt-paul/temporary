@@ -9,7 +9,8 @@
  *
  * @module features/calendar/CalendarPage
  */
-import { useState, useMemo, useCallback, useRef } from 'react'
+import { useState, useMemo, useCallback, useRef, useEffect } from 'react'
+import { useAvailableViewportHeight } from '@/hooks/useAvailableViewportHeight'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, Plus } from 'lucide-react'
 import { PageContainer } from '@/components/layout'
@@ -72,7 +73,24 @@ export default function CalendarPage() {
 
   const [view, setView] = useState<CalendarView>(() => defaultViewForViewport(viewportClass))
   const [dateAnchor, setDateAnchor] = useState(() => anchorForView(defaultViewForViewport(viewportClass), new Date()))
-  const [legendOpen, setLegendOpen] = useState(false)
+  // Legend visible by default on first visit; subsequent visits respect last-toggled state.
+  // Stored as 'open' | 'closed' under 'calendar.legend.open' so absence (first visit) → open.
+  const [legendOpen, setLegendOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true
+    return window.localStorage.getItem('calendar.legend.open') !== 'closed'
+  })
+
+  // Persist legend toggle so user preference survives reloads.
+  useEffect(() => {
+    if (typeof window === 'undefined') return
+    window.localStorage.setItem('calendar.legend.open', legendOpen ? 'open' : 'closed')
+  }, [legendOpen])
+
+  // Measure chrome (header + legend + stats) so the grid can fill the rest of the
+  // viewport without internal scroll. Replaces the old hardcoded 100vh - 320px.
+  const chromeRef = useRef<HTMLDivElement>(null)
+  const chromeRefs = useMemo(() => [chromeRef], [])
+  const availableHeight = useAvailableViewportHeight(chromeRefs)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
   const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -189,20 +207,22 @@ export default function CalendarPage() {
 
   return (
     <PageContainer>
-      <CalendarHeader
-        view={view}
-        onViewChange={handleViewChange}
-        dateLabel={dateLabel}
-        onPrev={navigatePrev}
-        onNext={navigateNext}
-        onToday={goToday}
-        legendOpen={legendOpen}
-        onToggleLegend={() => setLegendOpen(!legendOpen)}
-        onSchedule={onSchedule}
-      />
+      <div ref={chromeRef}>
+        <CalendarHeader
+          view={view}
+          onViewChange={handleViewChange}
+          dateLabel={dateLabel}
+          onPrev={navigatePrev}
+          onNext={navigateNext}
+          onToday={goToday}
+          legendOpen={legendOpen}
+          onToggleLegend={() => setLegendOpen(!legendOpen)}
+          onSchedule={onSchedule}
+        />
 
-      <ColourLegend open={legendOpen} />
-      <CalendarStats />
+        <ColourLegend open={legendOpen} />
+        <CalendarStats />
+      </div>
 
       {allJobs.length === 0 && !upcomingQ.isLoading && !runningQ.isLoading ? (
         <EmptyState
@@ -228,7 +248,7 @@ export default function CalendarPage() {
             <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
           )}
           {view === 'week' && (
-            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
+            <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} availableHeight={availableHeight} />
           )}
           {view === 'month' && (
             <MonthView dateAnchor={dateAnchor} jobs={allJobs} onDayClick={handleMonthDayClick} onSelectJob={setSelectedJob} />

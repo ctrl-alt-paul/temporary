@@ -60,6 +60,8 @@ export const tokens = {
     lg: '24px',
     xl: '32px',
     '2xl': '48px',
+    /** Minimum height for a calendar month-view day cell (per spec 03 §4.4) */
+    calendarMonthCellMin: '140px',
   },
   radius: {
     sm: '4px',

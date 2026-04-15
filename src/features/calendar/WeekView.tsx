@@ -25,9 +25,11 @@ interface WeekViewProps {
   jobs: WorkQueueJob[]
   onSelectJob: (job: WorkQueueJob) => void
   onScheduleAt?: (date: Date, hour: number) => void
+  /** Pixels available for the scrollable grid body. When null, falls back to a viewport-relative default. */
+  availableHeight?: number | null
 }
 
-export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekViewProps) {
+export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availableHeight }: WeekViewProps) {
   const isCoarsePointer = useMediaQuery('(pointer: coarse)')
   const canDrag = !isCoarsePointer
   const days = getWeekDays(dateAnchor)
@@ -152,8 +154,8 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt }: WeekVi
           })}
         </div>
 
-        {/* Grid body */}
-        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: 'calc(100vh - 320px)' }}>
+        {/* Grid body — height set dynamically by useAvailableViewportHeight in CalendarPage. Fallback used pre-measurement. */}
+        <div ref={scrollRef} className="overflow-y-auto" style={{ maxHeight: availableHeight != null ? `${availableHeight}px` : 'calc(100vh - 320px)' }}>
           <div className="grid relative" style={{ gridTemplateColumns: '52px repeat(7, 1fr)' }}>
             {/* Time column */}
             <div className="border-r border-border-subtle">

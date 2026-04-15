@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { cn } from '@/lib/utils'
+import { tokens } from '@/theme/tokens'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
 import { getMonthGrid, isToday, getJobTime, getJobColour, getJobKey } from './calendarUtils'
 
@@ -10,7 +11,8 @@ interface MonthViewProps {
   onSelectJob: (job: WorkQueueJob) => void
 }
 
-const MAX_PILLS = 3
+// Bumped from 3 → 5 per spec 03 §4.4. Cells got taller (140px token) to host them.
+const MAX_PILLS = 5
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthViewProps) {
@@ -72,8 +74,9 @@ export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthVi
             <div
               key={i}
               onClick={() => onDayClick(day)}
+              style={{ minHeight: tokens.spacing.calendarMonthCellMin }}
               className={cn(
-                'min-h-[86px] p-1.5 border-r border-b border-border-subtle cursor-pointer transition-colors flex flex-col',
+                'p-1.5 border-r border-b border-border-subtle cursor-pointer transition-colors flex flex-col',
                 'hover:bg-bg-hover',
                 !isCurrentMonth && 'opacity-30',
                 today && 'bg-accent-cyan/[0.04] border border-accent-cyan/30 shadow-[inset_0_0_20px_rgba(34,211,238,0.06),0_0_12px_rgba(34,211,238,0.08)] z-10',
@@ -94,6 +97,7 @@ export function MonthView({ dateAnchor, jobs, onDayClick, onSelectJob }: MonthVi
                     <button
                       key={getJobKey(job)}
                       onClick={(e) => { e.stopPropagation(); onSelectJob(job) }}
+                      title={job.title}
                       className={cn(
                         'text-[10px] font-medium px-1.5 py-px rounded-full truncate text-left leading-snug',
                         colour.bg, colour.text
