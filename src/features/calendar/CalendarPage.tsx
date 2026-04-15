@@ -19,7 +19,7 @@ import { getUpcoming, getRunningJobs, type WorkQueueJob } from '@/services/WorkQ
 import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
-import { CalendarStats } from './CalendarStats'
+import { PulseStrip } from './PulseStrip'
 import { ColourLegend } from './ColourLegend'
 import { DayView } from './DayView'
 import { FourDayView } from './FourDayView'
@@ -220,8 +220,8 @@ export default function CalendarPage() {
           onSchedule={onSchedule}
         />
 
+        <PulseStrip />
         <ColourLegend open={legendOpen} />
-        <CalendarStats />
       </div>
 
       {allJobs.length === 0 && !upcomingQ.isLoading && !runningQ.isLoading ? (
