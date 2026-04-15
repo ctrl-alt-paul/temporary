@@ -94,6 +94,15 @@ export function updateAfter(id, patch) {
 }
 
 /**
+ * Patch entity_id on a ledger row. Used by the toolbelt after dispatch when
+ * the created entity's id only becomes known post-dispatch (e.g. create_task).
+ */
+export function updateEntityId(id, entityId) {
+  if (!entityId) return
+  getDb().prepare('UPDATE audit_log SET entity_id = ? WHERE id = ? AND entity_id IS NULL').run(entityId, id)
+}
+
+/**
  * Record that an action failed during dispatch (non-zero exit from the service
  * call). Writes `output` with the error and sets compensating_action to
  * {type:'none', reason:'dispatch_failed'}.

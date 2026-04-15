@@ -126,6 +126,11 @@ export async function invoke(toolName, input, ctx = {}) {
   try { compensating = tool.compensating_action(input, output, beforeSnapshot) }
   catch { compensating = { type: 'none', reason: 'compensating_action_threw' } }
 
+  // Patch entity_id if the tool created a new entity whose id only becomes
+  // known post-dispatch (create_task, create_proposal, etc).
+  const resolvedEntityId = inferEntityId(input, beforeSnapshot) ?? output?.id ?? afterSnapshot?.id ?? null
+  if (resolvedEntityId) ledger.updateEntityId(actionId, resolvedEntityId)
+
   ledger.updateAfter(actionId, {
     output,
     after_snapshot: afterSnapshot,
