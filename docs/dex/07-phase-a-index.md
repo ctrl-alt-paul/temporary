@@ -108,7 +108,7 @@ This table updated in place as tasks complete. Update memory file (`MEMORY.md`) 
 
 | Task | Started | Completed | Branch / PR | Notes |
 |---|---|---|---|---|
-| 07a |  |  |  |  |
+| 07a | 2026-04-15 | 2026-04-15 | feat/phase-a-07a-elapsed-time | Hook + duration util + 21 tests; calendar JobBlock, JobDetailPanel, ProjectDetailPage pipeline header all ticking; existing ElapsedTimer refactored to use shared hook |
 | 07b |  |  |  |  |
 | 07c |  |  |  |  |
 | 07d |  |  |  |  |

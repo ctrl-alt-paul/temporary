@@ -23,6 +23,7 @@ import { checkBriefStaleness, getActiveAssessment } from '@/services/ImpactServi
 import { cn } from '@/lib/utils'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 import { usePipelineRunner } from '@/hooks/usePipelineRunner'
+import { useElapsedTime } from '@/hooks/useElapsedTime'
 import { PROJECT_STAGES, STATUS_CONFIG } from '@/constants/projectStages'
 import { StageBreadcrumb } from '@/features/project/StageBreadcrumb'
 import { StageContent } from '@/features/project/StageContent'
@@ -53,6 +54,16 @@ export default function ProjectDetail() {
   const [resetTaskConfirm, setResetTaskConfirm] = useState<{ id: string; title: string; department_id: string | null } | null>(null)
   const [, setErrorNotice] = useState<string | null>(null)
   const pipeline = usePipelineRunner(id || '')
+  const [pipelineStartedAt, setPipelineStartedAt] = useState<string | null>(null)
+
+  // Track when the pipeline first reports running so we can show elapsed time.
+  // Cleared on transition back to idle so a fresh start begins a fresh counter.
+  useEffect(() => {
+    if (pipeline.isRunning && !pipelineStartedAt) setPipelineStartedAt(new Date().toISOString())
+    if (!pipeline.isRunning && pipelineStartedAt) setPipelineStartedAt(null)
+  }, [pipeline.isRunning, pipelineStartedAt])
+
+  const pipelineElapsed = useElapsedTime(pipelineStartedAt, pipeline.isRunning)
 
   // Poll every 5s when pipeline/task is active; SSE is primary but polling is a safety net
   const { data, isLoading, error } = useQuery({
@@ -303,10 +314,17 @@ export default function ProjectDetail() {
           {isNarrowMobile ? 'Review' : 'Review Project'}
         </Button>
         {pipeline.isRunning ? (
-          <Button variant="danger" size="sm" onClick={pipeline.cancel} className="shrink-0">
-            <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
-            Stop Pipeline
-          </Button>
+          <div className="flex items-center gap-2 shrink-0">
+            {pipelineElapsed && (
+              <span className="text-[11px] font-mono tabular-nums text-accent-cyan/80" title="Pipeline elapsed">
+                running {pipelineElapsed}
+              </span>
+            )}
+            <Button variant="danger" size="sm" onClick={pipeline.cancel}>
+              <Square className="w-3.5 h-3.5 mr-1.5 fill-current" />
+              Stop Pipeline
+            </Button>
+          </div>
         ) : pipeline.resumeFromStage ? (
           <div className="flex flex-wrap gap-1.5 shrink-0">
             <Button variant="primary" size="sm"
