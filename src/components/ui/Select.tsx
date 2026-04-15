@@ -1,8 +1,13 @@
 /**
  * Select — custom dark-themed dropdown replacing native <select>.
  * Built with div/button/ul to avoid OS-level rendering issues.
+ *
+ * Desktop dropdown is rendered into a Portal with fixed positioning so it
+ * escapes overflow-clipped containers (modals, scroll bodies). Auto-flips
+ * to render ABOVE the trigger when there's no room below.
  */
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useLayoutEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -36,16 +41,52 @@ export function Select({
 }: SelectProps) {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const dropdownRef = useRef<HTMLDivElement>(null)
+  // Portal-positioned dropdown coords + flip direction. Recomputed on open + scroll/resize.
+  const [dropdownPos, setDropdownPos] = useState<{ left: number; top: number; width: number; placeAbove: boolean } | null>(null)
 
   const selected = options.find(o => o.value === value)
 
-  // Close on outside click
+  /** Recompute dropdown position relative to the trigger button. */
+  const computePosition = (): void => {
+    const trigger = triggerRef.current
+    if (!trigger) return
+    const rect = trigger.getBoundingClientRect()
+    const dropdownMaxHeight = Math.min(window.innerHeight * 0.4, 320)
+    const spaceBelow = window.innerHeight - rect.bottom - 8
+    const spaceAbove = rect.top - 8
+    // Flip above if not enough room below AND there's more room above.
+    const placeAbove = spaceBelow < dropdownMaxHeight && spaceAbove > spaceBelow
+    setDropdownPos({
+      left: rect.left,
+      top: placeAbove ? rect.top : rect.bottom,
+      width: rect.width,
+      placeAbove,
+    })
+  }
+
+  // Position on open + on scroll/resize while open
+  useLayoutEffect(() => {
+    if (!open) { setDropdownPos(null); return }
+    computePosition()
+    const onScroll = () => computePosition()
+    window.addEventListener('scroll', onScroll, true)
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll, true)
+      window.removeEventListener('resize', onScroll)
+    }
+  }, [open])
+
+  // Close on outside click — must check both trigger and portal'd dropdown
   useEffect(() => {
     if (!open) return
     function handleClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false)
-      }
+      const target = e.target as Node
+      const inTrigger = containerRef.current?.contains(target) ?? false
+      const inDropdown = dropdownRef.current?.contains(target) ?? false
+      if (!inTrigger && !inDropdown) setOpen(false)
     }
     document.addEventListener('mousedown', handleClick)
     return () => document.removeEventListener('mousedown', handleClick)
@@ -108,6 +149,7 @@ export function Select({
         <label className="text-xs font-medium text-text-secondary mb-1.5 block">{label}</label>
       )}
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => setOpen(o => !o)}
         disabled={disabled}
@@ -143,10 +185,24 @@ export function Select({
               {optionsList}
             </div>
           </div>
-          {/* Desktop: absolute dropdown */}
-          <div className="hidden sm:block absolute z-50 mt-1 w-full rounded-lg border border-border bg-bg-secondary shadow-2xl animate-in fade-in-0 zoom-in-95 duration-100">
-            {optionsList}
-          </div>
+          {/* Desktop: portal'd dropdown with fixed positioning so it escapes
+              any overflow-clipped ancestor (modals, scroll bodies). Auto-flips
+              above the trigger when there's no room below. */}
+          {dropdownPos && createPortal(
+            <div
+              ref={dropdownRef}
+              className="hidden sm:block fixed z-[60] rounded-lg border border-border bg-bg-secondary shadow-2xl animate-in fade-in-0 zoom-in-95 duration-100"
+              style={{
+                left: dropdownPos.left,
+                top: dropdownPos.placeAbove ? undefined : dropdownPos.top + 4,
+                bottom: dropdownPos.placeAbove ? window.innerHeight - dropdownPos.top + 4 : undefined,
+                width: dropdownPos.width,
+              }}
+            >
+              {optionsList}
+            </div>,
+            document.body,
+          )}
         </>
       )}
     </div>
