@@ -9,7 +9,7 @@
  */
 import * as agentConfigService from '../services/agentConfigService.js'
 
-const VALID_ENGINES = new Set(['claude-code-cli', 'codex-cli', 'cursor-cli', 'openclaw'])
+const VALID_ENGINES = new Set(['claude-code', 'codex', 'cursor', 'openclaw'])
 const VALID_TIERS = new Set([1, 2, 3])
 
 /**

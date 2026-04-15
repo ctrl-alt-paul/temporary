@@ -6,6 +6,7 @@
  * Spec: docs/dex/04-tools-and-ledger.md §2, docs/dex/08c-ledger-wrapper.md §11
  */
 import { TASK_TOOLS } from './task.js'
+import { SUBAGENT_TOOLS } from './subagent.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -34,6 +35,7 @@ import { TASK_TOOLS } from './task.js'
 /** @type {Tool[]} */
 export const TOOLS_REGISTRY = [
   ...TASK_TOOLS,
+  ...SUBAGENT_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */
