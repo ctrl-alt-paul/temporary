@@ -253,7 +253,7 @@ export default function CalendarPage() {
             <DayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onDayChange={handleDayChange} />
           )}
           {view === '4day' && (
-            <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} />
+            <FourDayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} availableHeight={availableHeight} />
           )}
           {view === 'week' && (
             <WeekView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onScheduleAt={onScheduleAt} availableHeight={availableHeight} />

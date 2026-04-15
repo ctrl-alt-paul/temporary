@@ -116,16 +116,20 @@ export function getDayPickerRange(anchor: Date): Date[] {
   })
 }
 
-const HOUR_HEIGHT = 60
+/** Default hour-row height (px). Views may compute a dynamic value to fit 12h
+ *  in the available viewport — pass it to these helpers so positioning matches. */
+const DEFAULT_HOUR_HEIGHT = 60
 
-export function jobTimeToPixels(scheduledAt: string, startHour: number): number {
+/** Top offset (px) for a job at a given start time, given the grid's hour-row height. */
+export function jobTimeToPixels(scheduledAt: string, startHour: number, hourHeight: number = DEFAULT_HOUR_HEIGHT): number {
   const d = new Date(scheduledAt)
   const hours = d.getHours() + d.getMinutes() / 60
-  return (hours - startHour) * HOUR_HEIGHT
+  return (hours - startHour) * hourHeight
 }
 
-export function jobDurationToHeight(durationMin: number): number {
-  return Math.max((durationMin / 60) * HOUR_HEIGHT, 20) // min 20px
+/** Block height (px) for a duration, given the grid's hour-row height. Min 20px. */
+export function jobDurationToHeight(durationMin: number, hourHeight: number = DEFAULT_HOUR_HEIGHT): number {
+  return Math.max((durationMin / 60) * hourHeight, 20)
 }
 
 type JobColour = { border: string; bg: string; text: string; badge: string }

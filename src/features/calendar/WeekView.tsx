@@ -14,14 +14,16 @@ import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
 import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
 
-// Full 24-hour grid so the user can scroll up past 6am or down past 6pm to midnight
-// on either side. Initial mount scrolls to INITIAL_VISIBLE_HOUR so the 6am-6pm
-// daytime band is visible without extra interaction.
+// Full 24-hour grid. The hour-row height is computed dynamically so 12 hours
+// (the daytime band 6am-6pm) fit exactly in the available viewport — see the
+// hourHeight memo below. Min 40px keeps things readable on short windows.
 const START_HOUR = 0
 const END_HOUR = 23
-const HOUR_HEIGHT = 60
 const TOTAL_HOURS = END_HOUR - START_HOUR + 1
 const INITIAL_VISIBLE_HOUR = 6
+const VISIBLE_HOURS = 12
+const MIN_HOUR_HEIGHT = 40
+const FALLBACK_HOUR_HEIGHT = 60
 const DRAGGABLE_STATUSES = new Set(['queued', 'scheduled'])
 
 interface WeekViewProps {
@@ -42,6 +44,14 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
   const nowLineRef = useRef<HTMLDivElement>(null)
   const [dragOverSlot, setDragOverSlot] = useState<string | null>(null)
 
+  // Dynamic hour-row height: divide available pixels by the 12 visible hours so
+  // the daytime band fills the viewport exactly. Falls back to 60px until the
+  // useAvailableViewportHeight hook lands its first measurement.
+  const hourHeight = useMemo(
+    () => (availableHeight ? Math.max(MIN_HOUR_HEIGHT, Math.floor(availableHeight / VISIBLE_HOURS)) : FALLBACK_HOUR_HEIGHT),
+    [availableHeight]
+  )
+
   const qc = useQueryClient()
   const rescheduleMut = useMutation({
     mutationFn: ({ jobId, scheduled_at }: { jobId: string; scheduled_at: string }) =>
@@ -53,16 +63,17 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
     },
   })
 
-  // Snap to 15-min increments from a pixel Y offset within a day column
+  // Snap to 15-min increments from a pixel Y offset within a day column.
+  // Depends on hourHeight which changes with viewport.
   const snapToTime = useCallback((day: Date, yInColumn: number): Date => {
-    const totalMin = Math.max(0, (yInColumn / HOUR_HEIGHT) * 60) + START_HOUR * 60
+    const totalMin = Math.max(0, (yInColumn / hourHeight) * 60) + START_HOUR * 60
     const snapped = Math.round(totalMin / 15) * 15
     const hours = Math.floor(snapped / 60)
     const mins = snapped % 60
     const d = new Date(day)
     d.setHours(hours, mins, 0, 0)
     return d
-  }, [])
+  }, [hourHeight])
 
   const handleDragStart = useCallback((e: React.DragEvent, job: WorkQueueJob) => {
     if (!canDrag || !DRAGGABLE_STATUSES.has(job.status)) { e.preventDefault(); return }
@@ -93,17 +104,17 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
     rescheduleMut.mutate({ jobId, scheduled_at: newTime.toISOString() })
   }, [snapToTime, rescheduleMut])
 
-  // Now line position
+  // Now line position — recomputes when hourHeight changes (viewport resize).
   useEffect(() => {
     const update = () => {
       const now = new Date()
       const hours = now.getHours() + now.getMinutes() / 60
-      setNowPos((hours - START_HOUR) * HOUR_HEIGHT)
+      setNowPos((hours - START_HOUR) * hourHeight)
     }
     update()
     const iv = setInterval(update, 60_000)
     return () => clearInterval(iv)
-  }, [])
+  }, [hourHeight])
 
   // On mount, scroll the grid so the daytime band (6am-6pm) is visible without
   // user interaction. If today is in view and the current time falls outside the
@@ -117,12 +128,12 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
       const todayInView = days.some((d) => isToday(d))
       // If today is showing and now is outside 6am-6pm, scroll to now-line; else scroll to 6am.
       const target = todayInView && (currentHour < 6 || currentHour > 18)
-        ? Math.max(0, (currentHour - 1 - START_HOUR) * HOUR_HEIGHT)
-        : (INITIAL_VISIBLE_HOUR - START_HOUR) * HOUR_HEIGHT
+        ? Math.max(0, (currentHour - 1 - START_HOUR) * hourHeight)
+        : (INITIAL_VISIBLE_HOUR - START_HOUR) * hourHeight
       scroll.scrollTop = target
     }, 80)
     return () => clearTimeout(timer)
-  }, [days])
+  }, [days, hourHeight])
 
   // Group jobs by day
   const jobsByDay = useMemo(() => {
@@ -175,7 +186,7 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
             {/* Time column */}
             <div className="border-r border-border-subtle">
               {Array.from({ length: TOTAL_HOURS }, (_, i) => (
-                <div key={i} className="h-[60px] px-1.5 pt-1 text-[10px] font-medium text-text-tertiary text-right leading-none">
+                <div key={i} style={{ height: hourHeight }} className="px-1.5 pt-1 text-[10px] font-medium text-text-tertiary text-right leading-none">
                   {formatHour(START_HOUR + i)}
                 </div>
               ))}
@@ -198,8 +209,9 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (
                     <div
                       key={i}
+                      style={{ height: hourHeight }}
                       className={cn(
-                        'h-[60px] border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors',
+                        'border-b border-border-subtle cursor-pointer hover:bg-bg-hover/30 transition-colors',
                         dragOverSlot === `${dayIdx}-${i}` && 'bg-accent-cyan/10 border-accent-cyan/30'
                       )}
                       onClick={() => onScheduleAt?.(day, START_HOUR + i)}
@@ -208,7 +220,7 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
                   ))}
 
                   {/* Now line */}
-                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * HOUR_HEIGHT && (
+                  {today && nowPos >= 0 && nowPos <= TOTAL_HOURS * hourHeight && (
                     <div
                       ref={nowLineRef}
                       className="absolute left-0 right-0 h-0.5 bg-accent-cyan z-10"
@@ -221,9 +233,9 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
                   {/* Job blocks */}
                   {dayJobs.map((job) => {
                     const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
-                    const top = jobTimeToPixels(scheduledAt, START_HOUR)
-                    const height = jobDurationToHeight(job.estimated_duration_min)
-                    if (top < 0 || top > TOTAL_HOURS * HOUR_HEIGHT) return null
+                    const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
+                    const height = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                    if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
                     const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
                     return (
                       <div

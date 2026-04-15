@@ -114,78 +114,92 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
   // Phase B will populate from audit_log.actor or work_queue.scheduled_by.
   const agentKey: AgentKey | null = null
 
+  // Block-height-aware density: caller passes height in style, we adapt content
+  // so 15-min blocks (~15-20px tall) don't render a squashed mess. Thresholds are
+  // approximate; they read off the inline style.height so they update with hourHeight.
+  const blockHeight = typeof style?.height === 'number'
+    ? style.height
+    : typeof style?.height === 'string' && style.height.endsWith('px')
+      ? parseInt(style.height, 10)
+      : null
+  const showMeta = !compact && (blockHeight == null || blockHeight >= 36)
+  const showProgress = job.status === 'running' && (blockHeight == null || blockHeight >= 28)
+
   return (
     <>
-      <div
-        className={cn(
-          'relative rounded-md border cursor-pointer transition-transform duration-100 group',
-          fill.fill,
-          fill.border,
-          'border-l-[3px]',
-          fill.glow,
-          job._virtual && 'border-dashed opacity-60',
-          job.status === 'completed' && 'opacity-75',
-          isOvertime && 'border-accent-red/60',
-          className
-        )}
-        style={style}
-        onClick={onClick}
-        onContextMenu={handleContextMenu}
-      >
-        <div className="relative px-2 py-1 flex flex-col h-full overflow-hidden">
-          {/* Title row: agent icon, title, cost chip — single line, truncates */}
-          <div className="flex items-center gap-1.5 min-w-0">
-            <AgentIcon agent={agentKey} size={11} className="shrink-0" />
-            <div className={cn('flex-1 min-w-0 text-[12px] font-semibold leading-tight truncate', fill.text)} title={job.title}>
-              {job.title}
-            </div>
-            {costLabel && (
-              <span className="shrink-0 text-[9px] font-mono tabular-nums text-text-tertiary" title={job.status === 'running' ? 'Estimated cost cap' : 'Actual cost'}>
-                {costLabel}
-              </span>
-            )}
-          </div>
-
-          {/* Meta row: project + model + recurring + elapsed — only if block has room */}
-          {!compact && (
-            <div className="flex items-center gap-1.5 mt-0.5 min-w-0 text-[9px] text-text-tertiary">
-              <ProjectPill projectId={job.project_id} variant="dot" />
-              {modelShort && <span className="font-medium truncate">{modelShort}</span>}
-              {job.schedule_type === 'recurring' && <RefreshCw size={8} className="shrink-0 opacity-70" />}
-              {elapsedLabel && (
-                <span className="font-mono tabular-nums ml-auto shrink-0">{elapsedLabel}</span>
+      {/* Outer wrapper carries the absolute positioning + size from the parent.
+          Inner block clips content; floating action row sits OUTSIDE the clipped
+          area so it never covers the title. */}
+      <div className={cn('relative group', className)} style={style}>
+        <div
+          className={cn(
+            'h-full rounded-md border cursor-pointer transition-transform duration-100 overflow-hidden',
+            fill.fill,
+            fill.border,
+            'border-l-[3px]',
+            fill.glow,
+            job._virtual && 'border-dashed opacity-60',
+            job.status === 'completed' && 'opacity-75',
+            isOvertime && 'border-accent-red/60'
+          )}
+          onClick={onClick}
+          onContextMenu={handleContextMenu}
+        >
+          <div className="relative px-2 py-1 flex flex-col h-full">
+            {/* Title row: agent icon, title, cost chip — single line, truncates */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              <AgentIcon agent={agentKey} size={11} className="shrink-0" />
+              <div className={cn('flex-1 min-w-0 text-[12px] font-semibold leading-tight truncate', fill.text)} title={job.title}>
+                {job.title}
+              </div>
+              {costLabel && (
+                <span className="shrink-0 text-[9px] font-mono tabular-nums text-text-tertiary" title={job.status === 'running' ? 'Estimated cost cap' : 'Actual cost'}>
+                  {costLabel}
+                </span>
               )}
             </div>
-          )}
 
-          {/* Progress bar at bottom — running only */}
-          {job.status === 'running' && (
-            <div className="mt-auto pt-1">
-              <div className="h-[2px] bg-bg-tertiary/60 rounded-full overflow-hidden">
-                <div
-                  className={cn('h-full rounded-full transition-all duration-300', isOvertime ? 'bg-accent-red' : 'bg-accent-amber')}
-                  style={{ width: `${Math.min(progress, 100)}%` }}
-                />
+            {/* Meta row: only if block has room (≥36px) */}
+            {showMeta && (
+              <div className="flex items-center gap-1.5 mt-0.5 min-w-0 text-[9px] text-text-tertiary">
+                <ProjectPill projectId={job.project_id} variant="dot" />
+                {modelShort && <span className="font-medium truncate">{modelShort}</span>}
+                {job.schedule_type === 'recurring' && <RefreshCw size={8} className="shrink-0 opacity-70" />}
+                {elapsedLabel && (
+                  <span className="font-mono tabular-nums ml-auto shrink-0">{elapsedLabel}</span>
+                )}
               </div>
-            </div>
-          )}
+            )}
+
+            {/* Progress bar at bottom — running only, only if room (≥28px) */}
+            {showProgress && (
+              <div className="mt-auto pt-1">
+                <div className="h-[2px] bg-bg-tertiary/60 rounded-full overflow-hidden">
+                  <div
+                    className={cn('h-full rounded-full transition-all duration-300', isOvertime ? 'bg-accent-red' : 'bg-accent-amber')}
+                    style={{ width: `${Math.min(progress, 100)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Desktop hover action row — overlay at bottom of block. Uses solid bg-bg-secondary
-            (rgba glass classes don't reliably resolve in our Tailwind config; opaque looks fine
-            with the rounded-b-md curve matching the parent). */}
+        {/* Floating action row — sits ABOVE the block on hover (outside the clipped
+            inner area) so it never covers the title. Z-index lifts it over neighbouring
+            blocks. Available for any status with actions, including completed (Re-run). */}
         {isDesktop && actions.length > 0 && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-0.5 px-1 py-0.5 bg-bg-secondary/95 border-t border-border-subtle opacity-0 group-hover:opacity-100 transition-opacity duration-150 rounded-b-md">
+          <div className="pointer-events-none absolute -top-7 right-0 flex items-center gap-0.5 px-1 py-0.5 bg-bg-secondary border border-border-subtle rounded-md shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-20">
             {actions.map((action) => (
               <button
                 key={action.label}
                 type="button"
                 title={action.label}
                 aria-label={action.label}
-                className="pointer-events-auto w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                className="pointer-events-auto w-6 h-6 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
                 onClick={(e) => { e.stopPropagation(); action.fn() }}
               >
-                <action.icon size={10} />
+                <action.icon size={11} />
               </button>
             ))}
           </div>
@@ -235,6 +249,9 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
       case 'failed':
         items.push({ label: 'Retry', icon: RotateCcw, fn: () => runNowMut.mutate() })
         items.push({ label: 'Cancel', icon: X, fn: () => cancelMut.mutate() })
+        break
+      case 'completed':
+        items.push({ label: 'Re-run', icon: RotateCcw, fn: () => runNowMut.mutate() })
         break
     }
     return items
