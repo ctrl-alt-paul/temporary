@@ -12,6 +12,7 @@ import { X } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
+import { formatDateTime } from '@/services/dateTimeFormat'
 import { JobBlock } from './JobBlock'
 import {
   getNDays,
@@ -278,11 +279,8 @@ function TrayContent({ job, onClose, onFullDetails }: {
 }) {
   const colour = getJobColour(job)
   const modelShort = getModelShort(job.model_override)
-  const time = new Date(job.scheduled_at ?? job.next_run_at ?? job.created_at)
-  const timeStr = time.toLocaleString([], {
-    weekday: 'short', month: 'short', day: 'numeric',
-    hour: 'numeric', minute: '2-digit',
-  })
+  const time = job.scheduled_at ?? job.next_run_at ?? job.created_at
+  const timeStr = formatDateTime(time)
 
   return (
     <>
@@ -324,7 +322,7 @@ function TrayContent({ job, onClose, onFullDetails }: {
           <div>
             <div className="text-text-tertiary font-medium mb-0.5">Last run</div>
             <div className="text-text-secondary">
-              {new Date(job.last_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {formatDateTime(job.last_run_at)}
             </div>
           </div>
         )}
@@ -332,7 +330,7 @@ function TrayContent({ job, onClose, onFullDetails }: {
           <div>
             <div className="text-text-tertiary font-medium mb-0.5">Next run</div>
             <div className="text-text-secondary">
-              {new Date(job.next_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+              {formatDateTime(job.next_run_at)}
             </div>
           </div>
         )}

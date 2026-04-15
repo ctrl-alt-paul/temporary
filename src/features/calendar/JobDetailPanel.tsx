@@ -13,6 +13,7 @@ import {
   getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
 } from '@/services/WorkQueueService'
 import { cronToHuman, getModelShort } from './calendarUtils'
+import { formatDateTime, formatDate } from '@/services/dateTimeFormat'
 import { getStatusFill } from '@/components/ui/StatusFill'
 import { ProjectPill } from '@/components/ui/ProjectPill'
 
@@ -209,10 +210,11 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
   // Last run time — used for the third stat tile when present (helpful context
   // for completed/failed jobs); falls back to '—' for never-run.
+  // formatDateTime → DD/MM/YYYY, HH:MM:SS am/pm in user's timezone (en-AU).
   const lastRunLabel = job.last_run_at
-    ? new Date(job.last_run_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    ? formatDateTime(job.last_run_at)
     : job.completed_at
-      ? new Date(job.completed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+      ? formatDateTime(job.completed_at)
       : '—'
   const lastRunHint = logs[0]?.status ? `last status: ${logs[0].status}` : undefined
 
@@ -238,7 +240,7 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
       {(job.scheduled_at || job.cron_expression) && (
         <Section title="Schedule">
           {job.scheduled_at && (
-            <Row label="Next" value={new Date(job.scheduled_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} />
+            <Row label="Next" value={formatDateTime(job.scheduled_at)} />
           )}
           {job.cron_expression && (
             <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
@@ -317,7 +319,7 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
               <tbody>
                 {logs.slice(0, 10).map((log) => (
                   <tr key={log.id} className="border-b border-border-subtle/50 text-text-secondary">
-                    <td className="py-1 pr-2">{new Date(log.started_at).toLocaleDateString()}</td>
+                    <td className="py-1 pr-2">{formatDate(log.started_at)}</td>
                     <td className="py-1 pr-2">{log.duration_sec != null ? `${log.duration_sec}s` : '--'}</td>
                     <td className="py-1 pr-2">${log.actual_cost_usd.toFixed(3)}</td>
                     <td className="py-1">
@@ -385,7 +387,7 @@ function SystemJobRunOutput({ logs }: { logs: JobRunLog[] }) {
               >
                 <span className="flex items-center gap-2">
                   <Badge variant={log.status === 'completed' ? 'green' : 'red'} className="text-[9px]">{log.status}</Badge>
-                  <span>{new Date(log.started_at).toLocaleString()}</span>
+                  <span>{formatDateTime(log.started_at)}</span>
                   {log.duration_sec != null && <span className="text-text-tertiary">({log.duration_sec}s)</span>}
                 </span>
                 <ChevronDown size={12} className={`transition-transform ${isOpen ? 'rotate-180' : ''}`} />
@@ -628,12 +630,12 @@ function RecurringInfo({ cronExpression, nextRunAt }: { cronExpression: string; 
           <span className="text-text-tertiary">Next 3 runs:</span>
           <ul className="mt-1 space-y-0.5 ml-2">
             {nextRuns.map((d, i) => (
-              <li key={i} className="text-[11px] text-text-secondary">{d.toLocaleString()}</li>
+              <li key={i} className="text-[11px] text-text-secondary">{formatDateTime(d)}</li>
             ))}
           </ul>
         </div>
       ) : nextRunAt ? (
-        <div><span className="text-text-tertiary">Next run:</span> {new Date(nextRunAt).toLocaleString()}</div>
+        <div><span className="text-text-tertiary">Next run:</span> {formatDateTime(nextRunAt)}</div>
       ) : null}
     </>
   )

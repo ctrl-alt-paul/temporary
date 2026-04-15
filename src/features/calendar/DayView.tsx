@@ -12,6 +12,7 @@ import { RefreshCw } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
+import { formatTime, formatDateTime } from '@/services/dateTimeFormat'
 import {
   getDayPickerRange,
   isSameDay,
@@ -161,8 +162,8 @@ function DayJobCard({ job, expanded, onToggleExpand, onSelect }: {
 }) {
   const colour = getJobColour(job)
   const modelShort = getModelShort(job.model_override)
-  const time = new Date(job.scheduled_at ?? job.next_run_at ?? job.created_at)
-  const timeStr = time.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const time = job.scheduled_at ?? job.next_run_at ?? job.created_at
+  const timeStr = formatTime(time)
   const isWarning = job.status === 'failed' || job.status === 'paused'
 
   return (
@@ -229,7 +230,7 @@ function DayJobCard({ job, expanded, onToggleExpand, onSelect }: {
                 <span className="text-text-tertiary">
                   <span className="text-text-tertiary">Last: </span>
                   <span className="text-text-secondary">
-                    {new Date(job.last_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                    {formatDateTime(job.last_run_at)}
                   </span>
                 </span>
               )}
@@ -237,7 +238,7 @@ function DayJobCard({ job, expanded, onToggleExpand, onSelect }: {
                 <span className="text-text-tertiary">
                   <span className="text-text-tertiary">Next: </span>
                   <span className="text-text-secondary">
-                    {new Date(job.next_run_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                    {formatDateTime(job.next_run_at)}
                   </span>
                 </span>
               )}

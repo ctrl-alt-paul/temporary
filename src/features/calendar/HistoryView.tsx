@@ -18,6 +18,7 @@ import { formatDuration } from '@/utils/duration'
 import { ProjectPill } from '@/components/ui/ProjectPill'
 import { getStatusFill } from '@/components/ui/StatusFill'
 import { getHistory, getJob, type HistoryRun, type WorkQueueJob } from '@/services/WorkQueueService'
+import { formatDateTime } from '@/services/dateTimeFormat'
 
 const PAGE_SIZE = 50
 
@@ -128,7 +129,7 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
       </div>
 
       {/* Header row — uses the same 5-column template as the body rows below */}
-      <div className="grid grid-cols-[140px_minmax(0,1fr)_90px_90px_110px] gap-3 px-4 py-2 border-b border-border-subtle bg-bg-tertiary/40 text-[10px] uppercase tracking-wider text-text-tertiary font-semibold shrink-0">
+      <div className="grid grid-cols-[180px_minmax(0,1fr)_90px_90px_110px] gap-3 px-4 py-2 border-b border-border-subtle bg-bg-tertiary/40 text-[10px] uppercase tracking-wider text-text-tertiary font-semibold shrink-0">
         <div>When</div>
         <div>Title</div>
         <div className="text-right">Duration</div>
@@ -185,16 +186,16 @@ function HistoryRow({ run, onClick }: { run: HistoryRun; onClick: () => void }):
     : (liveElapsed ?? '—')
 
   const fill = getStatusFill(run.run_status)
-  const startedDate = new Date(run.started_at)
-  const startedLabel = startedDate.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+  // Use the centralized formatter — DD/MM/YYYY, HH:MM:SS am/pm en-AU.
+  const startedLabel = formatDateTime(run.started_at)
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className="grid grid-cols-[140px_minmax(0,1fr)_90px_90px_110px] gap-3 items-center w-full px-4 py-2.5 text-left text-xs text-text-secondary hover:bg-bg-hover transition-colors"
+      className="grid grid-cols-[180px_minmax(0,1fr)_90px_90px_110px] gap-3 items-center w-full px-4 py-2.5 text-left text-xs text-text-secondary hover:bg-bg-hover transition-colors"
     >
-      <span className="font-mono tabular-nums text-text-tertiary truncate" title={startedDate.toLocaleString()}>{startedLabel}</span>
+      <span className="font-mono tabular-nums text-text-tertiary truncate" title={startedLabel}>{startedLabel}</span>
       <div className="flex items-center gap-2 min-w-0">
         <ProjectPill projectId={run.project_id} variant="dot" />
         <span className="truncate text-text-primary font-medium" title={run.title}>{run.title}</span>

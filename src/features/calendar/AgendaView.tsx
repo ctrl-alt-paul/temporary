@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import type { WorkQueueJob } from '@/services/WorkQueueService'
 import { getAgendaGroups, getJobColour, getModelShort, getJobKey, type AgendaGroup } from './calendarUtils'
 import { JobDetailPanel } from './JobDetailPanel'
+import { formatTime } from '@/services/dateTimeFormat'
 
 interface AgendaViewProps {
   jobs: WorkQueueJob[]
@@ -139,7 +140,7 @@ function AgendaTypeBlock({ jobs, expandedJob, onToggleExpand }: {
               >
                 {/* Time */}
                 <span className="text-xs text-text-tertiary w-auto sm:w-16 flex-shrink-0">
-                  {new Date(time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  {formatTime(time)}
                 </span>
 
                 {/* Type indicator + recurring icon */}
