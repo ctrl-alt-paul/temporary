@@ -1,0 +1,50 @@
+/**
+ * @module dex/toolRegistry
+ * Aggregates per-capability-group tool definitions into a single registry.
+ * New capability groups are added here as they're built.
+ *
+ * Spec: docs/dex/04-tools-and-ledger.md §2, docs/dex/08c-ledger-wrapper.md §11
+ */
+import { TASK_TOOLS } from './task.js'
+
+/**
+ * @typedef {Object} CompensatingAction
+ * @property {'invoke_tool'|'git_revert'|'os_file_write'|'composite'|'none'} type
+ * @property {string} [tool]
+ * @property {object} [input]
+ * @property {string} [reason]
+ * @property {Array<CompensatingAction>} [steps]
+ */
+
+/**
+ * @typedef {Object} Tool
+ * @property {string} name
+ * @property {string} capability_group
+ * @property {boolean} danger_zone
+ * @property {Array<'supervised'|'autonomous'|'continuous'>} requires_approval_in
+ * @property {'info'|'warn'|'danger'} severity
+ * @property {string} description
+ * @property {(input: unknown) => { ok: boolean, errors: string[] }} validateInput
+ * @property {(input: object) => any} captureBefore
+ * @property {(input: object, ctx: object) => Promise<any>} dispatch
+ * @property {(output: any, input: object) => any} captureAfter
+ * @property {(input: object, output: any, before: any) => CompensatingAction} compensating_action
+ */
+
+/** @type {Tool[]} */
+export const TOOLS_REGISTRY = [
+  ...TASK_TOOLS,
+]
+
+/** Lookup map for O(1) access by name. */
+const TOOLS_BY_NAME = new Map(TOOLS_REGISTRY.map(t => [t.name, t]))
+
+/** @returns {Tool | null} */
+export function findTool(name) {
+  return TOOLS_BY_NAME.get(name) || null
+}
+
+/** For debugging / introspection — all tool names. */
+export function listToolNames() {
+  return TOOLS_REGISTRY.map(t => t.name)
+}
