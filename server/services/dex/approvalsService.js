@@ -122,7 +122,11 @@ export async function approve(id, { actor = 'ceo' } = {}) {
     _bypass_gates: true,
   })
 
-  markResolved(id, result.ok ? 'approved' : 'rejected', {
+  // CEO's intent is approval regardless of dispatch outcome. On failure, the
+  // status is 'approved_but_failed' so history distinguishes "CEO rejected"
+  // from "CEO approved, execution failed." 'rejected' is reserved for
+  // explicit reject() calls.
+  markResolved(id, result.ok ? 'approved' : 'approved_but_failed', {
     resolution_action_id: result.actionId || null,
     resolved_by: actor,
     result_error: result.ok ? null : result.error,

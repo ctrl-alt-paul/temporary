@@ -43,6 +43,19 @@ import * as settingsService from './settingsService.js'
  * @returns {Promise<InvokeResult>}
  */
 export async function invoke(toolName, input, ctx = {}) {
+  try {
+    return await _invoke(toolName, input, ctx)
+  } catch (err) {
+    // Hard safety net: invoke() MUST never throw (08c §2). Any unexpected
+    // throw — typically a DB-layer error during ledger write — surfaces as a
+    // structured error so callers (chat handler, approval resolver, tests)
+    // get a uniform shape back.
+    console.error('[Toolbelt] invoke unexpected error:', err)
+    return { ok: false, reason: 'dispatch', error: `toolbelt_internal_error: ${err.message || String(err)}` }
+  }
+}
+
+async function _invoke(toolName, input, ctx) {
   const tool = findTool(toolName)
   if (!tool) return { ok: false, reason: 'unknown_tool', error: `tool "${toolName}" not in registry` }
 

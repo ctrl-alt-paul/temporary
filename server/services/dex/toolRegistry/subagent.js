@@ -19,6 +19,14 @@ export const SUBAGENT_TOOLS = [
       if (!input?.agentKey) errors.push('agentKey required')
       if (!input?.taskType) errors.push('taskType required')
       if (typeof input?.prompt !== 'string' || input.prompt.length < 10) errors.push('prompt required (min 10 chars)')
+      // CLI engines operate on a project directory; without projectPath they
+      // would run in PS's CWD and could modify the Mission Control repo.
+      // OpenClaw-gateway tier doesn't need a path, so only require it when
+      // the caller hasn't indicated gateway dispatch via engine='openclaw'.
+      const willUseGateway = input?.engine === 'openclaw'
+      if (!willUseGateway && !input?.projectPath) {
+        errors.push('projectPath required (CLI engines cannot run without a project directory)')
+      }
       return { ok: errors.length === 0, errors }
     },
     captureBefore: () => null,

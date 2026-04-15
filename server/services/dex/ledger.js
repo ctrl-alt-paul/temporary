@@ -162,6 +162,11 @@ export function findById(id) {
  * @returns {string[]}
  */
 export function findInFlightDescendants(id) {
+  // Only Dex-toolbelt-invoked rows (tool_name NOT NULL) have completion
+  // semantics via output_json. Legacy audit rows linked here (via
+  // linkLegacyChildren) always have output_json NULL and tool_name NULL —
+  // they're informational, not in-flight. Filter them out or reverts get
+  // stuck forever.
   const rows = getDb().prepare(`
     WITH RECURSIVE descendants(did) AS (
       SELECT id FROM audit_log WHERE parent_action_id = ?
@@ -172,6 +177,7 @@ export function findInFlightDescendants(id) {
     SELECT a.id FROM audit_log a
       JOIN descendants d ON a.id = d.did
      WHERE a.output_json IS NULL
+       AND a.tool_name IS NOT NULL
   `).all(id)
   return rows.map(r => r.id)
 }

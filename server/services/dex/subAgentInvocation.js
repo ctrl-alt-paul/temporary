@@ -19,7 +19,21 @@ import { resolveTier } from './tierResolver.js'
 import { parseTranscript } from './transcriptParser.js'
 import { spawnCliEngine } from '../cliEngineService.js'
 import { sendAndStream } from '../gatewayHttpClient.js'
+import { getProject } from '../projectService.js'
 import { createHash } from 'node:crypto'
+
+/**
+ * Resolve the effective autonomy mode for a project. Missing or unset
+ * defaults to 'manual'. Sub-agent tool calls flow through the toolbelt in
+ * this mode, so autonomous projects get autonomous child-call semantics.
+ */
+function resolveProjectMode(projectId) {
+  if (!projectId) return 'manual'
+  try {
+    const project = getProject(projectId)
+    return project?.dex_autonomy_mode || 'manual'
+  } catch { return 'manual' }
+}
 
 const TIER_TIMEOUTS_MS = {
   1: 30 * 60 * 1000,   // 30 min for deep reasoning work
@@ -91,6 +105,14 @@ export async function invokeSubAgent(args) {
   })
 
   try {
+    // Guard: CLI engines require a projectPath. validateInput on the tool
+    // should catch this, but the helper is also callable directly so belt
+    // and braces here.
+    if (resolved.engine !== 'openclaw' && !projectPath) {
+      ledger.writeDispatchFailure(actionId, new Error('projectPath_required_for_cli_engines'))
+      return { ok: false, actionId, reason: 'spawn', error: 'projectPath_required_for_cli_engines' }
+    }
+
     // 4. Dispatch per engine
     const spawnResult = await dispatchSpawn({ resolved, prompt, projectPath, taskId, signal, agentKey, actionId })
     if (!spawnResult.ok) {
@@ -114,7 +136,11 @@ export async function invokeSubAgent(args) {
         parentActionId: actionId,
         sessionId,
         projectId,
-        mode: 'supervised', // sub-agent proposals always run under supervised rules for Phase B
+        // Sub-agent child tool calls run under the project's current autonomy
+        // mode. Autonomous projects bypass approval for allowlisted tools;
+        // supervised projects queue approvals; manual projects don't gate
+        // (though in practice sub-agents only run in supervised/autonomous).
+        mode: resolveProjectMode(projectId),
       })
       if (result.ok) {
         issued++
