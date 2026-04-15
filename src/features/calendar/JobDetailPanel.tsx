@@ -125,26 +125,41 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 
   function renderPanelBody(job: WorkQueueJob): JSX.Element {
     const fill = getStatusFill(job.type === 'system' ? 'system' : job.status)
+    const modelShort = getModelShort(job.model_override)
+    const modelUsed = logsQ.data?.logs?.[0]?.model_used ?? modelShort
     return (
       <>
             {/* Status-tinted top stripe — picks up the same accent as the calendar block */}
             <div className={cn('h-1', fill.fill)} />
 
-            {/* Header — title prominent, status dot + project chip in supporting row */}
+            {/* Header — title prominent, supporting badges row below */}
             <div className="flex items-start justify-between gap-3 p-5 border-b border-border-subtle">
               <div className="min-w-0 flex-1">
                 <h2 className="text-lg font-semibold text-text-primary leading-snug" title={job.title}>{job.title}</h2>
-                <div className="flex items-center gap-2 mt-1.5 text-xs text-text-tertiary">
-                  <span className={cn('w-1.5 h-1.5 rounded-full', fill.dot)} aria-hidden />
-                  <span className="capitalize">{job.status}</span>
-                  <span>·</span>
-                  <span className="capitalize">{job.type}</span>
-                  {job.project_id && (
-                    <>
-                      <span>·</span>
-                      <ProjectPill projectId={job.project_id} variant="pill" />
-                    </>
+                <div className="flex flex-wrap items-center gap-2 mt-2 text-xs">
+                  {/* Status badge */}
+                  <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border', fill.fill, fill.border)}>
+                    <span className={cn('w-1.5 h-1.5 rounded-full', fill.dot)} aria-hidden />
+                    <span className="capitalize text-text-primary">{job.status}</span>
+                  </span>
+                  {/* Type badge */}
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-tertiary border border-border-subtle text-text-secondary capitalize">
+                    {job.type}
+                  </span>
+                  {/* Model badge — used when known, override otherwise */}
+                  {modelUsed && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-bg-tertiary border border-border-subtle text-text-secondary font-mono text-[11px]" title={`Model: ${modelUsed}`}>
+                      {modelUsed}
+                    </span>
                   )}
+                  {/* Recurring badge */}
+                  {job.schedule_type === 'recurring' && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent-purple/15 border border-accent-purple/40 text-accent-purple">
+                      ↻ Recurring
+                    </span>
+                  )}
+                  {/* Project pill */}
+                  {job.project_id && <ProjectPill projectId={job.project_id} variant="pill" />}
                 </div>
               </div>
               <button onClick={onClose} aria-label="Close" className="shrink-0 text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] -mr-2 -mt-2 p-1 flex items-center justify-center">
@@ -192,16 +207,22 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 }
 
 function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
-  const modelShort = getModelShort(job.model_override)
-  const modelUsed = logs[0]?.model_used
+  // Last run time — used for the third stat tile when present (helpful context
+  // for completed/failed jobs); falls back to '—' for never-run.
+  const lastRunLabel = job.last_run_at
+    ? new Date(job.last_run_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+    : job.completed_at
+      ? new Date(job.completed_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+      : '—'
+  const lastRunHint = logs[0]?.status ? `last status: ${logs[0].status}` : undefined
 
   return (
     <>
       {/* Elapsed-time readout (live for running, frozen for completed) */}
       <ElapsedSection job={job} />
 
-      {/* Stat tiles — three across; each shows a key number with a small label.
-          Replaces the previous "Label: value" plain rows for a dashboard feel. */}
+      {/* Stat tiles — three across, all numeric / time data. Model moved to a
+          badge in the panel header (more compact + matches calendar block style). */}
       <div className="grid grid-cols-3 gap-2">
         <StatTile label="Duration" value={`~${job.estimated_duration_min}m`} hint={job.estimated_duration_min ? 'estimate' : undefined} />
         <StatTile
@@ -210,12 +231,7 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
           hint={job.budget_cap_usd ? `cap $${job.budget_cap_usd.toFixed(2)}` : undefined}
           tone={job.budget_cap_usd && job.actual_cost_usd >= job.budget_cap_usd ? 'danger' : undefined}
         />
-        <StatTile
-          label="Model"
-          value={modelUsed ?? modelShort ?? 'auto'}
-          hint={modelUsed && modelShort && modelUsed !== modelShort ? `override: ${modelShort}` : undefined}
-          mono
-        />
+        <StatTile label="Last run" value={lastRunLabel} hint={lastRunHint} />
       </div>
 
       {/* Schedule card — date/time + cron summary if recurring */}

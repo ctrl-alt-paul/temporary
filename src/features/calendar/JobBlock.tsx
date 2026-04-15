@@ -154,7 +154,10 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           onClick={onClick}
           onContextMenu={handleContextMenu}
         >
-          <div className="relative px-2 py-1 flex flex-col h-full">
+          {/* Tighter padding (py-0.5 = 2px each side) so titles vertically center
+              in short blocks. justify-center collapses to centring the title row
+              when meta + progress aren't shown (block too short). */}
+          <div className={cn('relative px-2 py-0.5 flex flex-col h-full', !showMeta && !showProgress && 'justify-center')}>
             {/* Title row: agent icon, title, cost chip — single line, truncates */}
             <div className="flex items-center gap-1.5 min-w-0">
               <AgentIcon agent={agentKey} size={11} className="shrink-0" />

@@ -185,7 +185,9 @@ export default function CalendarPage() {
 
   const handleViewChange = useCallback((v: CalendarView) => {
     setView(v)
-    setDateAnchor(anchorForView(v, dateAnchor))
+    // Day view always anchors to TODAY when entered (avoids landing on a past
+    // Monday after switching from week view). Other views preserve current anchor.
+    setDateAnchor(anchorForView(v, v === 'day' ? new Date() : dateAnchor))
   }, [dateAnchor])
 
   /** DayView callback when user picks a different day in the strip */
