@@ -63,7 +63,9 @@ import * as agentConfigService from './services/agentConfigService.js'
 import registerDexAgents from './routes/dexAgents.js'
 import registerDexLedger from './routes/dexLedger.js'
 import registerDexMustBuild from './routes/dexMustBuild.js'
+import registerDexSafety from './routes/dexSafety.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
+import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -134,12 +136,16 @@ registerNotifications(router)
 registerDexAgents(router)
 registerDexLedger(router)
 registerDexMustBuild(router)
+registerDexSafety(router)
 
 // Auto-start the unified scheduler
 startScheduler()
 
 // Phase B — hourly ledger retention tick (90 day default, configurable via dex_settings)
 ledgerPruner.start()
+
+// Phase B — 5-minute credits snapshot writer feeding budget gate forecast
+creditsSnapshotWriter.start()
 
 // CLI watch session cleanup (on startup + hourly)
 cleanupCliWatchSessions()
