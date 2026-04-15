@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
-import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
+import { X, Play, Pause, Square, RotateCcw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
 import { Badge, Modal } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
@@ -12,7 +12,7 @@ import {
   type WorkQueueJob, type JobRunLog,
   getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
 } from '@/services/WorkQueueService'
-import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
+import { cronToHuman, getModelShort } from './calendarUtils'
 import { getStatusFill } from '@/components/ui/StatusFill'
 import { ProjectPill } from '@/components/ui/ProjectPill'
 
@@ -192,71 +192,70 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
 }
 
 function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) {
-  const colour = getJobColour(job)
   const modelShort = getModelShort(job.model_override)
+  const modelUsed = logs[0]?.model_used
 
   return (
     <>
-      {/* Badges */}
-      <div className="flex flex-wrap gap-1.5">
-        <Badge variant={colour.badge as 'cyan'}>{job.type}</Badge>
-        <Badge variant={colour.badge as 'cyan'} dot>{job.status}</Badge>
-        {modelShort && <Badge>{modelShort}</Badge>}
-        {job.schedule_type === 'recurring' && (
-          <Badge variant="purple"><RefreshCw size={10} className="mr-1" />Recurring</Badge>
-        )}
-      </div>
-
-      {/* Elapsed time + delta vs estimate */}
+      {/* Elapsed-time readout (live for running, frozen for completed) */}
       <ElapsedSection job={job} />
 
-      {/* Schedule info */}
-      <div className="space-y-2 text-xs text-text-secondary">
-        {job.scheduled_at && (
-          <div><span className="text-text-tertiary">Scheduled:</span> {new Date(job.scheduled_at).toLocaleString()}</div>
-        )}
-        <div><span className="text-text-tertiary">Duration:</span> ~{job.estimated_duration_min} min</div>
-        {job.cron_expression && (
-          <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
-        )}
+      {/* Stat tiles — three across; each shows a key number with a small label.
+          Replaces the previous "Label: value" plain rows for a dashboard feel. */}
+      <div className="grid grid-cols-3 gap-2">
+        <StatTile label="Duration" value={`~${job.estimated_duration_min}m`} hint={job.estimated_duration_min ? 'estimate' : undefined} />
+        <StatTile
+          label="Cost"
+          value={job.actual_cost_usd > 0 ? `$${job.actual_cost_usd.toFixed(2)}` : '—'}
+          hint={job.budget_cap_usd ? `cap $${job.budget_cap_usd.toFixed(2)}` : undefined}
+          tone={job.budget_cap_usd && job.actual_cost_usd >= job.budget_cap_usd ? 'danger' : undefined}
+        />
+        <StatTile
+          label="Model"
+          value={modelUsed ?? modelShort ?? 'auto'}
+          hint={modelUsed && modelShort && modelUsed !== modelShort ? `override: ${modelShort}` : undefined}
+          mono
+        />
       </div>
 
-      {/* Task description / prompt */}
-      {job.description && (
-        <div>
-          <h4 className="text-xs font-medium text-text-tertiary mb-1">Description</h4>
-          <p className="text-xs text-text-secondary whitespace-pre-wrap bg-bg-tertiary rounded-lg p-3 border border-border-subtle">
-            {job.description}
-          </p>
-        </div>
+      {/* Schedule card — date/time + cron summary if recurring */}
+      {(job.scheduled_at || job.cron_expression) && (
+        <Section title="Schedule">
+          {job.scheduled_at && (
+            <Row label="Next" value={new Date(job.scheduled_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} />
+          )}
+          {job.cron_expression && (
+            <RecurringInfo cronExpression={job.cron_expression} nextRunAt={job.next_run_at} />
+          )}
+        </Section>
       )}
 
-      {/* Model used (from run log if available, otherwise from override) */}
-      {(logs.length > 0 && logs[0].model_used) && (
-        <div className="text-xs text-text-secondary">
-          <span className="text-text-tertiary">Model used:</span> {logs[0].model_used}
-        </div>
+      {/* Budget bar — kept as a visual element since it's a progress indicator */}
+      {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
+        <Section title="Budget">
+          <div className="flex justify-between text-[11px] text-text-secondary mb-1.5">
+            <span className="font-mono tabular-nums">${job.actual_cost_usd.toFixed(2)}</span>
+            <span className="text-text-tertiary font-mono tabular-nums">${job.budget_cap_usd.toFixed(2)}</span>
+          </div>
+          <div className="h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
+            <div
+              className={cn('h-full rounded-full transition-all', job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan')}
+              style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
+            />
+          </div>
+        </Section>
+      )}
+
+      {/* Description / prompt */}
+      {job.description && (
+        <Section title={job.type === 'general' ? 'Prompt' : 'Description'}>
+          <p className="text-xs text-text-secondary whitespace-pre-wrap leading-relaxed">{job.description}</p>
+        </Section>
       )}
 
       {/* Notification indicator */}
       {job.notify_on_complete && (
         <NotifyBadge value={job.notify_on_complete} />
-      )}
-
-      {/* Budget bar */}
-      {job.budget_cap_usd != null && job.budget_cap_usd > 0 && (
-        <div>
-          <div className="flex justify-between text-[10px] text-text-tertiary mb-1">
-            <span>Budget</span>
-            <span>${job.actual_cost_usd.toFixed(2)} / ${job.budget_cap_usd.toFixed(2)}</span>
-          </div>
-          <div className="h-1.5 bg-bg-tertiary rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full ${job.actual_cost_usd >= job.budget_cap_usd ? 'bg-accent-red' : 'bg-accent-cyan'}`}
-              style={{ width: `${Math.min((job.actual_cost_usd / job.budget_cap_usd) * 100, 100)}%` }}
-            />
-          </div>
-        </div>
       )}
 
       {/* Result / Output */}
@@ -443,6 +442,44 @@ function InlineContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
     >
       <DetailContent job={job} logs={logs} />
     </motion.div>
+  )
+}
+
+/** Compact stat tile used in the detail panel header strip. */
+function StatTile({ label, value, hint, tone, mono }: {
+  label: string
+  value: string
+  hint?: string
+  tone?: 'danger' | 'success'
+  mono?: boolean
+}): JSX.Element {
+  const valueClass = tone === 'danger' ? 'text-accent-red' : tone === 'success' ? 'text-accent-green' : 'text-text-primary'
+  return (
+    <div className="rounded-lg bg-bg-tertiary/60 border border-border-subtle px-3 py-2.5">
+      <div className="text-[10px] uppercase tracking-wider text-text-tertiary mb-0.5">{label}</div>
+      <div className={cn('text-sm font-semibold leading-tight truncate', mono && 'font-mono', valueClass)} title={value}>{value}</div>
+      {hint && <div className="text-[10px] text-text-tertiary mt-0.5 truncate" title={hint}>{hint}</div>}
+    </div>
+  )
+}
+
+/** Titled card section in the detail panel body. */
+function Section({ title, children }: { title: string; children: React.ReactNode }): JSX.Element {
+  return (
+    <div className="rounded-lg bg-bg-tertiary/40 border border-border-subtle px-3 py-2.5">
+      <div className="text-[10px] uppercase tracking-wider text-text-tertiary mb-1.5">{title}</div>
+      {children}
+    </div>
+  )
+}
+
+/** Label / value row used inside Section. */
+function Row({ label, value }: { label: string; value: string }): JSX.Element {
+  return (
+    <div className="flex items-center justify-between text-xs">
+      <span className="text-text-tertiary">{label}</span>
+      <span className="text-text-primary font-medium">{value}</span>
+    </div>
   )
 }
 

@@ -33,23 +33,21 @@ export interface StatusFillClasses {
 }
 
 /**
- * Tailwind class triplets per status. Notion-Calendar-inspired:
- *   - very subtle fill (8-12% tint of accent colour)
+ * Tailwind class triplets per status. Notion-Calendar-inspired but tuned for
+ * the dark neon theme — needs stronger fills than light-mode Notion to read.
+ *   - 22-30% fill of accent colour so the colour is obvious at a glance
  *   - strong solid left border (matches accent at full opacity)
- *   - no rounded corners on the left edge so the bar reads as a clean stripe
- *   - glow ONLY on running (visual heartbeat) and failed (alert) — every other
- *     state is calm so the eye rests on what matters.
- * Border on the wrapper itself is full but transparent — only the left edge shows.
+ *   - glow ONLY on running (visual heartbeat) and failed (alert)
  */
 const STATUS_CLASSES: Record<JobStatus, StatusFillClasses> = {
-  queued:    { fill: 'bg-text-tertiary/10',    border: 'border-text-tertiary/60',  glow: '', dot: 'bg-text-tertiary', text: 'text-text-secondary' },
-  scheduled: { fill: 'bg-accent-cyan/10',      border: 'border-accent-cyan',       glow: '', dot: 'bg-accent-cyan',   text: 'text-text-primary'   },
-  running:   { fill: 'bg-accent-amber/12',     border: 'border-accent-amber',      glow: 'neon-glow-running', dot: 'bg-accent-amber', text: 'text-text-primary' },
-  completed: { fill: 'bg-accent-green/8',      border: 'border-accent-green/70',   glow: '', dot: 'bg-accent-green',  text: 'text-text-secondary' },
-  failed:    { fill: 'bg-accent-red/12',       border: 'border-accent-red',        glow: 'neon-glow-failed',  dot: 'bg-accent-red',   text: 'text-text-primary' },
-  paused:    { fill: 'bg-accent-purple/10',    border: 'border-accent-purple/70',  glow: '', dot: 'bg-accent-purple', text: 'text-text-secondary' },
-  cancelled: { fill: 'bg-bg-tertiary/40',      border: 'border-border-subtle',     glow: '', dot: 'bg-text-tertiary', text: 'text-text-tertiary'  },
-  system:    { fill: 'bg-accent-orange/12',    border: 'border-accent-orange',     glow: '', dot: 'bg-accent-orange', text: 'text-text-primary'   },
+  queued:    { fill: 'bg-text-tertiary/20',    border: 'border-text-tertiary',     glow: '', dot: 'bg-text-tertiary', text: 'text-text-primary'   },
+  scheduled: { fill: 'bg-accent-cyan/22',      border: 'border-accent-cyan',       glow: '', dot: 'bg-accent-cyan',   text: 'text-text-primary'   },
+  running:   { fill: 'bg-accent-amber/25',     border: 'border-accent-amber',      glow: 'neon-glow-running', dot: 'bg-accent-amber', text: 'text-text-primary' },
+  completed: { fill: 'bg-accent-green/20',     border: 'border-accent-green',      glow: '', dot: 'bg-accent-green',  text: 'text-text-primary'   },
+  failed:    { fill: 'bg-accent-red/25',       border: 'border-accent-red',        glow: 'neon-glow-failed',  dot: 'bg-accent-red',   text: 'text-text-primary' },
+  paused:    { fill: 'bg-accent-purple/22',    border: 'border-accent-purple',     glow: '', dot: 'bg-accent-purple', text: 'text-text-primary'   },
+  cancelled: { fill: 'bg-bg-tertiary/60',      border: 'border-border-subtle',     glow: '', dot: 'bg-text-tertiary', text: 'text-text-tertiary'  },
+  system:    { fill: 'bg-accent-orange/25',    border: 'border-accent-orange',     glow: '', dot: 'bg-accent-orange', text: 'text-text-primary'   },
 }
 
 /**
