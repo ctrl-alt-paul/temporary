@@ -64,6 +64,7 @@ import registerDexAgents from './routes/dexAgents.js'
 import registerDexLedger from './routes/dexLedger.js'
 import registerDexMustBuild from './routes/dexMustBuild.js'
 import registerDexSafety from './routes/dexSafety.js'
+import registerDexApprovals from './routes/dexApprovals.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
 import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
 
@@ -137,6 +138,7 @@ registerDexAgents(router)
 registerDexLedger(router)
 registerDexMustBuild(router)
 registerDexSafety(router)
+registerDexApprovals(router)
 
 // Auto-start the unified scheduler
 startScheduler()

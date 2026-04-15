@@ -64,16 +64,28 @@ export async function invoke(toolName, input, ctx = {}) {
     const dz = dangerZoneGate.check(toolName, { mode, projectId: ctx.projectId })
     if (!dz.allowed) {
       const actionId = writeGateDenyRow(tool, input, ctx, 'danger_zone', dz.reason)
-      return { ok: false, actionId, reason: 'danger_zone', error: dz.reason, queued_approval_id: null }
+      // Never-allowlistable tools and supervised-mode blocks both enqueue an
+      // approval so the CEO can resolve it from the Dex HQ Approvals tab.
+      const approvalId = await enqueueApprovalIfAppropriate({
+        tool, input, ctx, reason: dz.reason === 'never_allowlistable' ? 'danger_zone' : 'danger_zone',
+        severity: tool.severity === 'danger' ? 'danger' : 'warn', parentActionId: actionId,
+      })
+      return { ok: false, actionId, reason: 'danger_zone', error: dz.reason, queued_approval_id: approvalId }
     }
   }
 
-  // 3. Budget gate (stub until 08g lands)
+  // 3. Budget gate
   if (!ctx._bypass_gates) {
     const verdict = await budgetGate.check(toolName, ctx)
     if (verdict.action === 'stop' || verdict.action === 'approve-first') {
       const actionId = writeGateDenyRow(tool, input, ctx, 'budget', verdict.reason || verdict.action)
-      return { ok: false, actionId, reason: 'budget', error: verdict.reason || verdict.action }
+      const approvalId = await enqueueApprovalIfAppropriate({
+        tool, input, ctx,
+        reason: verdict.severity === 'stop' ? 'budget_stop' : 'budget_throttle',
+        severity: verdict.severity === 'stop' ? 'critical' : 'warn',
+        parentActionId: actionId,
+      })
+      return { ok: false, actionId, reason: 'budget', error: verdict.reason || verdict.action, queued_approval_id: approvalId }
     }
     // 'throttle' and 'allow' both proceed; 'throttle' signals tier downgrade (handled by sub-agent invocation module)
     if (verdict.action === 'throttle') ctx._throttle = true
@@ -177,4 +189,28 @@ function inferEntityType(tool) {
 
 function inferEntityId(input, before) {
   return input?.id ?? before?.id ?? null
+}
+
+async function enqueueApprovalIfAppropriate({ tool, input, ctx, reason, severity, parentActionId }) {
+  // Only enqueue when the actor is Dex or a sub-agent; CEO actions in manual
+  // mode that somehow hit a gate are anomalies worth surfacing but not
+  // queuing (CEO should see the error directly).
+  const actor = ctx.actor || 'dex'
+  if (actor === 'ceo' && ctx.mode === 'manual') return null
+  try {
+    const { enqueue } = await import('./approvalsService.js')
+    return enqueue({
+      actor,
+      target_tool: tool.name,
+      target_input: input,
+      project_id: ctx.projectId || null,
+      session_id: ctx.sessionId || null,
+      parent_action_id: parentActionId,
+      reason,
+      severity,
+    })
+  } catch (err) {
+    console.error('[Toolbelt] approval enqueue failed:', err.message)
+    return null
+  }
 }
