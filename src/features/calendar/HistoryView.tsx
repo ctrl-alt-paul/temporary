@@ -11,11 +11,10 @@
  */
 import { useMemo, useState } from 'react'
 import { useQuery, keepPreviousData } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, FileText } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useElapsedTime } from '@/hooks/useElapsedTime'
 import { formatDuration } from '@/utils/duration'
-import { AgentIcon } from '@/components/ui/AgentIcon'
 import { ProjectPill } from '@/components/ui/ProjectPill'
 import { getStatusFill } from '@/components/ui/StatusFill'
 import { getHistory, getJob, type HistoryRun, type WorkQueueJob } from '@/services/WorkQueueService'
@@ -101,10 +100,15 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
     }
   }
 
+  // Sensible min-height so the body doesn't collapse before availableHeight measures.
+  const containerStyle = availableHeight != null
+    ? { maxHeight: availableHeight, height: availableHeight }
+    : { minHeight: '60vh' }
+
   return (
-    <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden flex flex-col" style={{ maxHeight: availableHeight ?? undefined }}>
+    <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden flex flex-col" style={containerStyle}>
       {/* Filter bar */}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border-subtle">
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border-subtle shrink-0">
         <FilterGroup
           label="Period"
           options={[{ v: 'today', l: 'Today' }, { v: 'week', l: '7 days' }, { v: 'month', l: '30 days' }, { v: 'all', l: 'All' }]}
@@ -123,19 +127,17 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
         </span>
       </div>
 
-      {/* Header row */}
-      <div className="grid grid-cols-[120px_24px_1fr_80px_80px_100px_40px] gap-3 px-4 py-2 border-b border-border-subtle bg-bg-tertiary/40 text-[10px] uppercase tracking-wider text-text-tertiary font-semibold">
+      {/* Header row — uses the same 5-column template as the body rows below */}
+      <div className="grid grid-cols-[140px_minmax(0,1fr)_90px_90px_110px] gap-3 px-4 py-2 border-b border-border-subtle bg-bg-tertiary/40 text-[10px] uppercase tracking-wider text-text-tertiary font-semibold shrink-0">
         <div>When</div>
-        <div />
         <div>Title</div>
         <div className="text-right">Duration</div>
         <div className="text-right">Cost</div>
         <div>Status</div>
-        <div />
       </div>
 
-      {/* Body — virtualised would be future work; current cap at 200 rows fine */}
-      <div className="flex-1 overflow-y-auto divide-y divide-border-subtle">
+      {/* Body */}
+      <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border-subtle">
         {items.length === 0 && !histQ.isLoading && (
           <div className="text-center py-16 text-text-tertiary text-sm">No runs match these filters.</div>
         )}
@@ -190,21 +192,19 @@ function HistoryRow({ run, onClick }: { run: HistoryRun; onClick: () => void }):
     <button
       type="button"
       onClick={onClick}
-      className="grid grid-cols-[120px_24px_1fr_80px_80px_100px_40px] gap-3 items-center w-full px-4 py-2.5 text-left text-xs text-text-secondary hover:bg-bg-hover transition-colors"
+      className="grid grid-cols-[140px_minmax(0,1fr)_90px_90px_110px] gap-3 items-center w-full px-4 py-2.5 text-left text-xs text-text-secondary hover:bg-bg-hover transition-colors"
     >
       <span className="font-mono tabular-nums text-text-tertiary truncate" title={startedDate.toLocaleString()}>{startedLabel}</span>
-      <AgentIcon agent={null} size={14} />
       <div className="flex items-center gap-2 min-w-0">
-        <span className="truncate text-text-primary font-medium" title={run.title}>{run.title}</span>
         <ProjectPill projectId={run.project_id} variant="dot" />
+        <span className="truncate text-text-primary font-medium" title={run.title}>{run.title}</span>
       </div>
       <span className="text-right font-mono tabular-nums">{elapsedLabel}</span>
       <span className="text-right font-mono tabular-nums">{run.actual_cost_usd > 0 ? `$${run.actual_cost_usd.toFixed(2)}` : '—'}</span>
-      <span className={cn('inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded-full border text-[10px] capitalize w-fit', fill.fill, fill.border)}>
+      <span className={cn('inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border text-[10px] capitalize justify-self-start', fill.fill, fill.border)}>
         <span className={cn('w-1.5 h-1.5 rounded-full', fill.dot)} aria-hidden />
         {run.run_status}
       </span>
-      <FileText size={12} className="text-text-tertiary justify-self-end" aria-label="View output" />
     </button>
   )
 }
