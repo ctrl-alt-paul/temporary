@@ -5,6 +5,8 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
 import { Badge, Modal } from '@/components/ui'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useElapsedTime } from '@/hooks/useElapsedTime'
+import { elapsedSeconds, formatDuration, durationDeltaMinutes } from '@/utils/duration'
 import {
   type WorkQueueJob, type JobRunLog,
   getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
@@ -162,6 +164,9 @@ function DetailContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
           <Badge variant="purple"><RefreshCw size={10} className="mr-1" />Recurring</Badge>
         )}
       </div>
+
+      {/* Elapsed time + delta vs estimate */}
+      <ElapsedSection job={job} />
 
       {/* Schedule info */}
       <div className="space-y-2 text-xs text-text-secondary">
@@ -396,6 +401,47 @@ function InlineContent({ job, logs }: { job: WorkQueueJob; logs: JobRunLog[] }) 
     >
       <DetailContent job={job} logs={logs} />
     </motion.div>
+  )
+}
+
+/**
+ * Elapsed-time readout for a job: live tick while running, frozen duration on completion,
+ * with signed delta vs estimate. Returns null for jobs that haven't started.
+ */
+function ElapsedSection({ job }: { job: WorkQueueJob }) {
+  const liveElapsed = useElapsedTime(job.last_run_at, job.status === 'running')
+  if (!job.last_run_at) return null
+
+  // Completed: freeze at completed_at (fall back to now if missing, defensive).
+  const completedSec = job.status === 'completed'
+    ? elapsedSeconds(job.last_run_at, job.completed_at ? new Date(job.completed_at).getTime() : Date.now())
+    : null
+  const completedLabel = completedSec != null ? formatDuration(completedSec) : null
+
+  const label = job.status === 'running' ? liveElapsed : completedLabel
+  if (!label) return null
+
+  // Delta chip only when we have a completed duration AND an estimate.
+  const deltaMin = job.status === 'completed'
+    ? durationDeltaMinutes(completedSec, job.estimated_duration_min)
+    : null
+
+  const deltaClass = deltaMin == null
+    ? null
+    : deltaMin > 0 ? 'bg-accent-red/15 text-accent-red' : deltaMin < 0 ? 'bg-accent-green/15 text-accent-green' : 'bg-bg-tertiary text-text-secondary'
+
+  return (
+    <div className="flex items-center gap-2 text-xs">
+      <span className="text-text-tertiary">
+        {job.status === 'running' ? 'Running for' : 'Ran for'}
+      </span>
+      <span className="font-mono tabular-nums text-text-primary">{label}</span>
+      {deltaMin != null && (
+        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums ${deltaClass}`} title="vs estimate">
+          {deltaMin > 0 ? '+' : ''}{deltaMin}m
+        </span>
+      )}
+    </div>
   )
 }
 

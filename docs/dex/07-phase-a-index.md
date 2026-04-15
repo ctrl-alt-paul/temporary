@@ -108,8 +108,8 @@ This table updated in place as tasks complete. Update memory file (`MEMORY.md`) 
 
 | Task | Started | Completed | Branch / PR | Notes |
 |---|---|---|---|---|
-| 07a | 2026-04-15 | 2026-04-15 | feat/phase-a-07a-elapsed-time | hook + duration util + 27 tests; calendar/detail/project-page wiring; SQLite-tz parser fix; existing ElapsedTimer consolidated |
-| 07b | 2026-04-15 | 2026-04-15 | feat/phase-a-07b-calendar-bugfixes | 5 audit fixes: cron parser extended (ranges/lists), useAvailableViewportHeight hook, month 5-pills+140px+tooltips, agenda type sub-grouping, legend default-open with localStorage persist |
+| 07a | 2026-04-15 | 2026-04-15 | feat/phase-a-07a-elapsed-time | Hook + duration util + 27 tests; calendar/detail/project-page wiring; SQLite-tz parser fix; existing ElapsedTimer consolidated |
+| 07b | 2026-04-15 | 2026-04-15 | feat/phase-a-07b-calendar-bugfixes | 5 audit fixes: cron parser extended (ranges/lists), useAvailableViewportHeight hook + tests, month 5-pills+140px+tooltips, agenda type sub-grouping, legend default-open with localStorage persist |
 | 07c |  |  |  |  |
 | 07d |  |  |  |  |
 | 07e |  |  |  |  |

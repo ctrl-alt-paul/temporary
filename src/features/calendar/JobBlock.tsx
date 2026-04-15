@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Play, Pause, Square, X, RotateCcw, RefreshCw } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useElapsedTime } from '@/hooks/useElapsedTime'
+import { elapsedSeconds, formatDuration } from '@/utils/duration'
 import { type WorkQueueJob, runJobNow, pauseJob, resumeJob, stopJob, deleteJob } from '@/services/WorkQueueService'
 import { getJobColour, getModelShort } from './calendarUtils'
 
@@ -59,6 +61,13 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
   const actions = job._virtual ? [] : getActions(job.status)
   const modelShort = getModelShort(job.model_override)
 
+  // Elapsed time display. Running: live tick from last_run_at. Completed: frozen duration.
+  const runningElapsed = useElapsedTime(job.last_run_at, job.status === 'running')
+  const completedElapsed = job.status === 'completed'
+    ? formatDuration(elapsedSeconds(job.last_run_at, job.completed_at ? new Date(job.completed_at).getTime() : Date.now()) ?? 0)
+    : null
+  const elapsedLabel = runningElapsed ?? (completedElapsed ? `ran ${completedElapsed}` : null)
+
   return (
     <>
       <div
@@ -100,6 +109,11 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
               )}
               {job.schedule_type === 'recurring' && (
                 <RefreshCw size={9} className="text-text-tertiary" />
+              )}
+              {elapsedLabel && (
+                <span className="text-[9px] text-text-tertiary font-mono tabular-nums ml-auto">
+                  {elapsedLabel}
+                </span>
               )}
             </div>
           )}

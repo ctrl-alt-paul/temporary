@@ -1,8 +1,11 @@
 /**
  * LastActivityLabel + ElapsedTimer — real-time timer components for task display.
+ * ElapsedTimer delegates to the shared useElapsedTime hook for consistent formatting
+ * (drops zero-seconds, rolls to hours, handles null start).
  * @module components/project/LastActivityLabel
  */
 import { useState, useEffect } from 'react'
+import { useElapsedTime } from '@/hooks/useElapsedTime'
 
 /** Displays relative time since last activity, updating every second. */
 export function LastActivityLabel({ activity }: { activity: { message: string; time: number } }) {
@@ -24,24 +27,9 @@ export function LastActivityLabel({ activity }: { activity: { message: string; t
   )
 }
 
-/** Elapsed timer for in_progress tasks. Updates every second. */
+/** Elapsed timer for in_progress tasks. Delegates to useElapsedTime. */
 export function ElapsedTimer({ startedAt }: { startedAt?: string }) {
-  const [elapsed, setElapsed] = useState(0)
-  useEffect(() => {
-    if (!startedAt) return
-    const start = new Date(startedAt).getTime()
-    const MAX_ELAPSED = 86400 // 24h sanity cap
-    const update = () => {
-      const secs = Math.floor((Date.now() - start) / 1000)
-      setElapsed(secs)
-      if (secs >= MAX_ELAPSED) clearInterval(id)
-    }
-    update()
-    const id = setInterval(update, 1000)
-    return () => clearInterval(id)
-  }, [startedAt])
-  if (!startedAt) return null
-  const m = Math.floor(elapsed / 60)
-  const s = elapsed % 60
-  return <span className="text-[10px] font-mono text-accent-cyan/80 tabular-nums">⏱ {m}m {s.toString().padStart(2, '0')}s</span>
+  const elapsed = useElapsedTime(startedAt ?? null, true)
+  if (!elapsed) return null
+  return <span className="text-[10px] font-mono text-accent-cyan/80 tabular-nums">⏱ {elapsed}</span>
 }
