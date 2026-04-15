@@ -18,7 +18,9 @@ import { formatDuration } from '@/utils/duration'
 import { ProjectPill } from '@/components/ui/ProjectPill'
 import { getStatusFill } from '@/components/ui/StatusFill'
 import { getHistory, getJob, type HistoryRun, type WorkQueueJob } from '@/services/WorkQueueService'
+import { listPipelineProjects } from '@/services/ProjectService'
 import { formatDateTime } from '@/services/dateTimeFormat'
+import { Select } from '@/components/ui/Select'
 
 const PAGE_SIZE = 50
 
@@ -32,6 +34,7 @@ interface HistoryViewProps {
 }
 
 type StatusFilter = 'all' | 'completed' | 'failed'
+type TypeFilter = 'all' | 'task' | 'pipeline' | 'scan' | 'general' | 'system'
 
 /** Compute Brisbane-local YYYY-MM-DD bounds for the period filter. */
 function periodToRange(period: 'today' | 'week' | 'month' | 'all'): { since?: string; until?: string } {
@@ -58,7 +61,20 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
   // Filter state
   const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'all'>(initialDateKey ? 'today' : 'week')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(initialDateKey ? 'failed' : 'all')
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
+  const [projectFilter, setProjectFilter] = useState<string>('')
   const [page, setPage] = useState(0)
+
+  // Project picker — use the same source as the schedule dialog so options match.
+  const projectsQ = useQuery({
+    queryKey: ['pipeline-projects'],
+    queryFn: () => listPipelineProjects(),
+    staleTime: 5 * 60_000,
+  })
+  const projectOptions = useMemo(() => [
+    { value: '', label: 'All projects' },
+    ...(projectsQ.data?.projects ?? []).map((p) => ({ value: p.id, label: p.name })),
+  ], [projectsQ.data])
 
   // If the parent passed a specific day (e.g. via failure-dot click on month
   // view), override the date range to that single day.
@@ -74,11 +90,13 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
 
   const filters = useMemo(() => ({
     status: statusFilter === 'all' ? undefined : statusFilter,
+    type: typeFilter === 'all' ? undefined : typeFilter,
+    project_id: projectFilter || undefined,
     since: dateRange.since,
     until: dateRange.until,
     limit: PAGE_SIZE,
     offset: page * PAGE_SIZE,
-  }), [statusFilter, dateRange, page])
+  }), [statusFilter, typeFilter, projectFilter, dateRange, page])
 
   const histQ = useQuery({
     queryKey: ['work-queue-history', filters],
@@ -109,7 +127,7 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
   return (
     <div className="bg-bg-secondary border border-border-subtle rounded-xl overflow-hidden flex flex-col" style={containerStyle}>
       {/* Filter bar */}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border-subtle shrink-0">
+      <div className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-border-subtle shrink-0">
         <FilterGroup
           label="Period"
           options={[{ v: 'today', l: 'Today' }, { v: 'week', l: '7 days' }, { v: 'month', l: '30 days' }, { v: 'all', l: 'All' }]}
@@ -123,6 +141,30 @@ export function HistoryView({ onSelectJob, initialDateKey, availableHeight }: Hi
           value={statusFilter}
           onChange={(v) => { setStatusFilter(v as StatusFilter); setPage(0) }}
         />
+        <FilterGroup
+          label="Type"
+          options={[
+            { v: 'all', l: 'All' },
+            { v: 'task', l: 'Tasks' },
+            { v: 'pipeline', l: 'Pipelines' },
+            { v: 'scan', l: 'Scans' },
+            { v: 'general', l: 'General' },
+            { v: 'system', l: 'System' },
+          ]}
+          value={typeFilter}
+          onChange={(v) => { setTypeFilter(v as TypeFilter); setPage(0) }}
+        />
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] uppercase tracking-wider text-text-tertiary">Project</span>
+          <div className="min-w-[180px]">
+            <Select
+              value={projectFilter}
+              onChange={(v) => { setProjectFilter(v); setPage(0) }}
+              options={projectOptions}
+              size="sm"
+            />
+          </div>
+        </div>
         <span className="ml-auto text-[11px] text-text-tertiary">
           {histQ.isLoading ? 'Loading…' : `${total.toLocaleString()} run${total === 1 ? '' : 's'}`}
         </span>

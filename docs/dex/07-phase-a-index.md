@@ -116,6 +116,23 @@ This table updated in place as tasks complete. Update memory file (`MEMORY.md`) 
 
 ---
 
+## Follow-ups (deferred from Phase A)
+
+These items came up during 07a-e iteration but weren't part of Phase A's scope.
+None block Phase B; revisit when the relevant page/feature gets next attention.
+
+- **Global date/time format audit.** `src/services/dateTimeFormat.ts` provides
+  `formatDate` / `formatTime` / `formatDateTime` (DD/MM/YYYY, HH:MM:SS am/pm,
+  en-AU). Calendar surfaces unified to use these in 07d.4. Other pages
+  (Projects, Proposals, Discover, Credits, Settings, etc.) still have ad-hoc
+  `toLocaleString` calls — `grep -r toLocaleString src/` to find them. Replace
+  with the centralized formatters so timestamps are consistent across the app.
+- **Three-way recurrence edit dialog** (deferred from 07c per spec). Needs
+  scheduler `skip_dates` support — fits Phase B autonomy plumbing.
+- **Backend memory leak.** `node server/index.js` grows ~100MB/hour. Restart
+  via `systemctl --user restart mission-control-dev.service`. Root-cause
+  investigation is Phase B/C — likely chat session / DB pool growth.
+
 ## When Phase A is done
 
 Criteria: all 5 tasks' acceptance checks pass + no calendar audit bugs remain + elapsed time visible in all specified surfaces + activity feed component shippable and documented.
