@@ -137,6 +137,12 @@ export async function invoke(toolName, input, ctx = {}) {
     compensating_action: compensating,
   })
 
+  // Link legacy audit rows that the dispatched service wrote during the same
+  // entity mutation (taskService.createTask → logAudit('TASK_CREATED', ...))
+  // under this ledger row as children. Purely for ledger cleanliness; safe
+  // because legacy rows always have tool_name IS NULL.
+  if (resolvedEntityId) ledger.linkLegacyChildren(actionId, resolvedEntityId)
+
   return { ok: true, actionId, output }
 }
 

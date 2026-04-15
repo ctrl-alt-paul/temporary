@@ -3,7 +3,8 @@
 import * as briefRepo from '../repos/briefRepo.js'
 import { randomUUID } from 'node:crypto'
 import { getProject } from './projectService.js'
-import { NotFoundError } from '../utils/errors.js'
+import { NotFoundError, ValidationError } from '../utils/errors.js'
+import { getDb } from '../db/sqlite.js'
 
 /** Get all brief versions for a project, latest first */
 export function getBriefVersions(projectId) {
@@ -37,6 +38,29 @@ export function createBriefVersion(projectId, { contentJson, changesFromPrevious
   })
 
   return briefRepo.findById(id)
+}
+
+/**
+ * Patch a draft brief's content_json (shallow merge top-level keys). Approved
+ * briefs are immutable — returns 409-equivalent ValidationError.
+ *
+ * Spec: docs/dex/04-tools-and-ledger.md §2.7, docs/dex/08f-must-build-endpoints.md §4
+ * @returns {{ brief: object, before_content: object }}
+ */
+export function updateBrief(id, patchContent) {
+  const brief = briefRepo.findById(id)
+  if (!brief) throw new NotFoundError('Brief', id)
+  if (brief.status !== 'draft') {
+    throw new ValidationError(`Cannot edit brief in status '${brief.status}' — only drafts are editable`)
+  }
+  if (patchContent == null || typeof patchContent !== 'object' || Array.isArray(patchContent)) {
+    throw new ValidationError('patchContent must be a plain object')
+  }
+  let current = {}
+  try { current = JSON.parse(brief.content_json) } catch { /* empty base */ }
+  const merged = { ...current, ...patchContent }
+  getDb().prepare('UPDATE briefs SET content_json = ? WHERE id = ?').run(JSON.stringify(merged), id)
+  return { brief: briefRepo.findById(id), before_content: current }
 }
 
 /**

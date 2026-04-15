@@ -103,6 +103,30 @@ export function updateEntityId(id, entityId) {
 }
 
 /**
+ * Link any legacy audit_log rows (tool_name IS NULL) written by a service
+ * during dispatch to the ledger row that caused them. Identifies targets by
+ * entity_id + created_at strictly after the ledger row — safe in practice
+ * because dispatch completes synchronously within ms of the ledger write.
+ *
+ * Spec: docs/dex/08j-cleanup.md task #20; 08c §3 notes the two-row design.
+ */
+export function linkLegacyChildren(ledgerRowId, entityId) {
+  if (!ledgerRowId || !entityId) return 0
+  const row = getDb().prepare('SELECT created_at FROM audit_log WHERE id = ?').get(ledgerRowId)
+  if (!row) return 0
+  const res = getDb().prepare(
+    `UPDATE audit_log
+        SET parent_action_id = ?
+      WHERE entity_id = ?
+        AND tool_name IS NULL
+        AND parent_action_id IS NULL
+        AND id != ?
+        AND created_at >= ?`
+  ).run(ledgerRowId, entityId, ledgerRowId, row.created_at)
+  return res.changes
+}
+
+/**
  * Record that an action failed during dispatch (non-zero exit from the service
  * call). Writes `output` with the error and sets compensating_action to
  * {type:'none', reason:'dispatch_failed'}.

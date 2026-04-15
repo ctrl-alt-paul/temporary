@@ -7,6 +7,9 @@
  */
 import { TASK_TOOLS } from './task.js'
 import { SUBAGENT_TOOLS } from './subagent.js'
+import { BULK_TOOLS } from './bulk.js'
+import { BRIEF_TOOLS } from './brief.js'
+import { MEMORY_TOOLS } from './memory.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -36,6 +39,9 @@ import { SUBAGENT_TOOLS } from './subagent.js'
 export const TOOLS_REGISTRY = [
   ...TASK_TOOLS,
   ...SUBAGENT_TOOLS,
+  ...BULK_TOOLS,
+  ...BRIEF_TOOLS,
+  ...MEMORY_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */
