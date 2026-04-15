@@ -59,12 +59,20 @@ import registerOsWorkflows from './routes/osWorkflows.js'
 import registerNotifications from './routes/notifications.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 import { runInventoryImport } from './services/osInventoryImporter.js'
+import * as agentConfigService from './services/agentConfigService.js'
+import registerDexAgents from './routes/dexAgents.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
 
 // Seed/update managed definitions (idempotent — only creates versions when content changes)
 try { runInventoryImport() } catch (err) { console.error('[Importer] Seed failed:', err.message) }
+
+// Phase B — load Dex agent config cache from agent_config table (seeded by migration 056)
+try {
+  const n = agentConfigService.loadAll()
+  console.log(`[DexAgents] Loaded ${n} agent configs`)
+} catch (err) { console.error('[DexAgents] Load failed:', err.message) }
 
 // Recover orphaned pipeline runs from before restart
 taskRunner.recoverRunningPipelines().catch(err => console.error('[TaskRunner] Recovery failed:', err.message))
@@ -120,6 +128,7 @@ registerOsAdmin(router)
 registerOsEvidence(router)
 registerOsWorkflows(router)
 registerNotifications(router)
+registerDexAgents(router)
 
 // Auto-start the unified scheduler
 startScheduler()
