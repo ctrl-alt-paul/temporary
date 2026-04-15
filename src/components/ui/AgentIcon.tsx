@@ -9,7 +9,7 @@
  *
  * @module components/ui/AgentIcon
  */
-import { Brain, Compass, Palette, Wrench, Bug, Rocket, Satellite, Circle, type LucideIcon } from 'lucide-react'
+import { Brain, Compass, Palette, Wrench, Bug, Rocket, Satellite, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Locked sub-agent identity keys (spec 01 §3). */
@@ -37,15 +37,15 @@ interface AgentIconProps {
 }
 
 /**
- * Render the icon for an agent. Unknown / null agent renders a generic neutral
- * circle so layout stays stable when attribution is missing.
+ * Render the icon for an agent. Returns null when no attribution is available
+ * (Phase A — most jobs have no agent yet) so the layout doesn't show a generic
+ * placeholder dot for every block. Phase B will populate real agent_key values
+ * and the icons will appear automatically.
  */
-export function AgentIcon({ agent, size = 14, className, withTitle = true }: AgentIconProps): JSX.Element {
+export function AgentIcon({ agent, size = 14, className, withTitle = true }: AgentIconProps): JSX.Element | null {
   const key = (agent ?? '').toLowerCase() as AgentKey
   const meta = AGENT_META[key]
-  if (!meta) {
-    return <Circle size={size} className={cn('text-text-tertiary', className)} aria-hidden />
-  }
+  if (!meta) return null
   const Icon = meta.icon
   return <Icon size={size} className={cn(meta.tone, className)} aria-label={meta.label} {...(withTitle ? { 'data-title': meta.label } : {})} />
 }

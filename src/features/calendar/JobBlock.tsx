@@ -127,15 +127,13 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
 
   return (
     <>
-      {/* Outer wrapper carries the absolute positioning + size from the parent.
-          Inner block clips content; floating action row sits OUTSIDE the clipped
-          area so it never covers the title. */}
+      {/* Outer wrapper carries the absolute positioning + size from the parent. */}
       <div className={cn('relative group', className)} style={style}>
         <div
           className={cn(
             // Notion-style: minimal rounding (rounded-sm), strong left bar (4px solid),
             // hairline border on other edges so blocks read as clean strips not pills.
-            'h-full rounded-sm border-l-4 cursor-pointer transition-transform duration-100 overflow-hidden',
+            'relative h-full rounded-sm border-l-4 cursor-pointer transition-transform duration-100 overflow-hidden',
             fill.fill,
             fill.border,
             'border-y border-r border-y-border-subtle border-r-border-subtle',
@@ -187,21 +185,23 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           </div>
         </div>
 
-        {/* Floating action row — sits ABOVE the block on hover (outside the clipped
-            inner area) so it never covers the title. Z-index lifts it over neighbouring
-            blocks. Available for any status with actions, including completed (Re-run). */}
+        {/* Action row — pinned to the top-right INSIDE the outer wrapper.
+            Lives outside the inner overflow-hidden so it can render above
+            short content rows. Anchored to the block's right edge so the
+            scroll container's vertical overflow doesn't clip it.
+            Renders for any status with actions, including completed (Re-run). */}
         {isDesktop && actions.length > 0 && (
-          <div className="pointer-events-none absolute -top-7 right-0 flex items-center gap-0.5 px-1 py-0.5 bg-bg-secondary border border-border-subtle rounded-md shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-20">
+          <div className="pointer-events-none absolute top-0.5 right-0.5 flex items-center gap-0.5 px-1 py-0.5 bg-bg-secondary/95 border border-border-subtle rounded shadow-md opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-20">
             {actions.map((action) => (
               <button
                 key={action.label}
                 type="button"
                 title={action.label}
                 aria-label={action.label}
-                className="pointer-events-auto w-6 h-6 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                className="pointer-events-auto w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
                 onClick={(e) => { e.stopPropagation(); action.fn() }}
               >
-                <action.icon size={11} />
+                <action.icon size={10} />
               </button>
             ))}
           </div>
