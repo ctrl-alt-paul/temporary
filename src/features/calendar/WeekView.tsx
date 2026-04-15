@@ -14,10 +14,14 @@ import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
 import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
 
-const START_HOUR = 6
+// Full 24-hour grid so the user can scroll up past 6am or down past 6pm to midnight
+// on either side. Initial mount scrolls to INITIAL_VISIBLE_HOUR so the 6am-6pm
+// daytime band is visible without extra interaction.
+const START_HOUR = 0
 const END_HOUR = 23
 const HOUR_HEIGHT = 60
 const TOTAL_HOURS = END_HOUR - START_HOUR + 1
+const INITIAL_VISIBLE_HOUR = 6
 const DRAGGABLE_STATUSES = new Set(['queued', 'scheduled'])
 
 interface WeekViewProps {
@@ -101,13 +105,24 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
     return () => clearInterval(iv)
   }, [])
 
-  // Auto-scroll to now line on mount
+  // On mount, scroll the grid so the daytime band (6am-6pm) is visible without
+  // user interaction. If today is in view and the current time falls outside the
+  // daytime band, prefer the now-line so user sees what's happening NOW.
   useEffect(() => {
     const timer = setTimeout(() => {
-      nowLineRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-    }, 100)
+      const scroll = scrollRef.current
+      if (!scroll) return
+      const now = new Date()
+      const currentHour = now.getHours() + now.getMinutes() / 60
+      const todayInView = days.some((d) => isToday(d))
+      // If today is showing and now is outside 6am-6pm, scroll to now-line; else scroll to 6am.
+      const target = todayInView && (currentHour < 6 || currentHour > 18)
+        ? Math.max(0, (currentHour - 1 - START_HOUR) * HOUR_HEIGHT)
+        : (INITIAL_VISIBLE_HOUR - START_HOUR) * HOUR_HEIGHT
+      scroll.scrollTop = target
+    }, 80)
     return () => clearTimeout(timer)
-  }, [])
+  }, [days])
 
   // Group jobs by day
   const jobsByDay = useMemo(() => {

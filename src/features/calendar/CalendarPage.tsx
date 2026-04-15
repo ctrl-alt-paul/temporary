@@ -87,11 +87,15 @@ export default function CalendarPage() {
     window.localStorage.setItem('calendar.legend.open', legendOpen ? 'open' : 'closed')
   }, [legendOpen])
 
-  // Measure chrome (header + legend + stats) so the grid can fill the rest of the
-  // viewport without internal scroll. Replaces the old hardcoded 100vh - 320px.
+  // Measure chrome (header + pulse + legend + running-band) so the grid can fill the
+  // rest of the viewport without forcing the page to scroll. Buffer of 110 covers:
+  //   PageContainer p-6 bottom padding (24)
+  //   WeekView day-headers row (~50)
+  //   container border + safety (~36)
   const chromeRef = useRef<HTMLDivElement>(null)
-  const chromeRefs = useMemo(() => [chromeRef], [])
-  const availableHeight = useAvailableViewportHeight(chromeRefs)
+  const bandRef = useRef<HTMLDivElement>(null)
+  const chromeRefs = useMemo(() => [chromeRef, bandRef], [])
+  const availableHeight = useAvailableViewportHeight(chromeRefs, 110)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
   const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)
@@ -242,7 +246,9 @@ export default function CalendarPage() {
         />
       ) : (
         <>
-          <RunningNowBand onSelectJob={setSelectedJob} />
+          <div ref={bandRef}>
+            <RunningNowBand onSelectJob={setSelectedJob} />
+          </div>
           {view === 'day' && (
             <DayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onDayChange={handleDayChange} />
           )}

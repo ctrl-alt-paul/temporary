@@ -118,13 +118,13 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
     <>
       <div
         className={cn(
-          'relative rounded-lg border cursor-pointer transition-transform duration-100 overflow-hidden group',
+          'relative rounded-md border cursor-pointer transition-transform duration-100 group',
           fill.fill,
           fill.border,
           'border-l-[3px]',
           fill.glow,
           job._virtual && 'border-dashed opacity-60',
-          job.status === 'completed' && 'opacity-70',
+          job.status === 'completed' && 'opacity-75',
           isOvertime && 'border-accent-red/60',
           className
         )}
@@ -132,36 +132,28 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
         onClick={onClick}
         onContextMenu={handleContextMenu}
       >
-        <div className="relative px-2 py-1.5 flex flex-col h-full">
-          {/* Top row: agent icon, title, cost chip */}
-          <div className="flex items-start gap-1.5 min-w-0">
-            <span className="shrink-0 mt-0.5"><AgentIcon agent={agentKey} size={12} /></span>
-            <div className={cn('flex-1 min-w-0 text-[12px] font-semibold leading-tight line-clamp-2', fill.text)} title={job.title}>
+        <div className="relative px-2 py-1 flex flex-col h-full overflow-hidden">
+          {/* Title row: agent icon, title, cost chip — single line, truncates */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <AgentIcon agent={agentKey} size={11} className="shrink-0" />
+            <div className={cn('flex-1 min-w-0 text-[12px] font-semibold leading-tight truncate', fill.text)} title={job.title}>
               {job.title}
             </div>
             {costLabel && (
-              <span className="shrink-0 text-[9px] font-mono tabular-nums text-text-tertiary px-1 py-px rounded bg-bg-tertiary/60" title={job.status === 'running' ? 'Estimated cost cap' : 'Actual cost'}>
+              <span className="shrink-0 text-[9px] font-mono tabular-nums text-text-tertiary" title={job.status === 'running' ? 'Estimated cost cap' : 'Actual cost'}>
                 {costLabel}
               </span>
             )}
           </div>
 
-          {/* Secondary row: model badge + recurring + project + elapsed */}
+          {/* Meta row: project + model + recurring + elapsed — only if block has room */}
           {!compact && (
-            <div className="flex items-center gap-1.5 mt-1 min-w-0">
-              {modelShort && (
-                <span className={cn('text-[9px] font-semibold px-1.5 py-px rounded-full bg-bg-tertiary/60', fill.text)}>
-                  {modelShort}
-                </span>
-              )}
-              {job.schedule_type === 'recurring' && (
-                <RefreshCw size={9} className="text-text-tertiary shrink-0" />
-              )}
+            <div className="flex items-center gap-1.5 mt-0.5 min-w-0 text-[9px] text-text-tertiary">
               <ProjectPill projectId={job.project_id} variant="dot" />
+              {modelShort && <span className="font-medium truncate">{modelShort}</span>}
+              {job.schedule_type === 'recurring' && <RefreshCw size={8} className="shrink-0 opacity-70" />}
               {elapsedLabel && (
-                <span className="text-[9px] text-text-tertiary font-mono tabular-nums ml-auto shrink-0">
-                  {elapsedLabel}
-                </span>
+                <span className="font-mono tabular-nums ml-auto shrink-0">{elapsedLabel}</span>
               )}
             </div>
           )}
@@ -179,18 +171,21 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           )}
         </div>
 
-        {/* Desktop hover action row — bottom of block, slides in on hover */}
+        {/* Desktop hover action row — overlay at bottom of block. Uses solid bg-bg-secondary
+            (rgba glass classes don't reliably resolve in our Tailwind config; opaque looks fine
+            with the rounded-b-md curve matching the parent). */}
         {isDesktop && actions.length > 0 && (
-          <div className="absolute inset-x-0 bottom-0 flex items-center justify-end gap-1 px-1.5 py-1 bg-bg-glass backdrop-blur-sm opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all duration-150">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-end gap-0.5 px-1 py-0.5 bg-bg-secondary/95 border-t border-border-subtle opacity-0 group-hover:opacity-100 transition-opacity duration-150 rounded-b-md">
             {actions.map((action) => (
               <button
                 key={action.label}
+                type="button"
                 title={action.label}
                 aria-label={action.label}
-                className="w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                className="pointer-events-auto w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
                 onClick={(e) => { e.stopPropagation(); action.fn() }}
               >
-                <action.icon size={11} />
+                <action.icon size={10} />
               </button>
             ))}
           </div>
