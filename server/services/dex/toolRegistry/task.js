@@ -4,6 +4,7 @@
  * Spec: docs/dex/04-tools-and-ledger.md §2.1, docs/dex/08c-ledger-wrapper.md §5
  */
 import * as taskService from '../../taskService.js'
+import * as taskRunner from '../../taskRunnerService.js'
 
 const REQUIRED_STRING = (x) => typeof x === 'string' && x.length > 0
 
@@ -124,7 +125,7 @@ export const TASK_TOOLS = [
     danger_zone: false,
     requires_approval_in: [],
     severity: 'info',
-    description: 'Enqueue a task for pipeline execution',
+    description: 'Execute a task end-to-end via taskRunnerService (dispatches to CLI or OC gateway, validates deliverables, retries on failure)',
     validateInput: (input) => ({
       ok: REQUIRED_STRING(input?.id),
       errors: REQUIRED_STRING(input?.id) ? [] : ['id required'],
@@ -133,13 +134,16 @@ export const TASK_TOOLS = [
       const t = taskService.getTask(input.id)
       return t ? { id: t.id, status: t.status } : null
     },
-    // Dispatch via route pathway rather than direct service call — run_task
-    // fans out to the task runner which has its own orchestration. Wire from
-    // the route once the toolbelt HTTP dispatch helper lands (Stage 2.2).
-    // For Stage 2.1 smoke test we skip run_task from end-to-end exercise.
-    dispatch: async (input) => taskService.startTask(input.id),
-    captureAfter: (output) => output ? { id: output.id, status: output.status } : null,
-    compensating_action: () => ({ type: 'invoke_tool', tool: 'abort_task', input: null, note: 'fills id at dispatch time' }),
+    // Real execution — dispatches to taskRunnerService.runTask() which sends
+    // the prompt to the appropriate engine, streams SSE, validates markers,
+    // captures deliverables, handles retries. The previous implementation
+    // called taskService.startTask() which only flipped status='in_progress'
+    // without triggering execution (defect found during Phase B.2 audit).
+    dispatch: async (input) => taskRunner.runTask(input.id, input.options || {}),
+    captureAfter: (output, input) => ({ id: output?.id ?? input?.id, status: output?.status }),
+    compensating_action: (input) => input?.id
+      ? { type: 'invoke_tool', tool: 'abort_task', input: { id: input.id } }
+      : { type: 'none', reason: 'no_task_id' },
   },
 
   {
@@ -148,7 +152,7 @@ export const TASK_TOOLS = [
     danger_zone: false,
     requires_approval_in: [],
     severity: 'warn',
-    description: 'Abort a running task',
+    description: 'Abort a running task (kills the CLI spawn or cancels the OC stream)',
     validateInput: (input) => ({
       ok: REQUIRED_STRING(input?.id),
       errors: REQUIRED_STRING(input?.id) ? [] : ['id required'],
@@ -157,9 +161,9 @@ export const TASK_TOOLS = [
       const t = taskService.getTask(input.id)
       return t ? { id: t.id, status: t.status } : null
     },
-    // Abort is irreversible — restarting is a separate user decision.
-    dispatch: async (input) => taskService.transitionTask(input.id, 'blocked'),
-    captureAfter: (output) => output ? { id: output.id, status: output.status } : null,
+    // Real abort — taskRunner.abortTask kills the spawn/stream and marks the task blocked.
+    dispatch: async (input) => taskRunner.abortTask(input.id),
+    captureAfter: (output, input) => ({ id: input?.id, aborted: !!output }),
     compensating_action: () => ({ type: 'none', reason: 'abort_is_one_way' }),
   },
 ]

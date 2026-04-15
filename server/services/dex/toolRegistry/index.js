@@ -10,6 +10,15 @@ import { SUBAGENT_TOOLS } from './subagent.js'
 import { BULK_TOOLS } from './bulk.js'
 import { BRIEF_TOOLS } from './brief.js'
 import { MEMORY_TOOLS } from './memory.js'
+import { SCHEDULING_TOOLS } from './scheduling.js'
+import { PROJECT_TOOLS } from './project.js'
+import { PIPELINE_TOOLS } from './pipeline.js'
+import { GATE_TOOLS } from './gate.js'
+import { PROPOSAL_TOOLS } from './proposal.js'
+import { DELIVERABLE_TOOLS } from './deliverable.js'
+import { SCAN_TOOLS } from './scan.js'
+import { IDEA_TOOLS } from './idea.js'
+import { OS_TOOLS } from './os.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -42,6 +51,15 @@ export const TOOLS_REGISTRY = [
   ...BULK_TOOLS,
   ...BRIEF_TOOLS,
   ...MEMORY_TOOLS,
+  ...SCHEDULING_TOOLS,
+  ...PROJECT_TOOLS,
+  ...PIPELINE_TOOLS,
+  ...GATE_TOOLS,
+  ...PROPOSAL_TOOLS,
+  ...DELIVERABLE_TOOLS,
+  ...SCAN_TOOLS,
+  ...IDEA_TOOLS,
+  ...OS_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */
