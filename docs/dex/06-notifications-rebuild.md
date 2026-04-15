@@ -52,15 +52,15 @@ Dispatcher also subscribes to in-process EventEmitter signals from services that
 
 ```sql
 CREATE TABLE notifications (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY,                 -- UUID, matches PS convention
   event_type TEXT NOT NULL,            -- see §5
   severity TEXT NOT NULL,              -- 'info' | 'warn' | 'error' | 'critical'
   title TEXT NOT NULL,
   body TEXT,
-  project_id INTEGER REFERENCES projects(id),
+  project_id TEXT REFERENCES projects(id),
   entity_type TEXT,                    -- 'task' | 'job' | 'proposal' | etc.
-  entity_id INTEGER,
-  audit_log_id INTEGER REFERENCES audit_log(id),   -- back-ref to source, nullable for purely-runtime events
+  entity_id TEXT,                      -- TEXT because all entity tables (tasks, proposals, etc.) use TEXT UUID pks
+  audit_log_id TEXT REFERENCES audit_log(id),   -- back-ref to source, nullable for purely-runtime events
   actions_json TEXT,                   -- [{label, action_key, payload, confirm?}] — see §11
   channels_json TEXT,                  -- {app: 'delivered', telegram: 'delivered'|'failed'|'muted'|'quiet_hours'}
   deep_link TEXT,                      -- path to navigate on click
@@ -69,7 +69,7 @@ CREATE TABLE notifications (
   snooze_until TEXT,                   -- notification hidden from lists until this time
   archived_at TEXT,
   pinned INTEGER DEFAULT 0,            -- survives retention pruner
-  bundled_into INTEGER REFERENCES notifications(id),  -- this row is a child of a bundle
+  bundled_into TEXT REFERENCES notifications(id),  -- this row is a child of a bundle
   bundle_key TEXT,                     -- identifies bundle group for 5-min coalescing
   bundle_count INTEGER DEFAULT 1       -- on the parent row of a bundle
 );
@@ -91,9 +91,9 @@ Single-user for now; rows are global defaults + overrides.
 
 ```sql
 CREATE TABLE notification_preferences (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY,                 -- UUID
   scope TEXT NOT NULL,                 -- 'global' | 'project' | 'event_type' | 'compound'
-  project_id INTEGER REFERENCES projects(id),
+  project_id TEXT REFERENCES projects(id),
   event_type TEXT,                     -- null = all
   severity_floor TEXT,                 -- 'info' | 'warn' | 'error' | 'critical' — anything below floor is silent
   channels_json TEXT NOT NULL,         -- {app: true, telegram: true}
@@ -364,7 +364,7 @@ When dispatcher determines new notification shares `bundle_key` with an already-
 
 1. Add `notifications` + `notification_preferences` tables (migrations 064, 065)
 2. Seed default `notification_preferences` row: `scope=global, channels={app:true,telegram:true}, severity_floor=info`
-3. Build dispatcher service (`server/services/notificationDispatcher.ts`)
+3. Build dispatcher service (`server/services/notificationDispatcher.js`)
 4. Wire dispatcher to existing audit_log write sites (wrap `logAudit()` to also call `dispatcher.process()`)
 5. Backfill event types from task runner, pipeline executor, scheduler, gate service (each currently emits specific audit events)
 6. Replace `server/utils/notifications.js` (50-item buffer) with DB-backed `getRecent()` etc.
@@ -383,7 +383,7 @@ Backend:
 1. `notifications` + `notification_preferences` tables + pruner job
 2. `notificationDispatcher` service (event projection + preference resolution)
 3. Notification CRUD + action endpoints (7 routes)
-4. Telegram Bot API direct client (`telegramClient.ts`) — send/editMessageText/answerCallbackQuery
+4. Telegram Bot API direct client (`telegramClient.js`) — send/editMessageText/answerCallbackQuery
 5. Telegram webhook handler with HMAC + chat-ID verification
 6. Adaptive bundling logic (5-min window, `bundle_key` generator)
 7. Quiet-hours queue + release job
