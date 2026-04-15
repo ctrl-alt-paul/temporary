@@ -21,7 +21,7 @@ Requires `confirm: true` or server rejects — belt-and-braces against accidenta
 
 ### 1.2 Graceful stop
 
-1. Set `runtime_config.dex_state = 'stopped_graceful'`.
+1. Set `dex_settings['dex_state'] = 'stopped_graceful'` via `settingsService.set('dex_state', 'stopped_graceful')`.
 2. Scheduler + toolbelt wrapper both read this flag on every tick / invoke — new work is rejected (wrapper returns `{ ok: false, reason: 'dex_stopped' }`).
 3. Running CLI spawns are **not killed** — they complete naturally.
 4. In-flight HTTP calls continue to their natural conclusion.
@@ -32,7 +32,7 @@ Expected duration = longest-running active task; shown in the confirm dialog by 
 
 ### 1.3 Hard stop
 
-1. Set `runtime_config.dex_state = 'stopped_hard'`.
+1. Set `dex_settings['dex_state'] = 'stopped_hard'` via `settingsService.set('dex_state', 'stopped_hard')`.
 2. Reject new work as per graceful.
 3. Walk active CLI processes (from `cliEngineService` process registry) — SIGTERM, 5s pause, SIGKILL if still alive. Reuses existing `schedulerService.killSystemProcess` pattern.
 4. Abort OC gateway streams via their `AbortController` registered when the stream was opened.
@@ -46,7 +46,7 @@ Warns in confirm dialog:
 
 ### 1.4 Resume
 
-`POST /api/dex/resume` → clears `dex_state`, schedulers tick back into normal operation. Any `blocked` tasks from hard stop stay blocked; CEO restarts them individually.
+`POST /api/dex/resume` → clears `dex_state` (`settingsService.set('dex_state', null)`), schedulers tick back into normal operation. Any `blocked` tasks from hard stop stay blocked; CEO restarts them individually.
 
 ## 2. `dex_settings` usage
 
@@ -125,7 +125,7 @@ Stub only in Phase B — read-only JSON view at `/dex/settings/danger-zone`. Spe
 
 Implemented as part of 08g §5.4. Cross-referenced here because it's a "safety rail" in the spec 05 sense — belongs in the mental model even if the code lives elsewhere.
 
-Additional safety: when entering the `> 2h` stale state, also set `runtime_config.dex_state = 'stopped_graceful'` with reason `credits_stale_provider_down`. CEO must explicitly resume once credentials are refreshed. This is more aggressive than spec 05 §7 (which says "pause autonomous actions"); the aggressive variant is justified because stale credentials could be masking a real issue (OAuth expired, provider outage).
+Additional safety: when entering the `> 2h` stale state, also set `dex_state = 'stopped_graceful'` (via `settingsService`) with reason `credits_stale_provider_down`. CEO must explicitly resume once credentials are refreshed. This is more aggressive than spec 05 §7 (which says "pause autonomous actions"); the aggressive variant is justified because stale credentials could be masking a real issue (OAuth expired, provider outage).
 
 Alternative: only auto-stop when a provider fetch has been failing for > 2h *and* current utilisation is > throttle threshold. Softer. Decide during implementation.
 

@@ -91,9 +91,9 @@ Both files exist; verify their split. Likely: `cliEngineService` is the shared s
 
 ## 4. Test-runner flags for Phase B
 
-- `DEX_TOOLBELT_ENABLED` — default `false`. Env var or runtime_config key. All new `/api/dex/*` routes 503 when false.
-- `DEX_TOOLBELT_SHADOW` — when `true`, wrapper ledger-writes but skips dispatch (see 08c §9). Used for first 48h after ship.
-- `DEX_BUDGET_GATE_ENABLED` — default `false` during first 7 days (bootstrap period per 08g §8). Flip to true when history is built.
+- `DEX_TOOLBELT_ENABLED` — default `false`. Env var or `dex_settings['toolbelt_enabled']`. All new `/api/dex/*` routes 503 when false.
+- `DEX_TOOLBELT_SHADOW` — `dex_settings['toolbelt_shadow']`, `true` for the first 48h after ship. Wrapper ledger-writes but skips dispatch (see 08c §9).
+- `DEX_BUDGET_GATE_ENABLED` — default `false` during the bootstrap period (`dex_settings['budget_gate_bootstrap_days']`, default 7 days per 08g §8). Flip to true when history is built.
 
 ## 5. What was not corrected
 

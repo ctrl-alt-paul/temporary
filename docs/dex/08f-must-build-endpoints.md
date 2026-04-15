@@ -201,7 +201,7 @@ WHERE pinned = 0
   AND (actor IS NULL OR actor IN ('ceo','dex','system','sub-agent:rift','sub-agent:nova','sub-agent:knox','sub-agent:stitch','sub-agent:stride','sub-agent:echo'));
 ```
 
-Configurable via a Dex Settings key `ledger_retention_days` (default 90). Reading from `agent_config` or a new `dex_settings` table? For Phase B, a single row in an existing `runtime_config` table (migration 014) with key `dex_ledger_retention_days`. Cheap.
+Configurable via `dex_settings['ledger_retention_days']` (default 90, seeded in migration 061). Read at tick time via `settingsService.get('ledger_retention_days', 90)`.
 
 ## 9. Tests
 
