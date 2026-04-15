@@ -20,6 +20,7 @@ import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
 import { PulseStrip } from './PulseStrip'
+import { RunningNowBand } from './RunningNowBand'
 import { ColourLegend } from './ColourLegend'
 import { DayView } from './DayView'
 import { FourDayView } from './FourDayView'
@@ -241,6 +242,7 @@ export default function CalendarPage() {
         />
       ) : (
         <>
+          <RunningNowBand onSelectJob={setSelectedJob} />
           {view === 'day' && (
             <DayView dateAnchor={dateAnchor} jobs={allJobs} onSelectJob={setSelectedJob} onDayChange={handleDayChange} />
           )}
