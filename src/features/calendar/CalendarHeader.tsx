@@ -1,10 +1,11 @@
-import { ChevronLeft, ChevronRight, Palette, Plus } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Palette, Plus, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { PageHeader } from '@/components/layout'
 import { cn } from '@/lib/utils'
 import { useViewportClass } from '@/hooks/useMediaQuery'
+import { usePulseMetrics } from '@/hooks/usePulseMetrics'
 
-export type CalendarView = 'day' | '4day' | 'week' | 'month'
+export type CalendarView = 'day' | '4day' | 'week' | 'month' | 'history'
 
 interface CalendarHeaderProps {
   view: CalendarView
@@ -16,6 +17,8 @@ interface CalendarHeaderProps {
   legendOpen: boolean
   onToggleLegend: () => void
   onSchedule?: () => void
+  /** Triggered by the "Rerun failed (N)" header button — caller handles confirm + API call. */
+  onRerunFailed?: () => void
 }
 
 const views: { value: CalendarView; label: string }[] = [
@@ -23,25 +26,35 @@ const views: { value: CalendarView; label: string }[] = [
   { value: '4day', label: '4-Day' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
+  { value: 'history', label: 'History' },
 ]
 
 export function CalendarHeader({
-  view, onViewChange, dateLabel, onPrev, onNext, onToday, legendOpen, onToggleLegend, onSchedule,
+  view, onViewChange, dateLabel, onPrev, onNext, onToday, legendOpen, onToggleLegend, onSchedule, onRerunFailed,
 }: CalendarHeaderProps) {
   const viewportClass = useViewportClass()
   const isNarrowMobile = viewportClass === 'narrow-mobile'
+  const { failuresToday } = usePulseMetrics()
   return (
     <>
       {/* Title row matches PageHeader styling (Dashboard, etc.) so the heading
-          aligns vertically with other top-level pages. Schedule button lives
-          here as the page-level action. */}
+          aligns vertically with other top-level pages. Schedule + Rerun-failed
+          live here as page-level actions. */}
       <PageHeader
         title="Calendar"
         actions={
-          <Button onClick={onSchedule} className="gap-1.5">
-            <Plus size={16} />
-            Schedule
-          </Button>
+          <div className="flex items-center gap-2">
+            {failuresToday > 0 && onRerunFailed && (
+              <Button variant="secondary" onClick={onRerunFailed} className="gap-1.5" title="Re-fire every job that failed today">
+                <RotateCcw size={14} />
+                Rerun failed ({failuresToday})
+              </Button>
+            )}
+            <Button onClick={onSchedule} className="gap-1.5">
+              <Plus size={16} />
+              Schedule
+            </Button>
+          </div>
         }
       />
 
