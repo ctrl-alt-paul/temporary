@@ -93,7 +93,14 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
     setContextMenu({ x: clientX, y: clientY })
   }
 
-  const actions = job._virtual ? [] : getActions(job.status)
+  // Real jobs get full action set per status. Virtual recurring occurrences
+  // get a single Run-Now (kicks off the parent job for that occurrence) so the
+  // calendar still gives you a way to manually fire them.
+  const realJobIdForRun = job._parent_job_id ?? job.id
+  const virtualRunNow = useMutation({ mutationFn: () => runJobNow(realJobIdForRun), onSuccess: invalidate })
+  const actions = job._virtual
+    ? [{ label: 'Run Now', icon: Play, fn: () => virtualRunNow.mutate() }]
+    : getActions(job.status)
   const modelShort = getModelShort(job.model_override)
 
   // Elapsed: live tick when running, frozen "ran Xm" when completed.
@@ -133,11 +140,13 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           className={cn(
             // Notion-style: minimal rounding (rounded-sm), strong left bar (4px solid),
             // hairline border on other edges so blocks read as clean strips not pills.
-            'relative h-full rounded-sm border-l-4 cursor-pointer transition-transform duration-100 overflow-hidden',
+            'relative h-full rounded-sm border-l-4 cursor-pointer transition-all duration-100 overflow-hidden',
             fill.fill,
             fill.border,
             'border-y border-r border-y-border-subtle border-r-border-subtle',
             fill.glow,
+            // Hover state — slight brightness boost + ring so the cursor target is obvious
+            'hover:brightness-110 hover:ring-1 hover:ring-text-primary/20',
             job._virtual && 'opacity-60',
             job.status === 'completed' && 'opacity-75',
             isOvertime && 'border-l-accent-red'
@@ -185,23 +194,23 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
           </div>
         </div>
 
-        {/* Action row — pinned to the top-right INSIDE the outer wrapper.
-            Lives outside the inner overflow-hidden so it can render above
-            short content rows. Anchored to the block's right edge so the
-            scroll container's vertical overflow doesn't clip it.
-            Renders for any status with actions, including completed (Re-run). */}
+        {/* Action row — floats ABOVE the block on hover via negative top offset.
+            Shadow + solid bg so it reads as a tooltip. Day-column has no overflow
+            constraint so this extends into the previous time-slot row's space.
+            For blocks at the very top of the visible scroll area the row is
+            clipped — acceptable trade-off vs. always covering the title. */}
         {isDesktop && actions.length > 0 && (
-          <div className="pointer-events-none absolute top-0.5 right-0.5 flex items-center gap-0.5 px-1 py-0.5 bg-bg-secondary/95 border border-border-subtle rounded shadow-md opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-20">
+          <div className="pointer-events-none absolute -top-7 right-0 flex items-center gap-0.5 px-1 py-0.5 bg-bg-secondary border border-border-subtle rounded-md shadow-lg opacity-0 group-hover:opacity-100 transition-opacity duration-150 z-30">
             {actions.map((action) => (
               <button
                 key={action.label}
                 type="button"
                 title={action.label}
                 aria-label={action.label}
-                className="pointer-events-auto w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
+                className="pointer-events-auto w-6 h-6 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
                 onClick={(e) => { e.stopPropagation(); action.fn() }}
               >
-                <action.icon size={10} />
+                <action.icon size={11} />
               </button>
             ))}
           </div>

@@ -88,15 +88,17 @@ export default function CalendarPage() {
   }, [legendOpen])
 
   // Measure chrome (header + pulse + legend + running-band) so the grid can fill
-  // the rest of the viewport. The buffer mostly covers WeekView/FourDayView's
-  // own day-headers row (which lives below the chrome ref). 60 is a conservative
-  // estimate; WeekView's ResizeObserver then reads its own clientHeight and
-  // computes hourHeight from that — so a slightly-too-large buffer just means the
-  // grid is a bit shorter, never that the page scrolls.
+  // the rest of the viewport. Buffer of 90 covers:
+  //   PageContainer p-6 bottom padding (24)
+  //   WeekView/FourDayView day-headers row (~50)
+  //   safety margin against page-scroll (~16)
+  // WeekView's own ResizeObserver still measures its scroll body's actual
+  // clientHeight and divides by 12 — so any over-budget here just makes the
+  // grid a few pixels shorter, never causes a page scrollbar.
   const chromeRef = useRef<HTMLDivElement>(null)
   const bandRef = useRef<HTMLDivElement>(null)
   const chromeRefs = useMemo(() => [chromeRef, bandRef], [])
-  const availableHeight = useAvailableViewportHeight(chromeRefs, 60)
+  const availableHeight = useAvailableViewportHeight(chromeRefs, 90)
   const [selectedJob, setSelectedJob] = useState<WorkQueueJob | null>(null)
   const [editingJob, setEditingJob] = useState<WorkQueueJob | null>(null)
   const [scheduleOpen, setScheduleOpen] = useState(false)

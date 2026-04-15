@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Play, Pause, Square, RotateCcw, RefreshCw, Pencil, Trash2, Brain, ChevronDown } from 'lucide-react'
 import { Badge, Modal } from '@/components/ui'
+import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useElapsedTime } from '@/hooks/useElapsedTime'
 import { elapsedSeconds, formatDuration, durationDeltaMinutes } from '@/utils/duration'
@@ -12,6 +13,8 @@ import {
   getJobLogs, getJobMemory, runJobNow, pauseJob, resumeJob, stopJob, deleteJob,
 } from '@/services/WorkQueueService'
 import { getJobColour, cronToHuman, getModelShort } from './calendarUtils'
+import { getStatusFill } from '@/components/ui/StatusFill'
+import { ProjectPill } from '@/components/ui/ProjectPill'
 
 interface JobDetailPanelProps {
   job: WorkQueueJob | null
@@ -121,17 +124,35 @@ export function JobDetailPanel({ job, onClose, onEditSchedule, inline = false }:
   )
 
   function renderPanelBody(job: WorkQueueJob): JSX.Element {
+    const fill = getStatusFill(job.type === 'system' ? 'system' : job.status)
     return (
       <>
-            {/* Header */}
-            <div className="flex items-center justify-between p-4 border-b border-border">
-              <h3 className="text-sm font-semibold text-text-primary truncate">{job.title}</h3>
-              <button onClick={onClose} className="text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] p-1 flex items-center justify-center">
-                <X size={16} />
+            {/* Status-tinted top stripe — picks up the same accent as the calendar block */}
+            <div className={cn('h-1', fill.fill)} />
+
+            {/* Header — title prominent, status dot + project chip in supporting row */}
+            <div className="flex items-start justify-between gap-3 p-5 border-b border-border-subtle">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-semibold text-text-primary leading-snug" title={job.title}>{job.title}</h2>
+                <div className="flex items-center gap-2 mt-1.5 text-xs text-text-tertiary">
+                  <span className={cn('w-1.5 h-1.5 rounded-full', fill.dot)} aria-hidden />
+                  <span className="capitalize">{job.status}</span>
+                  <span>·</span>
+                  <span className="capitalize">{job.type}</span>
+                  {job.project_id && (
+                    <>
+                      <span>·</span>
+                      <ProjectPill projectId={job.project_id} variant="pill" />
+                    </>
+                  )}
+                </div>
+              </div>
+              <button onClick={onClose} aria-label="Close" className="shrink-0 text-text-tertiary hover:text-text-primary min-h-[44px] min-w-[44px] -mr-2 -mt-2 p-1 flex items-center justify-center">
+                <X size={18} />
               </button>
             </div>
 
-            <div className="p-4 space-y-4 flex-1">
+            <div className="p-5 space-y-5 flex-1">
               <DetailContent job={job} logs={logsQ.data?.logs ?? []} />
 
               {/* Actions */}

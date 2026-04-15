@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, Palette, Plus } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { PageHeader } from '@/components/layout'
 import { cn } from '@/lib/utils'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 
@@ -30,12 +31,22 @@ export function CalendarHeader({
   const viewportClass = useViewportClass()
   const isNarrowMobile = viewportClass === 'narrow-mobile'
   return (
-    <div className="flex flex-col gap-3 mb-5">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <h1 className="text-2xl font-semibold text-text-primary flex items-center gap-2">
-          <span>Calendar</span>
-        </h1>
+    <>
+      {/* Title row matches PageHeader styling (Dashboard, etc.) so the heading
+          aligns vertically with other top-level pages. Schedule button lives
+          here as the page-level action. */}
+      <PageHeader
+        title="Calendar"
+        actions={
+          <Button onClick={onSchedule} className="gap-1.5">
+            <Plus size={16} />
+            Schedule
+          </Button>
+        }
+      />
 
+      {/* Toolbar — view tabs, date nav, legend toggle */}
+      <div className="flex flex-col gap-3 mb-3 lg:flex-row lg:items-center lg:justify-between">
         {/* View tabs */}
         <div className={cn('flex bg-bg-secondary border border-border-subtle rounded-lg p-0.5', isNarrowMobile && 'w-full')}>
           {views.map((v) => (
@@ -82,11 +93,6 @@ export function CalendarHeader({
           <Palette size={14} />
         </button>
       </div>
-
-      <Button onClick={onSchedule} className={cn('gap-1.5', isNarrowMobile ? 'w-full' : 'w-full sm:w-auto self-start')}>
-        <Plus size={16} />
-        Schedule
-      </Button>
-    </div>
+    </>
   )
 }
