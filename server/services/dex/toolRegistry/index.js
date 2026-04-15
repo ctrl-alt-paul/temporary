@@ -19,6 +19,7 @@ import { DELIVERABLE_TOOLS } from './deliverable.js'
 import { SCAN_TOOLS } from './scan.js'
 import { IDEA_TOOLS } from './idea.js'
 import { OS_TOOLS } from './os.js'
+import { SUPPLEMENTAL_TOOLS } from './supplemental.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -60,6 +61,7 @@ export const TOOLS_REGISTRY = [
   ...SCAN_TOOLS,
   ...IDEA_TOOLS,
   ...OS_TOOLS,
+  ...SUPPLEMENTAL_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */
