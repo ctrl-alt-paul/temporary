@@ -1,3 +1,18 @@
+/**
+ * JobBlock — calendar grid representation of a work_queue job.
+ *
+ * Visual encoding (spec 03 §6):
+ *   - Status drives fill + border + glow via getStatusFill()
+ *   - Agent icon top-left (Phase A: generic fallback when no attribution)
+ *   - Title 13px bold, 2-line clamp, native tooltip on overflow
+ *   - Time row: model badge + recurring marker + project dot + elapsed
+ *   - Cost chip top-right (running shows budget cap as estimate; completed
+ *     shows actual + delta colour)
+ *   - Progress bar at bottom for running jobs
+ *   - Hover (desktop) reveals action row at bottom
+ *
+ * @module features/calendar/JobBlock
+ */
 import { useState, useEffect, useCallback } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Play, Pause, Square, X, RotateCcw, RefreshCw } from 'lucide-react'
@@ -5,28 +20,48 @@ import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useElapsedTime } from '@/hooks/useElapsedTime'
 import { elapsedSeconds, formatDuration } from '@/utils/duration'
+import { AgentIcon, type AgentKey } from '@/components/ui/AgentIcon'
+import { ProjectPill } from '@/components/ui/ProjectPill'
+import { getStatusFill, type JobStatus } from '@/components/ui/StatusFill'
 import { type WorkQueueJob, runJobNow, pauseJob, resumeJob, stopJob, deleteJob } from '@/services/WorkQueueService'
-import { getJobColour, getModelShort } from './calendarUtils'
+import { getModelShort } from './calendarUtils'
 
 interface JobBlockProps {
   job: WorkQueueJob
   style?: React.CSSProperties
   className?: string
   onClick?: () => void
+  /** Compact mode hides secondary rows (model badge, elapsed) for tight slots. */
   compact?: boolean
 }
 
-export function JobBlock({ job, style, className, onClick, compact = false }: JobBlockProps) {
+/**
+ * Resolve the visible status for a job, mapping system jobs to their own bucket
+ * so they get distinct styling instead of inheriting their backing status.
+ */
+function visibleStatus(job: WorkQueueJob): JobStatus {
+  if (job.type === 'system') return 'system'
+  return job.status as JobStatus
+}
+
+/** Format a USD amount as a compact chip label ($0.42, $1.20, $12.50). */
+function formatCost(usd: number | null | undefined): string | null {
+  if (usd == null || !Number.isFinite(usd) || usd <= 0) return null
+  return `$${usd < 10 ? usd.toFixed(2) : usd.toFixed(usd < 100 ? 1 : 0)}`
+}
+
+export function JobBlock({ job, style, className, onClick, compact = false }: JobBlockProps): JSX.Element {
   const isDesktop = useIsDesktop()
   const qc = useQueryClient()
-  const colour = getJobColour(job)
+  const fill = getStatusFill(visibleStatus(job))
   const [progress, setProgress] = useState(0)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
 
-  // Progress for running jobs
+  // Progress bar for running jobs — derived from elapsed vs estimated duration.
+  // Updated every 30s (no need for per-second tick; bar is coarse).
   useEffect(() => {
     if (job.status !== 'running' || !job.last_run_at) return
-    const calc = () => {
+    const calc = (): void => {
       const elapsed = (Date.now() - new Date(job.last_run_at!).getTime()) / 60_000
       setProgress(Math.min((elapsed / (job.estimated_duration_min || 30)) * 100, 100))
     }
@@ -49,8 +84,8 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
 
   const isOvertime = job.status === 'running' && progress >= 100
 
-  // Mobile long-press
-  const handleContextMenu = (e: React.MouseEvent | React.TouchEvent) => {
+  // Mobile long-press for context menu
+  const handleContextMenu = (e: React.MouseEvent | React.TouchEvent): void => {
     if (isDesktop) return
     e.preventDefault()
     const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX
@@ -61,24 +96,35 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
   const actions = job._virtual ? [] : getActions(job.status)
   const modelShort = getModelShort(job.model_override)
 
-  // Elapsed time display. Running: live tick from last_run_at. Completed: frozen duration.
+  // Elapsed: live tick when running, frozen "ran Xm" when completed.
   const runningElapsed = useElapsedTime(job.last_run_at, job.status === 'running')
   const completedElapsed = job.status === 'completed'
     ? formatDuration(elapsedSeconds(job.last_run_at, job.completed_at ? new Date(job.completed_at).getTime() : Date.now()) ?? 0)
     : null
   const elapsedLabel = runningElapsed ?? (completedElapsed ? `ran ${completedElapsed}` : null)
 
+  // Cost chip: actual when completed, budget cap as estimate when running, else nothing.
+  const costLabel = job.status === 'completed'
+    ? formatCost(job.actual_cost_usd)
+    : job.status === 'running'
+      ? formatCost(job.budget_cap_usd) ? `~${formatCost(job.budget_cap_usd)}` : null
+      : null
+
+  // Phase A: agent_key not yet on the job payload — falls back to generic icon.
+  // Phase B will populate from audit_log.actor or work_queue.scheduled_by.
+  const agentKey: AgentKey | null = null
+
   return (
     <>
       <div
         className={cn(
-          'relative rounded-lg border border-border-subtle cursor-pointer transition-transform duration-100 overflow-hidden group',
-          colour.bg,
-          `border-l-[3px] ${colour.border}`,
+          'relative rounded-lg border cursor-pointer transition-transform duration-100 overflow-hidden group',
+          fill.fill,
+          fill.border,
+          'border-l-[3px]',
+          fill.glow,
           job._virtual && 'border-dashed opacity-60',
-          job.status === 'running' && 'animate-pulse',
-          job.status === 'completed' && 'opacity-50',
-          job.status === 'failed' && 'opacity-75',
+          job.status === 'completed' && 'opacity-70',
           isOvertime && 'border-accent-red/60',
           className
         )}
@@ -86,50 +132,65 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
         onClick={onClick}
         onContextMenu={handleContextMenu}
       >
-        {/* Progress fill for running */}
-        {job.status === 'running' && (
-          <div
-            className="absolute left-0 top-0 bottom-0 bg-accent-amber/10 pointer-events-none rounded-l-lg"
-            style={{ width: `${progress}%` }}
-          />
-        )}
-
-        <div className="relative px-2 py-1">
-          <div className={cn('text-[11px] font-semibold leading-tight truncate', colour.text)}>
-            {job.status === 'completed' && '✓ '}
-            {job.status === 'failed' && '✗ '}
-            {job.title}
+        <div className="relative px-2 py-1.5 flex flex-col h-full">
+          {/* Top row: agent icon, title, cost chip */}
+          <div className="flex items-start gap-1.5 min-w-0">
+            <span className="shrink-0 mt-0.5"><AgentIcon agent={agentKey} size={12} /></span>
+            <div className={cn('flex-1 min-w-0 text-[12px] font-semibold leading-tight line-clamp-2', fill.text)} title={job.title}>
+              {job.title}
+            </div>
+            {costLabel && (
+              <span className="shrink-0 text-[9px] font-mono tabular-nums text-text-tertiary px-1 py-px rounded bg-bg-tertiary/60" title={job.status === 'running' ? 'Estimated cost cap' : 'Actual cost'}>
+                {costLabel}
+              </span>
+            )}
           </div>
+
+          {/* Secondary row: model badge + recurring + project + elapsed */}
           {!compact && (
-            <div className="flex items-center gap-1 mt-0.5">
+            <div className="flex items-center gap-1.5 mt-1 min-w-0">
               {modelShort && (
-                <span className={cn('text-[9px] font-semibold px-1.5 py-px rounded-full', `bg-${colour.badge === 'default' ? 'bg-tertiary' : `accent-${colour.badge}/12`}`, colour.text)}>
+                <span className={cn('text-[9px] font-semibold px-1.5 py-px rounded-full bg-bg-tertiary/60', fill.text)}>
                   {modelShort}
                 </span>
               )}
               {job.schedule_type === 'recurring' && (
-                <RefreshCw size={9} className="text-text-tertiary" />
+                <RefreshCw size={9} className="text-text-tertiary shrink-0" />
               )}
+              <ProjectPill projectId={job.project_id} variant="dot" />
               {elapsedLabel && (
-                <span className="text-[9px] text-text-tertiary font-mono tabular-nums ml-auto">
+                <span className="text-[9px] text-text-tertiary font-mono tabular-nums ml-auto shrink-0">
                   {elapsedLabel}
                 </span>
               )}
             </div>
           )}
+
+          {/* Progress bar at bottom — running only */}
+          {job.status === 'running' && (
+            <div className="mt-auto pt-1">
+              <div className="h-[2px] bg-bg-tertiary/60 rounded-full overflow-hidden">
+                <div
+                  className={cn('h-full rounded-full transition-all duration-300', isOvertime ? 'bg-accent-red' : 'bg-accent-amber')}
+                  style={{ width: `${Math.min(progress, 100)}%` }}
+                />
+              </div>
+            </div>
+          )}
         </div>
 
-        {/* Desktop hover actions */}
+        {/* Desktop hover action row — bottom of block, slides in on hover */}
         {isDesktop && actions.length > 0 && (
-          <div className="absolute top-1 right-1 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+          <div className="absolute inset-x-0 bottom-0 flex items-center justify-end gap-1 px-1.5 py-1 bg-bg-glass backdrop-blur-sm opacity-0 group-hover:opacity-100 translate-y-1 group-hover:translate-y-0 transition-all duration-150">
             {actions.map((action) => (
               <button
                 key={action.label}
                 title={action.label}
-                className="w-[18px] h-[18px] flex items-center justify-center rounded bg-black/40 text-text-secondary hover:bg-black/60 hover:text-text-primary"
+                aria-label={action.label}
+                className="w-5 h-5 flex items-center justify-center rounded text-text-secondary hover:text-text-primary hover:bg-bg-hover transition-colors"
                 onClick={(e) => { e.stopPropagation(); action.fn() }}
               >
-                <action.icon size={10} />
+                <action.icon size={11} />
               </button>
             ))}
           </div>
@@ -160,7 +221,7 @@ export function JobBlock({ job, style, className, onClick, compact = false }: Jo
     </>
   )
 
-  function getActions(status: string) {
+  function getActions(status: string): { label: string; icon: typeof Play; fn: () => void }[] {
     const items: { label: string; icon: typeof Play; fn: () => void }[] = []
     switch (status) {
       case 'scheduled':
