@@ -58,7 +58,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <NotificationToast notifications={notif.notifications} onDismiss={notif.dismiss} onMarkRead={notif.markRead} />
+      <NotificationToast notifications={notif.notifications} onMarkRead={notif.markRead} />
       <div className={isDesktop ? 'flex h-full bg-bg-primary' : 'flex flex-col h-full bg-bg-primary'}>
         {isDesktop ? <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(!sidebarCollapsed)} /> : <MobileAppBar />}
         <main className="flex-1 flex flex-col overflow-hidden min-w-0">

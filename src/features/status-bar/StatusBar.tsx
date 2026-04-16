@@ -119,9 +119,9 @@ export function StatusBar() {
             <NotificationBell
               notifications={notif.notifications}
               unreadCount={notif.unreadCount}
+              countsBySeverity={notif.countsBySeverity}
               onMarkRead={notif.markRead}
               onMarkAllRead={notif.markAllRead}
-              onClearAll={notif.clearAll}
             />
 
             <span className="text-text-tertiary text-[11px] ml-1 flex-shrink-0">
@@ -166,9 +166,9 @@ export function StatusBar() {
             <NotificationBell
               notifications={notif.notifications}
               unreadCount={notif.unreadCount}
+              countsBySeverity={notif.countsBySeverity}
               onMarkRead={notif.markRead}
               onMarkAllRead={notif.markAllRead}
-              onClearAll={notif.clearAll}
             />
             <span className="text-text-tertiary text-[10px] ml-auto flex-shrink-0">
               {expanded ? '▴' : '▾'}
