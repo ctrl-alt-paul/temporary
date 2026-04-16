@@ -107,6 +107,11 @@ function fastTick() {
   // If stopped or sleeping, don't take proactive actions — but still track
   if (isStopped || isSleeping) return
 
+  // Release any Telegram notifications held during quiet hours (09b §11)
+  try {
+    import('../notificationDispatcher.js').then(d => d.releaseQuietHoursHeld()).catch(() => {})
+  } catch { /* dispatcher may not be loaded yet */ }
+
   // Poll for new audit events since last check
   const events = pollNewEvents(lastEventCheck)
   lastEventCheck = now
