@@ -95,6 +95,31 @@ export const PROJECT_TOOLS = [
       : { type: 'none', reason: 'no_before_snapshot' },
   },
   {
+    name: 'set_autonomy_mode',
+    capability_group: 'project',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Set a project\'s Dex autonomy mode (manual|supervised|autonomous|continuous). Used for "pause only this project" (set to manual) or "resume this project" (set to supervised/autonomous).',
+    validateInput: (input) => {
+      const errors = []
+      if (!input?.project_id) errors.push('project_id required')
+      if (!['manual', 'supervised', 'autonomous', 'continuous'].includes(input?.mode)) errors.push('mode must be manual|supervised|autonomous|continuous')
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: (input) => {
+      const p = projectService.getProject(input.project_id)
+      return p ? { project_id: p.id, mode: p.dex_autonomy_mode } : null
+    },
+    dispatch: async (input) => {
+      const { getDb } = await import('../../../db/sqlite.js')
+      getDb().prepare('UPDATE projects SET dex_autonomy_mode = ? WHERE id = ?').run(input.mode, input.project_id)
+      return { project_id: input.project_id, mode: input.mode }
+    },
+    captureAfter: (output) => output,
+    compensating_action: (input, _o, before) => before
+      ? { type: 'invoke_tool', tool: 'set_autonomy_mode', input: { project_id: input.project_id, mode: before.mode } }
+      : { type: 'none', reason: 'no_before_snapshot' },
+  },
+  {
     name: 'archive_project',
     capability_group: 'project',
     danger_zone: false, requires_approval_in: [], severity: 'warn',

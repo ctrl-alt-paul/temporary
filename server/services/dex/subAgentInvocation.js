@@ -20,6 +20,7 @@ import { parseTranscript } from './transcriptParser.js'
 import { spawnCliEngine } from '../cliEngineService.js'
 import { sendAndStream } from '../gatewayHttpClient.js'
 import { getProject } from '../projectService.js'
+import { getDb } from '../../db/sqlite.js'
 import { createHash } from 'node:crypto'
 
 /**
@@ -73,9 +74,35 @@ export async function invokeSubAgent(args) {
   const { agentKey, taskType, prompt, stage, projectId, projectPath, taskId, parentActionId, sessionId, signal, _throttled } = args
 
   // 1. Resolve tier → {engine, model}
-  const resolved = resolveTier({ agentKey, taskType, stage, projectId, taskId, throttle: !!_throttled })
+  // Pass taskPriority so tier resolver can escalate instead of blindly
+  // downgrading critical/high-priority tasks to Cursor/Minimax under budget pressure.
+  const taskPriority = taskId ? lookupTaskPriority(taskId) : null
+  const resolved = resolveTier({ agentKey, taskType, stage, projectId, taskId, throttle: !!_throttled, taskPriority })
   if (!resolved) {
     return { ok: false, actionId: '', reason: 'no_tier', error: `no tier configured for agent "${agentKey}"` }
+  }
+
+  // Priority-aware escalation: tier resolver flags needs_escalation when budget
+  // pressure would force a quality-risky downgrade on a critical/high task.
+  // Instead of proceeding at an inadequate tier, queue an approval so the CEO
+  // decides whether to accept the quality risk or wait for credits to recover.
+  if (resolved.needs_escalation) {
+    const { enqueue } = await import('./approvalsService.js')
+    const approvalId = enqueue({
+      actor: `sub-agent:${agentKey}`,
+      target_tool: 'spawn_sub_agent',
+      target_input: args,
+      project_id: projectId,
+      session_id: sessionId,
+      parent_action_id: parentActionId,
+      reason: 'tier_downgrade_blocked_by_priority',
+      severity: 'warn',
+    })
+    return {
+      ok: false, actionId: '', reason: 'tier_escalation',
+      error: resolved.reason,
+      queued_approval_id: approvalId,
+    }
   }
 
   // 2. Concurrency acquire
@@ -213,5 +240,12 @@ async function dispatchSpawn({ resolved, prompt, projectPath, taskId, signal, ag
   if (res?.timedOut) return { ok: false, reason: 'timeout', error: 'spawn_timed_out' }
   if (res?.error) return { ok: false, error: res.error }
   return { ok: true, text: res?.output || res?.stdout || '', usage: res?.usage || null }
+}
+
+function lookupTaskPriority(taskId) {
+  try {
+    const row = getDb().prepare('SELECT priority FROM tasks WHERE id = ?').get(taskId)
+    return row?.priority || null
+  } catch { return null }
 }
 

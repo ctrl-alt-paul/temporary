@@ -97,6 +97,18 @@ export function stop() {
 
 /** One iteration. Exposed for tests. */
 export async function tick() {
+  // Auto-expire stale approvals every tick (runs every 30s; expireStale is idempotent)
+  try {
+    const { expireStale } = await import('./approvalsService.js')
+    expireStale()
+  } catch { /* non-fatal — approvalsService may not be loaded yet at first tick */ }
+
+  // Also kick the revert queue in case descendants completed
+  try {
+    const { processQueue } = await import('./revert.js')
+    await processQueue()
+  } catch { /* non-fatal */ }
+
   const active = list({ status: 'active' })
   const now = new Date().toISOString()
   const fired = []
@@ -134,6 +146,8 @@ async function evaluateCondition(m) {
     case 'credits_threshold': return evalCreditsThreshold(m)
     case 'project_completion': return evalProjectCompletion(m)
     case 'task_failure': return evalTaskFailure(m)
+    case 'stalled_task': return evalStalledTask(m)
+    case 'gate_ready': return evalGateReady(m)
     default: throw new Error(`unknown_monitor_kind: ${m.kind}`)
   }
 }
@@ -176,6 +190,30 @@ function evalTaskFailure(m) {
   const args = m.condition?.stage ? [m.project_id, since, since, m.condition.stage] : [m.project_id, since, since]
   const row = getDb().prepare(sql).get(...args)
   return (row?.n || 0) > 0
+}
+
+function evalStalledTask(m) {
+  if (!m.project_id) throw new Error('stalled_task requires project_id')
+  const thresholdMinutes = m.condition?.stall_minutes || 60
+  const cutoff = new Date(Date.now() - thresholdMinutes * 60 * 1000).toISOString()
+  const row = getDb().prepare(
+    `SELECT COUNT(*) as n FROM tasks
+      WHERE project_id = ? AND status = 'in_progress' AND updated_at < ?`
+  ).get(m.project_id, cutoff)
+  return (row?.n || 0) > 0
+}
+
+async function evalGateReady(m) {
+  if (!m.project_id) throw new Error('gate_ready requires project_id')
+  try {
+    const result = taskRunner.getPipelineStatus(m.project_id)
+    // gate is ready when pipeline status indicates pending_gate or similar
+    if (result?.stage === 'pending_gate' || result?.status === 'pending_gate') return true
+    // Also check via the gateService validation
+    const { validateAdvancement } = await import('../gateService.js')
+    const validation = validateAdvancement(m.project_id)
+    return validation?.can_advance === true || validation?.ready === true
+  } catch { return false }
 }
 
 // ─── Action executor ───────────────────────────────────────────────────────

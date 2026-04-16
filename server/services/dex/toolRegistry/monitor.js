@@ -10,14 +10,14 @@ import * as ledger from '../ledger.js'
 
 const REQ_ID = (i) => ({ ok: !!i?.id, errors: !i?.id ? ['id required'] : [] })
 
-const VALID_KINDS = ['time_budget', 'credits_threshold', 'project_completion', 'task_failure']
+const VALID_KINDS = ['time_budget', 'credits_threshold', 'project_completion', 'task_failure', 'stalled_task', 'gate_ready']
 
 export const MONITOR_TOOLS = [
   {
     name: 'create_monitor',
     capability_group: 'monitor',
     danger_zone: false, requires_approval_in: [], severity: 'info',
-    description: 'Create a monitor that watches a condition and fires an action when matched. Kinds: time_budget | credits_threshold | project_completion | task_failure.',
+    description: 'Create a monitor that watches a condition and fires an action when matched. Kinds: time_budget | credits_threshold | project_completion | task_failure | stalled_task | gate_ready.',
     validateInput: (input) => {
       const errors = []
       if (!VALID_KINDS.includes(input?.kind)) errors.push(`kind must be one of ${VALID_KINDS.join('|')}`)
@@ -27,7 +27,7 @@ export const MONITOR_TOOLS = [
       // Kind-specific sanity checks
       if (input?.kind === 'time_budget' && !(input?.condition?.duration_minutes > 0)) errors.push('time_budget requires condition.duration_minutes > 0')
       if (input?.kind === 'credits_threshold' && (!input?.condition?.provider || typeof input?.condition?.threshold_pct !== 'number')) errors.push('credits_threshold requires condition.provider + condition.threshold_pct')
-      if ((input?.kind === 'project_completion' || input?.kind === 'task_failure') && !input?.project_id) errors.push('project_id required for this kind')
+      if (['project_completion', 'task_failure', 'stalled_task', 'gate_ready'].includes(input?.kind) && !input?.project_id) errors.push('project_id required for this kind')
       return { ok: errors.length === 0, errors }
     },
     captureBefore: () => null,

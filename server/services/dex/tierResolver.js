@@ -31,10 +31,11 @@ import { getDb } from '../../db/sqlite.js'
  * @param {string} [args.projectId]
  * @param {string} [args.taskId]      if present, check task pin first
  * @param {boolean} [args.throttle]   budget-driven one-tier downgrade
- * @returns {ResolvedTier|null}
+ * @param {string}  [args.taskPriority] 'low'|'medium'|'high'|'critical' — when set, prevents auto-downgrade below T2 for critical/high tasks
+ * @returns {ResolvedTier|null} — includes `needs_escalation: true` when throttle requested but quality would suffer
  */
 export function resolveTier(args) {
-  const { agentKey, taskType, stage, projectId, taskId, throttle } = args
+  const { agentKey, taskType, stage, projectId, taskId, throttle, taskPriority } = args
 
   // 1. Task pin — highest priority
   if (taskId) {
@@ -71,10 +72,40 @@ export function resolveTier(args) {
   if (throttle) {
     const nextTierNum = chosenTier + 1
     const nextTier = tiers.find(t => t.tier === nextTierNum)
-    if (nextTier && (cap === null || nextTierNum <= cap)) {
+    const canDowngrade = nextTier && (cap === null || nextTierNum <= cap)
+
+    if (canDowngrade) {
+      // Priority-aware escalation: critical/high tasks shouldn't silently
+      // downgrade below T2 (the "fast but capable" tier). Dropping to T3
+      // (Cursor/Minimax) risks output quality on hard work. Instead of
+      // auto-downgrading, flag needs_escalation so the caller can queue an
+      // approval — CEO decides whether to accept the quality risk.
+      const isHighPriority = ['critical', 'high'].includes(taskPriority)
+      if (isHighPriority && nextTierNum > 2) {
+        const start = tiers.find(t => t.tier === chosenTier) || tiers[0]
+        return {
+          tier: start.tier, engine: start.engine, model: start.model,
+          source: 'ladder_throttle_blocked_by_priority',
+          needs_escalation: true,
+          reason: `task priority '${taskPriority}' prevents auto-downgrade to tier ${nextTierNum} (${nextTier.engine}/${nextTier.model}) — CEO approval needed`,
+        }
+      }
       return { tier: nextTier.tier, engine: nextTier.engine, model: nextTier.model, source: 'ladder_throttled' }
     }
-    // no lower tier available — stay at start
+
+    // Cap prevents downgrade entirely. If under throttle + can't shift →
+    // escalate if the task matters. Low-priority tasks just run at current.
+    const isHighPriority = ['critical', 'high'].includes(taskPriority)
+    if (isHighPriority) {
+      const start = tiers.find(t => t.tier === chosenTier) || tiers[0]
+      return {
+        tier: start.tier, engine: start.engine, model: start.model,
+        source: 'ladder_throttle_blocked_by_cap',
+        needs_escalation: true,
+        reason: `budget pressure but cap=${cap} prevents downgrade from tier ${chosenTier} — CEO should decide whether to proceed at full cost`,
+      }
+    }
+    // Low-priority, cap blocks downgrade: just run at current tier, budget allows it
   }
 
   const start = tiers.find(t => t.tier === chosenTier) || tiers[0]
