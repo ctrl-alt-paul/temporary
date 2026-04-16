@@ -5,6 +5,7 @@
  */
 import * as monitorService from '../monitorService.js'
 import * as dexSettings from '../settingsService.js'
+import * as heartbeat from '../heartbeatService.js'
 import * as revertService from '../revert.js'
 import * as ledger from '../ledger.js'
 
@@ -106,5 +107,34 @@ export const MONITOR_TOOLS = [
     compensating_action: (_i, _o, before) => before
       ? { type: 'invoke_tool', tool: 'dex_stop', input: { mode: before } }
       : { type: 'none', reason: 'no_prior_state' },
+  },
+
+  // ─── Sleep / wake (different from STOP — pauses proactive actions only) ──
+  {
+    name: 'dex_sleep',
+    capability_group: 'dex_runtime',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Put Dex to sleep for a duration. Pauses heartbeat proactive actions + monitor firing. Toolbelt still accepts manual CEO calls. Auto-wakes when duration elapses. STOP still works during sleep.',
+    validateInput: (input) => ({
+      ok: typeof input?.duration_minutes === 'number' && input.duration_minutes > 0,
+      errors: typeof input?.duration_minutes !== 'number' || input.duration_minutes <= 0
+        ? ['duration_minutes required (positive number)']
+        : [],
+    }),
+    captureBefore: () => ({ sleeping: heartbeat.isSleeping(), sleep_until: dexSettings.get('dex_sleep_until', null) }),
+    dispatch: async (input) => heartbeat.sleep(input.duration_minutes),
+    captureAfter: (output) => output,
+    compensating_action: () => ({ type: 'invoke_tool', tool: 'dex_wake', input: {} }),
+  },
+  {
+    name: 'dex_wake',
+    capability_group: 'dex_runtime',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Cancel sleep immediately. Dex resumes proactive heartbeat actions.',
+    validateInput: () => ({ ok: true, errors: [] }),
+    captureBefore: () => ({ sleeping: heartbeat.isSleeping(), sleep_until: dexSettings.get('dex_sleep_until', null) }),
+    dispatch: async () => heartbeat.wake(),
+    captureAfter: (output) => output,
+    compensating_action: () => ({ type: 'none', reason: 'wake_is_one_way' }),
   },
 ]
