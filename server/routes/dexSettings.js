@@ -7,6 +7,7 @@
  * @module server/routes/dexSettings
  */
 import * as settingsService from '../services/dex/settingsService.js'
+import { getDb } from '../db/sqlite.js'
 
 // ─── Schema: defines type + constraints per settings key ─────────────────
 
@@ -144,5 +145,39 @@ export default function register(router) {
       settingsService.set(key, value)
     }
     res.json(200, { ok: true, updated: Object.keys(settings).length })
+  })
+
+  // ── Notification event type routing (backed by notification_preferences) ──
+
+  /** List all event-type scoped preferences (per-event channel routing). */
+  router.get('/api/dex/notification-routing', (_req, res) => {
+    const rows = getDb().prepare(
+      "SELECT * FROM notification_preferences WHERE scope = 'event_type' ORDER BY event_type"
+    ).all()
+    res.json(200, { preferences: rows })
+  })
+
+  /** Upsert a per-event-type channel routing preference. */
+  router.put('/api/dex/notification-routing/:eventType', (req, res) => {
+    const { eventType } = req.params
+    const { channels_json, muted } = req.body || {}
+    if (!channels_json) return res.json(400, { error: 'channels_json required' })
+
+    const existing = getDb().prepare(
+      "SELECT id FROM notification_preferences WHERE scope = 'event_type' AND event_type = ?"
+    ).get(eventType)
+
+    if (existing) {
+      getDb().prepare(
+        "UPDATE notification_preferences SET channels_json = ?, muted = ?, updated_at = datetime('now') WHERE id = ?"
+      ).run(JSON.stringify(channels_json), muted ? 1 : 0, existing.id)
+    } else {
+      const id = require('node:crypto').randomUUID()
+      getDb().prepare(
+        "INSERT INTO notification_preferences (id, scope, event_type, channels_json, muted, updated_at) VALUES (?, 'event_type', ?, ?, ?, datetime('now'))"
+      ).run(id, eventType, JSON.stringify(channels_json), muted ? 1 : 0)
+    }
+
+    res.json(200, { ok: true })
   })
 }

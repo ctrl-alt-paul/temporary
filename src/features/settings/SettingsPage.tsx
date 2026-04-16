@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { PageContainer, PageHeader } from '@/components/layout'
 import { Card, CardContent, CardHeader, CardTitle, Button, Input, Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui'
-import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff, Cpu } from 'lucide-react'
+import { Settings, Server, Globe, RefreshCw, Wifi, WifiOff, Cpu, BrainCircuit } from 'lucide-react'
 import { gateway } from '@/services/GatewayService'
 import { getAppState, putAppState } from '@/services/AppStateService'
 import LMStudioSettingsTab from './LMStudioSettingsTab'
@@ -11,6 +12,7 @@ const DEFAULT_GATEWAY_URL = 'ws://127.0.0.1:18789'
 const DEFAULT_TOKEN = '336c8bc3f58170117d76c5dd9b091f2cb2f80245c06bc194'
 
 export default function SettingsPage() {
+  const navigate = useNavigate()
   const [gatewayUrl, setGatewayUrl] = useState(DEFAULT_GATEWAY_URL)
   const [token, setToken] = useState(DEFAULT_TOKEN)
   const [connectionStatus, setConnectionStatus] = useState(gateway.status)
@@ -201,6 +203,24 @@ export default function SettingsPage() {
                     <span className="text-sm text-accent-green">{saveMessage}</span>
                   )}
                 </div>
+              </CardContent>
+            </Card>
+
+            {/* Dex Settings link */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <BrainCircuit className="w-4 h-4" />
+                  Dex Autonomy
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-xs text-text-secondary mb-3">
+                  Configure how Dex operates — autonomy modes, sub-agent tiers, budget gates, notifications, and more.
+                </p>
+                <Button variant="secondary" size="sm" onClick={() => navigate('/dex/settings')}>
+                  Open Dex Settings
+                </Button>
               </CardContent>
             </Card>
 
