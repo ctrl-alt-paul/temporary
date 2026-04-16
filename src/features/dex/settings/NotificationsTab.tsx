@@ -4,7 +4,10 @@
  * Spec: docs/dex/06-notifications-rebuild.md, docs/dex/10c-settings-page.md
  * @module features/dex/settings/NotificationsTab
  */
-import { ToggleSwitch } from '@/components/ui'
+import { useState } from 'react'
+import { Button, ToggleSwitch } from '@/components/ui'
+import { Send, Loader2 } from 'lucide-react'
+import { fetchJson } from '@/services/apiClient'
 import { SettingRow, SettingSection } from './SettingRow'
 import type { DexSettingsState } from '@/features/dex/hooks/useDexSettings'
 
@@ -13,6 +16,29 @@ interface Props {
 }
 
 export function NotificationsTab({ settings }: Props) {
+  const [testingSend, setTestingSend] = useState(false)
+  const [testResult, setTestResult] = useState<string | null>(null)
+
+  const handleTestTelegram = async () => {
+    setTestingSend(true)
+    setTestResult(null)
+    try {
+      await fetchJson('/dex/invoke', {
+        method: 'POST',
+        body: JSON.stringify({
+          tool: 'send_notification',
+          input: { title: 'Test from Dex Settings', body: 'If you see this, Telegram is working.', severity: 'info', channels: ['telegram'] },
+          ctx: { actor: 'ceo' },
+        }),
+      })
+      setTestResult('Sent — check Telegram')
+    } catch (err) {
+      setTestResult(`Failed: ${(err as Error).message}`)
+    } finally {
+      setTestingSend(false)
+    }
+  }
+
   const quietHours = settings.get<{ start?: string; end?: string } | null>('quiet_hours_json', null)
   const criticalOverride = settings.get('quiet_hours_critical_override', true)
 
@@ -22,14 +48,32 @@ export function NotificationsTab({ settings }: Props) {
         <SettingRow
           label="Telegram chat ID"
           description="Your Telegram user or group chat ID. Dex sends notifications and approval requests here via the OC CLI."
+          fullWidth
         >
-          <input
-            type="text"
-            value={settings.get('telegram_chat_id', '') as string}
-            onChange={e => settings.set('telegram_chat_id', e.target.value)}
-            placeholder="e.g. 6869966788"
-            className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary"
-          />
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={settings.get('telegram_chat_id', '') as string}
+              onChange={e => settings.set('telegram_chat_id', e.target.value)}
+              placeholder="e.g. 6869966788"
+              className="flex-1 min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary placeholder:text-text-tertiary"
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleTestTelegram}
+              disabled={testingSend || !settings.get('telegram_chat_id')}
+              title="Send a test message to Telegram"
+            >
+              {testingSend ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 mr-1" />}
+              Test
+            </Button>
+            {testResult && (
+              <span className={`text-xs shrink-0 ${testResult.startsWith('Failed') ? 'text-accent-red' : 'text-accent-green'}`}>
+                {testResult}
+              </span>
+            )}
+          </div>
         </SettingRow>
 
         <SettingRow

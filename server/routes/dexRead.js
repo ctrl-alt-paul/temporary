@@ -115,4 +115,11 @@ export default function register(router) {
     res.json(200, { notes: readTools.listProjectNotes({ project_id: req.params.id, ...req.query }) })
   })
   router.get('/api/dex/read/notes/global', (req, res) => res.json(200, { notes: readTools.listGlobalNotes(req.query) }))
+
+  // Budget gates — direct DB read for settings UI (not through toolbelt)
+  router.get('/api/dex/read/budget-gates', (_req, res) => {
+    const { getDb } = require('../../db/sqlite.js')
+    const gates = getDb().prepare('SELECT * FROM dex_budget_gates ORDER BY scope, updated_at DESC').all()
+    res.json(200, { gates })
+  })
 }

@@ -5,6 +5,7 @@
  * Spec: docs/dex/05-safety-and-budget.md, docs/dex/10c-settings-page.md
  * @module features/dex/settings/DangerZoneTab
  */
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ShieldAlert, Lock } from 'lucide-react'
 import { ToggleSwitch } from '@/components/ui'
@@ -33,7 +34,21 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
   send_back_stage: 'Send a project back to a previous stage (always requires CEO)',
 }
 
+interface ProjectRow {
+  id: string
+  name: string
+}
+
 export function DangerZoneTab({ settings }: Props) {
+  const [selectedProject, setSelectedProject] = useState<string | null>(null)
+
+  const { data: projectsData } = useQuery({
+    queryKey: ['dex-projects'],
+    queryFn: () => fetchJson<{ projects: ProjectRow[] }>('/dex/read/projects'),
+    staleTime: 30_000,
+  })
+  const projects = projectsData?.projects ?? []
+
   const { data: toolsData } = useQuery({
     queryKey: ['dex-tools'],
     queryFn: () => fetchJson<{ tools: { name: string; description: string }[] }>('/dex/tools'),
@@ -109,6 +124,60 @@ export function DangerZoneTab({ settings }: Props) {
               </div>
             )
           })}
+        </div>
+      </SettingSection>
+
+      {/* Per-project overrides */}
+      <SettingSection title="Per-project overrides">
+        <div className="py-3">
+          <p className="text-xs text-text-tertiary mb-3">
+            Override global permissions for a specific project. A project override takes precedence over the global setting.
+          </p>
+          <select
+            value={selectedProject ?? ''}
+            onChange={e => setSelectedProject(e.target.value || null)}
+            className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary mb-3"
+          >
+            <option value="">Select a project...</option>
+            {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+
+          {selectedProject && (
+            <div className="divide-y divide-border/50">
+              {dangerTools.filter(t => !neverAllowed.has(t)).map(tool => {
+                const projectFlags = allowlist.projects?.[selectedProject] ?? {}
+                const projectEnabled = projectFlags[tool]
+                const isOverridden = projectEnabled !== undefined
+                const effectiveEnabled = isOverridden ? projectEnabled : (globalFlags[tool] ?? false)
+                return (
+                  <div key={tool} className="flex items-center justify-between gap-4 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-text-primary font-mono">{tool}</p>
+                      <p className="text-[10px] text-text-tertiary">
+                        {isOverridden ? '(project override)' : `(inherits global: ${globalFlags[tool] ? 'allowed' : 'blocked'})`}
+                      </p>
+                    </div>
+                    <ToggleSwitch
+                      enabled={effectiveEnabled}
+                      onToggle={async () => {
+                        const projectOverrides = { ...(allowlist.projects?.[selectedProject] ?? {}), [tool]: !effectiveEnabled }
+                        const updated: DangerZoneAllowlist = {
+                          ...allowlist,
+                          projects: { ...allowlist.projects, [selectedProject]: projectOverrides },
+                        }
+                        try {
+                          await settings.set('danger_zone_allowlist', updated)
+                        } catch (err) {
+                          console.error('[DangerZoneTab] Failed to update project override:', err)
+                        }
+                      }}
+                      label={`${tool} for project`}
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       </SettingSection>
     </div>
