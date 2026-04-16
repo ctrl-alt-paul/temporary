@@ -111,9 +111,24 @@ export default function register(router) {
         : `${homedir()}/.openclaw/workspace/projects/mission-control`
     }
 
-    // Validate project path exists before attempting CLI spawn
+    // Auto-scaffold if project path doesn't exist (e.g. project sent back to spec)
+    if (!existsSync(projectPath) && projectId) {
+      try {
+        const { scaffoldProject } = await import('../services/projectService.js')
+        const result = scaffoldProject(projectId)
+        console.log(`[DexChat] Auto-scaffolded project ${projectId}:`, result.scaffolded)
+        // Re-resolve path after scaffolding
+        const proj = readTools.readProject(projectId)
+        projectPath = proj?.path?.replace(/^~/, homedir()) || projectPath
+        sessionService.addMessage(sessionId, { role: 'system', body: `Auto-scaffolded project: ${result.scaffolded.join(', ')}` })
+      } catch (err) {
+        console.error(`[DexChat] Auto-scaffold failed for ${projectId}:`, err.message)
+      }
+    }
+
+    // Final check — if still missing, error
     if (!existsSync(projectPath)) {
-      const errorMsg = `Project path does not exist: ${projectPath}. Set a valid path in project settings or scaffold the project first.`
+      const errorMsg = `Project path does not exist: ${projectPath}. Set a valid path in project settings.`
       sessionService.addMessage(sessionId, { role: 'ceo', body: message.trim() })
       sessionService.addMessage(sessionId, { role: 'dex', body: `Error: ${errorMsg}` })
       return res.json(400, { error: errorMsg })

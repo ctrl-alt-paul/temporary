@@ -9,6 +9,7 @@
  * @module server/routes/dexChatContext
  */
 import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import * as settingsService from '../services/dex/settingsService.js'
 import * as memoryService from '../services/dex/memoryService.js'
 import * as readTools from '../services/dex/readTools.js'
@@ -54,6 +55,16 @@ export default function register(router) {
           if (snapshot.pipeline_status) parts.push(`Pipeline: ${snapshot.pipeline_status}`)
           if (snapshot.total_cost != null) parts.push(`Cost so far: $${snapshot.total_cost.toFixed(2)}`)
           if (snapshot.pending_gate) parts.push(`Pending gate: ${snapshot.pending_gate}`)
+        }
+        // Flag broken state so Dex can act on it
+        const resolvedPath = proj?.path?.replace(/^~/, homedir()) || ''
+        if (resolvedPath && !existsSync(resolvedPath)) {
+          parts.push(`⚠️ PROJECT DIRECTORY MISSING: ${resolvedPath} — use scaffold_project tool to create it`)
+        }
+        const stageTasks = snapshot?.tasks_by_status
+        const hasTasks = stageTasks && Object.values(stageTasks).some(n => Number(n) > 0)
+        if (!hasTasks) {
+          parts.push(`⚠️ NO TASKS for current stage (${proj?.stage}). If brief exists, use scaffold_project to create the spec task, or generate_tasks to create tasks from the brief.`)
         }
       } catch { /* project read failed — non-fatal */ }
 

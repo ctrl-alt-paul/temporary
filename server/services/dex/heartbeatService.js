@@ -73,6 +73,7 @@ export function start() {
 
   reconcileHandle = setInterval(() => {
     try { reconcileSystemMonitors() } catch (err) { console.error('[Heartbeat] reconcile error:', err.message) }
+    try { repairBrokenProjects() } catch (err) { console.error('[Heartbeat] repair check error:', err.message) }
   }, getReconcileMs())
   if (reconcileHandle.unref) reconcileHandle.unref()
 
@@ -293,6 +294,44 @@ function emitHeartbeatNote(projectId, message) {
       }
     }).catch(() => {})
   } catch { /* non-fatal */ }
+}
+
+// ─── Project health repair ────────────────────────────────────────────────
+
+/**
+ * Detect and repair broken project states for active (non-manual) projects.
+ * Runs on the reconcile cycle (every 5 min).
+ *
+ * Detects: project at a stage with no tasks + has a brief → scaffold_project
+ * creates the missing directory, brief doc, and spec task.
+ */
+async function repairBrokenProjects() {
+  const db = getDb()
+  const activeProjects = db.prepare(
+    "SELECT id, name, stage, path FROM projects WHERE dex_autonomy_mode != 'manual' AND status = 'active'"
+  ).all()
+
+  for (const proj of activeProjects) {
+    // Check if project has tasks for its current stage
+    const stageTasks = db.prepare(
+      'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
+    ).all(proj.id, proj.stage)
+
+    if (stageTasks.length > 0) continue
+
+    // No tasks for current stage — check if brief exists
+    const brief = db.prepare(
+      "SELECT id FROM briefs WHERE project_id = ? AND status = 'approved' LIMIT 1"
+    ).get(proj.id)
+
+    if (!brief) continue
+
+    // Broken state: active project, no tasks, brief exists → scaffold
+    const mode = getProjectMode(proj.id)
+    console.log(`[Heartbeat] Repairing project "${proj.name}" (${proj.stage}, no tasks, brief exists) — scaffolding`)
+    emitHeartbeatNote(proj.id, `Auto-scaffolding: project at ${proj.stage} stage with no tasks — creating directory and spec task`)
+    await invokeForProject(proj.id, mode, 'scaffold_project', { project_id: proj.id })
+  }
 }
 
 // ─── Count refresh ─────────────────────────────────────────────────────────
