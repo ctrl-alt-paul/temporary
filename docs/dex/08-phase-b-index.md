@@ -52,11 +52,31 @@ The following drift was found while planning Phase B and corrected in the locked
 
 ## 4. What Phase B does NOT cover
 
-- **Spec 02 Dex HQ page** — the CEO-facing chat-centric page. Phase B builds the backend surface it talks to (toolbelt, ledger, approvals) but not the page itself. That's Phase B.2 or Phase C depending on priority.
-- **Autonomous mode** — toggle exists (`projects.dex_autonomy_mode` column lands in migration 061, project-settings UI edits it), but Phase B ships with every mode gated to `supervised`. Autonomous = Phase C.
-- **Full notifications rebuild (spec 06)** — Phase B ships a minimal approvals stub (08i). Full dispatcher, Telegram two-way, daily digest = separate Phase B workstream or deferred.
+- **Spec 02 Dex HQ page** — the CEO-facing chat surface. Phase B ships the backend (toolbelt, ledger, approvals, monitors, reads) but not the page. Until Dex HQ ships, Dex is API-only: no chat surface, no approvals tab, no pulse strip.
+- **Dex-the-persona OC agent** — `~/.openclaw/agents/dex/` still needs to be configured. The toolbelt is the backend this agent will call via the gateway's tool-call channel; the agent config itself is not Phase B scope.
+- **Autonomous mode full trust** — Phase B ships the *mechanics* (autonomy_mode column, danger-zone allowlist, budget gate with throttle/stop, monitors). Every project defaults to `manual`; the CEO opts each project into supervised/autonomous/continuous as trust builds.
+- **Full notifications rebuild (spec 06)** — Phase B ships a minimal approvals stub (08i) using audit_log rows + the legacy in-memory buffer. Full dispatcher, Telegram two-way, daily digest = separate workstream.
 - **Playbook refinement / proposal generation from Dex** — Phase C.
-- **Continuous mode** — Phase D.
+- **Continuous mode cross-project initiative** — Phase D.
+
+Deferred items with tracked tasks (non-blocking for supervised autonomy):
+- `retry_task_with_prompt` (needs pipeline-runner integration)
+- `convert_proposal_to_project` (composite)
+- `revert_definition` + `osInventoryImporter.importSingleFile` refactor (~150 lines)
+- `schedulerService.monthlyBudget` legacy path removal (task #39)
+- Hard STOP killing CLI subprocesses + aborting OC streams (task #40)
+- Budget gate suppression key (task #45)
+- Spawn revert cascades children (task #46)
+
+## 4a. Phase B.2 + B.3 additions (post-merge to the plan)
+
+Built during / after the initial Phase B sequence in response to scope-gap audits:
+
+- **Phase B.2a** — fixed `run_task` (was calling `taskService.startTask` stub; now dispatches to `taskRunnerService.runTask`); added read-tool surface (`services/dex/readTools.js` + `routes/dexRead.js`); expanded registry from 13 → 56 across 13 capability groups.
+- **Phase B.2b** — closed spec 04 §2 catalogue to 65/65 required tools. Added `supplemental.js` registry (reset_task, run_job_now, create/update/delete_session, post_message, create/update/delete_binding, create_definition_draft, set_budget_gate, delete_budget_gate, abort_sub_agent, compact_notes, send_notification).
+- **Phase B.3** — monitor subsystem: migration 066, `monitorService.js` with four condition evaluators (time_budget, credits_threshold, project_completion, task_failure) and two action types (invoke_tool, sequence); `monitor` + `dex_runtime` capability groups. Unblocks CEO autonomy patterns ("work for 2h", "when X finishes run Y", "watch X and switch engine if failing", "stop at credits 80%").
+
+Registry final state: **75 tools / 17 capability groups.**
 
 ## 5. Sub-doc map
 
@@ -81,8 +101,8 @@ The following drift was found while planning Phase B and corrected in the locked
 
 ## 7. Rollout
 
-- **Feature flag:** All new toolbelt routes live behind `DEX_TOOLBELT_ENABLED` (default `false`). Flip to true per project once smoke tests pass.
-- **Shadow mode:** For 48 hours after toolbelt ships, wrapper writes ledger rows but returns `allowed: false` by default — all tool calls pass through legacy paths. Used to validate ledger completeness before flipping.
-- **Danger Zone default:** Everything OFF at Phase B ship. CEO flips on per-tool in Dex Settings as trust builds.
+- **Per-project autonomy mode is the flag.** Every project defaults to `manual` via the `projects.dex_autonomy_mode` column (migration 061). No toolbelt call runs autonomously until the CEO flips a project to `supervised`, `autonomous`, or `continuous`. This supersedes the originally-planned global `DEX_TOOLBELT_ENABLED` env var — per-project is strictly more useful and already in the schema.
+- **Shadow mode:** `dex_settings['toolbelt_shadow']` key. When true, the wrapper writes ledger rows but skips dispatch (see 08c §9). Not auto-enabled at ship; the CEO sets it for a validation window if desired.
+- **Danger Zone default:** Everything OFF at Phase B ship (seeded in migration 061). CEO flips on per-tool in Dex Settings as trust builds.
 
 _Last updated: 2026-04-15_

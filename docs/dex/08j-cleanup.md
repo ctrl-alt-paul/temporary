@@ -4,6 +4,14 @@
 
 ---
 
+## 0. Migration number reallocations (post-build reality)
+
+Ground truth diverged from the original 00-index allocation as the build
+progressed. Final state documented in `08a-migrations.md` §9. Key difference:
+migration 064 is `agent_config_engine_names` (Phase B Stage 2.2 fix), not
+`notifications` as originally allocated; spec 06 notification tables move to
+067 + 068 when that workstream starts.
+
 ## 1. Spec corrections applied 2026-04-15
 
 All four locked specs were edited in-place to fix drift found during repo research:

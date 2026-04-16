@@ -219,8 +219,25 @@ The `randomblob` approach for UUID generation is fine for seed data; application
 
 ## 8. Reserved numbers
 
-- 059 `dex_messages` (spec 02, not Phase B)
-- 064 `notifications` (spec 06, not Phase B)
-- 065 `notification_preferences` (spec 06, not Phase B)
+- 059 `dex_messages` (spec 02 Dex HQ, not yet shipped)
+- 065 open (reserved for Dex HQ follow-ups)
+- 067 `notifications` (spec 06 — reallocated from 064; see §9)
+- 068 `notification_preferences` (spec 06)
 
-Phase B does not ship these; 08i uses a lightweight approvals approach that doesn't need the notifications tables. When those phases arrive, migration numbers are already slotted.
+## 9. Actual migration numbers after Phase B build
+
+The original allocation in `00-index.md` has been superseded. Ground truth:
+
+| # | File (in repo) | Source |
+|---|---|---|
+| 056 | `056_agent_config.sql` | 08a §2 |
+| 057 | `057_dex_sessions.sql` | 08a §3 |
+| 058 | `058_audit_log_ledger.sql` | 08a §4 |
+| 060 | `060_dex_project_notes.sql` | 08a §4a |
+| 061 | `061_dex_global_notes_settings.sql` | 08a §4b |
+| 062 | `062_credits_snapshots.sql` | 08a §5 |
+| 063 | `063_dex_budget_gates.sql` | 08a §6 |
+| 064 | `064_agent_config_engine_names.sql` | Phase B Stage 2.2 fix |
+| 066 | `066_dex_monitors.sql` | Phase B.3 monitor subsystem |
+
+Notable: 059 + 065 are skipped (reserved for later specs). 064 is **not** the spec 06 notifications table — that slot is taken by the `agent_config` engine-name normalisation added during Stage 2.2 when the audit surfaced a collision between `claude-code-cli` seeds and the `VALID_ENGINES` constants. Spec 06's notifications migration moves to 067/068 when that work starts.
