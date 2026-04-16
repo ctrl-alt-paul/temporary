@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { listApprovals, approveApproval, rejectApproval, deferApproval } from '@/services/DexHqService'
 
-/** Shape from the actual API — audit_log rows tagged as approvals. */
+/** Shape from the actual API — audit_log rows tagged as approvals, enriched by backend. */
 interface ApprovalRow {
   id: string
   message: string | null
@@ -26,6 +26,13 @@ interface ApprovalRow {
   output: { status?: string; reason?: string; expires_at?: string } | null
   metadata: { reason?: string; expires_at?: string } | null
   input_json: string | null
+  enriched?: {
+    title: string
+    description: string
+    project_name: string | null
+    entity_name: string | null
+    entity_link: string | null
+  }
 }
 
 /** Icon + colour for the approval reason. */
@@ -136,13 +143,25 @@ export function ApprovalsTab() {
                 <Icon className={cn('w-3.5 h-3.5', visual.color)} />
               </div>
               <div className="flex-1 min-w-0">
-                {/* What Dex wants to do */}
+                {/* Title — enriched human-readable or fallback */}
                 <p className="text-xs font-medium text-text-primary leading-snug">
-                  {approval.message || `Dex wants to ${formatTool(approval.tool_name).toLowerCase()}`}
+                  {approval.enriched?.title || approval.message || `Dex wants to ${formatTool(approval.tool_name).toLowerCase()}`}
                 </p>
 
-                {/* Context line: reason + time + stale badge */}
-                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                {/* Description — explains why / what happens */}
+                {approval.enriched?.description && (
+                  <p className="text-[10px] text-text-secondary mt-0.5 leading-relaxed">
+                    {approval.enriched.description}
+                  </p>
+                )}
+
+                {/* Context line: project name + reason + time + stale badge */}
+                <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                  {approval.enriched?.project_name && (
+                    <span className="text-[10px] font-medium text-text-secondary bg-bg-tertiary px-1.5 py-0.5 rounded">
+                      {approval.enriched.project_name}
+                    </span>
+                  )}
                   <span className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded', visual.bg, visual.color)}>
                     {visual.label}
                   </span>
@@ -157,8 +176,8 @@ export function ApprovalsTab() {
                   )}
                 </div>
 
-                {/* Input parameter summary */}
-                {inputSummary && (
+                {/* Input parameter summary (only if no enriched description) */}
+                {!approval.enriched?.description && inputSummary && (
                   <p className="text-[10px] text-text-tertiary mt-1 truncate">{inputSummary}</p>
                 )}
               </div>
@@ -183,10 +202,15 @@ export function ApprovalsTab() {
                   </div>
                 )}
 
-                {/* Actor + project */}
-                <div className="flex items-center gap-3 text-[10px] text-text-tertiary">
+                {/* Actor + project + entity link */}
+                <div className="flex items-center gap-3 text-[10px] text-text-tertiary flex-wrap">
                   {approval.actor && <span>Requested by <span className="text-text-secondary font-medium">{approval.actor}</span></span>}
-                  {approval.project_id && <span>Project <span className="text-text-secondary font-medium">{approval.project_id.slice(0, 12)}</span></span>}
+                  {approval.enriched?.project_name && <span>in <span className="text-text-secondary font-medium">{approval.enriched.project_name}</span></span>}
+                  {approval.enriched?.entity_link && (
+                    <a href={approval.enriched.entity_link} className="text-accent-cyan hover:text-accent-cyan/80 underline">
+                      View {approval.enriched.entity_name || 'entity'} →
+                    </a>
+                  )}
                 </div>
 
                 {/* Compact action buttons */}
