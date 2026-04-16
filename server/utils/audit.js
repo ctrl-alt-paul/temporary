@@ -14,12 +14,13 @@ import { randomUUID } from 'crypto'
  * @param {string} projectId
  * @param {string} message
  * @param {object|null} [metadata=null]
+ * @param {string|null} [actor=null] — who triggered this: 'ceo', 'dex', 'sub-agent:knox', etc.
  */
-export function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null) {
+export function logAudit(db, eventType, entityType, entityId, projectId, message, metadata = null, actor = null) {
   db.prepare(`
-    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
-  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null)
+    INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at, actor)
+    VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'), ?)
+  `).run(randomUUID(), eventType, entityType, entityId, projectId, message, metadata ? JSON.stringify(metadata) : null, actor)
 
   // Phase C dispatcher hook — projects audit events to persistent notifications.
   // Non-fatal: notification failure must never break the source event.

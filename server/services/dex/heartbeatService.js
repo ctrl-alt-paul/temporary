@@ -153,39 +153,129 @@ function pollNewEvents(since) {
 }
 
 async function handleEvent(evt) {
+  const projectId = evt.project_id
+  if (!projectId) return
+
+  const mode = getProjectMode(projectId)
+  const isActive = mode === 'supervised' || mode === 'autonomous' || mode === 'continuous'
+
   switch (evt.event_type) {
     case 'TASK_FAILED':
     case 'TASK_STATUS_CHANGED': {
-      // Check if task went to blocked — potential auto-retry candidate
       const meta = safeJson(evt.metadata_json)
       if (meta?.to === 'blocked' || evt.event_type === 'TASK_FAILED') {
-        // Log as an activity note so Dex remembers what happened
-        emitHeartbeatNote(evt.project_id, `Task failed: ${evt.message}`)
+        emitHeartbeatNote(projectId, `Task failed: ${evt.message}`)
+
+        // Auto-retry once if project is in active mode
+        if (isActive && evt.entity_id) {
+          const retryCount = getRetryCount(evt.entity_id)
+          if (retryCount < 1) {
+            console.log(`[Heartbeat] Auto-retrying failed task ${evt.entity_id} (${mode} mode)`)
+            await invokeForProject(projectId, mode, 'retry_task_with_prompt', {
+              id: evt.entity_id,
+              prompt_suffix: 'Previous attempt failed. Review the error and try a different approach.',
+            })
+          } else {
+            emitHeartbeatNote(projectId, `Task ${evt.entity_id} failed ${retryCount + 1} times — escalating`)
+            // Notify via dispatcher (hard escalation)
+            try {
+              const dispatcher = await import('../notificationDispatcher.js')
+              dispatcher.dispatch('TASK_FAILED', {
+                project_id: projectId, entity_type: 'task', entity_id: evt.entity_id,
+                title: `Task failed ${retryCount + 1} times`, body: evt.message,
+              })
+            } catch { /* */ }
+          }
+        }
       }
       break
     }
+
     case 'TASK_COMPLETED':
     case 'TASK_VALIDATION_PASSED': {
-      // Task done — check if gate is now ready
-      if (evt.project_id) {
-        emitHeartbeatNote(evt.project_id, `Task completed: ${evt.message}`)
+      emitHeartbeatNote(projectId, `Task completed: ${evt.message}`)
+
+      if (isActive) {
+        // Check if all tasks in current stage are done → advance gate
+        const allDone = checkAllStageTasksDone(projectId)
+        if (allDone) {
+          console.log(`[Heartbeat] All stage tasks done for ${projectId} — attempting gate advance (${mode})`)
+          await invokeForProject(projectId, mode, 'advance_gate', { project_id: projectId })
+        }
       }
       break
     }
+
     case 'GATE_ADVANCE_REQUESTED': {
-      emitHeartbeatNote(evt.project_id, `Gate advance requested: ${evt.message}`)
+      emitHeartbeatNote(projectId, `Gate advance requested: ${evt.message}`)
       break
     }
+
     case 'DELIVERABLE_CREATED': {
-      emitHeartbeatNote(evt.project_id, `Deliverable ready for review: ${evt.message}`)
+      emitHeartbeatNote(projectId, `Deliverable ready for review: ${evt.message}`)
       break
     }
   }
 }
 
+/**
+ * Invoke a toolbelt tool on behalf of Dex for a project, respecting its mode.
+ * In supervised mode, danger-zone tools queue approvals. In autonomous, they execute.
+ */
+async function invokeForProject(projectId, mode, tool, input) {
+  try {
+    const { invoke } = await import('./toolbelt.js')
+    const result = await invoke(tool, input, {
+      actor: 'dex',
+      mode,
+      projectId,
+    })
+    if (result.ok) {
+      console.log(`[Heartbeat] ${tool} succeeded for project ${projectId}`)
+    } else if (result.reason === 'danger_zone') {
+      console.log(`[Heartbeat] ${tool} queued approval ${result.queued_approval_id} for project ${projectId}`)
+    } else {
+      console.warn(`[Heartbeat] ${tool} failed for ${projectId}: ${result.error}`)
+    }
+    return result
+  } catch (err) {
+    console.error(`[Heartbeat] ${tool} threw for ${projectId}:`, err.message)
+    return { ok: false, error: err.message }
+  }
+}
+
+/** Get a project's autonomy mode. */
+function getProjectMode(projectId) {
+  try {
+    const row = getDb().prepare('SELECT dex_autonomy_mode FROM projects WHERE id = ?').get(projectId)
+    return row?.dex_autonomy_mode || 'manual'
+  } catch { return 'manual' }
+}
+
+/** Check if all tasks in the project's current stage are done. */
+function checkAllStageTasksDone(projectId) {
+  try {
+    const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+    if (!project?.stage) return false
+    const tasks = getDb().prepare(
+      'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+    ).all(projectId, project.stage)
+    if (tasks.length === 0) return false
+    return tasks.every(t => t.status === 'done' || t.status === 'skipped')
+  } catch { return false }
+}
+
+/** Count how many times a task has been retried (attempts > 1). */
+function getRetryCount(taskId) {
+  try {
+    const row = getDb().prepare(
+      "SELECT COUNT(*) as n FROM audit_log WHERE entity_id = ? AND tool_name = 'retry_task_with_prompt'"
+    ).get(taskId)
+    return row?.n || 0
+  } catch { return 0 }
+}
+
 function emitHeartbeatNote(projectId, message) {
-  // Lightweight — append a memory note so Dex can reference recent events.
-  // Full notification dispatch (spec 06) would go here when built.
   try {
     import('./memoryService.js').then(m => {
       if (projectId) m.appendProjectNote({ project_id: projectId, body: `[heartbeat] ${message}` })
@@ -198,9 +288,14 @@ function emitHeartbeatNote(projectId, message) {
 function refreshCounts() {
   const db = getDb()
   try {
-    state.running_jobs = db.prepare(
+    // Count both scheduled jobs (work_queue) and active pipeline tasks
+    const scheduledRunning = db.prepare(
       `SELECT COUNT(*) as n FROM work_queue WHERE status = 'running'`
     ).get()?.n || 0
+    const tasksRunning = db.prepare(
+      `SELECT COUNT(*) as n FROM tasks WHERE status IN ('in_progress', 'validating', 'manual_in_progress')`
+    ).get()?.n || 0
+    state.running_jobs = scheduledRunning + tasksRunning
   } catch { state.running_jobs = 0 }
 
   try {
