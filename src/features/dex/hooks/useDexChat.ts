@@ -1,14 +1,22 @@
 /**
  * Dual-transport chat hook for Dex HQ. Handles both OC Gateway (WebSocket)
  * and CLI engines (SSE) depending on the session's engine setting.
- * Manages message sending, streaming state, response persistence, and queue.
+ *
+ * OC Gateway path: fetches context prefix from backend, prepends to message,
+ * sends via WebSocket, extracts response from event payload, persists to
+ * dex_messages. Follows the IdeasLabPage pattern.
+ *
+ * CLI path: sends via SSE to /api/dex/chat/stream (backend handles context).
+ *
  * @module features/dex/hooks/useDexChat
  */
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { gateway } from '@/services/GatewayService'
-import { sendMessage as gatewaySend } from '@/services/ChatService'
+import { sendMessage as gatewaySend, getChatHistory } from '@/services/ChatService'
 import { addMessage, updateSession } from '@/services/DexHqService'
+import { fetchJson } from '@/services/apiClient'
+import { extractTextFromEventMessage } from '@/utils/chatUtils'
 import { useDexSettings } from './useDexSettings'
 import type { DexSession } from '@/types/dex'
 import type { ChatEventPayload } from '@/types'
@@ -16,8 +24,6 @@ import type { ChatEventPayload } from '@/types'
 interface StreamEvent {
   type: 'text' | 'tool' | 'done' | 'error'
   text?: string
-  tool?: string
-  input?: string
   message?: string
   cost?: number
   usage?: Record<string, number>
@@ -25,27 +31,15 @@ interface StreamEvent {
 }
 
 interface UseDexChatReturn {
-  /** Send a message to Dex in the active session. */
   send: (text: string) => void
-  /** Whether a response is currently streaming. */
   streaming: boolean
-  /** Accumulated streaming text (for progressive display). */
   streamingText: string
-  /** Whether a send is pending (between click and first stream event). */
   sendPending: boolean
-  /** Queued messages (sent while streaming). */
   queue: Array<{ id: string; text: string }>
-  /** Remove a queued message. */
   removeQueued: (id: string) => void
-  /** Abort the current stream. */
   abort: () => void
 }
 
-/**
- * Chat hook for a single Dex HQ session. Selects transport based on engine.
- * OC Gateway (engine=openclaw): uses WebSocket via GatewayService.
- * CLI engines (claude-code/codex/cursor): uses SSE via /api/dex/chat/stream.
- */
 export function useDexChat(session: DexSession | null): UseDexChatReturn {
   const queryClient = useQueryClient()
   const settings = useDexSettings()
@@ -55,45 +49,98 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
   const [queue, setQueue] = useState<Array<{ id: string; text: string }>>([])
   const abortRef = useRef<AbortController | null>(null)
   const runIdRef = useRef<string>('')
+  const sessionIdRef = useRef<string | null>(null)
   const queueCounter = useRef(0)
 
   const sessionId = session?.id ?? null
+  sessionIdRef.current = sessionId
   const engine = session?.engine ?? settings.get('dex_chat_engine', 'openclaw') as string
   const model = session?.model ?? settings.get('dex_chat_model', null) as string | null
   const isOC = engine === 'openclaw'
 
-  // OC Gateway: listen for chat events to detect response completion
+  /** Drain the queue — send the next message if any. */
+  const drainQueue = useCallback(() => {
+    setQueue(prev => {
+      if (prev.length > 0) {
+        const [next, ...rest] = prev
+        setTimeout(() => sendInternal(next.text), 100) // eslint-disable-line @typescript-eslint/no-use-before-define
+        return rest
+      }
+      return prev
+    })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // OC Gateway: listen for chat events — extract response + persist
   useEffect(() => {
     if (!isOC) return
-    const unsubscribe = gateway.onEvent((ev) => {
+    const unsubscribe = gateway.onEvent(async (ev) => {
       if (ev.event !== 'chat' || !ev.payload) return
-      const payload = ev.payload as ChatEventPayload
+      const payload = ev.payload as ChatEventPayload & { message?: unknown; sessionKey?: string }
       if (payload.runId !== runIdRef.current) return
 
       const done = payload.state === 'final' || payload.state === 'aborted' || payload.state === 'error'
       if (!done) return
 
+      const currentSessionId = sessionIdRef.current
       runIdRef.current = ''
       setStreaming(false)
       setStreamingText('')
 
-      // Persist the assistant response
-      if (sessionId && payload.state === 'final') {
-        queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
+      if (payload.state === 'error') {
+        const errMsg = (payload as { errorMessage?: string }).errorMessage || 'Agent encountered an error'
+        console.error('[useDexChat] Run error:', errMsg)
+        if (currentSessionId) {
+          await addMessage(currentSessionId, { role: 'dex', body: `Error: ${errMsg}` }).catch(() => {})
+          queryClient.invalidateQueries({ queryKey: ['dex-messages', currentSessionId] })
+        }
+        return
       }
 
-      // Drain queue
-      setQueue(prev => {
-        if (prev.length > 0) {
-          const [next, ...rest] = prev
-          setTimeout(() => sendInternal(next.text), 100)
-          return rest
+      if (payload.state === 'aborted') return
+
+      // state === 'final' — extract response text and persist
+      if (!currentSessionId) return
+      try {
+        // Primary: extract from event payload.message
+        let assistantText = extractTextFromEventMessage(payload.message) || ''
+
+        // Fallback: fetch from gateway chat history
+        if (!assistantText && payload.sessionKey) {
+          const { messages: history } = await getChatHistory(payload.sessionKey, 50)
+          for (let i = history.length - 1; i >= 0; i--) {
+            if (history[i].role === 'assistant') {
+              const text = extractTextFromEventMessage(history[i])
+              if (text) { assistantText = text; break }
+            }
+          }
         }
-        return prev
-      })
+
+        if (assistantText) {
+          await addMessage(currentSessionId, { role: 'dex', body: assistantText })
+        }
+
+        queryClient.invalidateQueries({ queryKey: ['dex-messages', currentSessionId] })
+      } catch (err) {
+        console.error('[useDexChat] Failed to extract/persist response:', err)
+        queryClient.invalidateQueries({ queryKey: ['dex-messages', currentSessionId] })
+      }
+
+      drainQueue()
     })
     return unsubscribe
-  }, [isOC, sessionId, queryClient]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isOC, queryClient, drainQueue])
+
+  /** Fetch context prefix from backend for OC Gateway messages. */
+  const getContextPrefix = useCallback(async (): Promise<string> => {
+    if (!sessionId) return ''
+    try {
+      const { context } = await fetchJson<{ context: string }>(`/dex/chat/context?sessionId=${sessionId}`)
+      return context || ''
+    } catch (err) {
+      console.error('[useDexChat] Failed to fetch context:', err)
+      return ''
+    }
+  }, [sessionId])
 
   /** Internal send — dispatches to OC or CLI path. */
   const sendInternal = useCallback(async (text: string) => {
@@ -104,10 +151,10 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
 
     try {
       if (isOC) {
-        // OC Gateway path — WebSocket
+        // OC Gateway path — WebSocket with context injection
         const sessionKey = `dex-hq:${sessionId}`
 
-        // Persist CEO message
+        // Persist CEO message (the raw user text, not with context prefix)
         await addMessage(sessionId, { role: 'ceo', body: text })
         queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
 
@@ -117,16 +164,25 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
           await patchSession(sessionKey, { model }).catch(() => {})
         }
 
-        const { runId, error } = await gatewaySend(sessionKey, text)
+        // Fetch context and prepend to message
+        const context = await getContextPrefix()
+        const fullMessage = context
+          ? `${context}\n\n---\n\nCEO:\n${text}`
+          : text
+
+        const { runId, error } = await gatewaySend(sessionKey, fullMessage)
         setSendPending(false)
         if (error) {
           setStreaming(false)
           console.error('[useDexChat] Gateway send error:', error.message)
+          await addMessage(sessionId, { role: 'dex', body: `Error: ${error.message}` }).catch(() => {})
+          queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
           return
         }
         runIdRef.current = runId
+
       } else {
-        // CLI engine path — SSE
+        // CLI engine path — SSE (backend handles context injection)
         const controller = new AbortController()
         abortRef.current = controller
 
@@ -147,10 +203,7 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
         }
 
         const reader = res.body?.getReader()
-        if (!reader) {
-          setStreaming(false)
-          return
-        }
+        if (!reader) { setStreaming(false); return }
 
         const decoder = new TextDecoder()
         let buffer = ''
@@ -159,7 +212,6 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
         while (true) {
           const { done, value } = await reader.read()
           if (done) break
-
           buffer += decoder.decode(value, { stream: true })
           const lines = buffer.split('\n')
           buffer = lines.pop() || ''
@@ -175,21 +227,10 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
                 setStreaming(false)
                 setStreamingText('')
                 queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
-
-                // Store engine session ID for resume
                 if (event.sessionId) {
                   await updateSession(sessionId, { cli_session_id: event.sessionId })
                 }
-
-                // Drain queue
-                setQueue(prev => {
-                  if (prev.length > 0) {
-                    const [next, ...rest] = prev
-                    setTimeout(() => sendInternal(next.text), 100)
-                    return rest
-                  }
-                  return prev
-                })
+                drainQueue()
               } else if (event.type === 'error') {
                 setStreaming(false)
                 setStreamingText('')
@@ -207,7 +248,7 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
         console.error('[useDexChat] Send failed:', err)
       }
     }
-  }, [sessionId, isOC, engine, model, queryClient])
+  }, [sessionId, isOC, engine, model, queryClient, getContextPrefix, drainQueue])
 
   /** Public send — queues if already streaming. */
   const send = useCallback((text: string) => {
