@@ -1,25 +1,26 @@
 /**
  * NotificationContext — shared notification state provider.
- * Wraps useNotifications hook so the bell, toast, and any other consumer
- * share the same SSE connection and state.
+ * Now backed by the persistent v2 notifications table (Phase C).
+ * Wraps useNotificationsV2 so the bell, toast, and any other consumer
+ * share the same polling state.
  */
 import { createContext, useContext } from 'react'
-import { useNotifications, type Notification } from '@/hooks/useNotifications'
+import { useNotificationsV2 } from '@/hooks/useNotificationsV2'
+import type { NotificationV2 } from '@/types/notification'
 
 interface NotificationContextValue {
-  notifications: Notification[]
+  notifications: NotificationV2[]
   unreadCount: number
-  connected: boolean
-  markRead: (id: string) => void
-  markAllRead: () => void
-  dismiss: (id: string) => void
-  clearAll: () => void
+  countsBySeverity: { info: number; warn: number; error: number; critical: number }
+  markRead: (id: string) => Promise<void>
+  markAllRead: () => Promise<void>
+  invalidate: () => void
 }
 
 const NotificationCtx = createContext<NotificationContextValue | null>(null)
 
 export function NotificationProvider({ children }: { children: React.ReactNode }) {
-  const value = useNotifications()
+  const value = useNotificationsV2()
   return <NotificationCtx.Provider value={value}>{children}</NotificationCtx.Provider>
 }
 

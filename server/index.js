@@ -69,6 +69,7 @@ import registerDexRead from './routes/dexRead.js'
 import registerDexMonitors from './routes/dexMonitors.js'
 import registerDexInvoke from './routes/dexInvoke.js'
 import registerDexHeartbeat from './routes/dexHeartbeat.js'
+import registerNotificationsV2 from './routes/notificationsV2.js'
 import * as heartbeatService from './services/dex/heartbeatService.js'
 import * as monitorService from './services/dex/monitorService.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
@@ -149,6 +150,7 @@ registerDexRead(router)
 registerDexMonitors(router)
 registerDexInvoke(router)
 registerDexHeartbeat(router)
+registerNotificationsV2(router)
 
 // Auto-start the unified scheduler
 startScheduler()

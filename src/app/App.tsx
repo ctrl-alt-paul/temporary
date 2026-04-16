@@ -10,6 +10,7 @@ import { NotificationToast } from '@/components/ui/NotificationToast'
 import { useNotificationContext } from '@/contexts/NotificationContext'
 import DashboardPage from '@/features/dashboard/DashboardPage'
 import ActivityPage from '@/features/activity/ActivityPage'
+import NotificationCenterPage from '@/features/notifications/NotificationCenterPage'
 import ChatPage from '@/features/chat/ChatPage'
 import SessionsPage from '@/features/sessions/SessionsPage'
 import MemoryPage from '@/features/memory/MemoryPage'
@@ -58,7 +59,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <NotificationToast notifications={notif.notifications} onDismiss={notif.dismiss} onMarkRead={notif.markRead} />
+      <NotificationToast notifications={notif.notifications} onMarkRead={notif.markRead} />
       <div className={isDesktop ? 'flex h-full bg-bg-primary' : 'flex flex-col h-full bg-bg-primary'}>
         {isDesktop ? <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(!sidebarCollapsed)} /> : <MobileAppBar />}
         <main className="flex-1 flex flex-col overflow-hidden min-w-0">
@@ -79,6 +80,7 @@ export default function App() {
             <Route path="/tasks" element={<TasksPage />} />
             <Route path="/chat" element={<ChatPage />} />
             <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/notifications" element={<NotificationCenterPage />} />
             <Route path="/sessions" element={<SessionsPage />} />
             <Route path="/memory" element={<MemoryPage />} />
             <Route path="/prompts" element={<PromptsPage />} />

@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import {
   LayoutDashboard,
   Activity,
+  Bell,
   MessageSquare,
   Layers,
   BrainCircuit,
@@ -42,6 +43,7 @@ const navItems = [
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
   { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/notifications', icon: Bell, label: 'Notifications' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/workspace', icon: HardDrive, label: 'Workspace' },
