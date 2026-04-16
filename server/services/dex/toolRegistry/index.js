@@ -21,6 +21,7 @@ import { IDEA_TOOLS } from './idea.js'
 import { OS_TOOLS } from './os.js'
 import { SUPPLEMENTAL_TOOLS } from './supplemental.js'
 import { MONITOR_TOOLS } from './monitor.js'
+import { COMPOSITE_TOOLS } from './composite.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -64,6 +65,7 @@ export const TOOLS_REGISTRY = [
   ...OS_TOOLS,
   ...SUPPLEMENTAL_TOOLS,
   ...MONITOR_TOOLS,
+  ...COMPOSITE_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */

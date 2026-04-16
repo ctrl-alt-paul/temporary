@@ -5,6 +5,8 @@
  */
 import * as monitorService from '../monitorService.js'
 import * as dexSettings from '../settingsService.js'
+import * as revertService from '../revert.js'
+import * as ledger from '../ledger.js'
 
 const REQ_ID = (i) => ({ ok: !!i?.id, errors: !i?.id ? ['id required'] : [] })
 
@@ -65,6 +67,32 @@ export const MONITOR_TOOLS = [
     dispatch: async (input) => { dexSettings.set('dex_state', input.mode); return { state: input.mode, reason: input.reason || null } },
     captureAfter: (output) => output,
     compensating_action: () => ({ type: 'invoke_tool', tool: 'dex_resume', input: {} }),
+  },
+  // ─── Revert (used by spawn cascade recipe + direct CEO revert of ledger rows) ──
+  {
+    name: 'revert_action',
+    capability_group: 'dex_runtime',
+    danger_zone: false, requires_approval_in: [], severity: 'warn',
+    description: 'Revert a ledgered action by id. Walks its compensating_action recipe. Used by spawn cascade composites and CEO-initiated reverts.',
+    validateInput: (input) => ({
+      ok: !!input?.actionId,
+      errors: !input?.actionId ? ['actionId required'] : [],
+    }),
+    captureBefore: (input) => {
+      const r = ledger.findById(input.actionId)
+      return r ? { id: r.id, tool_name: r.tool_name, reverted_at: r.reverted_at } : null
+    },
+    dispatch: async (input, ctx) => revertService.revert(input.actionId, {
+      actor: ctx.actor || 'ceo',
+      sessionId: ctx.sessionId || null,
+      projectId: ctx.projectId || null,
+      parentActionId: ctx.parentActionId || null,
+    }),
+    captureAfter: (output) => output ? { ok: output.ok, revert_action_id: output.actionId, reason: output.reason } : null,
+    // revert_action's own reverse is re-applying the original; revert.js already
+    // handles that by setting the revert row's compensating_action to the
+    // original's tool+input.
+    compensating_action: () => ({ type: 'none', reason: 'revert_chain_handled_by_revert_of_revert_in_revert_pipeline' }),
   },
   {
     name: 'dex_resume',

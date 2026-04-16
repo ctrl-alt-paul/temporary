@@ -67,9 +67,13 @@ function listApplicableGates(projectId) {
     : []
   const globalRows = getDb().prepare(`SELECT * FROM dex_budget_gates WHERE enabled = 1 AND scope = 'global'`).all()
 
-  // Project dimensions supersede global for same (dimension, period)
-  const covered = new Set(projectRows.map(g => `${g.dimension}:${g.period}`))
-  const effectiveGlobal = globalRows.filter(g => !covered.has(`${g.dimension}:${g.period}`))
+  // Project gates supersede global for the SAME (dimension, period, provider,
+  // window_label) tuple. Provider + window_label must match — a project
+  // claude-week gate should NOT suppress a global cursor-week gate because
+  // they watch different things. Task #45.
+  const keyOf = (g) => `${g.dimension}:${g.period}:${g.provider || ''}:${g.window_label || ''}`
+  const covered = new Set(projectRows.map(keyOf))
+  const effectiveGlobal = globalRows.filter(g => !covered.has(keyOf(g)))
   return [...projectRows, ...effectiveGlobal]
 }
 

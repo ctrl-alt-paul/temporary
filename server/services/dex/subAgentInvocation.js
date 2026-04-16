@@ -125,6 +125,7 @@ export async function invokeSubAgent(args) {
 
     // 6. Issue child tool calls
     const failures = []
+    const childActionIds = []
     let issued = 0
     for (const call of parsed.toolCalls) {
       if (call.error) {
@@ -144,6 +145,7 @@ export async function invokeSubAgent(args) {
       })
       if (result.ok) {
         issued++
+        if (result.actionId) childActionIds.push(result.actionId)
       } else {
         failures.push({ tool: call.tool, reason: result.reason, error: result.error, queued_approval_id: result.queued_approval_id })
       }
@@ -165,7 +167,20 @@ export async function invokeSubAgent(args) {
         bugFixes: parsed.bugFixes,
         taskPlan: parsed.taskPlan,
       },
-      compensating_action: { type: 'none', reason: 'spawn_result_irreversible_beyond_child_reverts' },
+      // Task #46 — build a composite recipe from the child actions that
+      // actually landed. Reverting the spawn now cascades into reverting
+      // every child tool call in reverse creation order. The spawn itself
+      // has no state to revert beyond its children's effects; the
+      // composite dispatcher walks those as revert targets.
+      compensating_action: childActionIds.length > 0
+        ? {
+            type: 'composite',
+            steps: [...childActionIds].reverse().map(actId => ({
+              type: 'invoke_tool', tool: 'revert_action', input: { actionId: actId },
+            })),
+            note: 'reverts each child tool call the sub-agent produced, in reverse order',
+          }
+        : { type: 'none', reason: 'no_child_actions_to_cascade' },
     })
 
     return { ok: true, actionId, output: { summary: parsed.summary, toolCallsIssued: issued, failures, parsed } }
