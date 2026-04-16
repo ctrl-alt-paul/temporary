@@ -24,6 +24,7 @@ import { getDb } from '../../db/sqlite.js'
 import * as settings from './settingsService.js'
 import * as monitorService from './monitorService.js'
 import * as approvalsService from './approvalsService.js'
+import * as summarisationService from './summarisationService.js'
 
 // Read intervals from dex_settings at runtime (configurable via /dex/settings)
 function getFastTickMs() { return settings.get('heartbeat_event_poll_sec', 5) * 1000 }
@@ -32,6 +33,7 @@ function getStallThresholdMin() { return settings.get('heartbeat_stall_scan_min'
 
 let fastTickHandle = null
 let reconcileHandle = null
+let slowTickHandle = null
 let lastEventCheck = null
 
 // ─── State (read by /api/dex/heartbeat) ────────────────────────────────────
@@ -74,13 +76,21 @@ export function start() {
   }, getReconcileMs())
   if (reconcileHandle.unref) reconcileHandle.unref()
 
-  console.log('[Heartbeat] Started — fast tick 5s, reconcile 5m')
+  // Slow tick: notes compaction check (runs every 30m, actual compaction cadence controlled by setting)
+  slowTickHandle = setInterval(() => {
+    try { summarisationService.checkAndCompact() } catch (err) { console.error('[Heartbeat] slow tick error:', err.message) }
+  }, 30 * 60 * 1000)
+  if (slowTickHandle.unref) slowTickHandle.unref()
+
+  console.log('[Heartbeat] Started — fast tick 5s, reconcile 5m, slow tick 30m')
 }
 
 export function stop() {
   if (fastTickHandle) clearInterval(fastTickHandle)
   if (reconcileHandle) clearInterval(reconcileHandle)
+  if (slowTickHandle) clearInterval(slowTickHandle)
   fastTickHandle = null
+  slowTickHandle = null
   reconcileHandle = null
   state.status = 'stopped'
 }
