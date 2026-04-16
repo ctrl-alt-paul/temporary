@@ -28,9 +28,13 @@ const ENGINES = ['openclaw', 'claude-code', 'codex', 'cursor'] as const
 interface Props {
   session: DexSession | null
   className?: string
+  /** Prompt text inserted from the Guide panel. */
+  pendingInsert?: string | null
+  /** Called after the insert is consumed. */
+  onInsertConsumed?: () => void
 }
 
-export function ChatPanel({ session, className }: Props) {
+export function ChatPanel({ session, className, pendingInsert, onInsertConsumed }: Props) {
   const queryClient = useQueryClient()
   const isDesktop = useIsDesktop()
   const settings = useDexSettings()
@@ -48,6 +52,15 @@ export function ChatPanel({ session, className }: Props) {
     refetchInterval: chat.streaming ? 2000 : 5000,
   })
   const messages = data?.messages ?? []
+
+  // Consume pending insert from Guide panel
+  useEffect(() => {
+    if (pendingInsert) {
+      setInput(pendingInsert)
+      onInsertConsumed?.()
+      inputRef.current?.focus()
+    }
+  }, [pendingInsert, onInsertConsumed])
 
   // Engine/model for header dropdowns
   const currentEngine = session?.engine ?? settings.get('dex_chat_engine', 'openclaw') as string

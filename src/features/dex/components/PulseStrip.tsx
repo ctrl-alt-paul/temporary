@@ -6,7 +6,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Settings, Moon, Sun, OctagonX } from 'lucide-react'
+import { Settings, Moon, Sun, OctagonX, BookOpen } from 'lucide-react'
 import { ConfirmDialog, Modal, Button } from '@/components/ui'
 import { getHeartbeat, sleepDex, wakeDex, stopDex, resumeDex } from '@/services/DexHqService'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ import type { HeartbeatState, DexStatus } from '@/types/dex'
 interface Props {
   compact?: boolean
   onShowCanvasTab?: (tab: string) => void
+  onOpenGuide?: () => void
 }
 
 /** Format seconds-ago for heartbeat display. */
@@ -36,7 +37,7 @@ const SLEEP_OPTIONS = [
   { label: 'Indefinite', minutes: 0 },
 ]
 
-export function PulseStrip({ compact, onShowCanvasTab }: Props) {
+export function PulseStrip({ compact, onShowCanvasTab, onOpenGuide }: Props) {
   const navigate = useNavigate()
   const [showSleep, setShowSleep] = useState(false)
   const [showStop, setShowStop] = useState(false)
@@ -175,6 +176,18 @@ export function PulseStrip({ compact, onShowCanvasTab }: Props) {
         {isSleeping && <span className="text-xs text-accent-purple font-medium">sleeping</span>}
 
         {/* Controls */}
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-medium text-accent-cyan bg-accent-cyan/8 hover:bg-accent-cyan/15 transition-colors"
+            title="What can I ask Dex?"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            Guide
+          </button>
+        )}
+
         <button
           type="button"
           onClick={() => navigate('/dex/settings')}

@@ -10,6 +10,7 @@ import { LeftRail } from '@/features/dex/components/LeftRail'
 import { ChatPanel } from '@/features/dex/components/ChatPanel'
 import { CanvasPanel } from '@/features/dex/components/CanvasPanel'
 import { DexHqMobile } from '@/features/dex/DexHqMobile'
+import { DexGuidePanel } from '@/features/dex/components/DexGuidePanel'
 import { useDexSessions } from '@/features/dex/hooks/useDexSessions'
 
 export default function DexHqPage() {
@@ -23,6 +24,8 @@ export default function DexHqPage() {
   const [canvasVisible, setCanvasVisible] = useState(true)
   const [activeCanvasTab, setActiveCanvasTab] = useState<string>('activity')
   const [railCollapsed, setRailCollapsed] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [pendingInsert, setPendingInsert] = useState<string | null>(null)
 
   // Ensure global session exists on mount
   useEffect(() => { ensureGlobal() }, [ensureGlobal])
@@ -52,7 +55,7 @@ export default function DexHqPage() {
 
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PulseStrip onShowCanvasTab={showCanvasTab} />
+      <PulseStrip onShowCanvasTab={showCanvasTab} onOpenGuide={() => setGuideOpen(true)} />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <LeftRail
           sessions={sessions}
@@ -68,6 +71,8 @@ export default function DexHqPage() {
         <ChatPanel
           session={activeSession}
           className="flex-1 min-w-0"
+          pendingInsert={pendingInsert}
+          onInsertConsumed={() => setPendingInsert(null)}
         />
         {canvasVisible ? (
           <CanvasPanel
@@ -95,6 +100,12 @@ export default function DexHqPage() {
           </div>
         )}
       </div>
+
+      <DexGuidePanel
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        onInsertPrompt={(prompt) => { setPendingInsert(prompt); setGuideOpen(false) }}
+      />
     </div>
   )
 }
