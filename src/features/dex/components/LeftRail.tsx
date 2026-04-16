@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Plus, ExternalLink, Globe, FolderKanban } from 'lucide-react'
 import { InputDialog } from '@/components/ui'
 import { cn } from '@/lib/utils'
-import { invokeTool, createSession } from '@/services/DexHqService'
+import { invokeTool } from '@/services/DexHqService'
 import { fetchJson } from '@/services/apiClient'
 import type { DexSession, DexAutonomyMode } from '@/types/dex'
 
@@ -33,6 +33,8 @@ interface Props {
   onSelectSession: (id: string) => void
   selectedProjectId: string | null
   onSelectProject: (id: string | null) => void
+  onNewProjectSession: () => void
+  onNewAdhocSession: (title: string) => void
   collapsed: boolean
   onToggleCollapse: () => void
 }
@@ -40,6 +42,7 @@ interface Props {
 export function LeftRail({
   sessions, activeSessionId, onSelectSession,
   selectedProjectId, onSelectProject,
+  onNewProjectSession, onNewAdhocSession,
   collapsed, onToggleCollapse,
 }: Props) {
   const navigate = useNavigate()
@@ -63,15 +66,9 @@ export function LeftRail({
     }
   }
 
-  const handleNewAdhoc = async (title: string) => {
-    try {
-      const { session } = await createSession({ type: 'adhoc', title })
-      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
-      onSelectSession(session.id)
-      setShowNewAdhoc(false)
-    } catch (err) {
-      console.error('[LeftRail] Create adhoc session failed:', err)
-    }
+  const handleNewAdhoc = (title: string) => {
+    onNewAdhocSession(title)
+    setShowNewAdhoc(false)
   }
 
   // Session icon based on type
@@ -145,9 +142,13 @@ export function LeftRail({
           ))}
         </div>
 
-        {/* Sessions section */}
+        {/* Sessions section — filtered by project context */}
         <div className="border-t border-border px-2 pt-2 pb-1">
-          {!collapsed && <h3 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-wider px-2 mb-1">Sessions</h3>}
+          {!collapsed && (
+            <h3 className="text-[10px] font-semibold text-text-tertiary uppercase tracking-wider px-2 mb-1">
+              {selectedProjectId ? 'Project sessions' : 'Sessions'}
+            </h3>
+          )}
         </div>
         <div className="overflow-y-auto px-2 space-y-0.5 pb-2 max-h-[40%]">
           {sessions.map(s => (
@@ -177,14 +178,25 @@ export function LeftRail({
               )}
             </button>
           ))}
-          <button
-            type="button"
-            onClick={() => setShowNewAdhoc(true)}
-            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary/50 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            {!collapsed && <span className="text-xs">New ad-hoc</span>}
-          </button>
+          {selectedProjectId ? (
+            <button
+              type="button"
+              onClick={onNewProjectSession}
+              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary/50 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              {!collapsed && <span className="text-xs">New session</span>}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowNewAdhoc(true)}
+              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary/50 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              {!collapsed && <span className="text-xs">New ad-hoc</span>}
+            </button>
+          )}
         </div>
 
         {/* Collapse toggle */}

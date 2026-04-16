@@ -11,24 +11,28 @@ import { cn } from '@/lib/utils'
 import { PulseStrip } from '@/features/dex/components/PulseStrip'
 import { ChatPanel } from '@/features/dex/components/ChatPanel'
 import { CanvasPanel } from '@/features/dex/components/CanvasPanel'
-import { invokeTool, createSession } from '@/services/DexHqService'
+import { invokeTool } from '@/services/DexHqService'
 import { fetchJson } from '@/services/apiClient'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { DexSession, DexAutonomyMode } from '@/types/dex'
 
 interface Props {
   sessions: DexSession[]
+  allSessions: DexSession[]
   activeSession: DexSession | null
   onSelectSession: (id: string) => void
   selectedProjectId: string | null
   onSelectProject: (id: string | null) => void
+  onNewProjectSession: () => void
+  onNewAdhocSession: (title: string) => void
   activeCanvasTab: string
   onCanvasTabChange: (tab: string) => void
 }
 
 export function DexHqMobile({
-  sessions, activeSession, onSelectSession,
+  sessions, allSessions: _allSessions, activeSession, onSelectSession,
   selectedProjectId, onSelectProject,
+  onNewProjectSession, onNewAdhocSession,
   activeCanvasTab, onCanvasTabChange,
 }: Props) {
   const navigate = useNavigate()
@@ -183,23 +187,30 @@ export function DexHqMobile({
                   )}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={async () => {
-                  const title = prompt('Session name:')
-                  if (!title?.trim()) return
-                  try {
-                    const { session } = await createSession({ type: 'adhoc', title: title.trim() })
-                    queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
-                    onSelectSession(session.id)
+              {selectedProjectId ? (
+                <button
+                  type="button"
+                  onClick={() => { onNewProjectSession(); setDrawerOpen(false) }}
+                  className="w-full flex items-center gap-2 px-2 py-2 rounded-md text-text-tertiary hover:text-text-primary"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="text-xs">New project session</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const title = prompt('Session name:')
+                    if (!title?.trim()) return
+                    onNewAdhocSession(title.trim())
                     setDrawerOpen(false)
-                  } catch { /* */ }
-                }}
-                className="w-full flex items-center gap-2 px-2 py-2 rounded-md text-text-tertiary hover:text-text-primary"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="text-xs">New ad-hoc</span>
-              </button>
+                  }}
+                  className="w-full flex items-center gap-2 px-2 py-2 rounded-md text-text-tertiary hover:text-text-primary"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="text-xs">New ad-hoc</span>
+                </button>
+              )}
             </div>
           </div>
         </>

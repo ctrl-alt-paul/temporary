@@ -39,6 +39,18 @@ export default function register(router) {
     res.json(200, { session })
   })
 
+  /** Create a new session for a project (allows multiple per project). */
+  router.post('/api/dex/sessions/new-project', (req, res) => {
+    const { project_id } = req.body || {}
+    if (!project_id) return res.json(400, { error: 'project_id required' })
+    try {
+      const session = sessionService.createProjectSession(project_id)
+      res.json(201, { session })
+    } catch (err) {
+      res.json(400, { error: err.message })
+    }
+  })
+
   /** Create a new session (adhoc or system). */
   router.post('/api/dex/sessions', (req, res) => {
     const { type, project_id, title, engine, model } = req.body || {}

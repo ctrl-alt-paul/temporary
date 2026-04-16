@@ -54,16 +54,43 @@ export function ensureGlobalSession() {
 }
 
 /**
- * Ensure a per-project session exists. Creates if missing. Returns the session.
+ * Ensure at least one per-project session exists. Creates if missing.
+ * Returns the most recently active session for that project.
  * @param {string} projectId
  * @param {string} [title]
  */
 export function ensureProjectSession(projectId, title) {
   const existing = getDb().prepare(
-    "SELECT * FROM dex_sessions WHERE type = 'project' AND project_id = ? AND archived = 0 LIMIT 1"
+    "SELECT * FROM dex_sessions WHERE type = 'project' AND project_id = ? AND archived = 0 ORDER BY last_active_at DESC, started_at DESC LIMIT 1"
   ).get(projectId)
   if (existing) return existing
+  // Auto-title with project name
+  const autoTitle = title || resolveProjectTitle(projectId, 1)
+  return createSession({ type: 'project', project_id: projectId, title: autoTitle })
+}
+
+/**
+ * Create a new session for a project (even if one already exists).
+ * Auto-titles with project name + sequence number.
+ * @param {string} projectId
+ */
+export function createProjectSession(projectId) {
+  const count = getDb().prepare(
+    "SELECT COUNT(*) as n FROM dex_sessions WHERE type = 'project' AND project_id = ?"
+  ).get(projectId)?.n || 0
+  const title = resolveProjectTitle(projectId, count + 1)
   return createSession({ type: 'project', project_id: projectId, title })
+}
+
+/** Resolve a project name from ID, build a session title like "Gloworm #2". */
+function resolveProjectTitle(projectId, num) {
+  try {
+    const proj = getDb().prepare('SELECT name FROM projects WHERE id = ?').get(projectId)
+    const name = proj?.name || 'Project'
+    return num > 1 ? `${name} #${num}` : name
+  } catch {
+    return num > 1 ? `Project #${num}` : 'Project'
+  }
 }
 
 /**

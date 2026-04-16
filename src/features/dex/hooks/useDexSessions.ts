@@ -1,16 +1,18 @@
 /**
  * Dex HQ session state hook — manages active session selection, global session
- * ensure, project filtering, and session list polling. Used by DexHqPage.
+ * ensure, project filtering, and session list polling.
+ *
+ * Sessions are filtered by context:
+ * - No project selected → show Global + ad-hoc sessions
+ * - Project selected → show that project's sessions only
+ *
  * @module features/dex/hooks/useDexSessions
  */
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as dexHq from '@/services/DexHqService'
+import type { DexSession } from '@/types/dex'
 
-/**
- * Manages Dex HQ session lifecycle: list polling, active selection,
- * global session ensure, per-project session auto-creation.
- */
 export function useDexSessions() {
   const queryClient = useQueryClient()
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -22,8 +24,18 @@ export function useDexSessions() {
     refetchInterval: 10_000,
   })
 
-  const sessions = data?.sessions ?? []
-  const activeSession = sessions.find(s => s.id === activeSessionId) ?? null
+  const allSessions = data?.sessions ?? []
+  const activeSession = allSessions.find(s => s.id === activeSessionId) ?? null
+
+  /** Sessions filtered by current project context. */
+  const filteredSessions = useMemo((): DexSession[] => {
+    if (selectedProjectId) {
+      // Show only this project's sessions
+      return allSessions.filter(s => s.type === 'project' && s.project_id === selectedProjectId)
+    }
+    // No project selected — show Global + ad-hoc
+    return allSessions.filter(s => s.type === 'global' || s.type === 'adhoc')
+  }, [allSessions, selectedProjectId])
 
   /** Ensure the global session exists and select it if nothing is selected. */
   const ensureGlobal = useCallback(async () => {
@@ -36,10 +48,15 @@ export function useDexSessions() {
     }
   }, [activeSessionId, queryClient])
 
-  /** Select a project — also auto-select or create its session. */
+  /** Select a project — auto-select its most recent session (or create one). */
   const selectProject = useCallback(async (projectId: string | null) => {
     setSelectedProjectId(projectId)
-    if (!projectId) return
+    if (!projectId) {
+      // Deselected project — switch to global session
+      const globalSession = allSessions.find(s => s.type === 'global')
+      if (globalSession) setActiveSessionId(globalSession.id)
+      return
+    }
     try {
       const { session } = await dexHq.ensureProjectSession(projectId)
       queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
@@ -47,15 +64,43 @@ export function useDexSessions() {
     } catch (err) {
       console.error('[useDexSessions] Failed to ensure project session:', err)
     }
+  }, [queryClient, allSessions])
+
+  /** Create a new session for the selected project. */
+  const createNewProjectSession = useCallback(async () => {
+    if (!selectedProjectId) return
+    try {
+      const { session } = await dexHq.createProjectSession(selectedProjectId)
+      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
+      setActiveSessionId(session.id)
+    } catch (err) {
+      console.error('[useDexSessions] Failed to create project session:', err)
+    }
+  }, [selectedProjectId, queryClient])
+
+  /** Create a new ad-hoc session (for global context). */
+  const createNewAdhocSession = useCallback(async (title: string) => {
+    try {
+      const { session } = await dexHq.createSession({ type: 'adhoc', title })
+      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
+      setActiveSessionId(session.id)
+    } catch (err) {
+      console.error('[useDexSessions] Failed to create adhoc session:', err)
+    }
   }, [queryClient])
 
   return {
-    sessions,
+    /** All sessions (unfiltered). */
+    allSessions,
+    /** Sessions filtered by project context. */
+    sessions: filteredSessions,
     activeSession,
     activeSessionId,
     setActiveSessionId,
     selectedProjectId,
     setSelectedProjectId: selectProject,
     ensureGlobal,
+    createNewProjectSession,
+    createNewAdhocSession,
   }
 }

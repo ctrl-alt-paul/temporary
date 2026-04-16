@@ -74,6 +74,14 @@ export async function ensureProjectSession(projectId: string, title?: string): P
   })
 }
 
+/** Create a new session for a project (allows multiple per project). */
+export async function createProjectSession(projectId: string): Promise<{ session: DexSession }> {
+  return fetchJson('/dex/sessions/new-project', {
+    method: 'POST',
+    body: JSON.stringify({ project_id: projectId }),
+  })
+}
+
 /** Create a new session. */
 export async function createSession(opts: {
   type: string

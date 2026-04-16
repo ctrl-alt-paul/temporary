@@ -15,8 +15,9 @@ import { useDexSessions } from '@/features/dex/hooks/useDexSessions'
 export default function DexHqPage() {
   const isDesktop = useIsDesktop()
   const {
-    sessions, activeSession, setActiveSessionId,
+    sessions, allSessions, activeSession, setActiveSessionId,
     ensureGlobal, selectedProjectId, setSelectedProjectId,
+    createNewProjectSession, createNewAdhocSession,
   } = useDexSessions()
 
   const [canvasVisible, setCanvasVisible] = useState(true)
@@ -36,10 +37,13 @@ export default function DexHqPage() {
     return (
       <DexHqMobile
         sessions={sessions}
+        allSessions={allSessions}
         activeSession={activeSession}
         onSelectSession={setActiveSessionId}
         selectedProjectId={selectedProjectId}
         onSelectProject={setSelectedProjectId}
+        onNewProjectSession={createNewProjectSession}
+        onNewAdhocSession={createNewAdhocSession}
         activeCanvasTab={activeCanvasTab}
         onCanvasTabChange={setActiveCanvasTab}
       />
@@ -56,6 +60,8 @@ export default function DexHqPage() {
           onSelectSession={setActiveSessionId}
           selectedProjectId={selectedProjectId}
           onSelectProject={setSelectedProjectId}
+          onNewProjectSession={createNewProjectSession}
+          onNewAdhocSession={createNewAdhocSession}
           collapsed={railCollapsed}
           onToggleCollapse={() => setRailCollapsed(c => !c)}
         />
