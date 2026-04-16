@@ -20,6 +20,7 @@ import { ScheduleDialog } from '@/components/ui/ScheduleDialog'
 import { useViewportClass } from '@/hooks/useMediaQuery'
 import { CalendarHeader, type CalendarView } from './CalendarHeader'
 import { PulseStrip } from './PulseStrip'
+import { DexStatusChip } from '@/features/dex/components/DexStatusChip'
 import { RunningNowBand } from './RunningNowBand'
 import { ColourLegend } from './ColourLegend'
 import { DayView } from './DayView'
@@ -257,7 +258,10 @@ export default function CalendarPage() {
           onRerunFailed={handleRerunFailed}
         />
 
-        <PulseStrip />
+        <div className="flex items-center gap-3">
+          <PulseStrip />
+          <DexStatusChip />
+        </div>
         <ColourLegend open={legendOpen} />
       </div>
 

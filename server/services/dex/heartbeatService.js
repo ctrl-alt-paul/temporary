@@ -276,9 +276,21 @@ function getRetryCount(taskId) {
 }
 
 function emitHeartbeatNote(projectId, message) {
+  // Write memory note
   try {
     import('./memoryService.js').then(m => {
       if (projectId) m.appendProjectNote({ project_id: projectId, body: `[heartbeat] ${message}` })
+    }).catch(() => {})
+  } catch { /* non-fatal */ }
+
+  // Write system message to the relevant dex_session so it appears inline in chat
+  try {
+    import('./sessionService.js').then(svc => {
+      const sessions = svc.listSessions(projectId ? { project_id: projectId } : {})
+      const target = sessions.find(s => s.type === (projectId ? 'project' : 'global') && !s.archived)
+      if (target) {
+        svc.addMessage(target.id, { role: 'system', body: message })
+      }
     }).catch(() => {})
   } catch { /* non-fatal */ }
 }

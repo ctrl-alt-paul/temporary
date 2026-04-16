@@ -22,6 +22,8 @@ import { Loader2, Check, Shield, Zap, Bug, Palette, Timer, RotateCcw, Github, Me
 import { cn } from '@/lib/utils'
 import { renderModelOptions, getModelsForEngine, resolveAutoHint } from '@/utils/modelOptions'
 import { GitHubDocsTab } from '@/features/project/settings/GitHubDocsTab'
+import { ProjectDexSettings } from '@/features/dex/settings/ProjectDexSettings'
+import { BrainCircuit } from 'lucide-react'
 
 const SETTABLE_STAGES = [
   { key: 'spec', emoji: '📐', label: 'Spec' },
@@ -45,6 +47,7 @@ const TABS = [
   { key: 'approvals', label: 'Approvals', icon: Shield },
   { key: 'execution', label: 'Execution', icon: Timer },
   { key: 'github', label: 'GitHub & Docs', icon: Github },
+  { key: 'dex', label: 'Dex', icon: BrainCircuit },
 ] as const
 
 type TabKey = typeof TABS[number]['key']
@@ -803,6 +806,11 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
             {/* ── Tab 4: GitHub & Docs ── */}
             {activeTab === 'github' && (
               <GitHubDocsTab projectId={projectId} />
+            )}
+
+            {/* ── Tab 5: Dex Autonomy ── */}
+            {activeTab === 'dex' && (
+              <ProjectDexSettings projectId={projectId} currentMode="manual" />
             )}
           </>
         )}
