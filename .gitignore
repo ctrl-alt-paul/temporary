@@ -20,3 +20,5 @@ Thumbs.db
 # Dev
 *.local
 server/data/
+old/
+docs/dex.7z
