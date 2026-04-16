@@ -25,9 +25,10 @@ import * as settings from './settingsService.js'
 import * as monitorService from './monitorService.js'
 import * as approvalsService from './approvalsService.js'
 
-const FAST_TICK_MS = 5_000
-const RECONCILE_INTERVAL_MS = 5 * 60 * 1000
-const STALL_THRESHOLD_MINUTES = 60
+// Read intervals from dex_settings at runtime (configurable via /dex/settings)
+function getFastTickMs() { return settings.get('heartbeat_event_poll_sec', 5) * 1000 }
+function getReconcileMs() { return settings.get('heartbeat_reconcile_min', 5) * 60 * 1000 }
+function getStallThresholdMin() { return settings.get('heartbeat_stall_scan_min', 60) }
 
 let fastTickHandle = null
 let reconcileHandle = null
@@ -65,12 +66,12 @@ export function start() {
 
   fastTickHandle = setInterval(() => {
     try { fastTick() } catch (err) { console.error('[Heartbeat] fast tick error:', err.message) }
-  }, FAST_TICK_MS)
+  }, getFastTickMs())
   if (fastTickHandle.unref) fastTickHandle.unref()
 
   reconcileHandle = setInterval(() => {
     try { reconcileSystemMonitors() } catch (err) { console.error('[Heartbeat] reconcile error:', err.message) }
-  }, RECONCILE_INTERVAL_MS)
+  }, getReconcileMs())
   if (reconcileHandle.unref) reconcileHandle.unref()
 
   console.log('[Heartbeat] Started — fast tick 5s, reconcile 5m')
@@ -258,12 +259,12 @@ function reconcileSystemMonitors() {
     },
     {
       kind: 'stalled_task',
-      condition: { stall_minutes: STALL_THRESHOLD_MINUTES },
+      condition: { stall_minutes: getStallThresholdMin() },
       fires_on: 'every_match',
       actionTemplate: (projId) => ({
         type: 'invoke_tool',
         tool: 'send_notification',
-        input: { message: `Stalled task detected (no update in ${STALL_THRESHOLD_MINUTES}m) — investigate`, project_id: projId, severity: 'warn' },
+        input: { message: `Stalled task detected (no update in ${getStallThresholdMin()}m) — investigate`, project_id: projId, severity: 'warn' },
       }),
     },
     {
