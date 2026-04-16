@@ -1,100 +1,93 @@
 /**
  * Approvals canvas tab — actionable queue of items needing CEO decision.
- * 11 approval types with inline approve/reject/defer actions.
- * Stale badges, severity sorting, Telegram reminder tracking.
+ * Shows rich context: what Dex wants to do, why it needs approval, the input
+ * parameters, project context. Compact action buttons (not oversized).
  * Spec: docs/dex/02-dex-hq-ui-spec.md §4, docs/dex/10j-canvas-approvals.md
  * @module features/dex/components/ApprovalsTab
  */
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle, XCircle, Clock, AlertTriangle, Loader2 } from 'lucide-react'
-import { Button, EmptyState } from '@/components/ui'
-import { ProjectPill } from '@/components/ui/ProjectPill'
+import { AlertTriangle, ShieldAlert, Wallet, Clock, Loader2, Check, X, ChevronDown } from 'lucide-react'
+import { EmptyState } from '@/components/ui'
 import { cn } from '@/lib/utils'
 import { listApprovals, approveApproval, rejectApproval, deferApproval } from '@/services/DexHqService'
-import type { DexApproval } from '@/types/dex'
 
-const SEVERITY_ICON: Record<string, typeof AlertTriangle> = {
-  critical: AlertTriangle,
-  error: XCircle,
-  warn: Clock,
-  info: CheckCircle,
+/** Shape from the actual API — audit_log rows tagged as approvals. */
+interface ApprovalRow {
+  id: string
+  message: string | null
+  tool_name: string | null
+  actor: string | null
+  project_id: string | null
+  severity: string
+  created_at: string
+  pinned: number
+  input: Record<string, unknown> | null
+  output: { status?: string; reason?: string; expires_at?: string } | null
+  metadata: { reason?: string; expires_at?: string } | null
+  input_json: string | null
 }
 
-const SEVERITY_COLOR: Record<string, string> = {
-  critical: 'text-accent-red',
-  error: 'text-accent-red',
-  warn: 'text-accent-amber',
-  info: 'text-accent-cyan',
+/** Icon + colour for the approval reason. */
+function reasonVisual(reason: string | undefined) {
+  if (reason === 'danger_zone') return { icon: ShieldAlert, color: 'text-accent-red', bg: 'bg-accent-red/8', label: 'Danger Zone' }
+  if (reason === 'budget') return { icon: Wallet, color: 'text-accent-amber', bg: 'bg-accent-amber/8', label: 'Budget gate' }
+  if (reason?.includes('tier')) return { icon: AlertTriangle, color: 'text-accent-amber', bg: 'bg-accent-amber/8', label: 'Tier downgrade' }
+  return { icon: Clock, color: 'text-accent-cyan', bg: 'bg-accent-cyan/8', label: 'Approval required' }
 }
 
-/** Human-readable type label from target_tool + reason. */
-function typeLabel(approval: DexApproval): string {
-  if (approval.reason?.includes('tier_downgrade')) return 'Tier downgrade blocked'
-  if (approval.reason?.includes('budget')) return 'Budget threshold'
-  if (approval.reason?.includes('danger_zone')) return 'Danger Zone action'
-  const tool = approval.target_tool?.replace(/_/g, ' ') ?? 'Action'
-  return tool.charAt(0).toUpperCase() + tool.slice(1)
+/** Format tool_name for display — e.g. convert_proposal_to_project → "Convert proposal to project" */
+function formatTool(name: string | null): string {
+  if (!name) return 'Unknown action'
+  return name.replace(/_/g, ' ').replace(/^\w/, c => c.toUpperCase())
+}
+
+/** Summarise the input parameters for quick scanning. */
+function summariseInput(input: Record<string, unknown> | null): string {
+  if (!input) return ''
+  const entries = Object.entries(input).filter(([, v]) => v != null && v !== '')
+  if (entries.length === 0) return ''
+  return entries.map(([k, v]) => {
+    const val = typeof v === 'string' ? (v.length > 40 ? v.slice(0, 40) + '…' : v) : String(v)
+    return `${k.replace(/_/g, ' ')}: ${val}`
+  }).join(' · ')
 }
 
 /** Time-ago formatter. */
 function timeAgo(iso: string): string {
   const min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000)
+  if (min < 1) return 'just now'
   if (min < 60) return `${min}m ago`
   if (min < 1440) return `${Math.floor(min / 60)}h ago`
   return `${Math.floor(min / 1440)}d ago`
 }
 
-/** Stale status (>1h amber, >24h red). */
-function staleStatus(createdAt: string): 'fresh' | 'stale' | 'very_stale' {
-  const hours = (Date.now() - new Date(createdAt).getTime()) / 3_600_000
-  if (hours > 24) return 'very_stale'
-  if (hours > 1) return 'stale'
-  return 'fresh'
+function staleHours(createdAt: string): number {
+  return (Date.now() - new Date(createdAt).getTime()) / 3_600_000
 }
 
 export function ApprovalsTab() {
   const queryClient = useQueryClient()
   const [actionInFlight, setActionInFlight] = useState<string | null>(null)
+  const [expandedId, setExpandedId] = useState<string | null>(null)
 
   const { data, isLoading } = useQuery({
     queryKey: ['dex-approvals'],
     queryFn: () => listApprovals('pending'),
     refetchInterval: 5_000,
   })
-  const approvals = data?.approvals ?? []
+  const approvals = (data?.approvals ?? []) as unknown as ApprovalRow[]
 
-  const handleApprove = async (id: string) => {
+  const handleAction = async (id: string, action: 'approve' | 'reject' | 'defer', hours?: number) => {
     setActionInFlight(id)
     try {
-      await approveApproval(id)
+      if (action === 'approve') await approveApproval(id)
+      else if (action === 'reject') await rejectApproval(id)
+      else if (action === 'defer' && hours) await deferApproval(id, hours)
       queryClient.invalidateQueries({ queryKey: ['dex-approvals'] })
+      queryClient.invalidateQueries({ queryKey: ['dex-heartbeat'] })
     } catch (err) {
-      console.error('[ApprovalsTab] Approve failed:', err)
-    } finally {
-      setActionInFlight(null)
-    }
-  }
-
-  const handleReject = async (id: string) => {
-    setActionInFlight(id)
-    try {
-      await rejectApproval(id)
-      queryClient.invalidateQueries({ queryKey: ['dex-approvals'] })
-    } catch (err) {
-      console.error('[ApprovalsTab] Reject failed:', err)
-    } finally {
-      setActionInFlight(null)
-    }
-  }
-
-  const handleDefer = async (id: string, hours: number) => {
-    setActionInFlight(id)
-    try {
-      await deferApproval(id, hours)
-      queryClient.invalidateQueries({ queryKey: ['dex-approvals'] })
-    } catch (err) {
-      console.error('[ApprovalsTab] Defer failed:', err)
+      console.error(`[ApprovalsTab] ${action} failed:`, err)
     } finally {
       setActionInFlight(null)
     }
@@ -108,80 +101,128 @@ export function ApprovalsTab() {
     return <EmptyState message="All clear" description="No pending approvals. Dex is operating within permissions." />
   }
 
-  // Sort: severity desc, then age asc. Deferred to bottom.
-  const sorted = [...approvals].sort((a, b) => {
-    const sevOrder: Record<string, number> = { critical: 0, error: 1, warn: 2, info: 3 }
-    const sa = sevOrder[a.severity] ?? 4
-    const sb = sevOrder[b.severity] ?? 4
-    if (a.deferred_count > 0 && b.deferred_count === 0) return 1
-    if (a.deferred_count === 0 && b.deferred_count > 0) return -1
-    if (sa !== sb) return sa - sb
-    return new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-  })
-
   return (
     <div className="space-y-2">
-      {sorted.map(approval => {
-        const Icon = SEVERITY_ICON[approval.severity] ?? Clock
-        const color = SEVERITY_COLOR[approval.severity] ?? 'text-text-tertiary'
-        const stale = staleStatus(approval.created_at)
+      <p className="text-[10px] text-text-tertiary mb-1">{approvals.length} pending approval{approvals.length !== 1 ? 's' : ''}</p>
+
+      {approvals.map(approval => {
+        const reason = approval.metadata?.reason || approval.output?.reason
+        const visual = reasonVisual(reason)
+        const Icon = visual.icon
+        const hours = staleHours(approval.created_at)
+        const isStale = hours > 1
+        const isVeryStale = hours > 24
         const busy = actionInFlight === approval.id
+        const isExpanded = expandedId === approval.id
+        const inputSummary = summariseInput(approval.input)
 
         return (
-          <div key={approval.id} className={cn(
-            'rounded-lg border p-3 space-y-2 transition-colors',
-            stale === 'very_stale' ? 'border-accent-red/30 bg-accent-red/5' :
-            stale === 'stale' ? 'border-accent-amber/30 bg-accent-amber/5' :
-            'border-border bg-bg-tertiary/50'
-          )}>
-            {/* Header */}
-            <div className="flex items-start gap-2">
-              <Icon className={cn('w-4 h-4 mt-0.5 shrink-0', color)} />
+          <div
+            key={approval.id}
+            className={cn(
+              'rounded-lg border transition-colors',
+              isVeryStale ? 'border-accent-red/40' :
+              isStale ? 'border-accent-amber/30' :
+              'border-border'
+            )}
+          >
+            {/* Main row — always visible */}
+            <button
+              type="button"
+              onClick={() => setExpandedId(isExpanded ? null : approval.id)}
+              className="w-full text-left px-3 py-2.5 flex items-start gap-2.5"
+            >
+              <div className={cn('p-1.5 rounded-md shrink-0 mt-0.5', visual.bg)}>
+                <Icon className={cn('w-3.5 h-3.5', visual.color)} />
+              </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-medium text-text-primary">{typeLabel(approval)}</span>
+                {/* What Dex wants to do */}
+                <p className="text-xs font-medium text-text-primary leading-snug">
+                  {approval.message || `Dex wants to ${formatTool(approval.tool_name).toLowerCase()}`}
+                </p>
+
+                {/* Context line: reason + time + stale badge */}
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  <span className={cn('text-[10px] font-medium px-1.5 py-0.5 rounded', visual.bg, visual.color)}>
+                    {visual.label}
+                  </span>
                   <span className="text-[10px] text-text-tertiary">{timeAgo(approval.created_at)}</span>
-                  {stale !== 'fresh' && (
-                    <span className={cn('text-[9px] px-1.5 py-0.5 rounded-full font-medium',
-                      stale === 'very_stale' ? 'bg-accent-red/10 text-accent-red' : 'bg-accent-amber/10 text-accent-amber'
-                    )}>stale</span>
-                  )}
-                  {approval.deferred_count > 0 && (
-                    <span className="text-[9px] text-text-tertiary">deferred {approval.deferred_count}x</span>
+                  {isStale && (
+                    <span className={cn(
+                      'text-[9px] px-1.5 py-0.5 rounded-full font-medium',
+                      isVeryStale ? 'bg-accent-red/10 text-accent-red' : 'bg-accent-amber/10 text-accent-amber'
+                    )}>
+                      {isVeryStale ? 'stale 24h+' : 'stale'}
+                    </span>
                   )}
                 </div>
-                {approval.reason && (
-                  <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{approval.reason}</p>
+
+                {/* Input parameter summary */}
+                {inputSummary && (
+                  <p className="text-[10px] text-text-tertiary mt-1 truncate">{inputSummary}</p>
                 )}
               </div>
-            </div>
+              <ChevronDown className={cn('w-3.5 h-3.5 text-text-tertiary shrink-0 mt-1 transition-transform', isExpanded && 'rotate-180')} />
+            </button>
 
-            {/* Context chips */}
-            <div className="flex items-center gap-2 ml-6">
-              {approval.project_id && <ProjectPill projectId={approval.project_id} />}
-              {approval.actor && <span className="text-[10px] text-text-tertiary">{approval.actor}</span>}
-            </div>
+            {/* Expanded detail + actions */}
+            {isExpanded && (
+              <div className="px-3 pb-3 space-y-2.5 border-t border-border/50 pt-2.5">
+                {/* Full input parameters */}
+                {approval.input && Object.keys(approval.input).length > 0 && (
+                  <div>
+                    <p className="text-[10px] font-medium text-text-tertiary mb-1">Parameters</p>
+                    <div className="bg-bg-tertiary rounded-md p-2 text-[10px] font-mono text-text-secondary space-y-0.5">
+                      {Object.entries(approval.input).map(([k, v]) => (
+                        <div key={k} className="flex gap-2">
+                          <span className="text-text-tertiary shrink-0">{k}:</span>
+                          <span className="truncate">{typeof v === 'string' ? v : JSON.stringify(v)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
-            {/* Actions */}
-            <div className="flex items-center gap-2 ml-6">
-              <Button variant="primary" size="sm" onClick={() => handleApprove(approval.id)} disabled={busy}>
-                {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Approve'}
-              </Button>
-              <Button variant="secondary" size="sm" onClick={() => handleReject(approval.id)} disabled={busy}>
-                Reject
-              </Button>
-              <select
-                onChange={e => { if (e.target.value) handleDefer(approval.id, Number(e.target.value)); e.target.value = '' }}
-                className="text-[10px] bg-bg-tertiary border border-border rounded px-1.5 py-0.5 text-text-tertiary cursor-pointer min-h-[24px]"
-                disabled={busy}
-                defaultValue=""
-              >
-                <option value="" disabled>Defer...</option>
-                <option value="1">1 hour</option>
-                <option value="4">4 hours</option>
-                <option value="24">24 hours</option>
-              </select>
-            </div>
+                {/* Actor + project */}
+                <div className="flex items-center gap-3 text-[10px] text-text-tertiary">
+                  {approval.actor && <span>Requested by <span className="text-text-secondary font-medium">{approval.actor}</span></span>}
+                  {approval.project_id && <span>Project <span className="text-text-secondary font-medium">{approval.project_id.slice(0, 12)}</span></span>}
+                </div>
+
+                {/* Compact action buttons */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleAction(approval.id, 'approve')}
+                    disabled={busy}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-accent-green/10 text-accent-green hover:bg-accent-green/20 transition-colors disabled:opacity-50"
+                  >
+                    {busy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleAction(approval.id, 'reject')}
+                    disabled={busy}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-accent-red/10 text-accent-red hover:bg-accent-red/20 transition-colors disabled:opacity-50"
+                  >
+                    <X className="w-3 h-3" />
+                    Reject
+                  </button>
+                  <select
+                    onChange={e => { if (e.target.value) handleAction(approval.id, 'defer', Number(e.target.value)); e.target.value = '' }}
+                    className="text-[10px] bg-bg-tertiary border border-border rounded px-2 py-1 text-text-tertiary cursor-pointer"
+                    disabled={busy}
+                    defaultValue=""
+                  >
+                    <option value="" disabled>Defer…</option>
+                    <option value="1">1 hour</option>
+                    <option value="4">4 hours</option>
+                    <option value="24">24 hours</option>
+                  </select>
+                </div>
+              </div>
+            )}
           </div>
         )
       })}
