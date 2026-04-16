@@ -66,6 +66,8 @@ import registerDexMustBuild from './routes/dexMustBuild.js'
 import registerDexSafety from './routes/dexSafety.js'
 import registerDexApprovals from './routes/dexApprovals.js'
 import registerDexRead from './routes/dexRead.js'
+import registerDexMonitors from './routes/dexMonitors.js'
+import * as monitorService from './services/dex/monitorService.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
 import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
 
@@ -141,6 +143,7 @@ registerDexMustBuild(router)
 registerDexSafety(router)
 registerDexApprovals(router)
 registerDexRead(router)
+registerDexMonitors(router)
 
 // Auto-start the unified scheduler
 startScheduler()
@@ -150,6 +153,10 @@ ledgerPruner.start()
 
 // Phase B — 5-minute credits snapshot writer feeding budget gate forecast
 creditsSnapshotWriter.start()
+
+// Phase B.3 — 30-second monitor runner (time budgets, credits thresholds,
+// project completion, task failures → fires ledgered tool calls)
+monitorService.start()
 
 // CLI watch session cleanup (on startup + hourly)
 cleanupCliWatchSessions()
