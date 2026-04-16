@@ -34,6 +34,7 @@ const navItems = [
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/dex', icon: BrainCircuit, label: 'Dex HQ' },
   { path: '/calendar', icon: Calendar, label: 'Calendar' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/discover', icon: Radar, label: 'Discovery' },
