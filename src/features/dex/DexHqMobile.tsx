@@ -65,6 +65,7 @@ export function DexHqMobile({
           activeTab={activeCanvasTab}
           onTabChange={onCanvasTabChange}
           selectedProjectId={selectedProjectId}
+          activeSessionId={activeSession?.id}
           className="flex-1"
         />
       )}

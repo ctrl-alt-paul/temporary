@@ -69,6 +69,7 @@ export default function DexHqPage() {
             onTabChange={setActiveCanvasTab}
             onClose={() => setCanvasVisible(false)}
             selectedProjectId={selectedProjectId}
+            activeSessionId={activeSession?.id}
             className="w-[380px] shrink-0"
           />
         ) : (

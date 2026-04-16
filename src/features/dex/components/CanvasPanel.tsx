@@ -1,13 +1,15 @@
 /**
  * Dex HQ canvas panel — right side, 4 tabs: Activity, Approvals, Plan, History.
+ * Each tab is a full implementation with real data, filters, and actions.
  * Spec: docs/dex/02-dex-hq-ui-spec.md §2.4, docs/dex/10i-10k
- *
- * TODO(10i-10k): Full tab implementations — activity feed, approvals queue,
- * plan display, history timeline.
+ * @module features/dex/components/CanvasPanel
  */
 import { Activity, ShieldCheck, Map, Clock, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { EmptyState } from '@/components/ui'
+import { ActivityTab } from './ActivityTab'
+import { ApprovalsTab } from './ApprovalsTab'
+import { PlanTab } from './PlanTab'
+import { HistoryTab } from './HistoryTab'
 
 const TABS = [
   { id: 'activity', label: 'Activity', icon: Activity },
@@ -21,10 +23,11 @@ interface Props {
   onTabChange: (tab: string) => void
   onClose?: () => void
   selectedProjectId?: string | null
+  activeSessionId?: string | null
   className?: string
 }
 
-export function CanvasPanel({ activeTab, onTabChange, onClose, selectedProjectId: _selectedProjectId, className }: Props) {
+export function CanvasPanel({ activeTab, onTabChange, onClose, selectedProjectId, activeSessionId, className }: Props) {
   return (
     <div className={cn('flex flex-col min-h-0 overflow-hidden bg-bg-primary border-l border-border', className)}>
       {/* Tab bar */}
@@ -59,30 +62,10 @@ export function CanvasPanel({ activeTab, onTabChange, onClose, selectedProjectId
 
       {/* Tab content */}
       <div className="flex-1 overflow-y-auto p-4">
-        {activeTab === 'activity' && (
-          <EmptyState
-            message="Activity feed"
-            description="Chronological feed of Dex actions. Full implementation in 10i."
-          />
-        )}
-        {activeTab === 'approvals' && (
-          <EmptyState
-            message="Approvals queue"
-            description="Pending items needing your decision. Full implementation in 10j."
-          />
-        )}
-        {activeTab === 'plan' && (
-          <EmptyState
-            message="No plan pending"
-            description="Dex will propose plans when operating in supervised or autonomous mode."
-          />
-        )}
-        {activeTab === 'history' && (
-          <EmptyState
-            message="Decision history"
-            description="Dex's action history and reasoning. Full implementation in 10k."
-          />
-        )}
+        {activeTab === 'activity' && <ActivityTab selectedProjectId={selectedProjectId} />}
+        {activeTab === 'approvals' && <ApprovalsTab />}
+        {activeTab === 'plan' && <PlanTab activeSessionId={activeSessionId} />}
+        {activeTab === 'history' && <HistoryTab />}
       </div>
     </div>
   )
