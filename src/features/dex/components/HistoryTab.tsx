@@ -14,11 +14,17 @@ import { cn } from '@/lib/utils'
 import { getLedger, invokeTool } from '@/services/DexHqService'
 import type { DexActivityItem } from '@/types/dex'
 
+/** Ledger rows use created_at; normalize to a timestamp field. */
+function getTimestamp(item: DexActivityItem): string {
+  return (item as unknown as { created_at?: string }).created_at ?? item.timestamp ?? ''
+}
+
 /** Group items by date (YYYY-MM-DD). */
 function groupByDate(items: DexActivityItem[]): Record<string, DexActivityItem[]> {
   const groups: Record<string, DexActivityItem[]> = {}
   for (const item of items) {
-    const date = item.timestamp?.slice(0, 10) ?? 'Unknown'
+    const ts = getTimestamp(item)
+    const date = ts?.slice(0, 10) ?? 'Unknown'
     ;(groups[date] ??= []).push(item)
   }
   return groups
@@ -110,7 +116,8 @@ export function HistoryTab() {
 function HistoryRow({ item, onRevert }: { item: DexActivityItem; onRevert: () => void }) {
   const [expanded, setExpanded] = useState(false)
   const agentKey = item.actor?.replace('sub-agent:', '') ?? 'dex'
-  const time = item.timestamp ? new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
+  const ts = getTimestamp(item)
+  const time = ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'
   const hasRevert = item.compensating_action && !item.reverted_at
   const isReverted = !!item.reverted_at
 

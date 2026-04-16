@@ -7,17 +7,34 @@
  */
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { CheckCircle, XCircle, Clock, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { AgentIcon } from '@/components/ui/AgentIcon'
 import { cn } from '@/lib/utils'
 import { getActivity } from '@/services/DexHqService'
-import type { DexActivityItem } from '@/types/dex'
+// Activity feed items have a different shape from raw ledger rows
 
-/** Human-readable action description from tool name. */
-function describeAction(item: DexActivityItem): string {
-  const tool = item.tool_name?.replace(/_/g, ' ') ?? 'unknown action'
-  const entity = item.entity_type ? ` on ${item.entity_type.replace(/_/g, ' ')}` : ''
-  return `${tool}${entity}`
+/** Activity items come from the activity feed, not the raw ledger. Different shape. */
+interface ActivityFeedItem {
+  id: string
+  timestamp: string
+  event_type: string
+  entity_type: string | null
+  entity_id: string | null
+  project_id: string | null
+  project_name: string | null
+  message: string | null
+  metadata: string | null
+  duration_sec: number | null
+  cost_usd: number | null
+  actor: string | null
+  tool_name: string | null
+}
+
+/** Human-readable action description. */
+function describeAction(item: ActivityFeedItem): string {
+  if (item.message) return item.message
+  const tool = item.tool_name?.replace(/_/g, ' ') ?? item.event_type?.replace(/_/g, ' ') ?? 'unknown'
+  return tool
 }
 
 /** Time-ago formatter. */
@@ -51,7 +68,11 @@ export function ActivityTab({ selectedProjectId }: Props) {
     refetchInterval: 10_000,
   })
 
-  const items = data?.activity ?? []
+  // Activity endpoint returns { activity: { items: [...] } } or { activity: [...] }
+  const rawActivity = data?.activity as unknown
+  const items: ActivityFeedItem[] = Array.isArray(rawActivity)
+    ? rawActivity
+    : ((rawActivity as { items?: ActivityFeedItem[] })?.items ?? [])
 
   // Infinite scroll — load more when bottom is visible
   const loadMore = useCallback(() => {
@@ -70,8 +91,8 @@ export function ActivityTab({ selectedProjectId }: Props) {
 
   // Group by project if toggled
   const grouped = groupByProject
-    ? items.reduce<Record<string, DexActivityItem[]>>((acc, item) => {
-        const key = item.project_id ?? 'No project'
+    ? items.reduce<Record<string, ActivityFeedItem[]>>((acc, item) => {
+        const key = item.project_name ?? item.project_id ?? 'Global'
         ;(acc[key] ??= []).push(item)
         return acc
       }, {})
@@ -145,9 +166,10 @@ export function ActivityTab({ selectedProjectId }: Props) {
 }
 
 /** Single activity row — compact, expandable. */
-function ActivityRow({ item }: { item: DexActivityItem }) {
+function ActivityRow({ item }: { item: ActivityFeedItem }) {
   const [expanded, setExpanded] = useState(false)
   const agentKey = item.actor?.replace('sub-agent:', '') ?? 'dex'
+  const isError = item.event_type?.includes('failed') || item.event_type?.includes('error')
 
   return (
     <button
@@ -155,7 +177,7 @@ function ActivityRow({ item }: { item: DexActivityItem }) {
       onClick={() => setExpanded(!expanded)}
       className={cn(
         'w-full text-left rounded-md px-2.5 py-2 transition-colors hover:bg-bg-tertiary/50',
-        !item.ok && 'border-l-2 border-accent-red'
+        isError && 'border-l-2 border-accent-red'
       )}
     >
       <div className="flex items-start gap-2">
@@ -167,36 +189,24 @@ function ActivityRow({ item }: { item: DexActivityItem }) {
           </div>
           <div className="flex items-center gap-1.5 mt-0.5">
             <span className="text-[10px] text-text-tertiary">{item.actor}</span>
-            {item.ok ? (
-              <CheckCircle className="w-3 h-3 text-accent-green" />
-            ) : item.error ? (
-              <XCircle className="w-3 h-3 text-accent-red" />
-            ) : (
-              <Clock className="w-3 h-3 text-accent-amber" />
+            {item.cost_usd != null && item.cost_usd > 0 && (
+              <span className="text-[10px] text-text-tertiary">${item.cost_usd.toFixed(4)}</span>
+            )}
+            {item.duration_sec != null && item.duration_sec > 0 && (
+              <span className="text-[10px] text-text-tertiary">{item.duration_sec < 60 ? `${item.duration_sec}s` : `${Math.floor(item.duration_sec / 60)}m`}</span>
             )}
           </div>
         </div>
       </div>
 
-      {expanded && (
-        <div className="mt-2 ml-6 text-[10px] space-y-1">
-          {item.error && <p className="text-accent-red">Error: {item.error}</p>}
-          {item.input_json && (
-            <details className="text-text-tertiary">
-              <summary className="cursor-pointer hover:text-text-secondary">Input</summary>
-              <pre className="mt-1 p-2 bg-bg-tertiary rounded text-[9px] overflow-x-auto max-h-32">
-                {JSON.stringify(JSON.parse(item.input_json), null, 2)}
-              </pre>
-            </details>
-          )}
-          {item.output_json && (
-            <details className="text-text-tertiary">
-              <summary className="cursor-pointer hover:text-text-secondary">Output</summary>
-              <pre className="mt-1 p-2 bg-bg-tertiary rounded text-[9px] overflow-x-auto max-h-32">
-                {JSON.stringify(JSON.parse(item.output_json), null, 2)}
-              </pre>
-            </details>
-          )}
+      {expanded && item.metadata && (
+        <div className="mt-2 ml-6 text-[10px]">
+          <details className="text-text-tertiary">
+            <summary className="cursor-pointer hover:text-text-secondary">Metadata</summary>
+            <pre className="mt-1 p-2 bg-bg-tertiary rounded text-[9px] overflow-x-auto max-h-32">
+              {typeof item.metadata === 'string' ? item.metadata : JSON.stringify(item.metadata, null, 2)}
+            </pre>
+          </details>
         </div>
       )}
     </button>
