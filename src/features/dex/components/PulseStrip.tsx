@@ -112,6 +112,24 @@ export function PulseStrip({ compact, onShowCanvasTab, onOpenGuide }: Props) {
         )}
         <span className="flex-1" />
         <span className="text-[10px] text-text-tertiary">{localAgo}</span>
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            className="p-1.5 rounded-md text-accent-cyan hover:bg-accent-cyan/10 transition-colors touch-manipulation"
+            title="Dex Guide"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => navigate('/dex/settings')}
+          className="p-1.5 rounded-md text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors touch-manipulation"
+          title="Dex Settings"
+        >
+          <Settings className="w-3.5 h-3.5" />
+        </button>
       </div>
     )
   }

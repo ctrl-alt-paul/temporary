@@ -27,6 +27,7 @@ interface Props {
   onNewAdhocSession: (title: string) => void
   activeCanvasTab: string
   onCanvasTabChange: (tab: string) => void
+  onOpenGuide?: () => void
 }
 
 export function DexHqMobile({
@@ -34,6 +35,7 @@ export function DexHqMobile({
   selectedProjectId, onSelectProject,
   onNewProjectSession, onNewAdhocSession,
   activeCanvasTab, onCanvasTabChange,
+  onOpenGuide,
 }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -64,7 +66,7 @@ export function DexHqMobile({
           <Menu className="w-4 h-4" />
         </button>
 
-        <PulseStrip compact onShowCanvasTab={(tab) => { onCanvasTabChange(tab); setMobileTab('canvas') }} />
+        <PulseStrip compact onShowCanvasTab={(tab) => { onCanvasTabChange(tab); setMobileTab('canvas') }} onOpenGuide={onOpenGuide} />
 
         <button
           type="button"

@@ -38,18 +38,26 @@ export default function DexHqPage() {
 
   if (!isDesktop) {
     return (
-      <DexHqMobile
-        sessions={sessions}
-        allSessions={allSessions}
-        activeSession={activeSession}
-        onSelectSession={setActiveSessionId}
-        selectedProjectId={selectedProjectId}
-        onSelectProject={setSelectedProjectId}
-        onNewProjectSession={createNewProjectSession}
-        onNewAdhocSession={createNewAdhocSession}
-        activeCanvasTab={activeCanvasTab}
-        onCanvasTabChange={setActiveCanvasTab}
-      />
+      <>
+        <DexHqMobile
+          sessions={sessions}
+          allSessions={allSessions}
+          activeSession={activeSession}
+          onSelectSession={setActiveSessionId}
+          selectedProjectId={selectedProjectId}
+          onSelectProject={setSelectedProjectId}
+          onNewProjectSession={createNewProjectSession}
+          onNewAdhocSession={createNewAdhocSession}
+          activeCanvasTab={activeCanvasTab}
+          onCanvasTabChange={setActiveCanvasTab}
+          onOpenGuide={() => setGuideOpen(true)}
+        />
+        <DexGuidePanel
+          open={guideOpen}
+          onClose={() => setGuideOpen(false)}
+          onInsertPrompt={(prompt) => { setPendingInsert(prompt); setGuideOpen(false) }}
+        />
+      </>
     )
   }
 
