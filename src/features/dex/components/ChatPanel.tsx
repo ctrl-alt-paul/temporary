@@ -17,6 +17,9 @@ import { getEngineModels } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
 import { useDexChat } from '@/features/dex/hooks/useDexChat'
 import { useDexSettings } from '@/features/dex/hooks/useDexSettings'
+import { ChatToolbar } from './ChatToolbar'
+import { sleepDex, stopDex, listApprovals, approveApproval } from '@/services/DexHqService'
+import { fetchJson } from '@/services/apiClient'
 import type { DexSession, DexMessage } from '@/types/dex'
 import type { EngineModelsMap } from '@/types/project'
 
@@ -70,11 +73,48 @@ export function ChatPanel({ session, className }: Props) {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages.length, chat.streamingText])
 
-  // Handle send
+  // Projects list for toolbar @Project picker
+  const { data: projectsData } = useQuery({
+    queryKey: ['dex-projects'],
+    queryFn: () => fetchJson<{ projects: { id: string; name: string }[] }>('/dex/read/projects'),
+    staleTime: 30_000,
+  })
+  const projects = projectsData?.projects ?? []
+
+  /** Intercept /commands before sending to Dex. */
+  const handleCommand = async (cmd: string, arg?: string) => {
+    try {
+      if (cmd === 'approve-all') {
+        if (!confirm('Approve all pending approvals?')) return
+        const { approvals } = await listApprovals('pending')
+        for (const a of approvals) await approveApproval(a.id)
+        queryClient.invalidateQueries({ queryKey: ['dex-approvals'] })
+      } else if (cmd === 'sleep') {
+        const minutes = arg === '30m' ? 30 : arg === '1h' ? 60 : arg === '2h' ? 120 : arg === '4h' ? 240 : 60
+        await sleepDex(minutes)
+      } else if (cmd === 'stop-all') {
+        if (!confirm('STOP all running work?')) return
+        await stopDex('hard')
+      }
+    } catch (err) {
+      console.error('[ChatPanel] Command failed:', err)
+    }
+  }
+
+  // Handle send — intercept /commands
   const handleSend = () => {
     const text = input.trim()
     if (!text) return
     setInput('')
+
+    // Client-side command interception
+    if (text.startsWith('/approve-all')) { handleCommand('approve-all'); return }
+    if (text.startsWith('/stop-all') || text.startsWith('/stop_all')) { handleCommand('stop-all'); return }
+    if (text.startsWith('/sleep')) { handleCommand('sleep', text.replace('/sleep', '').trim()); return }
+    if (text.startsWith('/pause') || text.startsWith('/resume')) {
+      // These pass through to Dex as messages — Dex handles via toolbelt
+    }
+
     chat.send(text)
   }
 
@@ -206,10 +246,15 @@ export function ChatPanel({ session, className }: Props) {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Input area */}
+      {/* Toolbar + Input area */}
       {session && (
-        <div className="shrink-0 border-t border-border bg-bg-primary p-3">
-          <div className="flex gap-2 items-end">
+        <div className="shrink-0 border-t border-border bg-bg-primary">
+          <ChatToolbar
+            projects={projects}
+            onInsert={(text) => setInput(prev => prev + text)}
+            onCommand={handleCommand}
+          />
+          <div className="flex gap-2 items-end px-3 pb-3">
             <textarea
               ref={inputRef}
               value={input}

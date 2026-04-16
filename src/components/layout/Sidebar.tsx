@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ProposalsBadge } from './ProposalsBadge'
+import { DexApprovalsBadge } from './DexApprovalsBadge'
 
 const navItems = [
   { path: '/', icon: LayoutDashboard, label: 'Dashboard' },
@@ -103,6 +104,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
             <span className="relative flex-shrink-0 overflow-visible">
               <item.icon size={20} />
               {item.path === '/proposals' && <ProposalsBadge />}
+              {item.path === '/dex' && <DexApprovalsBadge />}
             </span>
             {!collapsed && (
               <motion.span
