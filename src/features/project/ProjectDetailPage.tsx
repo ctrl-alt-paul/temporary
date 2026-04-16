@@ -5,6 +5,7 @@
  */
 import { useState, useEffect } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
+import { DexModeBadge, DexMiniActivity } from '@/features/dex/components/DexMiniActivity'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { PageContainer } from '@/components/layout'
 import { Card, Badge } from '@/components/ui'
@@ -294,6 +295,9 @@ export default function ProjectDetail() {
           </div>
           <p className="text-xs text-text-tertiary mt-1">
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {formatDate(project.created_at)}
+            {project.dex_autonomy_mode && project.dex_autonomy_mode !== 'manual' && (
+              <> · <DexModeBadge mode={project.dex_autonomy_mode} /></>
+            )}
           </p>
         </div>
         <div className={cn('flex flex-wrap w-full lg:w-auto lg:items-center lg:justify-end', isNarrowMobile ? 'gap-1.5' : 'gap-2')}>
@@ -707,6 +711,8 @@ export default function ProjectDetail() {
           </div>
         </Modal>
       )}
+      {/* Dex activity mini-feed */}
+      {id && <DexMiniActivity projectId={id} />}
     </PageContainer>
   )
 }
