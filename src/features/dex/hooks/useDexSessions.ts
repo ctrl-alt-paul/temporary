@@ -1,11 +1,16 @@
 /**
- * Hook managing Dex HQ session state — active session selection, global
- * session ensure, project filtering, and session list polling.
+ * Dex HQ session state hook — manages active session selection, global session
+ * ensure, project filtering, and session list polling. Used by DexHqPage.
+ * @module features/dex/hooks/useDexSessions
  */
 import { useState, useCallback } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as dexHq from '@/services/DexHqService'
 
+/**
+ * Manages Dex HQ session lifecycle: list polling, active selection,
+ * global session ensure, per-project session auto-creation.
+ */
 export function useDexSessions() {
   const queryClient = useQueryClient()
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
@@ -22,18 +27,26 @@ export function useDexSessions() {
 
   /** Ensure the global session exists and select it if nothing is selected. */
   const ensureGlobal = useCallback(async () => {
-    const { session } = await dexHq.ensureGlobalSession()
-    queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
-    if (!activeSessionId) setActiveSessionId(session.id)
+    try {
+      const { session } = await dexHq.ensureGlobalSession()
+      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
+      if (!activeSessionId) setActiveSessionId(session.id)
+    } catch (err) {
+      console.error('[useDexSessions] Failed to ensure global session:', err)
+    }
   }, [activeSessionId, queryClient])
 
   /** Select a project — also auto-select or create its session. */
   const selectProject = useCallback(async (projectId: string | null) => {
     setSelectedProjectId(projectId)
     if (!projectId) return
-    const { session } = await dexHq.ensureProjectSession(projectId)
-    queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
-    setActiveSessionId(session.id)
+    try {
+      const { session } = await dexHq.ensureProjectSession(projectId)
+      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
+      setActiveSessionId(session.id)
+    } catch (err) {
+      console.error('[useDexSessions] Failed to ensure project session:', err)
+    }
   }, [queryClient])
 
   return {

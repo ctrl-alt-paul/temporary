@@ -1,6 +1,7 @@
 /**
  * Dex Settings service — typed API wrappers for the dex_settings KV store.
  * Used by the /dex/settings page (10 tabs, ~37 configurable values).
+ * @module services/DexSettingsService
  */
 import { fetchJson } from '@/services/apiClient'
 import type { DexSetting } from '@/types/dex'

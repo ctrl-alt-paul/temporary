@@ -55,15 +55,23 @@ export function LeftRail({
   const projects = projectsData?.projects ?? []
 
   const handleModeChange = async (projectId: string, mode: DexAutonomyMode) => {
-    await invokeTool('set_autonomy_mode', { project_id: projectId, mode }, { actor: 'ceo' })
-    queryClient.invalidateQueries({ queryKey: ['dex-projects'] })
+    try {
+      await invokeTool('set_autonomy_mode', { project_id: projectId, mode }, { actor: 'ceo' })
+      queryClient.invalidateQueries({ queryKey: ['dex-projects'] })
+    } catch (err) {
+      console.error('[LeftRail] Mode change failed:', err)
+    }
   }
 
   const handleNewAdhoc = async (title: string) => {
-    const { session } = await createSession({ type: 'adhoc', title })
-    queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
-    onSelectSession(session.id)
-    setShowNewAdhoc(false)
+    try {
+      const { session } = await createSession({ type: 'adhoc', title })
+      queryClient.invalidateQueries({ queryKey: ['dex-sessions'] })
+      onSelectSession(session.id)
+      setShowNewAdhoc(false)
+    } catch (err) {
+      console.error('[LeftRail] Create adhoc session failed:', err)
+    }
   }
 
   // Session icon based on type

@@ -65,18 +65,30 @@ export function PulseStrip({ compact, onShowCanvasTab }: Props) {
   const isStopped = hb.status === 'stopped'
 
   const handleSleep = async () => {
-    await sleepDex(sleepMinutes)
-    setShowSleep(false)
+    try {
+      await sleepDex(sleepMinutes)
+      setShowSleep(false)
+    } catch (err) {
+      console.error('[PulseStrip] Sleep failed:', err)
+    }
   }
 
   const handleStop = async () => {
-    await stopDex('hard')
-    setShowStop(false)
+    try {
+      await stopDex('hard')
+      setShowStop(false)
+    } catch (err) {
+      console.error('[PulseStrip] Stop failed:', err)
+    }
   }
 
   const handleWakeOrResume = async () => {
-    if (isStopped) await resumeDex()
-    else await wakeDex()
+    try {
+      if (isStopped) await resumeDex()
+      else await wakeDex()
+    } catch (err) {
+      console.error('[PulseStrip] Wake/resume failed:', err)
+    }
   }
 
   if (compact) {

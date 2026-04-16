@@ -24,7 +24,7 @@ interface Props {
   className?: string
 }
 
-export function CanvasPanel({ activeTab, onTabChange, onClose, className }: Props) {
+export function CanvasPanel({ activeTab, onTabChange, onClose, selectedProjectId: _selectedProjectId, className }: Props) {
   return (
     <div className={cn('flex flex-col min-h-0 overflow-hidden bg-bg-primary border-l border-border', className)}>
       {/* Tab bar */}
