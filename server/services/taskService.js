@@ -53,7 +53,7 @@ export function createTask(params) {
     id, project_id, department_id || null, title,
     description || null, stage, status, priority || 'medium',
     token_estimate || null, type, depsJson, sort_order ?? null,
-    engine_override || null, completed_at || null, qa_round ?? null,
+    engine_override || null, completed_at || null, qa_round ?? 1,
   )
 
   logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage, task_type: type })

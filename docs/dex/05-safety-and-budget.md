@@ -24,7 +24,7 @@ Key insight: session-based engines are flat-rate subscriptions — the "cost" is
 
 ```sql
 CREATE TABLE credits_snapshots (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY,                         -- UUID, matches PS convention
   captured_at TEXT NOT NULL,                   -- ISO timestamp UTC
   provider TEXT NOT NULL,                      -- 'claude' | 'cursor' | 'codex' | 'minimax' | 'gateway'
   window_label TEXT,                           -- 'session' | 'week' | 'opus' | 'sonnet' | etc. (null for balance-only rows)
@@ -48,7 +48,7 @@ Background job every **5 minutes** (aligned with `costService` cache TTLs):
 3. Writes to `credits_snapshots`
 4. On fetch failure, writes `fetch_ok = 0` row carrying last-good values so time-series stays unbroken
 
-Exact column mapping per provider drawn from the investigation's documented payload shape (§12 of investigation). Mapping fixed in `credits_snapshot_writer.ts`.
+Exact column mapping per provider drawn from the investigation's documented payload shape (§12 of investigation). Mapping fixed in `credits_snapshot_writer.js`.
 
 ### 2.3 APIs
 
@@ -115,9 +115,9 @@ Global (always enforced, dex_budget_gates row scoped null)
 
 ```sql
 CREATE TABLE dex_budget_gates (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY,                    -- UUID
   scope TEXT NOT NULL,                    -- 'global' | 'project'
-  project_id INTEGER REFERENCES projects(id),  -- null when scope='global'
+  project_id TEXT REFERENCES projects(id),  -- null when scope='global'
   dimension TEXT NOT NULL,                -- 'dollar' | 'session_window'
   period TEXT NOT NULL,                   -- 'today' | 'week' | 'month'
   provider TEXT,                          -- null for dollar-any; specific provider for session windows
@@ -273,7 +273,7 @@ Investigation flagged a few places with hardcoded Brisbane (`costService.js:30,5
 Backend:
 1. `credits_snapshots` table + snapshot writer (5-min cron job)
 2. `/api/credits/current` + `/history` + `/forecast` endpoints (§2.3)
-3. Velocity + forecast computation (`creditsForecastService.ts`)
+3. Velocity + forecast computation (`creditsForecastService.js`)
 4. `dex_budget_gates` table + CRUD
 5. `budgetGateService.check(toolName, scope, dimension)` — reads gates, consults latest snapshot + forecast, returns verdict: `{ action: 'allow' | 'throttle' | 'stop' | 'approve-first', reason, severity }`
 6. `budgetGateService` **emits events** via the server's EventEmitter on severity transitions (`budget_gate_state_changed` with payload `{ gate_id, scope, dimension, period, previous_severity, new_severity }`). Consumed by `notificationDispatcher` (spec 06 §16) to fire user-facing notifications.

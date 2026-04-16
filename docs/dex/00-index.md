@@ -67,18 +67,25 @@ CEO sets direction; Dex decomposes, schedules, executes, monitors, recovers, and
 
 Current highest migration in repo: **055**. New migrations allocated across specs:
 
-| # | Spec | Table / change |
-|---|---|---|
-| 056 | 04 | `audit_log` 13-column extension (ledger) |
-| 057 | 01 | `agent_config` + seed defaults |
-| 058 | 02 | `dex_sessions` |
-| 059 | 02 | `dex_messages` |
-| 060 | 02 | `dex_project_notes` |
-| 061 | 02 | `dex_global_notes` + `projects.dex_autonomy_mode` column |
-| 062 | 05 | `credits_snapshots` |
-| 063 | 05 | `dex_budget_gates` + seed $10/mo global gate |
-| 064 | 06 | `notifications` |
-| 065 | 06 | `notification_preferences` + seed default prefs |
+Reordered 2026-04-15 to enforce dependency order: `agent_config` (concurrency cap read by toolbelt) and `dex_sessions` (audit_log FK target) precede the `audit_log` ledger extension.
+
+| # | Spec | Table / change | Status |
+|---|---|---|---|
+| 056 | 01 | `agent_config` + seed defaults | ✅ shipped |
+| 057 | 02 | `dex_sessions` (minimum shape — full shape lands with Dex HQ) | ✅ shipped |
+| 058 | 04 | `audit_log` 13-column extension (ledger) — FKs target 056 + 057 | ✅ shipped |
+| 059 | 02 | `dex_messages` | ⏳ reserved (Dex HQ) |
+| 060 | 02 | `dex_project_notes` | ✅ shipped |
+| 061 | 02 | `dex_global_notes` + `projects.dex_autonomy_mode` + `dex_settings` KV | ✅ shipped |
+| 062 | 05 | `credits_snapshots` | ✅ shipped |
+| 063 | 05 | `dex_budget_gates` + seed $10/mo global gate | ✅ shipped |
+| 064 | B-fix | `agent_config_engine_names` — normalise `claude-code-cli`→`claude-code` etc. | ✅ shipped |
+| 065 | — | (reserved for Dex HQ follow-ups) | ⏳ reserved |
+| 066 | B.3 | `dex_monitors` — poll/trigger subsystem for time budgets, credits thresholds, project completion, task failure | ✅ shipped |
+| 067 | 06 | `notifications` (reallocated from 064 — 064 taken by engine-name fix) | ⏳ not started |
+| 068 | 06 | `notification_preferences` + seed default prefs | ⏳ not started |
+
+**ID convention.** All new tables use `TEXT PRIMARY KEY` holding a UUID, matching the existing PS convention (`projects.id`, `tasks.id`, `audit_log.id`, `os_definitions.id` are all TEXT UUID). Every FK referencing an existing table must therefore be `TEXT`. Locked migration drafts that declared `INTEGER` FKs were wrong — corrected in specs 04/05/06 on 2026-04-15.
 
 **Explicit cuts (not migrated — removed from spec):** `dex_approvals` (approvals = notifications with actions), `dex_action_ledger` (ledger = extended audit_log).
 
@@ -90,6 +97,6 @@ Current highest migration in repo: **055**. New migrations allocated across spec
 
 ## Status
 
-All six specs locked (2026-04-15). Ready for implementation planning.
+All six specs locked (2026-04-15). Phase B planning started 2026-04-15 — see `08-phase-b-index.md` for the implementation decomposition of specs 01/02/04/05 with drift corrections.
 
 _Last updated: 2026-04-15_

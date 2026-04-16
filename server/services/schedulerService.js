@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile as execFileCb } from 'node:child_process'
 import * as workQueueService from './workQueueService.js'
+import { getDb } from '../db/sqlite.js'
 import * as jobRunLogService from './jobRunLogService.js'
 import * as taskRunner from './taskRunnerService.js'
 import { createAndExecuteScan } from './scanRunService.js'
@@ -28,7 +29,11 @@ const MEMORY_PROMPT_TEMPLATE = readFileSync(join(__dirname, '..', 'prompts', 'sc
 
 let intervalId = null
 let running = false
-let monthlyBudget = 10.0 // default $10/month — compatible with old scanScheduler
+// Legacy monthlyBudget state retained as a compatibility shim — the unified
+// budget gate (dex/gates/budgetGate.js) is now the authoritative enforcement
+// layer inside tick(). setMonthlyBudget() writes through to the seed gate
+// row so old callers still work. Task #39.
+let monthlyBudget = 10.0
 const MAX_CONCURRENT = 2
 const RETRY_BACKOFFS = [60_000, 300_000, 900_000] // 60s, 5m, 15m
 
@@ -69,8 +74,21 @@ export function stopScheduler() {
   console.log('[Scheduler] Stopped')
 }
 
+/**
+ * Compatibility shim: update the seed dollar/month gate row. Old callers
+ * (routes/scheduler.js PUT /api/scheduler/budget) still work; the actual
+ * enforcement happens in tick() via budgetGateService.check(). Task #39.
+ */
 export function setMonthlyBudget(budget) {
   monthlyBudget = Math.max(0, Number(budget) || 0)
+  try {
+    getDb().prepare(
+      `UPDATE dex_budget_gates SET limit_value = ?, updated_at = datetime('now')
+       WHERE scope = 'global' AND dimension = 'dollar' AND period = 'month'`
+    ).run(monthlyBudget)
+  } catch (err) {
+    console.warn('[Scheduler] setMonthlyBudget shim failed to update gate row:', err.message)
+  }
 }
 
 export function getStatus() {
@@ -155,10 +173,21 @@ async function tick() {
         }
       }
 
-      // Global monthly budget check
-      const status = getStatus()
-      if (status.monthlySpend >= monthlyBudget) {
-        console.log(`[Scheduler] Monthly budget ($${monthlyBudget}) exceeded, skipping "${job.title}"`)
+      // Budget gate (Phase B / task #39) — routes through the unified
+      // budgetGateService. Supersedes the hardcoded monthlyBudget path;
+      // the seed row in migration 063 preserves the $10/month behaviour.
+      // In bootstrap period (first 7 days of snapshots), the gate returns
+      // 'allow' unconditionally so thin data doesn't wedge the scheduler.
+      const gate = await (await import('./dex/gates/budgetGate.js')).check('run_job', {
+        projectId: job.project_id || null,
+        mode: 'manual',  // scheduler-initiated jobs — not Dex autonomy
+      })
+      if (gate.action === 'stop') {
+        console.log(`[Scheduler] Budget gate STOP (${gate.reason}), skipping "${job.title}"`)
+        continue
+      }
+      if (gate.action === 'approve-first') {
+        console.log(`[Scheduler] Budget gate wants approval for "${job.title}" — skipping until CEO resumes`)
         continue
       }
 

@@ -59,12 +59,30 @@ import registerOsWorkflows from './routes/osWorkflows.js'
 import registerNotifications from './routes/notifications.js'
 import { cleanupOldSessions as cleanupCliWatchSessions, scanForNewSessions as scanCliSessions } from './services/cliWatchService.js'
 import { runInventoryImport } from './services/osInventoryImporter.js'
+import * as agentConfigService from './services/agentConfigService.js'
+import registerDexAgents from './routes/dexAgents.js'
+import registerDexLedger from './routes/dexLedger.js'
+import registerDexMustBuild from './routes/dexMustBuild.js'
+import registerDexSafety from './routes/dexSafety.js'
+import registerDexApprovals from './routes/dexApprovals.js'
+import registerDexRead from './routes/dexRead.js'
+import registerDexMonitors from './routes/dexMonitors.js'
+import registerDexInvoke from './routes/dexInvoke.js'
+import * as monitorService from './services/dex/monitorService.js'
+import * as ledgerPruner from './services/dex/ledgerPruner.js'
+import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
 
 // Seed/update managed definitions (idempotent — only creates versions when content changes)
 try { runInventoryImport() } catch (err) { console.error('[Importer] Seed failed:', err.message) }
+
+// Phase B — load Dex agent config cache from agent_config table (seeded by migration 056)
+try {
+  const n = agentConfigService.loadAll()
+  console.log(`[DexAgents] Loaded ${n} agent configs`)
+} catch (err) { console.error('[DexAgents] Load failed:', err.message) }
 
 // Recover orphaned pipeline runs from before restart
 taskRunner.recoverRunningPipelines().catch(err => console.error('[TaskRunner] Recovery failed:', err.message))
@@ -120,9 +138,27 @@ registerOsAdmin(router)
 registerOsEvidence(router)
 registerOsWorkflows(router)
 registerNotifications(router)
+registerDexAgents(router)
+registerDexLedger(router)
+registerDexMustBuild(router)
+registerDexSafety(router)
+registerDexApprovals(router)
+registerDexRead(router)
+registerDexMonitors(router)
+registerDexInvoke(router)
 
 // Auto-start the unified scheduler
 startScheduler()
+
+// Phase B — hourly ledger retention tick (90 day default, configurable via dex_settings)
+ledgerPruner.start()
+
+// Phase B — 5-minute credits snapshot writer feeding budget gate forecast
+creditsSnapshotWriter.start()
+
+// Phase B.3 — 30-second monitor runner (time budgets, credits thresholds,
+// project completion, task failures → fires ledgered tool calls)
+monitorService.start()
 
 // CLI watch session cleanup (on startup + hourly)
 cleanupCliWatchSessions()

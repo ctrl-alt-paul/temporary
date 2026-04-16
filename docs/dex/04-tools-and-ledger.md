@@ -80,8 +80,8 @@ Tools grouped by capability. Legend:
 | 🟢 `set_qa_routing` | `PUT /api/projects/:id/qa-routing` | ✓ | Restore before-snapshot |
 | 🟢 `archive_project` | `POST /api/pipeline/projects/:id/archive` | ✓ | `unarchive_project` |
 | 🟢 `unarchive_project` | `POST /api/pipeline/projects/:id/unarchive` | ✓ | `archive_project` |
-| 🟢 `start_pipeline` | `POST /api/pipeline/:id/start` | ✓ | `cancel_pipeline` |
-| 🟢 `cancel_pipeline` | `POST /api/pipeline/:id/cancel` | ✓ | N/A (resume via start) |
+| 🟢 `start_pipeline` | `POST /api/projects/:id/pipeline/start` | ✓ | `cancel_pipeline` |
+| 🟢 `cancel_pipeline` | `POST /api/projects/:id/pipeline/cancel` | ✓ | N/A (resume via start) |
 
 ### 2.4 Deliverables & gates tools
 | Tool | Endpoint | Ledger | Compensating action | Notes |
@@ -107,8 +107,8 @@ Tools grouped by capability. Legend:
 | Tool | Endpoint | Ledger | Compensating action | Notes |
 |---|---|---|---|---|
 | 🟢 `create_definition_draft` | `POST /api/os/definitions/:id/versions` | ✓ | Archive draft | Drafts are safe — not live |
-| 🟢 `publish_definition_version` | `POST /api/os/definition-versions/:id/publish` | ✓ | **`revert_definition`** (new) | **Danger Zone.** Writes to file + re-imports (§6.2) |
-| 🔴 `revert_definition` | `POST /api/os/definitions/:id/revert-to/:version` | ✓ | Revert the revert (re-publish previous) | Writes DB + file, triggers re-import |
+| 🟢 `publish_definition_version` | `POST /api/os/definition-versions/:versionId/publish` | ✓ | **`revert_definition`** (new) | **Danger Zone.** Writes to file + re-imports (§6.2) |
+| 🔴 `revert_definition` | `POST /api/os/definitions/:id/revert-to/:versionId` | ✓ | Revert the revert (re-publish previous) | Writes DB + file, triggers re-import |
 | 🟢 `create_binding` | `POST /api/os/definitions/:id/bindings` | ✓ | `delete_binding` |
 | 🟢 `update_binding` | `PATCH /api/os/bindings/:id` | ✓ | Restore before-snapshot |
 | 🟢 `delete_binding` | `DELETE /api/os/bindings/:id` | ✓ | Re-create from snapshot |
@@ -125,7 +125,7 @@ Tools grouped by capability. Legend:
 | 🟢 `delete_idea` | `DELETE /api/ideas/:id` | ✓ | Restore from snapshot |
 | 🟢 `duplicate_idea` | `POST /api/ideas/:id/duplicate` | ✓ | Delete the duplicate |
 | 🟢 `add_canvas_item` | `POST /api/ideas/:id/canvas` | ✓ | Delete the item |
-| 🔴 `update_canvas_item` | `PATCH /api/ideas/:id/canvas/:itemId` | ✓ | Restore before-snapshot |
+| 🟢 `update_canvas_item` | `PATCH /api/ideas/:id/canvas/:itemId` | ✓ | Restore before-snapshot |
 | 🟢 `delete_canvas_item` | `DELETE /api/ideas/:id/canvas/:itemId` | ✓ | Re-create from snapshot |
 
 ### 2.8 Scan tools
@@ -134,7 +134,7 @@ Tools grouped by capability. Legend:
 | 🟢 `create_scan_profile` | `POST /api/scan-profiles` | ✓ | Delete profile |
 | 🟢 `update_scan_profile` | `PUT /api/scan-profiles/:id` | ✓ | Restore before-snapshot |
 | 🟢 `delete_scan_profile` | `DELETE /api/scan-profiles/:id` | ✓ | Re-create from snapshot |
-| 🟢 `run_scan` | `POST /api/scan-runs` | ✓ | Abort if running |
+| 🟢 `run_scan` | `POST /api/scans/run` | ✓ | `POST /api/scans/:id/cancel` |
 
 ### 2.9 Chat / session tools
 | Tool | Endpoint | Ledger | Compensating action |
@@ -188,7 +188,9 @@ Read-only, non-destructive, called freely:
 
 **Decision: extend existing `audit_log` table** rather than create a separate ledger. Single timeline for all mutations (manual + Dex).
 
-### 3.1 Schema migration (migration 056)
+### 3.1 Schema migration (migration 058)
+
+Depends on migration 056 (`agent_config`) and 057 (`dex_sessions`) having run — see 00-index migration inventory. All FK column types are `TEXT` because the referenced tables use TEXT UUID primary keys (audit_log.id and dex_sessions.id are both TEXT).
 
 ```sql
 ALTER TABLE audit_log ADD COLUMN actor TEXT;                    -- 'ceo' | 'dex' | 'sub-agent:knox' | 'system'
@@ -198,18 +200,18 @@ ALTER TABLE audit_log ADD COLUMN output_json TEXT;              -- tool return v
 ALTER TABLE audit_log ADD COLUMN before_snapshot TEXT;          -- state before mutation
 ALTER TABLE audit_log ADD COLUMN after_snapshot TEXT;           -- state after mutation
 ALTER TABLE audit_log ADD COLUMN compensating_action TEXT;      -- JSON recipe for revert
-ALTER TABLE audit_log ADD COLUMN parent_action_id INTEGER REFERENCES audit_log(id);
-ALTER TABLE audit_log ADD COLUMN reverted_by_action_id INTEGER REFERENCES audit_log(id);
+ALTER TABLE audit_log ADD COLUMN parent_action_id TEXT REFERENCES audit_log(id);
+ALTER TABLE audit_log ADD COLUMN reverted_by_action_id TEXT REFERENCES audit_log(id);
 ALTER TABLE audit_log ADD COLUMN reverted_at TEXT;
 ALTER TABLE audit_log ADD COLUMN pinned INTEGER DEFAULT 0;      -- 1 = keep past retention
-ALTER TABLE audit_log ADD COLUMN session_id INTEGER REFERENCES dex_sessions(id);
+ALTER TABLE audit_log ADD COLUMN session_id TEXT REFERENCES dex_sessions(id);
 ALTER TABLE audit_log ADD COLUMN severity TEXT;                 -- 'info' | 'warn' | 'danger'
 CREATE INDEX idx_audit_parent ON audit_log(parent_action_id);
 CREATE INDEX idx_audit_actor ON audit_log(actor);
 CREATE INDEX idx_audit_tool ON audit_log(tool_name);
 ```
 
-Existing columns (`event_type`, `entity_type`, `entity_id`, `project_id`, `message`, `metadata_json`, `created_at`) retained. Existing `logAudit()` callsites stay compatible — new columns nullable.
+Existing columns (`event_type`, `entity_type`, `entity_id`, `project_id`, `message`, `metadata_json`, `created_at`) retained. Existing `logAudit()` callsites stay compatible — new columns nullable. SQLite does not enforce FK cascade on ALTER TABLE ADD COLUMN; revert cascade is handled in application code (see Phase B doc 08e §3).
 
 ### 3.2 Compensating action format
 
@@ -303,7 +305,7 @@ Toolbelt wrapper only checks layers 2 + 3. Scheduler handles layer 1 independent
 
 ## 6. Sub-agent invocation pattern
 
-Canonical template, lifted from `server/services/scanExecutionService.js`:
+**v1 model: fresh CLI spawn per task + transcript parsing.** One sub-agent task = one CLI spawn (or one OC gateway turn). The sub-agent does not make mid-execution tool calls back into PS; it emits structured markers in its output transcript, which Dex parses and converts into ledgered tool calls it issues itself. This keeps the invocation semantics identical to the existing `cliTaskRunner` / `scanExecutionService` patterns (no new RPC channel, no long-lived sub-agent processes). Mid-execution sub-agent tool-calling is a deferred upgrade — see §12.
 
 ```js
 async function invokeSubAgent({
@@ -314,7 +316,7 @@ async function invokeSubAgent({
   projectId,
   parentActionId,
 }) {
-  // 1. concurrency check (§8)
+  // 1. concurrency check (§7)
   await concurrencyGate.acquire(agentKey)
   try {
     // 2. write ledger (parent) — synchronous
@@ -327,16 +329,21 @@ async function invokeSubAgent({
       ...
     })
 
-    // 3. dispatch per tier
+    // 3. dispatch per tier — existing service calls
     const engine = resolveTier(agentKey, tier, taskType)
     const result = engine.type === 'cli'
-      ? await cliEngineService.spawnCliEngine(engine.bin, { prompt, model: engine.model, session_key: agentKey })
+      ? await cliEngineService.spawnCliEngine(engine.bin, { prompt, model: engine.model, session_key: `${agentKey}-${actionId}` })
       : await gatewayHttpClient.sendAndStream(`${agentKey}-${projectId}`, prompt, { model: engine.model })
 
-    // 4. parse markers (<!--TASK_COMPLETE--> etc.)
+    // 4. parse transcript — markers (<!--TASK_COMPLETE-->, <!--TOOL_CALL tool=... -->) extracted by extractFinalOutput.js helpers
     const parsed = extractStructuredOutput(result)
 
-    // 5. close ledger row
+    // 5. issue each tool call the sub-agent proposed — each becomes a child ledger row under actionId
+    for (const call of parsed.toolCalls) {
+      await toolbelt.invoke(call.tool, call.input, { parentActionId: actionId, actor: `sub-agent:${agentKey}` })
+    }
+
+    // 6. close ledger row
     await ledger.update(actionId, { output_json: parsed.summary, after_snapshot: parsed.artifacts })
 
     return parsed
@@ -346,7 +353,7 @@ async function invokeSubAgent({
 }
 ```
 
-Sub-agent's own tool calls (e.g. Knox calls `update_task` to mark progress) are ledgered as child rows under this parent.
+Child ledger rows from step 5 carry `parent_action_id = actionId` — revert cascades and descendant queries walk this tree.
 
 ## 7. Concurrency enforcement
 
@@ -371,43 +378,47 @@ On callback resolution: handler invokes the corresponding approval tool from spe
 
 ## 9. Tool registry (code-only)
 
-All tools defined in `server/services/dex/toolbelt/*.ts`. Single export `TOOLS_REGISTRY` — array of tool definitions with:
+All tools defined in `server/services/dex/toolbelt/*.js` (JavaScript — matches repo convention; no TypeScript in the server). Single export `TOOLS_REGISTRY` — array of tool definitions shaped as:
 
-```ts
-type Tool = {
-  name: string
-  capability_group: string      // 'task' | 'scheduling' | ...
-  endpoint: string              // REST path invoked
-  method: 'POST' | 'PATCH' | ...
-  danger_zone: boolean
-  requires_approval_in: ('supervised' | 'autonomous' | 'continuous')[]
-  budget_tier_min?: number      // below this, skip budget gate
-  compensating_action: (input, output) => CompensatingAction | null
-  description: string
-  schema: ZodSchema             // validates input
-}
+```js
+/**
+ * @typedef {Object} Tool
+ * @property {string} name
+ * @property {string} capability_group   // 'task' | 'scheduling' | ...
+ * @property {string} endpoint            // REST path invoked
+ * @property {'POST'|'PATCH'|'PUT'|'DELETE'|'GET'} method
+ * @property {boolean} danger_zone
+ * @property {Array<'supervised'|'autonomous'|'continuous'>} requires_approval_in
+ * @property {number} [budget_tier_min]   // below this, skip budget gate
+ * @property {(input: object, output: object) => (object|null)} compensating_action
+ * @property {string} description
+ * @property {(input: unknown) => { ok: boolean, errors?: string[], value?: object }} validateInput
+ */
 ```
+
+Input validation is hand-written per-tool (`validateInput` function) — no runtime schema library. Simple predicate-style checks, failing with `{ ok: false, errors: [...] }`. Keeps the registry dependency-free and matches existing validators in `osParserContractSpec.js` / `osValidationCheckSpec.js`.
 
 Registry is read at Dex startup. Not editable at runtime. Changes require code deploy + Dex restart.
 
 ## 10. Must-build summary
 
 Backend:
-1. Extend `audit_log` schema (§3.1 migration)
-2. Toolbelt wrapper service (`server/services/dex/toolbelt.ts`)
+1. Extend `audit_log` schema — migration 058 (§3.1)
+2. Toolbelt wrapper service (`server/services/dex/toolbelt.js` + per-capability modules)
 3. Concurrency gate service (in-memory semaphore, §7)
-4. `revert_definition` endpoint + file writeback (§4.3)
+4. `revert_definition` endpoint + file writeback + single-file re-import entry point (§4.3)
 5. `retry_task_with_prompt` endpoint
 6. `bulk_create_tasks` endpoint
 7. `update_brief` endpoint (`PATCH /api/briefs/:id`)
-8. `update_canvas_item` endpoint (`PATCH /api/ideas/:id/canvas/:itemId`)
-9. `convert_proposal_to_project` composite tool
-10. Credits infrastructure (snapshots table + writer + `/current`/`/history`/`/forecast` endpoints) — detail in spec 05
-11. Budget gate API (`/api/dex/budget/gate`)
-12. Telegram send endpoint + callback webhook handler (HMAC + chat-ID verification)
-13. Dex memory endpoints (append/compact/read notes)
-14. Ledger retention pruner (daily background job)
-15. `sub_agent_spawn` unified invocation helper (wraps CLI + OC paths)
+8. `convert_proposal_to_project` composite tool
+9. Credits infrastructure (snapshots table + writer + `/current`/`/history`/`/forecast` endpoints) — detail in spec 05
+10. Budget gate API (`/api/dex/budget/gate`)
+11. Telegram send endpoint + callback webhook handler (HMAC + chat-ID verification) — provided by spec 06; Phase B.04 consumes it
+12. Dex memory endpoints (append/compact/read notes)
+13. Ledger retention pruner (daily background job)
+14. `sub_agent_spawn` unified invocation helper wrapping existing `cliEngineService.spawnCliEngine()` + `gatewayHttpClient.sendAndStream()` (§6)
+
+(`update_canvas_item` removed — already built as `PATCH /api/ideas/:id/canvas/:itemId`.)
 
 Frontend (ledger-adjacent):
 - Dex HQ History tab reads ledger with filters
@@ -438,6 +449,7 @@ Frontend (ledger-adjacent):
 - File watcher for OS definitions (re-import triggered only on explicit Dex revert or user import action today)
 - Ledger export (JSON/CSV) for external audit
 - Revert impact preview as a dry-run tool invocation
+- **Mid-execution sub-agent tool calling.** v1 parses the final transcript; sub-agents cannot observe tool-call *results* within a task. Upgrade path: route sub-agent spawns through the OC gateway tools channel, so Dex's toolbelt becomes a function set the sub-agent can invoke live. Requires OC-side tool schema exposure + mid-stream result injection. Revisit after v1 runs autonomously for 2 weeks.
 
 ## 13. Non-goals (explicit cuts)
 
