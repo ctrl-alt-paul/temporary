@@ -197,9 +197,23 @@ async function handleEvent(evt) {
       emitHeartbeatNote(projectId, `Task completed: ${evt.message}`)
 
       if (isActive) {
-        // Check if all tasks in current stage are done → advance gate
+        // A task just went to 'done'. Check two things:
+        // 1. Is the pipeline paused (was waiting for this deliverable approval)?
+        //    If so, resume it so it picks up the next task or finishes the stage.
+        // 2. Are all stage tasks done? If so, advance the gate.
+        const paused = isPipelinePaused(projectId)
         const allDone = checkAllStageTasksDone(projectId)
-        if (allDone) {
+
+        if (paused) {
+          // Pipeline was paused waiting for review — resume it
+          console.log(`[Heartbeat] Pipeline paused + task done for ${projectId} — resuming (${mode})`)
+          emitHeartbeatNote(projectId, 'Resuming pipeline after deliverable approval')
+          await invokeForProject(projectId, mode, 'start_pipeline', {
+            project_id: projectId,
+            from_stage: getCurrentStage(projectId),
+          })
+        } else if (allDone) {
+          // No paused pipeline but all tasks done — advance gate
           console.log(`[Heartbeat] All stage tasks done for ${projectId} — attempting gate advance (${mode})`)
           await invokeForProject(projectId, mode, 'advance_gate', { project_id: projectId })
         }
@@ -213,7 +227,50 @@ async function handleEvent(evt) {
     }
 
     case 'DELIVERABLE_CREATED': {
+      const meta = safeJson(evt.metadata_json)
+      const deliverableId = evt.entity_id
+      const taskId = meta?.task_id
+
       emitHeartbeatNote(projectId, `Deliverable ready for review: ${evt.message}`)
+
+      if (!isActive || !deliverableId) break
+
+      if (mode === 'autonomous' || mode === 'continuous') {
+        // Autonomous: auto-approve the deliverable.
+        // reviewDeliverable() handles: deliverable→approved, task→done,
+        // spec task plan parsing (creates tasks for next stages),
+        // assessment metadata extraction.
+        // After this, the TASK_COMPLETED event fires on next tick,
+        // which triggers pipeline resume / gate advance above.
+        console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode})`)
+        const result = await invokeForProject(projectId, mode, 'review_deliverable', {
+          id: deliverableId,
+          decision: 'approve',
+          notes: `Auto-approved by Dex (${mode} mode)`,
+        })
+        if (result.ok) {
+          emitHeartbeatNote(projectId, `Deliverable auto-approved — task marked done`)
+        } else {
+          emitHeartbeatNote(projectId, `Deliverable auto-approve failed: ${result.error}`)
+        }
+      } else if (mode === 'supervised') {
+        // Supervised: notify CEO that a deliverable needs review.
+        // Pipeline is already paused by pipelineExecutor. CEO reviews
+        // via the Deliverables section on Project Detail or via
+        // notification action. On approval, TASK_COMPLETED fires and
+        // the heartbeat resumes the pipeline.
+        console.log(`[Heartbeat] Deliverable ${deliverableId} needs CEO review (supervised)`)
+        try {
+          const dispatcher = await import('../notificationDispatcher.js')
+          dispatcher.dispatch('DELIVERABLE_CREATED', {
+            project_id: projectId,
+            entity_type: 'task_deliverable',
+            entity_id: deliverableId,
+            title: 'Deliverable needs your review',
+            body: evt.message || `A task deliverable is ready for approval`,
+          })
+        } catch { /* non-fatal */ }
+      }
       break
     }
   }
@@ -251,6 +308,24 @@ function getProjectMode(projectId) {
     const row = getDb().prepare('SELECT dex_autonomy_mode FROM projects WHERE id = ?').get(projectId)
     return row?.dex_autonomy_mode || 'manual'
   } catch { return 'manual' }
+}
+
+/** Check if the project has a paused pipeline. */
+function isPipelinePaused(projectId) {
+  try {
+    const row = getDb().prepare(
+      "SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'paused' LIMIT 1"
+    ).get(projectId)
+    return !!row
+  } catch { return false }
+}
+
+/** Get the project's current stage. */
+function getCurrentStage(projectId) {
+  try {
+    const row = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+    return row?.stage || null
+  } catch { return null }
 }
 
 /** Check if all tasks in the project's current stage are done. */
