@@ -68,6 +68,8 @@ import registerDexApprovals from './routes/dexApprovals.js'
 import registerDexRead from './routes/dexRead.js'
 import registerDexMonitors from './routes/dexMonitors.js'
 import registerDexInvoke from './routes/dexInvoke.js'
+import registerDexHeartbeat from './routes/dexHeartbeat.js'
+import * as heartbeatService from './services/dex/heartbeatService.js'
 import * as monitorService from './services/dex/monitorService.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
 import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
@@ -146,6 +148,7 @@ registerDexApprovals(router)
 registerDexRead(router)
 registerDexMonitors(router)
 registerDexInvoke(router)
+registerDexHeartbeat(router)
 
 // Auto-start the unified scheduler
 startScheduler()
@@ -159,6 +162,11 @@ creditsSnapshotWriter.start()
 // Phase B.3 — 30-second monitor runner (time budgets, credits thresholds,
 // project completion, task failures → fires ledgered tool calls)
 monitorService.start()
+
+// Phase B.4 — Dex heartbeat (5s event poll + system monitor reconciliation
+// + sleep/wake + pulse strip state). Runs alongside monitor runner; heartbeat
+// handles fast event detection while monitors handle condition-based watching.
+heartbeatService.start()
 
 // CLI watch session cleanup (on startup + hourly)
 cleanupCliWatchSessions()
