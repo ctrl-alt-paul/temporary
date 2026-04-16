@@ -198,6 +198,9 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
         if (!res.ok) {
           const err = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
           console.error('[useDexChat] SSE error:', err.error)
+          // Show error in chat so user sees it
+          await addMessage(sessionId, { role: 'dex', body: `Error: ${err.error || 'Request failed'}` }).catch(() => {})
+          queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
           setStreaming(false)
           return
         }
@@ -235,6 +238,8 @@ export function useDexChat(session: DexSession | null): UseDexChatReturn {
                 setStreaming(false)
                 setStreamingText('')
                 console.error('[useDexChat] Stream error:', event.message)
+                await addMessage(sessionId, { role: 'dex', body: `Error: ${event.message || 'Stream failed'}` }).catch(() => {})
+                queryClient.invalidateQueries({ queryKey: ['dex-messages', sessionId] })
               }
             } catch { /* malformed SSE */ }
           }

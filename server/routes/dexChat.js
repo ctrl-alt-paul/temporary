@@ -11,6 +11,7 @@
  * @module server/routes/dexChat
  */
 import { homedir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { spawnCliChatStream } from '../services/cliEngineService.js'
 import * as sessionService from '../services/dex/sessionService.js'
 import * as settingsService from '../services/dex/settingsService.js'
@@ -108,6 +109,14 @@ export default function register(router) {
       projectPath = globalPath
         ? globalPath.replace(/^~/, homedir())
         : `${homedir()}/.openclaw/workspace/projects/mission-control`
+    }
+
+    // Validate project path exists before attempting CLI spawn
+    if (!existsSync(projectPath)) {
+      const errorMsg = `Project path does not exist: ${projectPath}. Set a valid path in project settings or scaffold the project first.`
+      sessionService.addMessage(sessionId, { role: 'ceo', body: message.trim() })
+      sessionService.addMessage(sessionId, { role: 'dex', body: `Error: ${errorMsg}` })
+      return res.json(400, { error: errorMsg })
     }
 
     const chatEngine = engine || session.engine || settingsService.get('dex_chat_engine', 'claude-code')
