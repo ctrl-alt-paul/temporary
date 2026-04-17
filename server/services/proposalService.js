@@ -8,6 +8,20 @@ import * as scanRunRepo from '../repos/scanRunRepo.js'
 import { createIdea, addCanvasItem } from './ideasService.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
 
+/**
+ * Phase E §10 — explicit type + source enums.
+ * SQLite has no enforced enum; createProposal validates inline.
+ */
+export const VALID_TYPES = [
+  'new_product', 'market_gap', 'feature', 'improvement',
+  'ps_improvement', 'project_issue', 'project_enhancement', 'research', 'refactor',
+]
+export const VALID_SOURCES = [
+  'open_scan',
+  'dex_project_review', 'dex_ps_audit', 'dex_research',
+  'ceo_request', 'specialist_surfaced',
+]
+
 // ─── List / Get ───────────────────────────────────────────────────────────────
 
 export function listProposals(filters = {}) {
@@ -25,7 +39,9 @@ export function getProposal(id) {
 export function createProposal(data) {
   if (!data.title?.trim()) throw new ValidationError('title is required')
   if (!data.type) throw new ValidationError('type is required')
+  if (!VALID_TYPES.includes(data.type)) throw new ValidationError(`type must be one of: ${VALID_TYPES.join(', ')}`)
   if (!data.source?.trim()) throw new ValidationError('source is required')
+  if (!VALID_SOURCES.includes(data.source.trim())) throw new ValidationError(`source must be one of: ${VALID_SOURCES.join(', ')}`)
   if (!data.summary?.trim()) throw new ValidationError('summary is required')
 
   const id = randomUUID()
@@ -260,6 +276,95 @@ export function mergeProposals(targetId, sourceId) {
   })
 
   return proposalRepo.findById(targetId)
+}
+
+/**
+ * Phase E §10 §4.2 — merge N→1. Loops mergeProposals for each id so the
+ * existing per-pair signal_strength + evidence combine logic applies to
+ * each input.
+ *
+ * @param {string} primaryId
+ * @param {string[]} mergeIds
+ * @param {string|null} [rationale]
+ * @returns {Object}                      the primary proposal after merges
+ */
+export function mergeProposalsMany(primaryId, mergeIds, rationale = null) {
+  if (!primaryId) throw new ValidationError('primaryId required')
+  if (!Array.isArray(mergeIds) || mergeIds.length === 0) {
+    throw new ValidationError('mergeIds must be a non-empty array')
+  }
+  for (const id of mergeIds) {
+    if (id === primaryId) continue
+    mergeProposals(primaryId, id)
+  }
+  if (rationale) {
+    const primary = getProposal(primaryId)
+    const existingNotes = primary.ceo_notes || ''
+    const stamped = `${existingNotes ? existingNotes + '\n' : ''}Merged ${mergeIds.length} proposal(s): ${rationale}`.slice(0, 4000)
+    proposalRepo.updateFields(primaryId, { ceo_notes: stamped })
+  }
+  return getProposal(primaryId)
+}
+
+/**
+ * Phase E §10 §4.3 — split a source proposal into N new derivatives. Each
+ * new proposal carries merged_from_ids=[source_id] so the lineage is
+ * traceable; source status → 'split'.
+ *
+ * @param {string} sourceId
+ * @param {Array<{title:string, summary:string, type:string, evidence_json?:any, source?:string, signal_strength?:string}>} derivatives
+ * @param {string|null} [rationale]
+ * @returns {{source: Object, derivatives: Object[]}}
+ */
+export function splitProposal(sourceId, derivatives, rationale = null) {
+  const source = getProposal(sourceId)
+  if (!Array.isArray(derivatives) || derivatives.length === 0) {
+    throw new ValidationError('derivatives must be a non-empty array')
+  }
+  const created = []
+  for (const d of derivatives) {
+    const p = createProposal({
+      title: d.title,
+      summary: d.summary,
+      type: d.type,
+      source: d.source || source.source,
+      signal_strength: d.signal_strength || source.signal_strength || 'moderate',
+      evidence_json: d.evidence_json ?? null,
+      target_project_id: d.target_project_id ?? source.target_project_id ?? null,
+    })
+    proposalRepo.updateFields(p.id, { merged_from_ids: sourceId })
+    created.push(proposalRepo.findById(p.id))
+  }
+  const notes = rationale ? `Split into ${created.length}: ${rationale}` : `Split into ${created.length}`
+  proposalRepo.updateFields(sourceId, {
+    status: 'split',
+    ceo_notes: `${source.ceo_notes ? source.ceo_notes + '\n' : ''}${notes}`.slice(0, 4000),
+  })
+  return { source: getProposal(sourceId), derivatives: created }
+}
+
+/**
+ * Phase E §10 §4.4 — append an evidence item to a proposal's evidence_json.
+ *
+ * @param {string} proposalId
+ * @param {{kind:'url'|'file'|'note'|'audit_ref', value:string, note?:string}} evidence
+ * @returns {Object}                       the updated proposal
+ */
+export function attachEvidence(proposalId, evidence) {
+  if (!evidence || !evidence.kind || !evidence.value) {
+    throw new ValidationError('evidence.kind and evidence.value required')
+  }
+  const allowedKinds = new Set(['url', 'file', 'note', 'audit_ref'])
+  if (!allowedKinds.has(evidence.kind)) {
+    throw new ValidationError(`evidence.kind must be one of: ${[...allowedKinds].join(', ')}`)
+  }
+  const proposal = getProposal(proposalId)
+  let existing = []
+  try { if (proposal.evidence_json) existing = JSON.parse(proposal.evidence_json) } catch { existing = [] }
+  if (!Array.isArray(existing)) existing = []
+  existing.push({ ...evidence, attached_at: new Date().toISOString() })
+  proposalRepo.updateFields(proposalId, { evidence_json: JSON.stringify(existing) })
+  return proposalRepo.findById(proposalId)
 }
 
 // ─── Stats ────────────────────────────────────────────────────────────────────
