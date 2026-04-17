@@ -409,12 +409,18 @@ export function getRunning() {
 
 export function getDueJobs(nowIso) {
   const db = getDb()
+  // scheduled_at is a HARD floor when set — a row is never dispatched before
+  // it, even if next_run_at is earlier. Fallback to scheduled_at when
+  // next_run_at is null so overdue materialised rows still get picked up.
+  // (Overnight Gloworm 2.0 test 2026-04-17 — §04/§09 scheduler-floor fix.)
   const jobs = db.prepare(
     `SELECT * FROM work_queue
-     WHERE next_run_at <= ? AND status IN ('queued', 'scheduled')
+     WHERE (scheduled_at IS NULL OR scheduled_at <= ?)
+       AND COALESCE(next_run_at, scheduled_at) <= ?
+       AND status IN ('queued', 'scheduled')
        AND type != 'block'
-     ORDER BY next_run_at ASC`
-  ).all(nowIso)
+     ORDER BY COALESCE(next_run_at, scheduled_at) ASC`
+  ).all(nowIso, nowIso)
 
   // Sort by priority then next_run_at
   return jobs.sort((a, b) => {

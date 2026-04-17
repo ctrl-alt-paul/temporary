@@ -47,11 +47,12 @@ export function handleJobCompletion(jobId, completedAtIso = null) {
   const packMode = settings.get('scheduling_pack_mode', 'strict')
   const deltaMinutes = Math.round(deltaMs / 60000)
 
-  // Strict mode: only shift on overrun (positive delta).
-  // Pack-forward: also shift on early finish (negative delta).
-  const shouldShift = packMode === 'pack-forward'
-    ? deltaMinutes !== 0
-    : deltaMinutes > 0
+  // scheduled_at is a hard floor — tasks never pull forward on early finish
+  // (Gloworm 2.0 overnight test 2026-04-17 exposed cascade overwriting
+  // next_run_at on back-to-back early completions). Overruns still shift
+  // the remaining rows to preserve the planned gap. pack-forward is kept as
+  // a setting hook but deliberately does nothing on negative delta now.
+  const shouldShift = deltaMinutes > 0
   if (!shouldShift) {
     return { status: 'no_drift', delta_minutes: deltaMinutes }
   }

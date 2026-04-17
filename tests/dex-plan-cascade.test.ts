@@ -184,12 +184,12 @@ describe('handleJobCompletion — overrun', () => {
   })
 })
 
-// ─── Pack-forward mode ────────────────────────────────────────────────────
+// ─── Pack-forward mode (retired; scheduled_at is a hard floor) ───────────
 
-describe('handleJobCompletion — pack-forward', () => {
+describe('handleJobCompletion — early finish stays put regardless of pack mode', () => {
   beforeEach(() => settingsService.set('scheduling_pack_mode', 'pack-forward'))
 
-  it('shifts downstream rows forward on early finish', () => {
+  it('does not shift downstream rows forward on early finish', () => {
     insertProject('pPF1')
     insertTask('pf1', 'pPF1')
     insertTask('pf2', 'pPF1')
@@ -202,18 +202,20 @@ describe('handleJobCompletion — pack-forward', () => {
       plan_id: 'pl-packed', plan_sequence: 1,
       scheduled_at: '2026-04-17T12:30:00.000Z',
       estimated_duration_min: 30,
+      next_run_at: '2026-04-17T12:30:00.000Z',
     })
-    // Finished 10m early
     const result = planCascade.handleJobCompletion(trigger, '2026-04-17T12:20:00.000Z')
-    expect(result.status).toBe('cascaded')
+    expect(result.status).toBe('no_drift')
     expect(result.delta_minutes).toBe(-10)
     const row = sqlite.getDb().prepare(
-      "SELECT scheduled_at FROM work_queue WHERE plan_id = 'pl-packed' AND plan_sequence = 1",
+      "SELECT scheduled_at, next_run_at FROM work_queue WHERE plan_id = 'pl-packed' AND plan_sequence = 1",
     ).get()
-    expect(row.scheduled_at).toBe('2026-04-17T12:20:00.000Z') // shifted -10m
+    // scheduled_at is a floor — early finish must leave it untouched
+    expect(row.scheduled_at).toBe('2026-04-17T12:30:00.000Z')
+    expect(row.next_run_at).toBe('2026-04-17T12:30:00.000Z')
   })
 
-  it('writes PLAN_PACKED audit for negative delta', () => {
+  it('does not write a PLAN_PACKED audit on early finish', () => {
     insertProject('pPF2')
     insertTask('pf3', 'pPF2')
     insertTask('pf4', 'pPF2')
@@ -231,6 +233,6 @@ describe('handleJobCompletion — pack-forward', () => {
     const audit = sqlite.getDb().prepare(
       "SELECT * FROM audit_log WHERE event_type = 'PLAN_PACKED' AND entity_id = 'pl-pack-audit'",
     ).get()
-    expect(audit).toBeDefined()
+    expect(audit).toBeUndefined()
   })
 })

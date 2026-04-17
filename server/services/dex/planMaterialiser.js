@@ -65,13 +65,13 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
       priority, status, schedule_type, scheduled_at, timezone,
       estimated_duration_min, budget_cap_usd, model_override,
       plan_id, plan_sequence, depends_on_job_id,
-      config_json, created_at, updated_at, created_by
+      config_json, next_run_at, created_at, updated_at, created_by
     ) VALUES (
       ?, 'task', ?, ?, ?, NULL,
       'medium', ?, ?, ?, 'Australia/Brisbane',
       ?, NULL, ?,
       ?, ?, ?,
-      ?, ?, ?, ?
+      ?, ?, ?, ?, ?
     )
   `)
 
@@ -83,6 +83,12 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
       const prevJobId = i > 0 ? ids[i - 1] : null
       const status = action === 'approve_execute' && i === 0 ? 'queued' : 'scheduled'
       const scheduleType = status === 'queued' ? 'immediate' : 'once'
+      // next_run_at respects the schedule: if scheduled_at is set it is a hard
+      // floor; otherwise the immediate row dispatches now and pipeline-mode
+      // rows sit null until planCascade promotes them on predecessor finish.
+      const nextRunAt = task.scheduled_at
+        ? task.scheduled_at
+        : (status === 'queued' ? now : null)
       const chosen = task.decision?.chosen ?? {}
       const configJson = JSON.stringify(buildConfig(task))
       insertStmt.run(
@@ -99,6 +105,7 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
         i,
         prevJobId,
         configJson,
+        nextRunAt,
         now,
         now,
         actor,

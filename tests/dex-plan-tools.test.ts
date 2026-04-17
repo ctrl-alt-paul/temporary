@@ -284,6 +284,31 @@ describe('pause_project + resume_project', () => {
   })
 })
 
+// ─── start_pipeline governance guard ─────────────────────────────────────
+
+describe('start_pipeline — refuses when an active plan owns the project', () => {
+  it('validateInput returns ok=false when the project has queued/scheduled plan rows', async () => {
+    insertProject('pSP1')
+    insertTask('sp1', 'pSP1')
+    const plan = await tool('propose_plan').dispatch(
+      { kind: 'completion', project_id: 'pSP1', intent: { intent: 'complete_project', params: {} } },
+      { actor: 'dex', sessionId },
+    )
+    await tool('decide_plan').dispatch({ plan_id: plan.id, action: 'approve_execute' })
+    const startPipeline = tool('start_pipeline')
+    const result = startPipeline.validateInput({ project_id: 'pSP1' })
+    expect(result.ok).toBe(false)
+    expect(result.errors[0]).toMatch(/active plan/i)
+  })
+
+  it('validateInput returns ok=true when project has no active plan rows', () => {
+    insertProject('pSP2')
+    const startPipeline = tool('start_pipeline')
+    const result = startPipeline.validateInput({ project_id: 'pSP2' })
+    expect(result.ok).toBe(true)
+  })
+})
+
 // ─── cancel_plan ──────────────────────────────────────────────────────────
 
 describe('cancel_plan', () => {

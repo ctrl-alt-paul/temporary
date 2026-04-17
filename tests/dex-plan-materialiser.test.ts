@@ -202,6 +202,51 @@ describe('materialisePlan — validation', () => {
   })
 })
 
+// ─── next_run_at (scheduler-floor fix, post Gloworm overnight test) ──────
+
+describe('materialisePlan — next_run_at', () => {
+  it('uses scheduled_at as next_run_at when the task is scheduled', () => {
+    insertProject('pNR1')
+    insertTask('nr1', 'pNR1')
+    const plan = planService.createPlan({
+      kind: 'completion', projectId: 'pNR1',
+      intent: { intent: 'complete_project', params: {} }, sessionId,
+    })
+    const scheduledAt = '2099-01-01T10:00:00.000Z'
+    plan.tasks[0].scheduled_at = scheduledAt
+    planMaterialiser.materialisePlan(plan, { action: 'approve_execute' })
+    const row = sqlite.getDb().prepare(
+      'SELECT scheduled_at, next_run_at FROM work_queue WHERE plan_id = ?',
+    ).get(plan.id)
+    expect(row.scheduled_at).toBe(scheduledAt)
+    expect(row.next_run_at).toBe(scheduledAt)
+  })
+
+  it('first row gets next_run_at=now in pipeline mode (no scheduled_at)', () => {
+    insertProject('pNR2')
+    insertTask('nr2a', 'pNR2')
+    insertTask('nr2b', 'pNR2')
+    const { plan } = makeAndMaterialise('pNR2', 'approve_execute', ['nr2a', 'nr2b'])
+    const rows = sqlite.getDb().prepare(
+      'SELECT plan_sequence, next_run_at FROM work_queue WHERE plan_id = ? ORDER BY plan_sequence',
+    ).all(plan.id)
+    expect(rows[0].next_run_at).toBeTruthy()
+    // Downstream pipeline-mode rows wait for cascade to promote them
+    expect(rows[1].next_run_at).toBeNull()
+  })
+
+  it('approve_hold leaves next_run_at null when there is no schedule', () => {
+    insertProject('pNR3')
+    insertTask('nr3', 'pNR3')
+    const { plan } = makeAndMaterialise('pNR3', 'approve_hold', ['nr3'])
+    const row = sqlite.getDb().prepare(
+      'SELECT status, next_run_at FROM work_queue WHERE plan_id = ?',
+    ).get(plan.id)
+    expect(row.status).toBe('scheduled')
+    expect(row.next_run_at).toBeNull()
+  })
+})
+
 // ─── Audit ────────────────────────────────────────────────────────────────
 
 describe('materialisePlan — audit', () => {

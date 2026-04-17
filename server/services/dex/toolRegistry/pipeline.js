@@ -3,6 +3,24 @@
  * Pipeline orchestration tools. Spec 04 §2.3.
  */
 import * as taskRunner from '../../taskRunnerService.js'
+import { getDb } from '../../../db/sqlite.js'
+
+/**
+ * When a plan has been materialised for this project, the scheduler owns
+ * dispatch — calling start_pipeline would bypass scheduled_at and re-enter
+ * the early-fire regression that Gloworm 2.0's overnight test exposed.
+ * Returns the offending row count so the error message can explain why.
+ */
+function countActivePlanRows(projectId) {
+  if (!projectId) return 0
+  const row = getDb().prepare(
+    `SELECT COUNT(*) as n FROM work_queue
+     WHERE project_id = ?
+       AND plan_id IS NOT NULL
+       AND status IN ('queued', 'scheduled')`,
+  ).get(projectId)
+  return row?.n || 0
+}
 
 export const PIPELINE_TOOLS = [
   {
@@ -10,10 +28,19 @@ export const PIPELINE_TOOLS = [
     capability_group: 'pipeline',
     danger_zone: false, requires_approval_in: [], severity: 'info',
     description: 'Start (or resume) the pipeline for a project from an optional stage',
-    validateInput: (input) => ({
-      ok: !!input?.project_id,
-      errors: !input?.project_id ? ['project_id required'] : [],
-    }),
+    validateInput: (input) => {
+      if (!input?.project_id) return { ok: false, errors: ['project_id required'] }
+      const activeRows = countActivePlanRows(input.project_id)
+      if (activeRows > 0) {
+        return {
+          ok: false,
+          errors: [
+            `project has ${activeRows} active plan work_queue row(s) — use decide_plan / reschedule_plan instead so scheduled_at is respected`,
+          ],
+        }
+      }
+      return { ok: true, errors: [] }
+    },
     captureBefore: (input) => {
       try { return taskRunner.getPipelineStatus(input.project_id) } catch { return null }
     },
