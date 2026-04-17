@@ -159,6 +159,49 @@ export function validateAdvancement(projectId) {
       requirementText = ''
   }
 
+  // Phase E §08 §4 — additional checks across every stage:
+  //   (a) current-stage tasks must all be done AND have approved deliverables
+  //   (b) target stage must not have any queued/in-progress tasks
+  //       (Gloworm 2.0: test→launch approved while a test-stage README task
+  //        was still queued in the target stage)
+  if (requirementMet) {
+    const undoneOrUnapproved = findUndoneOrUnapprovedTasks(tasks)
+    if (undoneOrUnapproved.length > 0) {
+      const first = undoneOrUnapproved[0]
+      return {
+        ok: false,
+        reason: `${undoneOrUnapproved.length} task(s) not done or deliverable not approved — first: "${first.title}" (${first.status}).`,
+        nextStage,
+        currentStage: project.stage,
+        gateName: gateDef?.name ?? 'Stage Transition',
+        gateNumber: gateDef?.gate,
+        requirementText,
+        taskCount: tasks.length,
+        doneCount: tasks.filter(t => t.status === 'done').length,
+      }
+    }
+
+    // Skip the target-stage check for final stages where the next stage
+    // (maintain, grow) legitimately stays empty.
+    if (nextStage && nextStage !== 'maintain' && nextStage !== 'grow') {
+      const targetQueued = taskRepo.findStageTasksAll(projectId, nextStage)
+        .filter(t => ['queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review', 'review', 'paused_quality_floor', 'paused_credits'].includes(t.status))
+      if (targetQueued.length > 0) {
+        return {
+          ok: false,
+          reason: `Target stage "${nextStage}" has ${targetQueued.length} un-completed task(s). Complete them before advancing.`,
+          nextStage,
+          currentStage: project.stage,
+          gateName: gateDef?.name ?? 'Stage Transition',
+          gateNumber: gateDef?.gate,
+          requirementText,
+          taskCount: tasks.length,
+          doneCount: tasks.filter(t => t.status === 'done').length,
+        }
+      }
+    }
+  }
+
   return {
     ok: requirementMet,
     nextStage,
@@ -169,6 +212,27 @@ export function validateAdvancement(projectId) {
     taskCount: tasks.length,
     doneCount: tasks.filter(t => t.status === 'done').length,
   }
+}
+
+/**
+ * Phase E §08 §4.2 — return tasks in the current stage that are NOT fully
+ * signed off: either their status is anything but 'done' or their active
+ * deliverable is still pending_review / rejected.
+ */
+function findUndoneOrUnapprovedTasks(stageTasks) {
+  const db = getDb()
+  const offenders = []
+  for (const t of stageTasks) {
+    if (t.status !== 'done') {
+      offenders.push(t)
+      continue
+    }
+    const del = db.prepare(
+      "SELECT status FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL"
+    ).get(t.id)
+    if (del && del.status !== 'approved') offenders.push(t)
+  }
+  return offenders
 }
 
 // ─── Request Advancement ─────────────────────────────────────────────────
@@ -232,20 +296,30 @@ export async function approveAdvancement(projectId, notes = '') {
   // Advance project stage
   updateProjectStage(projectId, toStage)
 
-  // Auto-create README update task at build→test and launch→maintain gates
-  if (fromStage === 'build' || fromStage === 'launch') {
+  // Phase E §08 §3 — README belongs at launch, once per project.
+  // Gloworm 2.0 bug: old rule fired at build→test AND launch→maintain,
+  // creating duplicates. Fix: fire only at test→launch, and idempotency
+  // check so repeated approveAdvancement calls never produce a second row.
+  if (fromStage === 'test' && toStage === 'launch') {
     try {
-      createTaskViaService({
-        project_id: projectId,
-        department_id: 'engineering',
-        title: 'Update README',
-        description: `Regenerate README.md to reflect current project state after ${fromStage} stage completion.`,
-        stage: toStage,
-        priority: 'low',
-        task_type: 'readme',
-        sort_order: 999,
-      })
-      console.log(`[Gate] Auto-created README task for ${toStage} stage`)
+      const existing = getDb().prepare(
+        "SELECT id FROM tasks WHERE project_id = ? AND stage = 'launch' AND task_type = 'readme'"
+      ).get(projectId)
+      if (!existing) {
+        createTaskViaService({
+          project_id: projectId,
+          department_id: 'engineering',
+          title: 'Update README',
+          description: 'Regenerate README.md to reflect the shipped project.',
+          stage: 'launch',
+          priority: 'low',
+          task_type: 'readme',
+          sort_order: 999,
+        })
+        console.log(`[Gate] Auto-created README task at launch`)
+      } else {
+        console.log(`[Gate] README task already exists at launch — skipping duplicate create`)
+      }
     } catch (e) {
       console.warn('[Gate] README task creation failed:', e.message)
     }

@@ -236,12 +236,28 @@ async function handleEvent(evt) {
       if (!isActive || !deliverableId) break
 
       if (mode === 'autonomous' || mode === 'continuous') {
-        // Autonomous: auto-approve the deliverable.
-        // reviewDeliverable() handles: deliverable→approved, task→done,
-        // spec task plan parsing (creates tasks for next stages),
-        // assessment metadata extraction.
-        // After this, the TASK_COMPLETED event fires on next tick,
-        // which triggers pipeline resume / gate advance above.
+        // §08 §6 — autonomy grants permission to auto-approve, but stage
+        // approval_mode='manual' still overrides. CEO's stage setting is an
+        // explicit intent: "I want to review this stage's output". Bypassing
+        // it (the Gloworm 2.0 bug) meant deliverables got auto-approved on
+        // manual stages. authority_rules seed 'approve_deliverable_when_
+        // stage_manual' blocks this; we enforce it here too (belt & braces).
+        const stageApprovalMode = taskId ? getStageApprovalModeFor(projectId, taskId) : 'auto'
+        if (stageApprovalMode === 'manual') {
+          console.log(`[Heartbeat] Stage approval_mode=manual — queueing CEO approval for deliverable ${deliverableId} despite ${mode} autonomy`)
+          try {
+            const dispatcher = await import('../notificationDispatcher.js')
+            dispatcher.dispatch('DELIVERABLE_CREATED', {
+              project_id: projectId,
+              entity_type: 'task_deliverable',
+              entity_id: deliverableId,
+              title: 'Deliverable needs your review',
+              body: evt.message || `Stage set to manual approval — CEO review required`,
+            })
+          } catch { /* non-fatal */ }
+          break
+        }
+
         console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode})`)
         const result = await invokeForProject(projectId, mode, 'review_deliverable', {
           id: deliverableId,
@@ -374,6 +390,42 @@ function emitHeartbeatNote(projectId, message) {
 // ─── Project health repair ────────────────────────────────────────────────
 
 /**
+ * Phase E §08 §2 — per-(project, stage) exponential backoff state.
+ * Bug this fixes: Gloworm 2.0 fired scaffold_project 129× at grow stage
+ * because grow legitimately has no tasks — the condition "no stage tasks +
+ * brief exists" stayed true forever. We now exclude stages that don't need
+ * scaffolding and back off retries for the rest.
+ *
+ * Kept in-memory (single-process assumption). Resets when stage changes.
+ */
+const scaffoldAttempts = new Map() // key: `${project_id}:${stage}` → { lastAt, attempts }
+
+function getScaffoldKey(projectId, stage) { return `${projectId}:${stage}` }
+
+function withinScaffoldBackoff(projectId, stage) {
+  const state = scaffoldAttempts.get(getScaffoldKey(projectId, stage))
+  if (!state) return false
+  const baseMin = Number(settings.get('monitor_scaffold_backoff_base_min', 5)) || 5
+  const maxHours = Number(settings.get('monitor_scaffold_max_backoff_hours', 24)) || 24
+  const maxMs = maxHours * 60 * 60 * 1000
+  const backoffMs = Math.min(Math.pow(2, state.attempts) * baseMin * 60 * 1000, maxMs)
+  return Date.now() - state.lastAt < backoffMs
+}
+
+function recordScaffoldAttempt(projectId, stage) {
+  const key = getScaffoldKey(projectId, stage)
+  const prev = scaffoldAttempts.get(key) || { attempts: 0 }
+  scaffoldAttempts.set(key, { lastAt: Date.now(), attempts: prev.attempts + 1 })
+}
+
+/** Drop any stale entries when a project advances stages (called from gate approve hook). */
+export function clearScaffoldBackoff(projectId) {
+  for (const key of scaffoldAttempts.keys()) {
+    if (key.startsWith(`${projectId}:`)) scaffoldAttempts.delete(key)
+  }
+}
+
+/**
  * Detect and repair broken project states for active (non-manual) projects.
  * Runs on the reconcile cycle (every 5 min).
  *
@@ -386,13 +438,25 @@ async function repairBrokenProjects() {
     "SELECT id, name, stage, path FROM projects WHERE dex_autonomy_mode != 'manual' AND status = 'active'"
   ).all()
 
+  // §08 §2.2 — post-launch stages legitimately have no tasks; never scaffold them.
+  const excludedStages = parseJsonSetting('monitor_scaffold_excluded_stages', ['grow', 'maintain'])
+
   for (const proj of activeProjects) {
+    if (excludedStages.includes(proj.stage)) continue
+
+    if (withinScaffoldBackoff(proj.id, proj.stage)) continue
+
     // Check if project has tasks for its current stage
     const stageTasks = db.prepare(
       'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
     ).all(proj.id, proj.stage)
 
-    if (stageTasks.length > 0) continue
+    if (stageTasks.length > 0) {
+      // Tasks exist now — clear backoff state for this stage so a future
+      // regression doesn't resume counting from an old attempt count.
+      scaffoldAttempts.delete(getScaffoldKey(proj.id, proj.stage))
+      continue
+    }
 
     // No tasks for current stage — check if brief exists
     const brief = db.prepare(
@@ -403,9 +467,38 @@ async function repairBrokenProjects() {
 
     // Broken state: active project, no tasks, brief exists → scaffold
     const mode = getProjectMode(proj.id)
+    recordScaffoldAttempt(proj.id, proj.stage)
     console.log(`[Heartbeat] Repairing project "${proj.name}" (${proj.stage}, no tasks, brief exists) — scaffolding`)
     emitHeartbeatNote(proj.id, `Auto-scaffolding: project at ${proj.stage} stage with no tasks — creating directory and spec task`)
     await invokeForProject(proj.id, mode, 'scaffold_project', { project_id: proj.id })
+  }
+}
+
+function parseJsonSetting(key, fallback) {
+  try {
+    const v = settings.get(key, null)
+    if (Array.isArray(v)) return v
+    if (typeof v === 'string') return JSON.parse(v)
+    return fallback
+  } catch { return fallback }
+}
+
+/**
+ * Phase E §08 §6 — look up a task's stage approval_mode. Returns 'manual'
+ * when the stage is configured for CEO review, 'auto' otherwise (or when
+ * the task/stage settings row doesn't exist).
+ */
+function getStageApprovalModeFor(projectId, taskId) {
+  try {
+    const db = getDb()
+    const task = db.prepare('SELECT stage FROM tasks WHERE id = ?').get(taskId)
+    if (!task?.stage) return 'auto'
+    const row = db.prepare(
+      'SELECT approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
+    ).get(projectId, task.stage)
+    return row?.approval_mode === 'manual' ? 'manual' : 'auto'
+  } catch {
+    return 'auto'
   }
 }
 
