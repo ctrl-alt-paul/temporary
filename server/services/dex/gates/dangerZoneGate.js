@@ -11,10 +11,17 @@
  */
 import * as settingsService from '../settingsService.js'
 
+// `approve_gate` was previously never-allowlistable (belt-and-braces
+// against accidental blanket grants). Paul's direction after the Gloworm
+// overnight test: CEOs should be able to allowlist it so per-stage
+// approval_mode='manual' can be overridden case-by-case. `force_manual`
+// stage settings still block auto-approval even when allowlisted.
+// `send_back_stage` remains never-allowlistable — it's destructive and
+// there's no safe stage-level escape hatch.
 const DEFAULT_ALLOWLIST = {
   global: {},
   projects: {},
-  never_allowlistable: ['approve_gate', 'send_back_stage'],
+  never_allowlistable: ['send_back_stage'],
 }
 
 /**

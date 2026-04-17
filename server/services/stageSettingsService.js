@@ -10,7 +10,10 @@ import { VALID_ENGINES } from '../constants/engines.js'
 import * as stageSettingsRepo from '../repos/stageSettingsRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 
-const VALID_APPROVAL_MODES = ['manual', 'auto']
+// Three-state approval mode (Gloworm bug 3/14): 'manual' can be overridden
+// by a danger-zone allowlist grant; 'force_manual' can never be — it's the
+// CEO's hard "I must review this stage" escape hatch.
+const VALID_APPROVAL_MODES = ['manual', 'auto', 'force_manual']
 
 // Stages that support settings (post-project creation stages)
 const SETTABLE_STAGES = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
@@ -198,6 +201,40 @@ export function resolveTaskModel(projectId, stage, departmentModel, taskModelOve
 export function isAutoApproval(projectId, stage) {
   const setting = getStageSetting(projectId, stage)
   return setting.approval_mode === 'auto'
+}
+
+/**
+ * Resolve the effective gate-approval decision for a project+stage, honouring
+ * the three-state approval_mode plus the danger-zone allowlist (Gloworm bug
+ * 3/14 fix):
+ *
+ *   - 'auto'         → auto-approve always
+ *   - 'manual'       → auto-approve ONLY if the allowlist grants `toolName`
+ *                      in autonomous/continuous mode
+ *   - 'force_manual' → always block auto-approval (CEO escape hatch)
+ *
+ * @param {Object} input
+ * @param {string} input.projectId
+ * @param {string} input.stage
+ * @param {string} input.toolName         'approve_gate' | 'approve_deliverable'
+ * @param {string} input.mode             autonomy mode from resolveAutonomy
+ * @param {function} input.allowlistCheck (toolName, {mode, projectId}) => {allowed: bool}
+ * @returns {{ decision: 'auto'|'manual'|'blocked', reason: string }}
+ */
+export function resolveStageApproval({ projectId, stage, toolName, mode, allowlistCheck }) {
+  const setting = getStageSetting(projectId, stage)
+  const approvalMode = setting.approval_mode
+  if (approvalMode === 'auto') return { decision: 'auto', reason: 'stage_auto' }
+  if (approvalMode === 'force_manual') return { decision: 'blocked', reason: 'stage_force_manual' }
+
+  // manual: allowlist can override
+  if (typeof allowlistCheck === 'function') {
+    const gate = allowlistCheck(toolName, { mode, projectId })
+    if (gate?.allowed) {
+      return { decision: 'auto', reason: `stage_manual_overridden_by_allowlist_${toolName}` }
+    }
+  }
+  return { decision: 'manual', reason: 'stage_manual' }
 }
 
 // ─── Build Engine & Execution Settings (moved to projectService) ────────

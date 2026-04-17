@@ -13,6 +13,8 @@ import * as sessionService from './sessionService.js'
 import * as draftPlanBuilder from './draftPlanBuilder.js'
 import * as planMaterialiser from './planMaterialiser.js'
 import { renderPlanMarkdown } from './planRenderer.js'
+import * as monitorService from './monitorService.js'
+import * as autonomyService from './autonomyService.js'
 
 const VALID_ACTIONS = ['approve_execute', 'approve_hold', 'propose_cheapest', 'propose_fastest', 'cancel']
 
@@ -136,6 +138,15 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
       },
       'ceo',
     )
+
+    // Auto-create a project_completion monitor in continuous / autonomous
+    // mode so Dex proactively reports on completion + fires the enhancement
+    // proposal flow without CEO having to ask (Gloworm bug 11 fix). Manual
+    // / supervised modes skip this — CEO is driving and will ask themselves.
+    if (action === 'approve_execute' && plan.project_id) {
+      maybeCreateCompletionMonitor(plan.project_id, planId)
+    }
+
     return {
       status: 'approved',
       action,
@@ -189,4 +200,51 @@ function readProjectName(projectId) {
   return row?.name ?? null
 }
 
-export const __test__ = { VALID_ACTIONS }
+/**
+ * Create a project_completion monitor on plan approval in autonomous /
+ * continuous mode. Idempotent: if an active monitor already exists for the
+ * project, no-op. Expires in 14 days so stale monitors self-clean.
+ */
+function maybeCreateCompletionMonitor(projectId, planId) {
+  try {
+    const mode = autonomyService.resolveAutonomy({ projectId, action: 'monitor_completion' }).mode
+    if (mode !== 'autonomous' && mode !== 'continuous') return
+
+    const existing = getDb().prepare(
+      `SELECT id FROM dex_monitors
+       WHERE project_id = ? AND kind = 'project_completion' AND status = 'active'
+       LIMIT 1`,
+    ).get(projectId)
+    if (existing) return
+
+    const expiresAt = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString()
+    monitorService.create({
+      kind: 'project_completion',
+      project_id: projectId,
+      condition: { plan_id: planId },
+      action: {
+        type: 'sequence',
+        steps: [
+          {
+            tool: 'send_notification',
+            input: {
+              event_type: 'project.completed',
+              severity: 'info',
+              project_id: projectId,
+              title: 'Project completed',
+              body: 'All planned tasks are done — see the completion report in chat.',
+            },
+          },
+        ],
+      },
+      fires_on: 'once',
+      expires_at: expiresAt,
+      label: '[system] project_completion (auto-created on plan approval)',
+      created_by: 'dex',
+    })
+  } catch (err) {
+    console.warn(`[planService] maybeCreateCompletionMonitor failed for project ${projectId}: ${err.message}`)
+  }
+}
+
+export const __test__ = { VALID_ACTIONS, maybeCreateCompletionMonitor }

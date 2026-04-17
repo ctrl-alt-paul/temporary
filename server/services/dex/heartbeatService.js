@@ -25,6 +25,8 @@ import * as settings from './settingsService.js'
 import * as monitorService from './monitorService.js'
 import * as approvalsService from './approvalsService.js'
 import * as summarisationService from './summarisationService.js'
+import * as stageSettings from '../stageSettingsService.js'
+import * as dangerZoneGate from './gates/dangerZoneGate.js'
 
 // Read intervals from dex_settings at runtime (configurable via /dex/settings)
 function getFastTickMs() { return settings.get('heartbeat_event_poll_sec', 5) * 1000 }
@@ -236,15 +238,16 @@ async function handleEvent(evt) {
       if (!isActive || !deliverableId) break
 
       if (mode === 'autonomous' || mode === 'continuous') {
-        // §08 §6 — autonomy grants permission to auto-approve, but stage
-        // approval_mode='manual' still overrides. CEO's stage setting is an
-        // explicit intent: "I want to review this stage's output". Bypassing
-        // it (the Gloworm 2.0 bug) meant deliverables got auto-approved on
-        // manual stages. authority_rules seed 'approve_deliverable_when_
-        // stage_manual' blocks this; we enforce it here too (belt & braces).
-        const stageApprovalMode = taskId ? getStageApprovalModeFor(projectId, taskId) : 'auto'
-        if (stageApprovalMode === 'manual') {
-          console.log(`[Heartbeat] Stage approval_mode=manual — queueing CEO approval for deliverable ${deliverableId} despite ${mode} autonomy`)
+        // §08 §6 (updated post-Gloworm): three-state stage approval_mode.
+        //   auto         → always auto-approve
+        //   manual       → auto-approve only when the danger-zone allowlist
+        //                  grants approve_deliverable (CEO opted in)
+        //   force_manual → always queue CEO, regardless of allowlist
+        const stageApproval = taskId
+          ? resolveTaskStageApproval(projectId, taskId, mode)
+          : { decision: 'auto', reason: 'no_task' }
+        if (stageApproval.decision !== 'auto') {
+          console.log(`[Heartbeat] Stage approval_mode blocks auto-approve (${stageApproval.reason}) — queueing CEO approval for deliverable ${deliverableId}`)
           try {
             const dispatcher = await import('../notificationDispatcher.js')
             dispatcher.dispatch('DELIVERABLE_CREATED', {
@@ -258,7 +261,7 @@ async function handleEvent(evt) {
           break
         }
 
-        console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode})`)
+        console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode}, ${stageApproval.reason})`)
         const result = await invokeForProject(projectId, mode, 'review_deliverable', {
           id: deliverableId,
           decision: 'approve',
@@ -484,21 +487,27 @@ function parseJsonSetting(key, fallback) {
 }
 
 /**
- * Phase E §08 §6 — look up a task's stage approval_mode. Returns 'manual'
- * when the stage is configured for CEO review, 'auto' otherwise (or when
- * the task/stage settings row doesn't exist).
+ * Phase E §08 §6 (Gloworm update) — look up the effective approval decision
+ * for a task's stage, consulting the danger-zone allowlist so a CEO who
+ * opted in to `approve_deliverable` can override a `manual` stage setting.
+ * `force_manual` always blocks auto-approval.
  */
-function getStageApprovalModeFor(projectId, taskId) {
+function resolveTaskStageApproval(projectId, taskId, mode) {
   try {
     const db = getDb()
     const task = db.prepare('SELECT stage FROM tasks WHERE id = ?').get(taskId)
-    if (!task?.stage) return 'auto'
-    const row = db.prepare(
-      'SELECT approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?'
-    ).get(projectId, task.stage)
-    return row?.approval_mode === 'manual' ? 'manual' : 'auto'
-  } catch {
-    return 'auto'
+    const stage = task?.stage || null
+    if (!stage) return { decision: 'auto', reason: 'no_task_stage' }
+    return stageSettings.resolveStageApproval({
+      projectId,
+      stage,
+      toolName: 'approve_deliverable',
+      mode,
+      allowlistCheck: dangerZoneGate.check,
+    })
+  } catch (err) {
+    console.warn('[Heartbeat] resolveTaskStageApproval failed:', err.message)
+    return { decision: 'auto', reason: 'resolver_error' }
   }
 }
 

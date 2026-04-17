@@ -3,11 +3,39 @@
  * Gate (stage advancement) tools. Spec 04 §2.4.
  */
 import * as gateService from '../../gateService.js'
+import { getDb } from '../../../db/sqlite.js'
 
 const REQ_PROJECT = (i) => ({
   ok: !!i?.project_id,
   errors: !i?.project_id ? ['project_id required'] : [],
 })
+
+/**
+ * Block approve_gate on stages configured `force_manual` — that setting is
+ * the CEO's hard "I must review this gate" override, and even a
+ * danger-zone allowlist cannot bypass it. Looks up the stage the project
+ * is currently in (which is the `fromStage` of the advance).
+ */
+function validateGateApprovalAllowed(input) {
+  const req = REQ_PROJECT(input)
+  if (!req.ok) return req
+  try {
+    const db = getDb()
+    const proj = db.prepare('SELECT stage FROM projects WHERE id = ?').get(input.project_id)
+    const stage = proj?.stage
+    if (!stage) return { ok: true, errors: [] }
+    const setting = db.prepare(
+      'SELECT approval_mode FROM project_stage_settings WHERE project_id = ? AND stage = ?',
+    ).get(input.project_id, stage)
+    if (setting?.approval_mode === 'force_manual') {
+      return {
+        ok: false,
+        errors: [`stage "${stage}" is set to force_manual — only a CEO can approve this gate`],
+      }
+    }
+  } catch { /* non-fatal — fall through */ }
+  return { ok: true, errors: [] }
+}
 
 export const GATE_TOOLS = [
   {
@@ -39,7 +67,7 @@ export const GATE_TOOLS = [
     requires_approval_in: ['supervised', 'autonomous', 'continuous'],
     severity: 'danger',
     description: 'Advance a project past a gate into the next stage (Danger Zone — stage progression is one-way)',
-    validateInput: REQ_PROJECT,
+    validateInput: validateGateApprovalAllowed,
     captureBefore: (input) => {
       try { return gateService.validateAdvancement(input.project_id) } catch { return null }
     },
