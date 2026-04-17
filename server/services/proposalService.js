@@ -64,6 +64,13 @@ export function createProposal(data) {
     created_at: now,
   }
   proposalRepo.create(fields)
+
+  // Phase E §10 §6.4 — similarity detection runs async (fire-and-forget).
+  // Dynamic import to avoid a circular load with dex/* services.
+  import('./dex/proposalSimilarityService.js')
+    .then(m => { try { m.detectAndCache(id) } catch (e) { console.warn('[proposals] similarity cache failed:', e.message) } })
+    .catch(() => { /* module not yet loaded during early startup */ })
+
   return proposalRepo.findById(id)
 }
 
