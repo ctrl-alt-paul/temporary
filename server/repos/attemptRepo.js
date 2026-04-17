@@ -5,6 +5,10 @@
  */
 import { getDb } from '../db/sqlite.js'
 
+export function findById(id, db = getDb()) {
+  return db.prepare('SELECT * FROM task_run_attempts WHERE id = ?').get(id)
+}
+
 export function findByTaskId(taskId, db = getDb()) {
   return db.prepare(
     `SELECT id, attempt, session_key, tokens_input, tokens_output, cost_usd, model_used,

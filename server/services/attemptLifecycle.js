@@ -62,6 +62,20 @@ export function recordAttemptEnd(attemptId, usage, model, status = 'completed') 
     status,
   })
   recordOpenClawAttemptEvidence(attemptId)
+
+  // Phase E §11 §2 + §3 — project cost rollup + drift detection. Non-fatal:
+  // attribution failure must never break the attempt completion flow.
+  if (status === 'completed' || status === 'succeeded') {
+    import('./dex/costAttributionService.js')
+      .then(m => {
+        try {
+          const row = attemptRepo.findById?.(attemptId)
+          const taskId = row?.task_id
+          if (taskId) m.onAttemptCompleted(attemptId, taskId, cost)
+        } catch (err) { console.warn('[attemptLifecycle] cost attribution failed:', err.message) }
+      })
+      .catch(() => { /* module not loaded yet */ })
+  }
 }
 
 /**
