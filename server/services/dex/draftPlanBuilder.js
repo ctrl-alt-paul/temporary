@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto'
 import { getDb } from '../../db/sqlite.js'
 import * as tierResolverPhaseE from './tierResolverPhaseE.js'
 import * as phaseEFlags from './phaseEFlags.js'
+import * as scheduleMath from './scheduleMathService.js'
 
 /**
  * @typedef {'completion'|'stage'|'scheduled'|'review'|'research'|'validation'|'feasibility'} PlanKind
@@ -103,8 +104,13 @@ export function buildDraftPlan({ kind, projectId = null, intent, ctx = {} }) {
 
   const tasks = selectTasksForKind({ kind, projectId, params: intent.params ?? {} })
   const planTasks = tasks.map(task => buildPlanTask(task, ctx))
+
+  const scheduleWarnings = ctx.schedule?.start_at
+    ? applySchedule(planTasks, ctx.schedule)
+    : []
+
   const aggregates = buildAggregates(planTasks, projectId)
-  const risks = deriveRisks(planTasks, aggregates)
+  const risks = [...deriveRisks(planTasks, aggregates), ...scheduleWarnings]
   const options = kind === 'feasibility' ? FEASIBILITY_OPTIONS : APPROVE_OPTIONS
 
   return {
@@ -118,6 +124,39 @@ export function buildDraftPlan({ kind, projectId = null, intent, ctx = {} }) {
     options,
     created_at: new Date().toISOString(),
   }
+}
+
+/**
+ * Populate scheduled_at + block_end on each plan task by running slot math.
+ * Mutates planTasks in place. Returns any warnings (window / deadline
+ * overrun) as strings so they can be merged into the risks list.
+ */
+function applySchedule(planTasks, schedule) {
+  if (planTasks.length === 0) return []
+  const { blocks, warnings } = scheduleMath.computeBlocks({
+    startAt: schedule.start_at,
+    tasks: planTasks.map(t => ({
+      task_id: t.task_id,
+      estimated_duration_min: t.estimated_duration_min,
+    })),
+    packMode: schedule.pack_mode,
+    constraints: {
+      window_hours: schedule.window_hours,
+      deadline: schedule.deadline,
+      working_hours: schedule.working_hours,
+      skip_weekends: schedule.skip_weekends,
+      exclude: schedule.exclude,
+    },
+  })
+  const byTask = new Map(blocks.map(b => [b.task_id, b]))
+  for (const pt of planTasks) {
+    const block = byTask.get(pt.task_id)
+    if (block) {
+      pt.scheduled_at = block.scheduled_at
+      pt.block_end = block.block_end
+    }
+  }
+  return warnings
 }
 
 // ─── Task selection per kind ──────────────────────────────────────────────

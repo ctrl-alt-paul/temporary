@@ -416,6 +416,63 @@ describe('buildDraftPlan — flag off + validation', () => {
   })
 })
 
+// ─── Scheduling integration (§09-A) ──────────────────────────────────────
+
+describe('buildDraftPlan — scheduling', () => {
+  beforeAll(() => {
+    resetTasksAndProjects()
+    insertProject('pSched')
+    insertTask('sc1', 'pSched', { estimated_duration_min: 20 })
+    insertTask('sc2', 'pSched', { estimated_duration_min: 50 })
+    insertTask('sc3', 'pSched', { estimated_duration_min: 45 })
+  })
+
+  it('populates scheduled_at + block_end when ctx.schedule.start_at is set', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pSched',
+      intent: intent('plan_over_window', {}),
+      ctx: { schedule: { start_at: '2026-04-17T12:00:00Z' } },
+    })
+    expect(plan.tasks).toHaveLength(3)
+    for (const t of plan.tasks) {
+      expect(t.scheduled_at).toBeTruthy()
+      expect(t.block_end).toBeTruthy()
+    }
+    // First task starts at 12:00, subsequent stack back-to-back
+    expect(plan.tasks[0].scheduled_at).toBe('2026-04-17T12:00:00.000Z')
+    expect(plan.tasks[0].block_end).toBe('2026-04-17T12:30:00.000Z')
+    expect(plan.tasks[1].scheduled_at).toBe('2026-04-17T12:30:00.000Z')
+  })
+
+  it('adds window-overrun warning to risks when window_hours too small', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pSched',
+      intent: intent('plan_over_window'),
+      ctx: {
+        schedule: {
+          start_at: '2026-04-17T12:00:00Z',
+          window_hours: 1, // 60 min; tasks need 135m
+        },
+      },
+    })
+    expect(plan.risks.some((r: string) => /window/i.test(r))).toBe(true)
+  })
+
+  it('leaves scheduled_at null when no schedule ctx', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pSched',
+      intent: intent('complete_project'),
+    })
+    for (const t of plan.tasks) {
+      expect(t.scheduled_at).toBeNull()
+      expect(t.block_end).toBeNull()
+    }
+  })
+})
+
 // ─── Budget pct bump risk ─────────────────────────────────────────────────
 
 describe('buildDraftPlan — budget bump risk', () => {
