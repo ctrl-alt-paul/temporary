@@ -6,6 +6,7 @@
 import * as taskRunner from '../services/taskRunnerService.js'
 import { getQaBugRouting, setQaBugRouting } from '../services/qaBugRoutingService.js'
 import { setupSseResponse, startSseHeartbeat } from '../utils/sse.js'
+import { resolveVeto } from '../services/dex/vetoResolver.js'
 
 /** @param {import('../router.js').createRouter} router */
 export default function register(router) {
@@ -17,6 +18,29 @@ export default function register(router) {
     taskRunner.runTask(req.params.id).catch(err => {
       console.error(`[TaskRunner] Task ${req.params.id} execution error:`, err.message)
     })
+  })
+
+  // Resolve a quality-floor / credits veto (§01 §3.4). CEO picks one of:
+  //   approve_higher_tier | wait_credits | force_run (rationale 10+ chars)
+  router.post('/api/tasks/:id/resolve-veto', (req, res) => {
+    try {
+      const { choice, rationale, upgraded_tier } = req.body || {}
+      const result = resolveVeto(req.params.id, choice, { rationale, upgraded_tier })
+      // If CEO chose to upgrade or force, auto-relaunch the task so the decision applies immediately.
+      if (result.choice === 'approve_higher_tier' || result.choice === 'force_run') {
+        taskRunner.runTask(req.params.id, {
+          mode: 'orchestrated',
+          caller: 'dex',
+          pinned_override: null, // upgrade tier will come through the re-resolve; force-run uses cached decision
+        }).catch(err => {
+          console.error(`[TaskRunner] Resolve-veto re-run error for ${req.params.id}:`, err.message)
+        })
+      }
+      res.json(200, result)
+    } catch (err) {
+      const status = err.name === 'NotFoundError' ? 404 : 400
+      res.json(status, { error: err.message })
+    }
   })
 
   // Abort task

@@ -30,6 +30,8 @@ const NOTIFICATION_RULES = {
   'TASK_STATUS_CHANGED': { event_type: 'task.blocked',       severity: 'warn',     channels: { app: true } },
   'TASK_STALLED':        { event_type: 'task.stalled',       severity: 'warn',     channels: { app: true, telegram: true } },
   'TASK_RETRY_AUTO':     { event_type: 'task.retry_auto',    severity: 'info',     channels: { app: true } },
+  'TASK_QUALITY_FLOOR_VETO': { event_type: 'task.quality_floor_pause', severity: 'warn', channels: { app: true, telegram: true, chat: true } },
+  'TASK_CREDITS_PAUSE':  { event_type: 'task.credits_pause',  severity: 'warn',     channels: { app: true, telegram: true, chat: true } },
   'STAGE_ADVANCED':      { event_type: 'pipeline.stage_advanced', severity: 'info', channels: { app: true } },
   'GATE_ADVANCE_REQUESTED': { event_type: 'pipeline.gate_pending', severity: 'warn', channels: { app: true, telegram: true } },
   'GATE_REJECTED':       { event_type: 'pipeline.gate_rejected', severity: 'warn',  channels: { app: true, telegram: true } },

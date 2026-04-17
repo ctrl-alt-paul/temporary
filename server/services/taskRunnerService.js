@@ -144,6 +144,44 @@ function extractFilePaths(text, projectPath = null) {
   })
 }
 
+// ─── Phase E veto short-circuit ─────────────────────────────────────────────
+
+/**
+ * Specialist veto fired — pause the task, emit a receipt-producing audit row,
+ * and push a warn-severity notification with three inline resolution actions.
+ * No attempt row is created; the decision record was already stashed and will
+ * persist when the CEO resumes (via resolve-veto API) or when the next
+ * attempt starts after upgrade.
+ *
+ * Spec: docs/dex/phase-e/01-authority-model.md §3.3–3.4
+ */
+async function pauseTaskForVeto(taskId, task, veto) {
+  try {
+    transitionTask(taskId, 'paused_quality_floor')
+    setTaskStatusReason(taskId, veto.details || 'Quality-floor veto')
+    emitProgress(task.project_id, 'task_paused_quality_floor', {
+      taskId, title: task.title, veto,
+    })
+    const dispatcher = await import('./notificationDispatcher.js')
+    dispatcher.process({
+      event_type: 'TASK_QUALITY_FLOOR_VETO',
+      project_id: task.project_id,
+      entity_type: 'task',
+      entity_id: taskId,
+      title: 'Quality-floor veto fired',
+      body: `Task "${task.title}" — ${veto.details || 'specialist vetoed the proposed tier'}`,
+      actions: [
+        { type: 'approve_higher_tier', label: 'Approve tier upgrade', task_id: taskId },
+        { type: 'wait_credits', label: 'Wait for credits reset', task_id: taskId },
+        { type: 'force_run', label: 'Force-run (rationale required)', task_id: taskId },
+      ],
+      deep_link: `/projects/${task.project_id}?task=${taskId}`,
+    })
+  } catch (err) {
+    console.error(`[TaskRunner] pauseTaskForVeto failed for task ${taskId}: ${err.message}`)
+  }
+}
+
 // ─── Attempt Tracking ───────────────────────────────────────────────────────
 
 /**
@@ -370,8 +408,14 @@ async function executeTaskInner(taskId, projectId, abortController, runCtx = { m
   const stageEngineOverride = resolveStageEngine(projectId, task.stage, task.engine_override)
   const engine = getEffectiveEngine(project, task, stageEngineOverride !== task.engine_override ? stageEngineOverride : null)
 
-  // Phase E — compute once, stamp every attempt for this run
-  stashDecisionForRun(task, project, engine, runCtx)
+  // Phase E — compute once, stamp every attempt for this run. Returns
+  // { veto } when the specialist vetoes the tier pick; we short-circuit and
+  // pause the task before dispatch.
+  const { veto } = stashDecisionForRun(task, project, engine, runCtx) || {}
+  if (veto) {
+    await pauseTaskForVeto(taskId, task, veto)
+    return
+  }
 
   const isEngineeringBuild = task.department_id === 'engineering' && task.stage === 'build'
   const isQaTask = task.department_id === 'qa'

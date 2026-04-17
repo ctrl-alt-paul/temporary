@@ -16,18 +16,26 @@ import { buildManualRecord, buildOrchestratedRecord } from './decisionRecordWrit
 import { resolve as resolvePhaseETier } from './tierResolverPhaseE.js'
 import { isEnabled as isFlagEnabled, FLAGS } from './phaseEFlags.js'
 import { resolveStageModel } from '../stageSettingsService.js'
+import { checkVeto } from './qualityFloorVeto.js'
+
+/**
+ * @typedef {Object} StashResult
+ * @property {Object} record                     the DecisionRecord stashed
+ * @property {Object|null} veto                  §01 §3 veto info if specialist vetoed
+ */
 
 /** @typedef {{mode:'manual'|'orchestrated', caller:string, pinnedOverride:Object|null}} RunCtx */
 
 /**
  * Build the decision record for this run and stash it for attemptLifecycle
- * to persist onto each attempt. Fails open — a thrown error is logged but
- * does not block task execution.
+ * to persist onto each attempt. Fails open — a thrown error is logged and
+ * returns a null-veto result (task still runs).
  *
  * @param {Object} task           task row (already loaded by caller)
  * @param {Object|null} project   project row (already loaded by caller)
  * @param {string} engine         resolved engine string
  * @param {RunCtx} runCtx
+ * @returns {StashResult}
  */
 export function stashForRun(task, project, engine, runCtx) {
   try {
@@ -40,11 +48,24 @@ export function stashForRun(task, project, engine, runCtx) {
         caller: runCtx.caller,
         pinnedOverride: runCtx.pinnedOverride,
       })
+
+      // §01 §3 — specialist quality-floor veto (§3.2 signals). Gated on flag;
+      // manual mode skips this check entirely (CEO intent is authoritative).
+      if (isFlagEnabled(FLAGS.QUALITY_FLOOR_VETO_ENABLED) && !draft.veto) {
+        const veto = checkVeto(task, draft, role)
+        if (veto) {
+          draft.veto = veto
+          draft.signals_considered = [...(draft.signals_considered || []), 'quality_floor_veto']
+          draft.rationale = [...(draft.rationale || []), `Specialist veto: ${veto.details}`]
+          // chosen stays populated so the record shows what WOULD have dispatched.
+        }
+      }
+
       const record = buildOrchestratedRecord(draft, {
-        decided_by: runCtx.caller === 'dex' ? 'dex' : `specialist:${role}`,
+        decided_by: draft.veto ? `specialist:${role}` : (runCtx.caller === 'dex' ? 'dex' : `specialist:${role}`),
       })
       setPendingDecision(task.id, record, draft.chosen?.engine || engine)
-      return
+      return { record, veto: draft.veto ?? null }
     }
 
     // Manual mode (or orchestrated with flag off) — minimal record preserving CEO intent.
@@ -58,8 +79,10 @@ export function stashForRun(task, project, engine, runCtx) {
       source_chain: sourceChainFor(task, project),
     })
     setPendingDecision(task.id, record, engine)
+    return { record, veto: null }
   } catch (err) {
     console.error(`[runDecision] stashForRun failed: ${err.message}`)
+    return { record: null, veto: null }
   }
 }
 
