@@ -1,0 +1,284 @@
+/**
+ * @module dex/draftPlanBuilder
+ * §04 DraftPlan construction — turns a kind + project + params into a
+ * structured plan the chat UI renders as a dry-run brief. Each task passes
+ * through tierResolverPhaseE.resolve() so the brief shows the exact engine,
+ * tier, and signals the dispatcher will use at run time.
+ *
+ * Sync, side-effect-free builder. API endpoints (§10) persist the returned
+ * plan onto dex_messages.plan_json and dex_messages.plan_id. Materialisation
+ * (§5) is a separate service invoked on CEO approval.
+ *
+ * Spec: docs/dex/phase-e/04-completion-workflow.md §3, §4, §9
+ */
+import { randomUUID } from 'crypto'
+import { getDb } from '../../db/sqlite.js'
+import * as tierResolverPhaseE from './tierResolverPhaseE.js'
+import * as phaseEFlags from './phaseEFlags.js'
+
+/**
+ * @typedef {'completion'|'stage'|'scheduled'|'review'|'research'|'validation'|'feasibility'} PlanKind
+ *
+ * @typedef {Object} DraftPlanTask
+ * @property {string} task_id
+ * @property {string} title
+ * @property {Object} decision                       DecisionDraft from tierResolverPhaseE
+ * @property {number} estimated_duration_min
+ * @property {number} estimated_cost_usd
+ * @property {string|null} scheduled_at
+ * @property {string|null} block_end
+ *
+ * @typedef {Object} DraftPlanAggregates
+ * @property {number} total_cost_usd
+ * @property {number} total_duration_min
+ * @property {number} worst_case_duration_min
+ * @property {number} budget_pct_after
+ * @property {Record<string, number>} credits_required_by_provider
+ * @property {{1: number, 2: number, 3: number}} tier_distribution
+ *
+ * @typedef {Object} DraftPlan
+ * @property {string} id
+ * @property {PlanKind} kind
+ * @property {string|null} project_id
+ * @property {{intent: string, params: object}} intent
+ * @property {DraftPlanTask[]} tasks
+ * @property {DraftPlanAggregates} aggregates
+ * @property {string[]} risks
+ * @property {Array<{label: string, action: string}>} options
+ * @property {string} created_at
+ */
+
+/** All kinds the builder accepts. */
+const VALID_KINDS = ['completion', 'stage', 'scheduled', 'review', 'research', 'validation', 'feasibility']
+
+/** Task statuses considered "remaining" for completion / stage kinds. */
+const REMAINING_STATUSES = ['queued', 'scheduled', 'paused', 'paused_quality_floor', 'paused_credits']
+
+/** Department → specialist role used when resolving tier per task. */
+const DEPARTMENT_ROLE_MAP = {
+  engineering: 'stride',
+  design: 'nova',
+  qa: 'rift',
+  product: 'echo',
+  ops: 'echo',
+}
+
+/** Approve options shown to CEO for execution-kind plans (§4.1). */
+const APPROVE_OPTIONS = [
+  { label: 'Approve and begin', action: 'approve_execute' },
+  { label: 'Approve and hold for my go', action: 'approve_hold' },
+  { label: 'Propose cheapest path', action: 'propose_cheapest' },
+  { label: 'Propose fastest path', action: 'propose_fastest' },
+  { label: 'Cancel', action: 'cancel' },
+]
+
+/** Read-only kinds — no approve buttons (§9). */
+const FEASIBILITY_OPTIONS = [
+  { label: 'Close', action: 'cancel' },
+]
+
+/** Fallback task durations (minutes) when tasks.estimated_duration_min is null. */
+const TASK_TYPE_DEFAULT_DURATION = {
+  scaffolding: 5, feature: 10, integration: 15, wireframe: 12, readme: 5,
+  assessment: 10, launch: 10, spec: 8, 'task-sizing': 4, 'visual-system': 10,
+  'test-report': 8, deploy: 10,
+}
+
+/**
+ * Build a DraftPlan. Pure read — no DB writes, no notifications.
+ *
+ * @param {Object} input
+ * @param {PlanKind} input.kind
+ * @param {string|null} input.projectId
+ * @param {{intent: string, params: object}} input.intent
+ * @param {Object} [input.ctx]                           passed into tier resolver (role, pinnedOverride)
+ * @returns {DraftPlan}
+ */
+export function buildDraftPlan({ kind, projectId = null, intent, ctx = {} }) {
+  if (!phaseEFlags.isEnabled(phaseEFlags.FLAGS.PLANNER_ENABLED)) {
+    throw new Error('DraftPlan builder disabled (phase_e.planner.enabled=false)')
+  }
+  if (!VALID_KINDS.includes(kind)) throw new Error(`Invalid plan kind: ${kind}`)
+  if (!intent || !intent.intent) throw new Error('intent.intent required')
+
+  const tasks = selectTasksForKind({ kind, projectId, params: intent.params ?? {} })
+  const planTasks = tasks.map(task => buildPlanTask(task, ctx))
+  const aggregates = buildAggregates(planTasks, projectId)
+  const risks = deriveRisks(planTasks, aggregates)
+  const options = kind === 'feasibility' ? FEASIBILITY_OPTIONS : APPROVE_OPTIONS
+
+  return {
+    id: randomUUID(),
+    kind,
+    project_id: projectId,
+    intent,
+    tasks: planTasks,
+    aggregates,
+    risks,
+    options,
+    created_at: new Date().toISOString(),
+  }
+}
+
+// ─── Task selection per kind ──────────────────────────────────────────────
+
+/**
+ * Pick the task rows relevant to a plan kind. Exposed for testing.
+ *
+ * @param {Object} input
+ * @param {PlanKind} input.kind
+ * @param {string|null} input.projectId
+ * @param {Object} input.params
+ * @returns {Object[]}                                   raw task rows
+ */
+export function selectTasksForKind({ kind, projectId, params }) {
+  const needsProject = new Set(['completion', 'stage', 'scheduled', 'review', 'feasibility'])
+  if (needsProject.has(kind) && !projectId) {
+    throw new Error(`kind=${kind} requires projectId`)
+  }
+  switch (kind) {
+    case 'completion':
+    case 'feasibility':
+      return listRemainingTasks(projectId)
+    case 'stage': {
+      const stage = params?.stage || readCurrentStage(projectId)
+      return listRemainingTasks(projectId).filter(t => t.stage === stage)
+    }
+    case 'scheduled':
+      return listRemainingTasks(projectId)
+    case 'review':
+    case 'research':
+    case 'validation':
+      // Tasks synthesised by Dex tools in Group 3 (§10). Sub-step A returns
+      // the empty shell so the chat brief renders a "coming soon" note.
+      return []
+    default:
+      return []
+  }
+}
+
+function listRemainingTasks(projectId) {
+  const placeholders = REMAINING_STATUSES.map(() => '?').join(',')
+  return getDb().prepare(`
+    SELECT * FROM tasks
+    WHERE project_id = ? AND status IN (${placeholders})
+    ORDER BY stage, priority DESC, created_at ASC
+  `).all(projectId, ...REMAINING_STATUSES)
+}
+
+function readCurrentStage(projectId) {
+  const row = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+  return row?.stage || 'build'
+}
+
+// ─── Per-task plan shape ──────────────────────────────────────────────────
+
+function buildPlanTask(task, ctx) {
+  const role = DEPARTMENT_ROLE_MAP[task.department_id] || 'stride'
+  const decision = tierResolverPhaseE.resolve(task, { role, ...ctx })
+  const duration = task.estimated_duration_min ?? TASK_TYPE_DEFAULT_DURATION[task.task_type] ?? 10
+  return {
+    task_id: task.id,
+    title: task.title,
+    decision,
+    estimated_duration_min: duration,
+    estimated_cost_usd: decision.chosen?.expected_cost_usd ?? 0,
+    scheduled_at: null,
+    block_end: null,
+  }
+}
+
+// ─── Aggregate math ───────────────────────────────────────────────────────
+
+function buildAggregates(planTasks, projectId) {
+  const total_cost_usd = planTasks.reduce((s, t) => s + (t.estimated_cost_usd || 0), 0)
+  const total_duration_min = planTasks.reduce((s, t) => s + (t.estimated_duration_min || 0), 0)
+  // Worst case assumes 30% retry overhead — heuristic until §11 lands real
+  // per-tier retry telemetry.
+  const worst_case_duration_min = Math.ceil(total_duration_min * 1.3)
+  const budget_pct_after = projectId ? computeBudgetPctAfter(projectId, total_cost_usd) : 0
+  const credits_required_by_provider = countProviders(planTasks)
+  const tier_distribution = countTiers(planTasks)
+  return {
+    total_cost_usd,
+    total_duration_min,
+    worst_case_duration_min,
+    budget_pct_after,
+    credits_required_by_provider,
+    tier_distribution,
+  }
+}
+
+function computeBudgetPctAfter(projectId, addedCost) {
+  const row = getDb().prepare('SELECT total_cost_usd FROM projects WHERE id = ?').get(projectId)
+  const current = row?.total_cost_usd ?? 0
+  // No project-level budget ceiling column exists today — Phase E §11 adds one.
+  // Until then, surface the relative bump over current spend as a risk signal
+  // rather than an absolute budget pct (hence "pct_after" is labelled in the
+  // render as "project spend bump").
+  if (current === 0 && addedCost === 0) return 0
+  if (current === 0) return 100
+  return Math.round(((current + addedCost) / current - 1) * 100)
+}
+
+function countProviders(planTasks) {
+  const counts = {}
+  for (const t of planTasks) {
+    const provider = inferProvider(t.decision?.chosen?.engine, t.decision?.chosen?.model)
+    counts[provider] = (counts[provider] || 0) + 1
+  }
+  return counts
+}
+
+function countTiers(planTasks) {
+  const dist = { 1: 0, 2: 0, 3: 0 }
+  for (const t of planTasks) {
+    const tier = t.decision?.chosen?.tier
+    if (tier === 1 || tier === 2 || tier === 3) dist[tier] += 1
+  }
+  return dist
+}
+
+function inferProvider(engine, model) {
+  if (!engine) return 'unknown'
+  if (engine.startsWith('claude')) return 'claude'
+  if (engine === 'cursor') return 'cursor'
+  if (engine === 'codex') return 'openai'
+  if (engine === 'openclaw') {
+    if (model?.startsWith('gpt') || model?.startsWith('codex')) return 'openai'
+    if (model?.startsWith('claude')) return 'claude'
+    return 'openclaw'
+  }
+  return engine
+}
+
+// ─── Risks ────────────────────────────────────────────────────────────────
+
+function deriveRisks(planTasks, aggregates) {
+  const risks = []
+
+  const floorTasks = planTasks.filter(t =>
+    t.decision?.chosen?.tier != null &&
+    t.decision?.effective_floor != null &&
+    t.decision.chosen.tier === t.decision.effective_floor,
+  )
+  if (floorTasks.length > 0) {
+    risks.push(`${floorTasks.length} task(s) at tier floor — no room to downgrade if credits tighten`)
+  }
+
+  for (const t of planTasks) {
+    if (t.decision?.veto) {
+      risks.push(`Task "${t.title}" has pre-computed veto: ${t.decision.veto.triggered_signal}`)
+    }
+  }
+
+  if (planTasks.length > 0 && aggregates.total_cost_usd === 0) {
+    risks.push('Cost estimates pending (§11) — totals shown as $0.00')
+  }
+
+  if (aggregates.budget_pct_after > 20) {
+    risks.push(`Plan increases project spend by ~${aggregates.budget_pct_after}%`)
+  }
+
+  return risks
+}
