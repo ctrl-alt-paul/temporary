@@ -22,3 +22,9 @@ Thumbs.db
 server/data/
 old/
 docs/dex.7z
+
+# Root-level databases (keep live data out of git)
+/*.db
+/*.db-journal
+/*.db-wal
+/*.db-shm
