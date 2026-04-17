@@ -18,6 +18,7 @@
 import * as planService from '../planService.js'
 import * as planControl from '../planControlService.js'
 import * as sessionService from '../sessionService.js'
+import * as workQueueService from '../../workQueueService.js'
 
 const REQUIRED_STRING = (s) => typeof s === 'string' && s.length > 0
 
@@ -268,6 +269,47 @@ export const PLAN_TOOLS = [
       }
       return { type: 'none', reason: 'absolute_reschedule_not_reversible_without_pre_snapshot' }
     },
+  },
+
+  {
+    name: 'create_time_block',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Create a CEO-blocked calendar range. Scheduler treats type=block rows as exclusion zones — never dispatched. plan_project_schedule shifts around them.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.start)) errors.push('start (ISO) required')
+      if (!REQUIRED_STRING(input?.end)) errors.push('end (ISO) required')
+      if (!REQUIRED_STRING(input?.title)) errors.push('title required')
+      if (REQUIRED_STRING(input?.start) && REQUIRED_STRING(input?.end)) {
+        if (new Date(input.end).getTime() <= new Date(input.start).getTime()) {
+          errors.push('end must be after start')
+        }
+      }
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => {
+      const durationMin = Math.ceil(
+        (new Date(input.end).getTime() - new Date(input.start).getTime()) / 60000,
+      )
+      return workQueueService.create({
+        type: 'block',
+        title: input.title,
+        description: input.reason || null,
+        schedule_type: 'once',
+        scheduled_at: input.start,
+        estimated_duration_min: durationMin,
+        project_id: input.project_id || null,
+        created_by: ctx?.actor || 'ceo',
+      })
+    },
+    captureAfter: (output) => output ? { id: output.id, start: output.scheduled_at, title: output.title } : null,
+    compensating_action: (_input, output) => output?.id
+      ? { type: 'invoke_tool', tool: 'stop_job', input: { id: output.id } }
+      : { type: 'none', reason: 'create_failed' },
   },
 
   {

@@ -66,18 +66,61 @@ beforeEach(() => resetWorld())
 // ─── Registry sanity ──────────────────────────────────────────────────────
 
 describe('plan tools — registry', () => {
-  it('all 7 tools are registered', () => {
-    const expected = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
+  it('all 9 tools are registered', () => {
+    const expected = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'reschedule_plan', 'create_time_block', 'cancel_plan']
     for (const name of expected) {
       expect(tool(name), `missing tool ${name}`).toBeDefined()
     }
   })
 
   it('all plan tools are grouped under capability_group=planning', () => {
-    const names = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
+    const names = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'reschedule_plan', 'create_time_block', 'cancel_plan']
     for (const n of names) {
       expect(tool(n).capability_group).toBe('planning')
     }
+  })
+})
+
+// ─── create_time_block ────────────────────────────────────────────────────
+
+describe('create_time_block', () => {
+  it('requires start + end + title', () => {
+    const t = tool('create_time_block')
+    expect(t.validateInput({}).ok).toBe(false)
+    expect(t.validateInput({ start: '2026-04-17T12:00:00Z' }).ok).toBe(false)
+    expect(t.validateInput({ start: '2026-04-17T12:00:00Z', end: '2026-04-17T14:00:00Z', title: 'Focus' }).ok).toBe(true)
+  })
+
+  it('rejects end <= start', () => {
+    const t = tool('create_time_block')
+    expect(t.validateInput({ start: '2026-04-17T14:00:00Z', end: '2026-04-17T12:00:00Z', title: 'X' }).ok).toBe(false)
+  })
+
+  it('creates a work_queue row with type=block', async () => {
+    const row = await tool('create_time_block').dispatch(
+      { start: '2026-04-17T12:00:00Z', end: '2026-04-17T14:00:00Z', title: 'Focus block' },
+      { actor: 'ceo' },
+    )
+    expect(row.type).toBe('block')
+    expect(row.scheduled_at).toBe('2026-04-17T12:00:00Z')
+    expect(row.estimated_duration_min).toBe(120)
+  })
+
+  it('scheduler getDueJobs skips type=block rows', async () => {
+    // Insert a type='block' row directly via the service
+    await tool('create_time_block').dispatch(
+      { start: new Date(Date.now() - 60_000).toISOString(), end: new Date(Date.now() + 60_000).toISOString(), title: 'Now-ish block' },
+      { actor: 'ceo' },
+    )
+    const workQueueService = await import('../server/services/workQueueService.js')
+    const due = workQueueService.getDueJobs(new Date().toISOString())
+    expect(due.some((j: any) => j.type === 'block')).toBe(false)
+  })
+
+  it('compensating action stops the block', () => {
+    const comp = tool('create_time_block').compensating_action({}, { id: 'blk-1' })
+    expect(comp.type).toBe('invoke_tool')
+    expect(comp.tool).toBe('stop_job')
   })
 })
 

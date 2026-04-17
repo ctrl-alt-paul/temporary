@@ -9,7 +9,9 @@ import { CronExpressionParser } from 'cron-parser'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system']
+// 'block' is the Phase E §09 §6.6 calendar-exclusion type — never dispatched
+// by the scheduler, read-only for planner conflict checks.
+const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system', 'block']
 const VALID_SCHEDULE_TYPES = ['immediate', 'once', 'recurring']
 const VALID_PRIORITIES = ['critical', 'high', 'medium', 'low']
 const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused']
@@ -23,6 +25,7 @@ const DEFAULT_DURATIONS = {
   general: 15,
   generate_tasks: 20,
   system: 30,
+  block: 60,
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -409,6 +412,7 @@ export function getDueJobs(nowIso) {
   const jobs = db.prepare(
     `SELECT * FROM work_queue
      WHERE next_run_at <= ? AND status IN ('queued', 'scheduled')
+       AND type != 'block'
      ORDER BY next_run_at ASC`
   ).all(nowIso)
 
