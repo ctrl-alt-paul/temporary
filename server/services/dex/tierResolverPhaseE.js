@@ -179,21 +179,23 @@ export function resolve(task, ctx = {}, opts = {}) {
   const pin = resolvePin(task, ctx.pinnedOverride)
   let chosenEngine = ladderPick.engine
   let chosenModel = ladderPick.model
+  let pinnedTier = null
   if (pin) {
     chosenEngine = pin.engine
     chosenModel = pin.model
+    pinnedTier = inferTierFromLadder(role, pin.engine, pin.model)
     signalsConsidered.push(pin.source)
-    rationale.push(`Pin applied (${pin.source}): ${pin.engine}${pin.model ? `/${pin.model}` : ''}`)
-    // Floor compliance for pin is a §01 §3 veto check — step 4 will enforce it.
+    rationale.push(`Pin applied (${pin.source}): ${pin.engine}${pin.model ? `/${pin.model}` : ''}${pinnedTier ? ` (tier-${pinnedTier})` : ' (tier unknown)'}`)
+    // Floor-breach on the pin is caught by the specialist veto (§01 §3), not here.
   }
 
   // Step 11 — concrete engine/model already resolved above
-  // Step 12 — quality-floor veto: deferred to step 4 (specialist-side check)
+  // Step 12 — quality-floor veto: specialist-side check runs in runDecision
 
   return buildDraft({
     signals,
     chosen: {
-      tier: pin ? null : candidate,
+      tier: pin ? pinnedTier : candidate,
       engine: chosenEngine,
       model: chosenModel,
       expected_cost_usd: null, // §11 work
@@ -373,6 +375,20 @@ function resolvePin(task, ceoPinned) {
   }
   if (ceoPinned?.engine) {
     return { engine: ceoPinned.engine, model: ceoPinned.model ?? null, source: 'ceo_pin' }
+  }
+  return null
+}
+
+/**
+ * Look up (engine, model) in the role's ladder and return the matching tier.
+ * Returns null when no rung matches — per §03 §10 this is "tier=unknown" and
+ * the specialist veto takes over for the floor decision.
+ */
+function inferTierFromLadder(role, engine, model) {
+  const tiers = agentConfigService.getTiers(role)
+  for (const t of tiers) {
+    if (t.engine === engine && (t.model ?? null) === (model ?? null)) return t.tier
+    if (t.fallback_engine === engine && (t.fallback_model ?? null) === (model ?? null)) return t.tier
   }
   return null
 }

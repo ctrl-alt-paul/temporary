@@ -3,7 +3,7 @@
 -- Every task run writes a structured decision record to task_run_attempts.decision_json.
 -- Spec: docs/dex/phase-e/01-authority-model.md §2, §4, §7; docs/dex/phase-e/12-migration-rollout.md §1.
 
--- 1) authority_rules — data-driven governance cascade.
+-- Step 1 - authority_rules: data-driven governance cascade.
 -- Resolution order (most-specific wins):
 --   project + role + action > project + action > role + action > global + action.
 -- If no match, caller treats as 'escalate' (fail-closed default).
@@ -25,20 +25,20 @@ CREATE INDEX IF NOT EXISTS idx_authority_action ON authority_rules(action, scope
 CREATE INDEX IF NOT EXISTS idx_authority_project ON authority_rules(project_id, action) WHERE project_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_authority_role ON authority_rules(role, action) WHERE role IS NOT NULL;
 
--- 2) Decision record + engine tracking on every task run attempt.
--- decision_json captures the full §01 §4.2 schema (who decided, chosen tier,
--- signals considered, alternatives rejected, veto/override). Never null once
+-- Step 2 - decision record + engine tracking on every task run attempt.
+-- decision_json captures the full §01 §4.2 schema: who decided, chosen tier,
+-- signals considered, alternatives rejected, veto/override. Never null once
 -- the attempt has started.
 ALTER TABLE task_run_attempts ADD COLUMN decision_json TEXT;
 ALTER TABLE task_run_attempts ADD COLUMN engine_used TEXT;
 
--- 3) Min-tier overrides at project + stage scope. Effective floor = max(role, stage, project).
--- NULL means "no override — role default applies".
--- Values: 1 = premium (most-capable), 2 = mid, 3 = cheap (cheapest viable).
+-- Step 3 - min-tier overrides at project + stage scope. Effective floor is the
+-- most-capable of role, stage, project. NULL means no override; role default applies.
+-- Values: 1 = premium most-capable, 2 = mid, 3 = cheap cheapest viable.
 ALTER TABLE projects ADD COLUMN min_tier_override INTEGER;
 ALTER TABLE project_stage_settings ADD COLUMN min_tier_override INTEGER;
 
--- 4) Seed rules (§01 §2 table). INSERT OR IGNORE so re-apply is idempotent.
+-- Step 4 - seed rules from §01 §2 table. INSERT OR IGNORE so re-apply is idempotent.
 -- Dex actions
 INSERT OR IGNORE INTO authority_rules (id, scope, role, action, condition_json, resolution, rationale, created_by) VALUES
   ('seed_dex_tier_downgrade',
