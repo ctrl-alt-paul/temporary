@@ -34,6 +34,20 @@ export const PROJECT_TOOLS = [
       : { type: 'none', reason: 'create_failed' },
   },
   {
+    name: 'scaffold_project',
+    capability_group: 'project',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Scaffold/repair a project — creates missing directory, brief doc, and spec task. Use when a project has been sent back to spec or is missing its working directory.',
+    validateInput: (input) => ({
+      ok: !!input?.project_id,
+      errors: !input?.project_id ? ['project_id required'] : [],
+    }),
+    captureBefore: (input) => snapProject(projectService.getProject(input.project_id)),
+    dispatch: async (input) => projectService.scaffoldProject(input.project_id),
+    captureAfter: (output) => ({ scaffolded: output?.scaffolded, project: snapProject(output?.project) }),
+    compensating_action: () => ({ type: 'none', reason: 'scaffold_is_additive_only' }),
+  },
+  {
     name: 'update_project',
     capability_group: 'project',
     danger_zone: false, requires_approval_in: [], severity: 'info',

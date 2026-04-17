@@ -25,7 +25,9 @@ import {
   Workflow,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Bell } from 'lucide-react'
 import { ProposalsBadge } from './ProposalsBadge'
+import { DexApprovalsBadge } from './DexApprovalsBadge'
 
 // Dashboard uses /dashboard on mobile so nav can open it; / redirects to /chat on mobile
 const navItems = [
@@ -33,6 +35,7 @@ const navItems = [
   { path: '/chat', icon: MessageSquare, label: 'Chat' },
   { path: '/ideas', icon: Lightbulb, label: 'Ideas Lab' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
+  { path: '/dex', icon: BrainCircuit, label: 'Dex HQ' },
   { path: '/calendar', icon: Calendar, label: 'Calendar' },
   { path: '/proposals', icon: Inbox, label: 'Proposals' },
   { path: '/discover', icon: Radar, label: 'Discovery' },
@@ -42,6 +45,7 @@ const navItems = [
   { path: '/org', icon: Users, label: 'Org Chart' },
   { path: '/tasks', icon: ListTodo, label: 'Tasks' },
   { path: '/activity', icon: Activity, label: 'Activity' },
+  { path: '/notifications', icon: Bell, label: 'Notifications' },
   { path: '/sessions', icon: Layers, label: 'Sessions' },
   { path: '/memory', icon: BrainCircuit, label: 'Memory' },
   { path: '/workspace', icon: HardDrive, label: 'Workspace' },
@@ -120,6 +124,7 @@ export function MobileAppBar() {
                 <span className="relative flex-shrink-0">
                   <item.icon size={20} />
                   {item.path === '/proposals' && <ProposalsBadge />}
+                  {item.path === '/dex' && <DexApprovalsBadge />}
                 </span>
                 {item.label}
               </NavLink>

@@ -6,6 +6,7 @@
  * @module server/routes/dexRead
  */
 import * as readTools from '../services/dex/readTools.js'
+import { getDb } from '../db/sqlite.js'
 
 /** @param {ReturnType<import('../router.js').createRouter>} router */
 export default function register(router) {
@@ -115,4 +116,10 @@ export default function register(router) {
     res.json(200, { notes: readTools.listProjectNotes({ project_id: req.params.id, ...req.query }) })
   })
   router.get('/api/dex/read/notes/global', (req, res) => res.json(200, { notes: readTools.listGlobalNotes(req.query) }))
+
+  // Budget gates — direct DB read for settings UI (not through toolbelt)
+  router.get('/api/dex/read/budget-gates', (_req, res) => {
+    const gates = getDb().prepare('SELECT * FROM dex_budget_gates ORDER BY scope, updated_at DESC').all()
+    res.json(200, { gates })
+  })
 }

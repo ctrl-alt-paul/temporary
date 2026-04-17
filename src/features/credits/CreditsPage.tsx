@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Activity, RefreshCw, ShieldAlert, Wallet, Zap } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
+import { DexBudgetBanner } from '@/features/dex/components/DexBudgetBanner'
 import { ListSkeleton } from '@/components/ui/ListSkeleton'
 import { cn } from '@/lib/utils'
 import type { CreditsData, MiniMaxModelUsage, UsageWindow } from '@/types/credits'
@@ -339,6 +340,8 @@ export default function Credits() {
           </button>
         }
       />
+
+      <DexBudgetBanner />
 
       {isLoading || !data ? (
         <div className="grid gap-4">

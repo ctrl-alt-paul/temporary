@@ -188,12 +188,88 @@ export function expireStale() {
 // ─── Internals ─────────────────────────────────────────────────────────────
 
 function hydrate(row) {
-  return {
+  const h = {
     ...row,
     input: safeParse(row.input_json),
     output: safeParse(row.output_json),
     metadata: safeParse(row.metadata_json),
   }
+  // Enrich with resolved names for CEO display
+  h.enriched = enrichApproval(h)
+  return h
 }
+
+/**
+ * Resolve entity IDs to human-readable names for the approval card.
+ * Returns { title, description, project_name, entity_name, entity_link }.
+ */
+function enrichApproval(approval) {
+  const db = getDb()
+  const input = approval.input || {}
+  const toolName = approval.tool_name || ''
+  const result = { title: '', description: '', project_name: null, entity_name: null, entity_link: null }
+
+  // Resolve project name
+  if (approval.project_id) {
+    const proj = db.prepare('SELECT name FROM projects WHERE id = ?').get(approval.project_id)
+    result.project_name = proj?.name || approval.project_id
+  }
+
+  // Resolve entity names based on tool + input
+  try {
+    if (toolName === 'delete_task' || toolName === 'reset_task') {
+      const task = db.prepare('SELECT title, id FROM tasks WHERE id = ?').get(input.id)
+      result.entity_name = task?.title || input.id
+      result.entity_link = task ? `/projects/${approval.project_id}?tab=build&task=${task.id}` : null
+      const verb = toolName === 'delete_task' ? 'Delete' : 'Reset'
+      result.title = `${verb} task "${result.entity_name}"`
+      result.description = `Dex wants to ${verb.toLowerCase()} this task${result.project_name ? ` in ${result.project_name}` : ''}`
+    } else if (toolName === 'convert_proposal_to_project') {
+      const prop = db.prepare('SELECT title, id FROM proposals WHERE id = ?').get(input.proposal_id)
+      result.entity_name = prop?.title || input.proposal_id
+      result.entity_link = prop ? `/proposals/${prop.id}` : null
+      result.title = `Convert proposal "${result.entity_name}" to project`
+      result.description = `Dex wants to create a new project from this proposal`
+    } else if (toolName === 'publish_definition_version') {
+      const def = db.prepare('SELECT title, id FROM os_definitions WHERE id = ?').get(input.definition_id || input.id)
+      result.entity_name = def?.title || input.definition_id || input.id
+      result.title = `Publish definition "${result.entity_name}"`
+      result.description = 'Dex wants to publish a new version of this OS definition'
+    } else if (toolName === 'revert_definition') {
+      const def = db.prepare('SELECT title, id FROM os_definitions WHERE id = ?').get(input.definition_id || input.id)
+      result.entity_name = def?.title || input.definition_id || input.id
+      result.title = `Revert definition "${result.entity_name}"`
+      result.description = 'Dex wants to revert this OS definition to a previous version'
+    } else if (toolName === 'approve_proposal') {
+      const prop = db.prepare('SELECT title, id FROM proposals WHERE id = ?').get(input.proposal_id || input.id)
+      result.entity_name = prop?.title || input.proposal_id || input.id
+      result.entity_link = prop ? `/proposals/${prop.id}` : null
+      result.title = `Approve proposal "${result.entity_name}"`
+      result.description = 'Dex wants to approve this proposal without CEO review'
+    } else if (toolName === 'create_project_from_brief') {
+      result.title = 'Create new project from brief'
+      result.description = `Dex wants to create a new project${result.project_name ? ` (from ${result.project_name})` : ''}`
+    } else if (toolName === 'advance_gate' || toolName === 'approve_gate') {
+      result.title = `Advance pipeline gate${result.project_name ? ` for ${result.project_name}` : ''}`
+      result.description = 'Dex believes this stage is ready to advance'
+    } else if (toolName === 'send_back_stage') {
+      result.title = `Send back stage${result.project_name ? ` for ${result.project_name}` : ''}`
+      result.description = 'Dex wants to send a project back to a previous stage'
+    } else {
+      // Generic fallback
+      const readable = toolName.replace(/_/g, ' ')
+      result.title = `${readable.charAt(0).toUpperCase()}${readable.slice(1)}`
+      result.description = `Dex wants to perform: ${readable}${result.project_name ? ` on ${result.project_name}` : ''}`
+    }
+  } catch {
+    // DB lookup failed — use generic
+    const readable = toolName.replace(/_/g, ' ')
+    result.title = readable.charAt(0).toUpperCase() + readable.slice(1)
+    result.description = approval.message || `Dex wants to ${readable}`
+  }
+
+  return result
+}
+
 function safeParse(s) { if (s == null) return null; try { return JSON.parse(s) } catch { return null } }
 function isExpired(iso) { return iso && new Date(iso).getTime() < Date.now() }

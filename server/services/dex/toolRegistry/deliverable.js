@@ -13,7 +13,7 @@ export const DELIVERABLE_TOOLS = [
     validateInput: (input) => {
       const errors = []
       if (!input?.id) errors.push('id required')
-      if (!['approve', 'reject', 'changes_requested'].includes(input?.decision)) errors.push('decision must be approve|reject|changes_requested')
+      if (!['approved', 'rejected', 'revision_requested'].includes(input?.decision)) errors.push('decision must be approved|rejected|revision_requested')
       return { ok: errors.length === 0, errors }
     },
     captureBefore: (input) => orchestrator.getDeliverable(input.id),

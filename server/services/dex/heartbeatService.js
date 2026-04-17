@@ -24,13 +24,16 @@ import { getDb } from '../../db/sqlite.js'
 import * as settings from './settingsService.js'
 import * as monitorService from './monitorService.js'
 import * as approvalsService from './approvalsService.js'
+import * as summarisationService from './summarisationService.js'
 
-const FAST_TICK_MS = 5_000
-const RECONCILE_INTERVAL_MS = 5 * 60 * 1000
-const STALL_THRESHOLD_MINUTES = 60
+// Read intervals from dex_settings at runtime (configurable via /dex/settings)
+function getFastTickMs() { return settings.get('heartbeat_event_poll_sec', 5) * 1000 }
+function getReconcileMs() { return settings.get('heartbeat_reconcile_min', 5) * 60 * 1000 }
+function getStallThresholdMin() { return settings.get('heartbeat_stall_scan_min', 60) }
 
 let fastTickHandle = null
 let reconcileHandle = null
+let slowTickHandle = null
 let lastEventCheck = null
 
 // ─── State (read by /api/dex/heartbeat) ────────────────────────────────────
@@ -65,21 +68,30 @@ export function start() {
 
   fastTickHandle = setInterval(() => {
     try { fastTick() } catch (err) { console.error('[Heartbeat] fast tick error:', err.message) }
-  }, FAST_TICK_MS)
+  }, getFastTickMs())
   if (fastTickHandle.unref) fastTickHandle.unref()
 
   reconcileHandle = setInterval(() => {
     try { reconcileSystemMonitors() } catch (err) { console.error('[Heartbeat] reconcile error:', err.message) }
-  }, RECONCILE_INTERVAL_MS)
+    try { repairBrokenProjects() } catch (err) { console.error('[Heartbeat] repair check error:', err.message) }
+  }, getReconcileMs())
   if (reconcileHandle.unref) reconcileHandle.unref()
 
-  console.log('[Heartbeat] Started — fast tick 5s, reconcile 5m')
+  // Slow tick: notes compaction check (runs every 30m, actual compaction cadence controlled by setting)
+  slowTickHandle = setInterval(() => {
+    try { summarisationService.checkAndCompact() } catch (err) { console.error('[Heartbeat] slow tick error:', err.message) }
+  }, 30 * 60 * 1000)
+  if (slowTickHandle.unref) slowTickHandle.unref()
+
+  console.log('[Heartbeat] Started — fast tick 5s, reconcile 5m, slow tick 30m')
 }
 
 export function stop() {
   if (fastTickHandle) clearInterval(fastTickHandle)
   if (reconcileHandle) clearInterval(reconcileHandle)
+  if (slowTickHandle) clearInterval(slowTickHandle)
   fastTickHandle = null
+  slowTickHandle = null
   reconcileHandle = null
   state.status = 'stopped'
 }
@@ -142,44 +154,259 @@ function pollNewEvents(since) {
 }
 
 async function handleEvent(evt) {
+  const projectId = evt.project_id
+  if (!projectId) return
+
+  const mode = getProjectMode(projectId)
+  const isActive = mode === 'supervised' || mode === 'autonomous' || mode === 'continuous'
+
   switch (evt.event_type) {
     case 'TASK_FAILED':
     case 'TASK_STATUS_CHANGED': {
-      // Check if task went to blocked — potential auto-retry candidate
       const meta = safeJson(evt.metadata_json)
       if (meta?.to === 'blocked' || evt.event_type === 'TASK_FAILED') {
-        // Log as an activity note so Dex remembers what happened
-        emitHeartbeatNote(evt.project_id, `Task failed: ${evt.message}`)
+        emitHeartbeatNote(projectId, `Task failed: ${evt.message}`)
+
+        // Auto-retry once if project is in active mode
+        if (isActive && evt.entity_id) {
+          const retryCount = getRetryCount(evt.entity_id)
+          if (retryCount < 1) {
+            console.log(`[Heartbeat] Auto-retrying failed task ${evt.entity_id} (${mode} mode)`)
+            await invokeForProject(projectId, mode, 'retry_task_with_prompt', {
+              id: evt.entity_id,
+              prompt_suffix: 'Previous attempt failed. Review the error and try a different approach.',
+            })
+          } else {
+            emitHeartbeatNote(projectId, `Task ${evt.entity_id} failed ${retryCount + 1} times — escalating`)
+            // Notify via dispatcher (hard escalation)
+            try {
+              const dispatcher = await import('../notificationDispatcher.js')
+              dispatcher.dispatch('TASK_FAILED', {
+                project_id: projectId, entity_type: 'task', entity_id: evt.entity_id,
+                title: `Task failed ${retryCount + 1} times`, body: evt.message,
+              })
+            } catch { /* */ }
+          }
+        }
       }
       break
     }
+
     case 'TASK_COMPLETED':
     case 'TASK_VALIDATION_PASSED': {
-      // Task done — check if gate is now ready
-      if (evt.project_id) {
-        emitHeartbeatNote(evt.project_id, `Task completed: ${evt.message}`)
+      emitHeartbeatNote(projectId, `Task completed: ${evt.message}`)
+
+      if (isActive) {
+        // A task just went to 'done'. Check two things:
+        // 1. Is the pipeline paused (was waiting for this deliverable approval)?
+        //    If so, resume it so it picks up the next task or finishes the stage.
+        // 2. Are all stage tasks done? If so, advance the gate.
+        const paused = isPipelinePaused(projectId)
+        const allDone = checkAllStageTasksDone(projectId)
+
+        if (paused) {
+          // Pipeline was paused waiting for review — resume it
+          console.log(`[Heartbeat] Pipeline paused + task done for ${projectId} — resuming (${mode})`)
+          emitHeartbeatNote(projectId, 'Resuming pipeline after deliverable approval')
+          await invokeForProject(projectId, mode, 'start_pipeline', {
+            project_id: projectId,
+            from_stage: getCurrentStage(projectId),
+          })
+        } else if (allDone) {
+          // No paused pipeline but all tasks done — advance gate
+          console.log(`[Heartbeat] All stage tasks done for ${projectId} — attempting gate advance (${mode})`)
+          await invokeForProject(projectId, mode, 'advance_gate', { project_id: projectId })
+        }
       }
       break
     }
+
     case 'GATE_ADVANCE_REQUESTED': {
-      emitHeartbeatNote(evt.project_id, `Gate advance requested: ${evt.message}`)
+      emitHeartbeatNote(projectId, `Gate advance requested: ${evt.message}`)
       break
     }
+
     case 'DELIVERABLE_CREATED': {
-      emitHeartbeatNote(evt.project_id, `Deliverable ready for review: ${evt.message}`)
+      const meta = safeJson(evt.metadata_json)
+      const deliverableId = evt.entity_id
+      const taskId = meta?.task_id
+
+      emitHeartbeatNote(projectId, `Deliverable ready for review: ${evt.message}`)
+
+      if (!isActive || !deliverableId) break
+
+      if (mode === 'autonomous' || mode === 'continuous') {
+        // Autonomous: auto-approve the deliverable.
+        // reviewDeliverable() handles: deliverable→approved, task→done,
+        // spec task plan parsing (creates tasks for next stages),
+        // assessment metadata extraction.
+        // After this, the TASK_COMPLETED event fires on next tick,
+        // which triggers pipeline resume / gate advance above.
+        console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode})`)
+        const result = await invokeForProject(projectId, mode, 'review_deliverable', {
+          id: deliverableId,
+          decision: 'approve',
+          notes: `Auto-approved by Dex (${mode} mode)`,
+        })
+        if (result.ok) {
+          emitHeartbeatNote(projectId, `Deliverable auto-approved — task marked done`)
+        } else {
+          emitHeartbeatNote(projectId, `Deliverable auto-approve failed: ${result.error}`)
+        }
+      } else if (mode === 'supervised') {
+        // Supervised: notify CEO that a deliverable needs review.
+        // Pipeline is already paused by pipelineExecutor. CEO reviews
+        // via the Deliverables section on Project Detail or via
+        // notification action. On approval, TASK_COMPLETED fires and
+        // the heartbeat resumes the pipeline.
+        console.log(`[Heartbeat] Deliverable ${deliverableId} needs CEO review (supervised)`)
+        try {
+          const dispatcher = await import('../notificationDispatcher.js')
+          dispatcher.dispatch('DELIVERABLE_CREATED', {
+            project_id: projectId,
+            entity_type: 'task_deliverable',
+            entity_id: deliverableId,
+            title: 'Deliverable needs your review',
+            body: evt.message || `A task deliverable is ready for approval`,
+          })
+        } catch { /* non-fatal */ }
+      }
       break
     }
   }
 }
 
+/**
+ * Invoke a toolbelt tool on behalf of Dex for a project, respecting its mode.
+ * In supervised mode, danger-zone tools queue approvals. In autonomous, they execute.
+ */
+async function invokeForProject(projectId, mode, tool, input) {
+  try {
+    const { invoke } = await import('./toolbelt.js')
+    const result = await invoke(tool, input, {
+      actor: 'dex',
+      mode,
+      projectId,
+    })
+    if (result.ok) {
+      console.log(`[Heartbeat] ${tool} succeeded for project ${projectId}`)
+    } else if (result.reason === 'danger_zone') {
+      console.log(`[Heartbeat] ${tool} queued approval ${result.queued_approval_id} for project ${projectId}`)
+    } else {
+      console.warn(`[Heartbeat] ${tool} failed for ${projectId}: ${result.error}`)
+    }
+    return result
+  } catch (err) {
+    console.error(`[Heartbeat] ${tool} threw for ${projectId}:`, err.message)
+    return { ok: false, error: err.message }
+  }
+}
+
+/** Get a project's autonomy mode. */
+function getProjectMode(projectId) {
+  try {
+    const row = getDb().prepare('SELECT dex_autonomy_mode FROM projects WHERE id = ?').get(projectId)
+    return row?.dex_autonomy_mode || 'manual'
+  } catch { return 'manual' }
+}
+
+/** Check if the project has a paused pipeline. */
+function isPipelinePaused(projectId) {
+  try {
+    const row = getDb().prepare(
+      "SELECT id FROM pipeline_runs WHERE project_id = ? AND status = 'paused' LIMIT 1"
+    ).get(projectId)
+    return !!row
+  } catch { return false }
+}
+
+/** Get the project's current stage. */
+function getCurrentStage(projectId) {
+  try {
+    const row = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+    return row?.stage || null
+  } catch { return null }
+}
+
+/** Check if all tasks in the project's current stage are done. */
+function checkAllStageTasksDone(projectId) {
+  try {
+    const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+    if (!project?.stage) return false
+    const tasks = getDb().prepare(
+      'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+    ).all(projectId, project.stage)
+    if (tasks.length === 0) return false
+    return tasks.every(t => t.status === 'done' || t.status === 'skipped')
+  } catch { return false }
+}
+
+/** Count how many times a task has been retried (attempts > 1). */
+function getRetryCount(taskId) {
+  try {
+    const row = getDb().prepare(
+      "SELECT COUNT(*) as n FROM audit_log WHERE entity_id = ? AND tool_name = 'retry_task_with_prompt'"
+    ).get(taskId)
+    return row?.n || 0
+  } catch { return 0 }
+}
+
 function emitHeartbeatNote(projectId, message) {
-  // Lightweight — append a memory note so Dex can reference recent events.
-  // Full notification dispatch (spec 06) would go here when built.
+  // Write memory note
   try {
     import('./memoryService.js').then(m => {
       if (projectId) m.appendProjectNote({ project_id: projectId, body: `[heartbeat] ${message}` })
     }).catch(() => {})
   } catch { /* non-fatal */ }
+
+  // Write system message to the relevant dex_session so it appears inline in chat
+  try {
+    import('./sessionService.js').then(svc => {
+      const sessions = svc.listSessions(projectId ? { project_id: projectId } : {})
+      const target = sessions.find(s => s.type === (projectId ? 'project' : 'global') && !s.archived)
+      if (target) {
+        svc.addMessage(target.id, { role: 'system', body: message })
+      }
+    }).catch(() => {})
+  } catch { /* non-fatal */ }
+}
+
+// ─── Project health repair ────────────────────────────────────────────────
+
+/**
+ * Detect and repair broken project states for active (non-manual) projects.
+ * Runs on the reconcile cycle (every 5 min).
+ *
+ * Detects: project at a stage with no tasks + has a brief → scaffold_project
+ * creates the missing directory, brief doc, and spec task.
+ */
+async function repairBrokenProjects() {
+  const db = getDb()
+  const activeProjects = db.prepare(
+    "SELECT id, name, stage, path FROM projects WHERE dex_autonomy_mode != 'manual' AND status = 'active'"
+  ).all()
+
+  for (const proj of activeProjects) {
+    // Check if project has tasks for its current stage
+    const stageTasks = db.prepare(
+      'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
+    ).all(proj.id, proj.stage)
+
+    if (stageTasks.length > 0) continue
+
+    // No tasks for current stage — check if brief exists
+    const brief = db.prepare(
+      "SELECT id FROM briefs WHERE project_id = ? AND status = 'approved' LIMIT 1"
+    ).get(proj.id)
+
+    if (!brief) continue
+
+    // Broken state: active project, no tasks, brief exists → scaffold
+    const mode = getProjectMode(proj.id)
+    console.log(`[Heartbeat] Repairing project "${proj.name}" (${proj.stage}, no tasks, brief exists) — scaffolding`)
+    emitHeartbeatNote(proj.id, `Auto-scaffolding: project at ${proj.stage} stage with no tasks — creating directory and spec task`)
+    await invokeForProject(proj.id, mode, 'scaffold_project', { project_id: proj.id })
+  }
 }
 
 // ─── Count refresh ─────────────────────────────────────────────────────────
@@ -187,9 +414,14 @@ function emitHeartbeatNote(projectId, message) {
 function refreshCounts() {
   const db = getDb()
   try {
-    state.running_jobs = db.prepare(
+    // Count both scheduled jobs (work_queue) and active pipeline tasks
+    const scheduledRunning = db.prepare(
       `SELECT COUNT(*) as n FROM work_queue WHERE status = 'running'`
     ).get()?.n || 0
+    const tasksRunning = db.prepare(
+      `SELECT COUNT(*) as n FROM tasks WHERE status IN ('in_progress', 'validating', 'manual_in_progress')`
+    ).get()?.n || 0
+    state.running_jobs = scheduledRunning + tasksRunning
   } catch { state.running_jobs = 0 }
 
   try {
@@ -258,12 +490,12 @@ function reconcileSystemMonitors() {
     },
     {
       kind: 'stalled_task',
-      condition: { stall_minutes: STALL_THRESHOLD_MINUTES },
+      condition: { stall_minutes: getStallThresholdMin() },
       fires_on: 'every_match',
       actionTemplate: (projId) => ({
         type: 'invoke_tool',
         tool: 'send_notification',
-        input: { message: `Stalled task detected (no update in ${STALL_THRESHOLD_MINUTES}m) — investigate`, project_id: projId, severity: 'warn' },
+        input: { message: `Stalled task detected (no update in ${getStallThresholdMin()}m) — investigate`, project_id: projId, severity: 'warn' },
       }),
     },
     {

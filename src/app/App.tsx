@@ -34,6 +34,8 @@ import PlaybooksLibraryPage from '@/features/playbooks/PlaybooksLibraryPage'
 import DefinitionDetailPage from '@/features/playbooks/DefinitionDetailPage'
 import WorkflowsLibraryPage from '@/features/workflows/WorkflowsLibraryPage'
 import WorkflowDetailPage from '@/features/workflows/WorkflowDetailPage'
+import DexHqPage from '@/features/dex/DexHqPage'
+import DexSettingsPage from '@/features/dex/DexSettingsPage'
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -93,6 +95,8 @@ export default function App() {
             <Route path="/credits" element={<CreditsPage />} />
             <Route path="/workspace" element={<WorkspaceBrowserPage />} />
             <Route path="/cli" element={<CliTerminalPage />} />
+            <Route path="/dex" element={<DexHqPage />} />
+            <Route path="/dex/settings" element={<DexSettingsPage />} />
           </Routes>
         </main>
       </div>

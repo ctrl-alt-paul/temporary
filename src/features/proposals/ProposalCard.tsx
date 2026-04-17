@@ -134,8 +134,13 @@ export function ProposalCard({
           {evidenceCount} signal{evidenceCount !== 1 ? 's' : ''}
         </span>
         <span className="flex items-center gap-1">
-          <Globe size={12} />
-          {proposal.source}
+          {proposal.source?.includes('dex') ? (
+            <><BrainCircuit size={12} className="text-accent-cyan" /><span className="text-accent-cyan font-medium">Filed by Dex</span></>
+          ) : proposal.source?.includes('scan') ? (
+            <><Search size={12} />{proposal.source}</>
+          ) : (
+            <><Globe size={12} />{proposal.source || 'manual'}</>
+          )}
         </span>
         {proposal.estimated_effort && (
           <span className="flex items-center gap-1">

@@ -173,6 +173,87 @@ export function createProjectFromBrief(briefId) {
   return getProject(id)
 }
 
+/**
+ * Scaffold/repair an existing project — ensures directory, brief doc, and spec
+ * task exist. Follows the same pattern as createProjectFromBrief but for a
+ * project that already exists in the DB (e.g. sent back to spec with tasks deleted).
+ * Returns { scaffolded: string[], project } listing what was created.
+ */
+export function scaffoldProject(projectId) {
+  const project = getProject(projectId)
+  if (!project) throw new NotFoundError('Project', projectId)
+
+  const scaffolded = []
+  const db = getDb()
+
+  // 1. Resolve or create project directory
+  let projectPath = project.path?.replace(/^~/, homedir())
+  if (!projectPath) {
+    const slug = ensureUniqueSlug(generateSlug(project.name))
+    projectPath = join(homedir(), '.openclaw', 'workspace', 'projects', slug)
+    const dbPath = `~/.openclaw/workspace/projects/${slug}`
+    projectRepo.updateField(projectId, 'path', dbPath)
+    scaffolded.push(`Set project path: ${dbPath}`)
+  }
+
+  if (!existsSync(projectPath)) {
+    const dirs = [
+      projectPath,
+      join(projectPath, 'docs'),
+      join(projectPath, 'docs', 'architecture'),
+      join(projectPath, 'scripts'),
+      join(projectPath, 'tests'),
+    ]
+    for (const dir of dirs) {
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    }
+    if (!existsSync(join(projectPath, 'README.md'))) {
+      writeFileSync(join(projectPath, 'README.md'), `# ${project.name}\n\n${project.description || ''}\n`)
+    }
+    if (!existsSync(join(projectPath, '.gitignore'))) {
+      writeFileSync(join(projectPath, '.gitignore'), `node_modules/\ndist/\n.env\n*.log\n.DS_Store\n`)
+    }
+    scaffolded.push(`Created project directory: ${projectPath}`)
+  }
+
+  // 2. Write brief doc if brief exists but docs/brief.md doesn't
+  const brief = db.prepare(
+    "SELECT content_json FROM briefs WHERE project_id = ? AND status = 'approved' ORDER BY version DESC LIMIT 1"
+  ).get(projectId)
+  if (brief?.content_json && !existsSync(join(projectPath, 'docs', 'brief.md'))) {
+    const content = JSON.parse(brief.content_json)
+    const briefMd = formatBriefAsMarkdown(content)
+    mkdirSync(join(projectPath, 'docs'), { recursive: true })
+    writeFileSync(join(projectPath, 'docs', 'brief.md'), briefMd)
+    scaffolded.push('Wrote docs/brief.md')
+  }
+
+  // 3. Create spec task if at spec stage with no tasks
+  const stage = project.stage || 'spec'
+  const stageTasks = db.prepare(
+    'SELECT id FROM tasks WHERE project_id = ? AND stage = ?'
+  ).all(projectId, stage)
+
+  if (stageTasks.length === 0 && stage === 'spec' && brief) {
+    const specTaskId = randomUUID()
+    const now = new Date().toISOString().replace('T', ' ').slice(0, 19)
+    taskRepo.create({
+      id: specTaskId, project_id: projectId, department_id: 'product',
+      title: 'Write product spec',
+      description: 'Analyse the approved brief and produce a detailed product spec with structured task plan.',
+      stage: 'spec', status: 'queued', priority: 'critical',
+      task_type: 'feature', sort_order: 0,
+      created_at: now, updated_at: now,
+    })
+    scaffolded.push('Created spec task: Write product spec')
+  }
+
+  // 4. Update project index
+  try { updateProjectIndex(projectId) } catch { /* non-critical */ }
+
+  return { scaffolded, project: getProject(projectId) }
+}
+
 export function updateProject(id, updates) {
   const allowedFields = [
     'name', 'stage', 'status', 'token_budget', 'token_spent',

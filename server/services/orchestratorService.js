@@ -491,6 +491,12 @@ export function reviewDeliverable(id, decision, notes = '') {
     if (decision === 'approved') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
 
+      // Log task completion so heartbeat detects it and can resume pipeline
+      logAudit(db, 'TASK_COMPLETED', 'task', del.task_id, del.project_id,
+        `Task completed (deliverable approved)`,
+        { deliverable_id: id, approved_by: 'ceo' }
+      )
+
       // TODO: R39 — extract to dedicated handler
       // If this is a spec-stage deliverable, parse and create tasks from the task plan
       const task = db.prepare('SELECT stage, department_id, task_type FROM tasks WHERE id = ?').get(del.task_id)

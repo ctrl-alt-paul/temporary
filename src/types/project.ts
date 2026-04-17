@@ -84,6 +84,8 @@ export interface PipelineProject {
   github_repo?: string
   github_push_enabled?: boolean
   github_push_pending?: boolean
+  /** Dex autonomy mode (Phase D — manual/supervised/autonomous/continuous) */
+  dex_autonomy_mode?: string
 }
 
 export interface ProjectDetail extends PipelineProject {
