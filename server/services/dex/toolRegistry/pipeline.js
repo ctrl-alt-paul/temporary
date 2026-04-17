@@ -17,7 +17,13 @@ export const PIPELINE_TOOLS = [
     captureBefore: (input) => {
       try { return taskRunner.getPipelineStatus(input.project_id) } catch { return null }
     },
-    dispatch: async (input) => taskRunner.runPipeline(input.project_id, input.from_stage || null, input.options || {}),
+    // Dex-initiated pipeline start — orchestrated mode so every task in the
+    // pipeline runs the Phase E multi-signal resolver + decision record.
+    dispatch: async (input) => taskRunner.runPipeline(input.project_id, input.from_stage || null, {
+      mode: 'orchestrated',
+      caller: 'dex',
+      ...(input.options || {}),
+    }),
     captureAfter: (output) => output || null,
     compensating_action: (input) => ({ type: 'invoke_tool', tool: 'cancel_pipeline', input: { project_id: input.project_id } }),
   },

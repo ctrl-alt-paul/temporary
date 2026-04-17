@@ -877,6 +877,18 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model, va
 
 // ─── Core: Run Pipeline ─────────────────────────────────────────────────────
 
+/**
+ * Run a pipeline. Phase E §02 §4.6 surfaces mode/caller so Dex-initiated
+ * pipeline starts (dex.start_pipeline) run orchestrated, while CEO-initiated
+ * starts (POST /api/projects/:id/pipeline/start) default to manual.
+ *
+ * @param {string} projectId
+ * @param {string} fromStage
+ * @param {Object} [options]
+ * @param {'manual'|'orchestrated'} [options.mode]
+ * @param {'ceo'|'dex'|string} [options.caller]
+ * @param {Object|null} [options.pinned_override]
+ */
 export async function runPipeline(projectId, fromStage, options = {}) {
   const existingPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (existingPipeline) throw new PipelineRunningError(projectId)
@@ -899,8 +911,14 @@ export async function runPipeline(projectId, fromStage, options = {}) {
   const abortController = new AbortController()
   activeAbortControllers.set(`pipeline:${projectId}`, abortController)
 
+  const runCtx = {
+    mode: options.mode || 'manual',
+    caller: options.caller || 'ceo',
+    pinnedOverride: options.pinned_override || null,
+  }
+
   try {
-    await executePipeline(pipelineId, projectId, startIdx, abortController)
+    await executePipeline(pipelineId, projectId, startIdx, abortController, runCtx)
   } finally {
     activeAbortControllers.delete(`pipeline:${projectId}`)
   }
