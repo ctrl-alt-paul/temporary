@@ -1,0 +1,262 @@
+/**
+ * @module dex/completionReportService
+ * §04 §7 — project completion report. Fires when a project reaches the
+ * `maintain` stage (gate launch → maintain approved). Produces three
+ * deliverables:
+ *   1. Markdown artefact saved to <project>/docs/reports/completion-<ts>.md
+ *   2. Long message posted to the per-project Dex session
+ *   3. PROJECT_COMPLETED audit — the notification dispatcher projects it
+ *      to chat + Telegram + app per NOTIFICATION_RULES.
+ *
+ * Rolls up decision_json from each task's latest attempt so the report can
+ * show engine/tier distribution and override counts without re-querying.
+ *
+ * Idempotent per project — a second call is a no-op (audit guard).
+ *
+ * Spec: docs/dex/phase-e/04-completion-workflow.md §7
+ */
+import { writeFileSync, mkdirSync, existsSync } from 'fs'
+import { join, isAbsolute } from 'path'
+import { getDb } from '../../db/sqlite.js'
+import { logAudit } from '../../utils/audit.js'
+import { findPathById as findProjectPathById } from '../../repos/projectRepo.js'
+import { resolveProjectPath } from '../projectService.js'
+import * as sessionService from './sessionService.js'
+
+/**
+ * Generate and deliver the completion report for a project.
+ *
+ * @param {string} projectId
+ * @returns {{status: 'posted'|'skipped', reason?: string, report_path?: string, stats?: object}}
+ */
+export function generateCompletionReport(projectId) {
+  if (!projectId) throw new Error('generateCompletionReport: projectId required')
+
+  if (hasReportBeenPosted(projectId)) {
+    return { status: 'skipped', reason: 'already_posted' }
+  }
+
+  const db = getDb()
+  const project = db.prepare('SELECT id, name, stage, total_cost_usd, cost_updated_at, published_url, path FROM projects WHERE id = ?').get(projectId)
+  if (!project) {
+    return { status: 'skipped', reason: 'project_not_found' }
+  }
+
+  const stats = gatherStats(projectId, project)
+  const body = renderReport(project, stats)
+
+  // 1. Disk artefact
+  const reportPath = writeDiskArtefact(projectId, body)
+
+  // 2. Chat message
+  const session = sessionService.ensureProjectSession(projectId)
+  sessionService.addMessage(session.id, {
+    role: 'dex',
+    body,
+    meta_json: JSON.stringify({
+      kind: 'completion_report',
+      report_path: reportPath,
+      stats_summary: {
+        tasks: stats.totalTasks,
+        total_cost_usd: stats.totalCost,
+        vetoes: stats.vetoCount,
+        overrides: stats.overrideCount,
+      },
+    }),
+  })
+
+  // 3. Audit → notification dispatcher handles Telegram + app.
+  logAudit(
+    db,
+    'PROJECT_COMPLETED',
+    'project',
+    projectId,
+    projectId,
+    `Project completed: ${project.name}`,
+    {
+      report_path: reportPath,
+      tasks: stats.totalTasks,
+      total_cost_usd: stats.totalCost,
+    },
+    'dex',
+  )
+
+  return { status: 'posted', report_path: reportPath, stats }
+}
+
+function hasReportBeenPosted(projectId) {
+  const row = getDb().prepare(`
+    SELECT id FROM audit_log
+    WHERE event_type = 'PROJECT_COMPLETED' AND project_id = ?
+    LIMIT 1
+  `).get(projectId)
+  return !!row
+}
+
+// ─── Stats gathering ──────────────────────────────────────────────────────
+
+function gatherStats(projectId, project) {
+  const db = getDb()
+  const tasks = db.prepare(`
+    SELECT id, title, stage, status, department_id, task_type, completed_at
+    FROM tasks WHERE project_id = ?
+  `).all(projectId)
+
+  const engineDist = {}
+  const tierDist = { 1: 0, 2: 0, 3: 0 }
+  const perTask = []
+  let manualCount = 0
+  let orchestratedCount = 0
+  let vetoCount = 0
+  let overrideCount = 0
+
+  const attemptStmt = db.prepare(`
+    SELECT engine_used, cost_usd, decision_json, completed_at, started_at
+    FROM task_run_attempts
+    WHERE task_id = ?
+    ORDER BY started_at DESC LIMIT 1
+  `)
+
+  for (const task of tasks) {
+    const attempt = attemptStmt.get(task.id)
+    const decision = safeParseDecision(attempt?.decision_json)
+    const engine = attempt?.engine_used || decision?.chosen?.engine || '—'
+    engineDist[engine] = (engineDist[engine] || 0) + 1
+    const tier = decision?.chosen?.tier
+    if (tier === 1 || tier === 2 || tier === 3) tierDist[tier] += 1
+    if (decision?.decided_by === 'ceo_manual') manualCount += 1
+    else if (decision?.decided_by) orchestratedCount += 1
+    if (decision?.veto) vetoCount += 1
+    if (decision?.override?.type) overrideCount += 1
+    perTask.push({
+      title: task.title,
+      department: task.department_id,
+      engine,
+      model: decision?.chosen?.model ?? null,
+      tier: tier ?? null,
+      cost_usd: attempt?.cost_usd ?? 0,
+      duration_ms: attempt?.completed_at && attempt?.started_at
+        ? new Date(attempt.completed_at).getTime() - new Date(attempt.started_at).getTime()
+        : null,
+      status: task.status,
+    })
+  }
+
+  const totalTasks = tasks.length
+  const completedTasks = tasks.filter(t => t.status === 'completed').length
+  const totalCost = project.total_cost_usd ?? perTask.reduce((s, t) => s + (t.cost_usd || 0), 0)
+  const openProposals = listOpenProposals(projectId)
+
+  return {
+    totalTasks,
+    completedTasks,
+    manualCount,
+    orchestratedCount,
+    engineDist,
+    tierDist,
+    vetoCount,
+    overrideCount,
+    totalCost,
+    perTask,
+    openProposals,
+  }
+}
+
+function safeParseDecision(json) {
+  if (!json) return null
+  try { return JSON.parse(json) } catch { return null }
+}
+
+function listOpenProposals(projectId) {
+  try {
+    return getDb().prepare(`
+      SELECT id, title, status FROM proposals
+      WHERE project_id = ? AND status IN ('pending', 'open')
+    `).all(projectId)
+  } catch {
+    return []
+  }
+}
+
+// ─── Render ───────────────────────────────────────────────────────────────
+
+function renderReport(project, stats) {
+  const lines = []
+  const now = new Date().toISOString()
+  lines.push(`# ${project.name} — Completion Report`)
+  lines.push(`_Generated ${now}_`)
+  lines.push('')
+  lines.push('## Summary')
+  lines.push(`- Tasks completed: ${stats.completedTasks} / ${stats.totalTasks} (manual: ${stats.manualCount}, orchestrated: ${stats.orchestratedCount})`)
+  lines.push(`- Total cost: $${stats.totalCost.toFixed(2)}`)
+  lines.push('')
+  lines.push('## Decisions')
+  lines.push(`- Engine distribution: ${formatDistribution(stats.engineDist)}`)
+  lines.push(`- Tier distribution: tier-1 ${stats.tierDist[1]}, tier-2 ${stats.tierDist[2]}, tier-3 ${stats.tierDist[3]}`)
+  lines.push(`- Quality-floor vetoes: ${stats.vetoCount}`)
+  lines.push(`- CEO-pinned overrides: ${stats.overrideCount}`)
+  lines.push('')
+  lines.push('## Per-task roll-up')
+  if (stats.perTask.length === 0) {
+    lines.push('_No tasks recorded._')
+  } else {
+    lines.push('| Task | Dept | Engine/Model | Tier | Cost | Status |')
+    lines.push('|---|---|---|---|---|---|')
+    for (const t of stats.perTask) {
+      const engineModel = t.model ? `${t.engine}/${t.model}` : t.engine
+      const tier = t.tier ?? '—'
+      lines.push(`| ${escapeCell(t.title)} | ${t.department || '—'} | ${engineModel} | ${tier} | $${(t.cost_usd || 0).toFixed(2)} | ${t.status} |`)
+    }
+  }
+  lines.push('')
+  lines.push('## Risks & follow-ups')
+  if (stats.openProposals.length === 0) {
+    lines.push('- No open proposals')
+  } else {
+    for (const p of stats.openProposals) {
+      lines.push(`- Proposal "${p.title}" (${p.status})`)
+    }
+  }
+  lines.push('')
+  lines.push('## Artefacts')
+  lines.push(`- Repo: ${project.path || '—'}`)
+  lines.push(`- Published URL: ${project.published_url || '—'}`)
+  return lines.join('\n')
+}
+
+function formatDistribution(dist) {
+  const entries = Object.entries(dist)
+  if (entries.length === 0) return 'none'
+  return entries.map(([k, v]) => `${k}: ${v}`).join(', ')
+}
+
+function escapeCell(s) {
+  return String(s).replace(/\|/g, '\\|')
+}
+
+// ─── Disk write ───────────────────────────────────────────────────────────
+
+function writeDiskArtefact(projectId, body) {
+  const projectPath = findProjectPathById(projectId)
+  if (!projectPath) {
+    // Without a path we can still deliver the chat + notification — just
+    // skip the disk artefact and record null.
+    return null
+  }
+  const absBase = isAbsolute(projectPath) ? projectPath : resolveProjectPath(projectPath)
+  const reportsDir = join(absBase, 'docs', 'reports')
+  try {
+    if (!existsSync(reportsDir)) mkdirSync(reportsDir, { recursive: true })
+    const filename = `completion-${new Date().toISOString().replace(/[:.]/g, '-')}.md`
+    const fullPath = join(reportsDir, filename)
+    writeFileSync(fullPath, body, 'utf8')
+    return fullPath
+  } catch (err) {
+    // Disk write failures must never block the chat message + audit. Log and
+    // return null so the caller records the partial delivery.
+    console.warn('[completionReport] disk write failed:', err.message)
+    return null
+  }
+}
+
+export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, writeDiskArtefact }

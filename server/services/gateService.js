@@ -27,6 +27,7 @@ const execAsync = promisify(execChild)
 import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
 import { deleteTaskTranscripts } from './transcriptService.js'
 import * as standupService from './dex/standupService.js'
+import * as completionReportService from './dex/completionReportService.js'
 
 /**
  * Merge a stage branch into main, commit gate tag, and push.
@@ -341,6 +342,15 @@ export async function approveAdvancement(projectId, notes = '') {
     standupService.postStageStandup(projectId, fromStage, toStage)
   } catch (e) {
     console.warn('[Gate] stage standup failed:', e.message)
+  }
+
+  // Phase E §04 §7 — completion report at launch → maintain.
+  if (toStage === 'maintain' && fromStage === 'launch') {
+    try {
+      completionReportService.generateCompletionReport(projectId)
+    } catch (e) {
+      console.warn('[Gate] completion report failed:', e.message)
+    }
   }
 
   return { ok: true, fromStage, toStage, project: findProjectById(projectId) }
