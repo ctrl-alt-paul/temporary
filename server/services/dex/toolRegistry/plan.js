@@ -31,6 +31,62 @@ const snapPlan = (plan) => plan ? {
 
 export const PLAN_TOOLS = [
   {
+    name: 'plan_project_schedule',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Plan a project with specific scheduling — start_at, window_hours, deadline, working_hours, skip_weekends, exclude ranges, pack_mode. Produces a DraftPlan with per-task scheduled_at + block_end. Read-only; execute via decide_plan(approve_execute) or execute_plan.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.project_id)) errors.push('project_id required')
+      if (!REQUIRED_STRING(input?.start_at)) errors.push('start_at (ISO) required')
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => {
+      const sessionId = input.session_id
+        || ctx?.sessionId
+        || sessionService.ensureProjectSession(input.project_id)?.id
+        || sessionService.ensureGlobalSession().id
+      const kind = input.kind || 'scheduled'
+      const intent = input.intent || {
+        intent: input.window_hours ? 'plan_over_window' : 'start_at_time',
+        params: {
+          project_id: input.project_id,
+          start_at: input.start_at,
+          window_hours: input.window_hours,
+          deadline: input.deadline,
+        },
+      }
+      return planService.createPlan({
+        kind,
+        projectId: input.project_id,
+        intent,
+        sessionId,
+        ctx: {
+          schedule: {
+            start_at: input.start_at,
+            window_hours: input.window_hours,
+            deadline: input.deadline,
+            working_hours: input.working_hours,
+            skip_weekends: input.skip_weekends,
+            exclude: input.exclude,
+            pack_mode: input.pack_mode,
+          },
+          pinnedOverride: input.engine_pin
+            ? { engine: input.engine_pin.engine, model: input.engine_pin.model }
+            : undefined,
+        },
+      })
+    },
+    captureAfter: (output) => snapPlan(output),
+    compensating_action: (_input, output) => output?.id
+      ? { type: 'invoke_tool', tool: 'decide_plan', input: { plan_id: output.id, action: 'cancel' } }
+      : { type: 'none', reason: 'plan_creation_failed' },
+  },
+
+  {
     name: 'propose_plan',
     capability_group: 'planning',
     danger_zone: false,

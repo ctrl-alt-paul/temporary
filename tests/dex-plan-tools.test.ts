@@ -66,18 +66,68 @@ beforeEach(() => resetWorld())
 // ─── Registry sanity ──────────────────────────────────────────────────────
 
 describe('plan tools — registry', () => {
-  it('all 6 tools are registered', () => {
-    const expected = ['propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
+  it('all 7 tools are registered', () => {
+    const expected = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
     for (const name of expected) {
       expect(tool(name), `missing tool ${name}`).toBeDefined()
     }
   })
 
   it('all plan tools are grouped under capability_group=planning', () => {
-    const names = ['propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
+    const names = ['plan_project_schedule', 'propose_plan', 'feasibility_check', 'decide_plan', 'pause_project', 'resume_project', 'cancel_plan']
     for (const n of names) {
       expect(tool(n).capability_group).toBe('planning')
     }
+  })
+})
+
+// ─── plan_project_schedule ────────────────────────────────────────────────
+
+describe('plan_project_schedule', () => {
+  it('requires project_id + start_at', () => {
+    const t = tool('plan_project_schedule')
+    expect(t.validateInput({}).ok).toBe(false)
+    expect(t.validateInput({ project_id: 'x' }).ok).toBe(false)
+    expect(t.validateInput({ project_id: 'x', start_at: '2026-04-17T12:00:00Z' }).ok).toBe(true)
+  })
+
+  it('produces a plan with scheduled_at + block_end on each task', async () => {
+    insertProject('pPS1')
+    insertTask('ps1', 'pPS1')
+    insertTask('ps2', 'pPS1')
+    sqlite.getDb().prepare('UPDATE tasks SET estimated_duration_min = 20 WHERE id = ?').run('ps1')
+    sqlite.getDb().prepare('UPDATE tasks SET estimated_duration_min = 30 WHERE id = ?').run('ps2')
+
+    const plan = await tool('plan_project_schedule').dispatch(
+      {
+        project_id: 'pPS1',
+        start_at: '2026-04-17T12:00:00Z',
+        window_hours: 2,
+      },
+      { actor: 'dex', sessionId },
+    )
+    expect(plan.tasks).toHaveLength(2)
+    expect(plan.tasks[0].scheduled_at).toBe('2026-04-17T12:00:00.000Z')
+    expect(plan.tasks[0].block_end).toBe('2026-04-17T12:30:00.000Z')
+    expect(plan.tasks[1].scheduled_at).toBe('2026-04-17T12:30:00.000Z')
+  })
+
+  it('window warning surfaces as a risk', async () => {
+    insertProject('pPS2')
+    insertTask('ps3', 'pPS2')
+    sqlite.getDb().prepare('UPDATE tasks SET estimated_duration_min = 120 WHERE id = ?').run('ps3')
+    const plan = await tool('plan_project_schedule').dispatch(
+      { project_id: 'pPS2', start_at: '2026-04-17T12:00:00Z', window_hours: 1 },
+      { actor: 'dex', sessionId },
+    )
+    expect(plan.risks.some((r: string) => /window/i.test(r))).toBe(true)
+  })
+
+  it('compensating action cancels the plan', () => {
+    const comp = tool('plan_project_schedule').compensating_action({}, { id: 'plan-xyz' })
+    expect(comp.type).toBe('invoke_tool')
+    expect(comp.tool).toBe('decide_plan')
+    expect(comp.input.action).toBe('cancel')
   })
 })
 
