@@ -247,6 +247,41 @@ describe('materialisePlan — next_run_at', () => {
   })
 })
 
+// ─── Reject past scheduled_at (Gloworm bug 2 fix) ────────────────────────
+
+describe('materialisePlan — rejects tasks scheduled in the past', () => {
+  it('throws MATERIALISE_PAST_START when any task.scheduled_at is in the past', () => {
+    insertProject('pPast')
+    insertTask('past1', 'pPast')
+    const plan = planService.createPlan({
+      kind: 'completion', projectId: 'pPast',
+      intent: { intent: 'complete_project', params: {} }, sessionId,
+    })
+    // 1 hour in the past (past the 2-minute grace)
+    plan.tasks[0].scheduled_at = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    try {
+      planMaterialiser.materialisePlan(plan, { action: 'approve_execute' })
+      throw new Error('expected materialisePlan to throw')
+    } catch (err: any) {
+      expect(err.code).toBe('MATERIALISE_PAST_START')
+      expect(err.firstPastTask).toBe('past1')
+    }
+  })
+
+  it('allows schedules within the 2-minute grace window', () => {
+    insertProject('pGrace')
+    insertTask('grace1', 'pGrace')
+    const plan = planService.createPlan({
+      kind: 'completion', projectId: 'pGrace',
+      intent: { intent: 'complete_project', params: {} }, sessionId,
+    })
+    // 30 seconds in the past — within grace
+    plan.tasks[0].scheduled_at = new Date(Date.now() - 30_000).toISOString()
+    const result = planMaterialiser.materialisePlan(plan, { action: 'approve_execute' })
+    expect(result.rows).toBe(1)
+  })
+})
+
 // ─── Audit ────────────────────────────────────────────────────────────────
 
 describe('materialisePlan — audit', () => {

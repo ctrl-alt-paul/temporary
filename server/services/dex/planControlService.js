@@ -20,6 +20,9 @@
  */
 import { getDb } from '../../db/sqlite.js'
 import { logAudit } from '../../utils/audit.js'
+import * as settings from './settingsService.js'
+
+const DEFAULT_BUFFER_MIN = 10
 
 /**
  * Pause all queued + scheduled work_queue rows for a project.
@@ -186,6 +189,26 @@ export function reschedulePlan(planId, { newStartAt, shiftMinutes, reason = null
 
   if (rows.length === 0) {
     return { status: 'rescheduled', rows: 0, new_starts: {} }
+  }
+
+  // Enforce the 10-minute buffer so we never reschedule into the past
+  // (Gloworm test — Dex silently accepted "12:35am" when wall-clock was
+  // 12:40am). The buffer is a dex_setting so CEO can tune it.
+  const bufferMin = Number(settings.get('min_schedule_buffer_min', DEFAULT_BUFFER_MIN)) || DEFAULT_BUFFER_MIN
+  const nowMs = Date.now()
+  const minStartMs = nowMs + bufferMin * 60 * 1000
+  if (newStartAt != null) {
+    const requestedMs = new Date(newStartAt).getTime()
+    if (!Number.isFinite(requestedMs)) {
+      throw Object.assign(new Error(`reschedulePlan: newStartAt "${newStartAt}" is not a valid ISO date`), { statusCode: 400, code: 'RESCHEDULE_INVALID_DATE' })
+    }
+    if (requestedMs < minStartMs) {
+      const suggested = new Date(minStartMs).toISOString()
+      throw Object.assign(
+        new Error(`newStartAt "${newStartAt}" is inside the ${bufferMin}-minute buffer — earliest safe start is ${suggested}`),
+        { statusCode: 400, code: 'RESCHEDULE_PAST_BUFFER', suggestedStartAt: suggested, bufferMin },
+      )
+    }
   }
 
   // Compute the delta: if newStartAt given, delta = newStartAt - first row's scheduled_at

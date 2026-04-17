@@ -89,12 +89,30 @@ describe('handleJobCompletion — no plan membership', () => {
     expect(result.status).toBe('no_plan')
   })
 
-  it('returns no_plan when job has no scheduled_at', () => {
+  it('pipeline-mode job (no scheduled_at, no downstream) returns no_drift', () => {
     insertProject('pN2')
     insertTask('t2', 'pN2')
-    const id = insertWQRow('pN2', 't2', 'completed', { plan_id: 'p', plan_sequence: 0 })
+    const id = insertWQRow('pN2', 't2', 'completed', { plan_id: 'p-none', plan_sequence: 0 })
     const result = planCascade.handleJobCompletion(id, '2026-04-17T13:00:00.000Z')
-    expect(result.status).toBe('no_plan')
+    expect(result.status).toBe('no_drift')
+  })
+
+  it('pipeline-mode job promotes the next plan row to queued+next_run_at=now', () => {
+    insertProject('pN3')
+    insertTask('tA', 'pN3')
+    insertTask('tB', 'pN3')
+    const trigger = insertWQRow('pN3', 'tA', 'completed', {
+      plan_id: 'p-pipeline', plan_sequence: 0,
+    })
+    const nextId = insertWQRow('pN3', 'tB', 'scheduled', {
+      plan_id: 'p-pipeline', plan_sequence: 1,
+    })
+    const result = planCascade.handleJobCompletion(trigger, '2026-04-17T13:00:00.000Z')
+    expect(result.status).toBe('pipeline_promoted')
+    expect(result.promoted_id).toBe(nextId)
+    const row = sqlite.getDb().prepare('SELECT status, next_run_at FROM work_queue WHERE id = ?').get(nextId)
+    expect(row.status).toBe('queued')
+    expect(row.next_run_at).toBeTruthy()
   })
 })
 

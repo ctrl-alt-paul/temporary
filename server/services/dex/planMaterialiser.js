@@ -56,6 +56,23 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
     return { status: 'materialised', plan_id: plan.id, rows: 0, work_queue_ids: [] }
   }
 
+  // Reject plans whose scheduled_at values are already in the past (with a
+  // 2-minute grace for clock skew between propose and approve). Per
+  // Paul's direction (Gloworm overnight retro): no silent dispatch of
+  // overdue plans — the tool wrapper surfaces the error so Dex can
+  // re-propose with a fresh start_at.
+  const nowMs = Date.now()
+  const GRACE_MS = 2 * 60 * 1000
+  const pastTask = plan.tasks.find(
+    t => t.scheduled_at && new Date(t.scheduled_at).getTime() < nowMs - GRACE_MS,
+  )
+  if (pastTask) {
+    throw Object.assign(
+      new Error(`Plan has tasks scheduled in the past (task "${pastTask.title}" at ${pastTask.scheduled_at}). Re-propose with a fresh start_at.`),
+      { statusCode: 400, code: 'MATERIALISE_PAST_START', firstPastTask: pastTask.task_id },
+    )
+  }
+
   const db = getDb()
   const now = new Date().toISOString()
 

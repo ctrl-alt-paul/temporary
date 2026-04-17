@@ -289,7 +289,7 @@ describe('reschedulePlan', () => {
     expect(rows[1].scheduled_at).toBe('2026-04-17T13:30:00.000Z')
   })
 
-  it('shifts by absolute new_start_at', () => {
+  it('shifts by absolute new_start_at (future time)', () => {
     insertProject('pRS2')
     insertTask('rs3', 'pRS2')
     insertTask('rs4', 'pRS2')
@@ -301,13 +301,38 @@ describe('reschedulePlan', () => {
       plan_id: 'plan-rs2', plan_sequence: 1,
       scheduled_at: '2026-04-17T13:00:00.000Z',
     })
-    planControl.reschedulePlan('plan-rs2', { newStartAt: '2026-04-17T18:00:00.000Z' })
+    // newStartAt must be >= now + 10m buffer — pick something clearly future
+    // so this test doesn't rot as the calendar moves past 2026-04-17.
+    const newStart = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString() // +2h
+    const expectedSecond = new Date(new Date(newStart).getTime() + 60 * 60 * 1000).toISOString() // +3h
+    planControl.reschedulePlan('plan-rs2', { newStartAt: newStart })
     const rows = sqlite.getDb().prepare(
       'SELECT scheduled_at FROM work_queue WHERE plan_id = ? ORDER BY plan_sequence',
     ).all('plan-rs2')
-    // First row moves to 18:00, second keeps its 1h offset from first → 19:00
-    expect(rows[0].scheduled_at).toBe('2026-04-17T18:00:00.000Z')
-    expect(rows[1].scheduled_at).toBe('2026-04-17T19:00:00.000Z')
+    expect(rows[0].scheduled_at).toBe(newStart)
+    expect(rows[1].scheduled_at).toBe(expectedSecond)
+  })
+
+  it('rejects newStartAt inside the 10m buffer with RESCHEDULE_PAST_BUFFER', () => {
+    insertProject('pRS_past')
+    insertTask('rs_past', 'pRS_past')
+    insertWQRow('pRS_past', 'rs_past', 'scheduled', {
+      plan_id: 'plan-rs-past', plan_sequence: 0,
+      scheduled_at: '2099-01-01T10:00:00.000Z',
+    })
+    // 1 minute in the past → rejected
+    const inPast = new Date(Date.now() - 60_000).toISOString()
+    expect(() => planControl.reschedulePlan('plan-rs-past', { newStartAt: inPast }))
+      .toThrow(/buffer/i)
+    // 2 minutes in the future — still inside the 10-minute buffer
+    try {
+      planControl.reschedulePlan('plan-rs-past', { newStartAt: new Date(Date.now() + 2 * 60_000).toISOString() })
+      expect.fail('should have thrown')
+    } catch (err: any) {
+      expect(err.code).toBe('RESCHEDULE_PAST_BUFFER')
+      expect(err.suggestedStartAt).toBeTruthy()
+      expect(err.bufferMin).toBe(10)
+    }
   })
 
   it('leaves running + completed rows alone', () => {

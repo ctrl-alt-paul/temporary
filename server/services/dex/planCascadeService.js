@@ -37,6 +37,15 @@ export function handleJobCompletion(jobId, completedAtIso = null) {
     return { status: 'no_plan' }
   }
 
+  // Pipeline-mode plans leave scheduled_at null on every task — there is no
+  // cascade math to do, but we still need to promote the next row to queued
+  // so the scheduler dispatches it. Separated from scheduled-mode cascade
+  // because the two modes are distinct intents (Paul: "schedule from 11am"
+  // vs "complete now").
+  if (!job.scheduled_at) {
+    return promoteNextPipelineRow(job)
+  }
+
   const completedAt = completedAtIso ? new Date(completedAtIso) : new Date()
   const plannedEnd = computePlannedEnd(job)
   if (!plannedEnd) {
@@ -113,4 +122,37 @@ function computePlannedEnd(job) {
   return new Date(new Date(job.scheduled_at).getTime() + durationMin * 60 * 1000)
 }
 
-export const __test__ = { computePlannedEnd }
+/**
+ * For pipeline-mode plans (no scheduled_at), find the next plan row and
+ * flip it to queued with next_run_at=now. The row may be status='scheduled'
+ * (materialised but waiting) or 'paused' (user pressed pause); we only
+ * promote queued/scheduled, not paused.
+ */
+function promoteNextPipelineRow(triggerJob) {
+  const db = getDb()
+  const nextRow = db.prepare(`
+    SELECT id FROM work_queue
+    WHERE plan_id = ?
+      AND plan_sequence > ?
+      AND status IN ('queued', 'scheduled')
+    ORDER BY plan_sequence ASC
+    LIMIT 1
+  `).get(triggerJob.plan_id, triggerJob.plan_sequence ?? -1)
+
+  if (!nextRow) {
+    return { status: 'no_drift', delta_minutes: 0 }
+  }
+
+  const now = new Date().toISOString()
+  db.prepare(`
+    UPDATE work_queue
+      SET status = 'queued',
+          next_run_at = ?,
+          updated_at = datetime('now')
+      WHERE id = ?
+  `).run(now, nextRow.id)
+
+  return { status: 'pipeline_promoted', promoted_id: nextRow.id }
+}
+
+export const __test__ = { computePlannedEnd, promoteNextPipelineRow }

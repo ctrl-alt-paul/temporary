@@ -16,6 +16,23 @@ import { getDb } from '../../db/sqlite.js'
 import * as tierResolverPhaseE from './tierResolverPhaseE.js'
 import * as phaseEFlags from './phaseEFlags.js'
 import * as scheduleMath from './scheduleMathService.js'
+import * as settings from './settingsService.js'
+
+const DEFAULT_SLOT_MIN = 15
+
+/**
+ * Resolve the slot-min floor for a project: per-project override first, then
+ * the global dex_setting, then the default 15. Exposed for tests.
+ */
+export function resolveSlotMin(projectId) {
+  if (projectId) {
+    const row = getDb().prepare('SELECT scheduling_slot_min FROM projects WHERE id = ?').get(projectId)
+    const v = Number(row?.scheduling_slot_min)
+    if (Number.isFinite(v) && v > 0) return v
+  }
+  const global = Number(settings.get('scheduling_slot_min', DEFAULT_SLOT_MIN))
+  return Number.isFinite(global) && global > 0 ? global : DEFAULT_SLOT_MIN
+}
 
 /**
  * @typedef {'completion'|'stage'|'scheduled'|'review'|'research'|'validation'|'feasibility'} PlanKind
@@ -54,6 +71,14 @@ const VALID_KINDS = ['completion', 'stage', 'scheduled', 'review', 'research', '
 
 /** Task statuses considered "remaining" for completion / stage kinds. */
 const REMAINING_STATUSES = ['queued', 'scheduled', 'paused', 'paused_quality_floor', 'paused_credits']
+
+/** Canonical pipeline stage order. Tasks later in the array depend on tasks
+ *  earlier in the array, so plans must sequence stages in this order.
+ *  Sort ties inside a stage use tasks.sort_order (the order tasks were
+ *  created by the spec pass). Fixes the Gloworm 2.0 bug where QA was
+ *  ordered before Publish and build-before-design. */
+const STAGE_ORDER = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
+const STAGE_INDEX = new Map(STAGE_ORDER.map((s, i) => [s, i]))
 
 /** Department → specialist role used when resolving tier per task. */
 const DEPARTMENT_ROLE_MAP = {
@@ -103,13 +128,14 @@ export function buildDraftPlan({ kind, projectId = null, intent, ctx = {} }) {
   if (!intent || !intent.intent) throw new Error('intent.intent required')
 
   const tasks = selectTasksForKind({ kind, projectId, params: intent.params ?? {} })
-  const planTasks = tasks.map(task => buildPlanTask(task, ctx))
+  const slotMin = resolveSlotMin(projectId)
+  const planTasks = tasks.map(task => buildPlanTask(task, ctx, slotMin))
 
   const scheduleWarnings = ctx.schedule?.start_at
-    ? applySchedule(planTasks, ctx.schedule)
+    ? applySchedule(planTasks, ctx.schedule, slotMin)
     : []
 
-  const aggregates = buildAggregates(planTasks, projectId)
+  const aggregates = buildAggregates(planTasks, projectId, slotMin)
   const risks = [...deriveRisks(planTasks, aggregates), ...scheduleWarnings]
   const options = kind === 'feasibility' ? FEASIBILITY_OPTIONS : APPROVE_OPTIONS
 
@@ -131,7 +157,7 @@ export function buildDraftPlan({ kind, projectId = null, intent, ctx = {} }) {
  * Mutates planTasks in place. Returns any warnings (window / deadline
  * overrun) as strings so they can be merged into the risks list.
  */
-function applySchedule(planTasks, schedule) {
+function applySchedule(planTasks, schedule, slotMin) {
   if (planTasks.length === 0) return []
   const { blocks, warnings } = scheduleMath.computeBlocks({
     startAt: schedule.start_at,
@@ -140,6 +166,7 @@ function applySchedule(planTasks, schedule) {
       estimated_duration_min: t.estimated_duration_min,
     })),
     packMode: schedule.pack_mode,
+    slotMin,
     constraints: {
       window_hours: schedule.window_hours,
       deadline: schedule.deadline,
@@ -198,11 +225,22 @@ export function selectTasksForKind({ kind, projectId, params }) {
 
 function listRemainingTasks(projectId) {
   const placeholders = REMAINING_STATUSES.map(() => '?').join(',')
-  return getDb().prepare(`
+  const rows = getDb().prepare(`
     SELECT * FROM tasks
     WHERE project_id = ? AND status IN (${placeholders})
-    ORDER BY stage, priority DESC, created_at ASC
   `).all(projectId, ...REMAINING_STATUSES)
+  // Order tasks by pipeline stage first, then by sort_order within stage.
+  // sort_order is set by the spec pass; fall back to created_at. Alphabetical
+  // ordering (the old behaviour) ran build before design and QA before launch.
+  return rows.sort((a, b) => {
+    const sa = STAGE_INDEX.has(a.stage) ? STAGE_INDEX.get(a.stage) : 999
+    const sb = STAGE_INDEX.has(b.stage) ? STAGE_INDEX.get(b.stage) : 999
+    if (sa !== sb) return sa - sb
+    const oa = a.sort_order ?? 999999
+    const ob = b.sort_order ?? 999999
+    if (oa !== ob) return oa - ob
+    return (a.created_at || '').localeCompare(b.created_at || '')
+  })
 }
 
 function readCurrentStage(projectId) {
@@ -212,13 +250,19 @@ function readCurrentStage(projectId) {
 
 // ─── Per-task plan shape ──────────────────────────────────────────────────
 
-function buildPlanTask(task, ctx) {
+function buildPlanTask(task, ctx, slotMin) {
   const role = DEPARTMENT_ROLE_MAP[task.department_id] || 'stride'
   const decision = tierResolverPhaseE.resolve(task, { role, ...ctx })
-  const duration = task.estimated_duration_min ?? TASK_TYPE_DEFAULT_DURATION[task.task_type] ?? 10
+  // estimated_duration_min comes from the task row (LLM-set) with a fallback
+  // per task_type. Enforce the slot floor at plan time so the chat brief
+  // matches what the scheduler will actually allocate (Gloworm showed "10m"
+  // tasks packed into 15m slots → schedule drift).
+  const raw = task.estimated_duration_min ?? TASK_TYPE_DEFAULT_DURATION[task.task_type] ?? 10
+  const duration = Math.max(raw, slotMin)
   return {
     task_id: task.id,
     title: task.title,
+    stage: task.stage || null,
     decision,
     estimated_duration_min: duration,
     estimated_cost_usd: decision.chosen?.expected_cost_usd ?? 0,
@@ -229,9 +273,14 @@ function buildPlanTask(task, ctx) {
 
 // ─── Aggregate math ───────────────────────────────────────────────────────
 
-function buildAggregates(planTasks, projectId) {
+function buildAggregates(planTasks, projectId, slotMin) {
   const total_cost_usd = planTasks.reduce((s, t) => s + (t.estimated_cost_usd || 0), 0)
-  const total_duration_min = planTasks.reduce((s, t) => s + (t.estimated_duration_min || 0), 0)
+  // Aggregate duration uses the same slot-min floor per task so the header
+  // "Tasks (7, est 72m …)" can't under-report the real schedule.
+  const total_duration_min = planTasks.reduce(
+    (s, t) => s + Math.max(t.estimated_duration_min || 0, slotMin),
+    0,
+  )
   // Worst case assumes 30% retry overhead — heuristic until §11 lands real
   // per-tier retry telemetry.
   const worst_case_duration_min = Math.ceil(total_duration_min * 1.3)

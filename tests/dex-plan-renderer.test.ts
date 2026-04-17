@@ -67,23 +67,33 @@ describe('renderPlanMarkdown — core sections', () => {
     expect(md).toContain('## Plan: completion — proj-1')
   })
 
-  it('includes each task as a numbered line', () => {
+  it('renders the canonical table with Engine and Model columns', () => {
     const md = renderPlanMarkdown(mkPlan())
-    expect(md).toMatch(/1\. \[codex\] Scaffold app — tier 2/)
-    expect(md).toMatch(/2\. \[claude-code\/sonnet\] Write feature — tier 1/)
+    // Header row is canonical — Stage, Engine, Model, Duration, Cost for
+    // pipeline-mode (no scheduled_at). Gloworm bug fix.
+    expect(md).toContain('| # | Task | Stage | Engine | Model | Duration | Cost |')
+    expect(md).toMatch(/\| 1 \| Scaffold app \| .+ \| `codex` \| — \| 5m \| \$0\.10 \|/)
+    expect(md).toMatch(/\| 2 \| Write feature \| .+ \| `claude-code` \| sonnet \| 10m \| \$0\.25 \|/)
   })
 
-  it('includes cost + duration on each task line', () => {
-    const md = renderPlanMarkdown(mkPlan())
-    expect(md).toContain('$0.10, 5m')
-    expect(md).toContain('$0.25, 10m')
-  })
-
-  it('flags tasks at floor', () => {
+  it('adds Start + End columns when tasks have scheduled_at', () => {
     const plan = mkPlan()
+    plan.tasks[0].scheduled_at = '2026-04-17T12:00:00.000Z'
+    plan.tasks[0].block_end = '2026-04-17T12:15:00.000Z'
+    plan.tasks[1].scheduled_at = '2026-04-17T12:15:00.000Z'
+    plan.tasks[1].block_end = '2026-04-17T12:30:00.000Z'
+    const md = renderPlanMarkdown(plan)
+    expect(md).toContain('| # | Task | Stage | Engine | Model | Start | End | Cost |')
+    expect(md).toContain('12:00')
+    expect(md).toContain('12:30')
+  })
+
+  it('flags tasks at floor with a warning glyph next to the title', () => {
+    const plan = mkPlan()
+    plan.tasks[0].decision.chosen.tier = 2
     plan.tasks[0].decision.effective_floor = 2 // chosen also 2 → at floor
     const md = renderPlanMarkdown(plan)
-    expect(md).toContain('[at floor]')
+    expect(md).toContain('⚠️')
   })
 
   it('shows budget pct + credits pressure line', () => {

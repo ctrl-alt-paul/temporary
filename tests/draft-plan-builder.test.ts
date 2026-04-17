@@ -135,13 +135,14 @@ describe('buildDraftPlan — aggregates', () => {
     insertTask('g3', 'pAgg', { task_type: 'integration', estimated_duration_min: 20 })
   })
 
-  it('sums durations across tasks', () => {
+  it('sums floored durations across tasks (slot floor = 15m)', () => {
     const plan = draftPlanBuilder.buildDraftPlan({
       kind: 'completion',
       projectId: 'pAgg',
       intent: intent('complete_project'),
     })
-    expect(plan.aggregates.total_duration_min).toBe(35)
+    // 10 → 15, 5 → 15, 20 → 20 (each task is floored at slot min first)
+    expect(plan.aggregates.total_duration_min).toBe(50)
   })
 
   it('worst_case is 30% above total duration', () => {
@@ -150,7 +151,7 @@ describe('buildDraftPlan — aggregates', () => {
       projectId: 'pAgg',
       intent: intent('complete_project'),
     })
-    expect(plan.aggregates.worst_case_duration_min).toBe(Math.ceil(35 * 1.3))
+    expect(plan.aggregates.worst_case_duration_min).toBe(Math.ceil(50 * 1.3))
   })
 
   it('tier_distribution sums to the task count', () => {
@@ -175,17 +176,56 @@ describe('buildDraftPlan — aggregates', () => {
     expect(providerSum).toBe(3)
   })
 
-  it('uses task_type default durations when estimated_duration_min is null', () => {
+  it('uses task_type default durations when estimated_duration_min is null (floored to slot min)', () => {
     resetTasksAndProjects()
     insertProject('pDur')
-    insertTask('d1', 'pDur', { task_type: 'scaffolding' }) // default 5
+    insertTask('d1', 'pDur', { task_type: 'scaffolding' }) // default 5 → floored 15
     insertTask('d2', 'pDur', { task_type: 'integration' }) // default 15
     const plan = draftPlanBuilder.buildDraftPlan({
       kind: 'completion',
       projectId: 'pDur',
       intent: intent('complete_project'),
     })
-    expect(plan.aggregates.total_duration_min).toBe(20)
+    expect(plan.aggregates.total_duration_min).toBe(30)
+  })
+})
+
+// ─── Stage ordering (Gloworm bug 5/8 fix) ────────────────────────────────
+
+describe('buildDraftPlan — stage ordering', () => {
+  beforeAll(() => {
+    resetTasksAndProjects()
+    insertProject('pOrder')
+    // Insert in deliberately-wrong pipeline order + wrong sort_order so a
+    // naive alphabetical sort would produce the Gloworm bug (QA before Publish).
+    insertTask('pub', 'pOrder', { stage: 'launch', sort_order: 6, title: 'Publish' })
+    insertTask('qa', 'pOrder', { stage: 'test', sort_order: 5, title: 'QA' })
+    insertTask('build1', 'pOrder', { stage: 'build', sort_order: 2, title: 'Build A' })
+    insertTask('design1', 'pOrder', { stage: 'design', sort_order: 1, title: 'Design A' })
+    insertTask('build2', 'pOrder', { stage: 'build', sort_order: 3, title: 'Build B' })
+  })
+
+  it('orders tasks by pipeline stage (design → build → test → launch)', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pOrder',
+      intent: intent('complete_project'),
+    })
+    const stages = plan.tasks.map((t: any) => t.stage)
+    expect(stages).toEqual(['design', 'build', 'build', 'test', 'launch'])
+  })
+
+  it('ties within a stage broken by sort_order', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pOrder',
+      intent: intent('complete_project'),
+    })
+    // Build A (sort_order=2) before Build B (sort_order=3)
+    const buildTitles = plan.tasks
+      .filter((t: any) => t.stage === 'build')
+      .map((t: any) => t.title)
+    expect(buildTitles).toEqual(['Build A', 'Build B'])
   })
 })
 

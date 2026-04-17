@@ -43,14 +43,18 @@ const DEFAULT_SLOT_MIN = 15
  * @param {string} input.startAt                    ISO starting time
  * @param {TaskInput[]} input.tasks
  * @param {'strict'|'pack-forward'} [input.packMode]
+ * @param {number} [input.slotMin]                  override for the per-plan slot floor
  * @param {WindowConstraints} [input.constraints]
  * @returns {{blocks: Block[], warnings: string[]}}
  */
-export function computeBlocks({ startAt, tasks, packMode, constraints = {} }) {
+export function computeBlocks({ startAt, tasks, packMode, slotMin: slotMinOverride, constraints = {} }) {
   if (!startAt) throw new Error('computeBlocks: startAt required')
   if (!Array.isArray(tasks)) throw new Error('computeBlocks: tasks[] required')
 
-  const slotMin = Number(settings.get('scheduling_slot_min', DEFAULT_SLOT_MIN)) || DEFAULT_SLOT_MIN
+  const overrideMin = Number(slotMinOverride)
+  const slotMin = Number.isFinite(overrideMin) && overrideMin > 0
+    ? overrideMin
+    : (Number(settings.get('scheduling_slot_min', DEFAULT_SLOT_MIN)) || DEFAULT_SLOT_MIN)
   const pack = packMode || settings.get('scheduling_pack_mode', 'strict')
   const warnings = []
 
