@@ -26,6 +26,7 @@ import { promisify } from 'node:util'
 const execAsync = promisify(execChild)
 import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
 import { deleteTaskTranscripts } from './transcriptService.js'
+import * as standupService from './dex/standupService.js'
 
 /**
  * Merge a stage branch into main, commit gate tag, and push.
@@ -333,6 +334,14 @@ export async function approveAdvancement(projectId, notes = '') {
       pushResult: pushResult ? { ok: pushResult.ok, pending: pushResult.pending } : undefined,
     }
   )
+
+  // Phase E §04 §6 — post a stage-boundary standup on every gate approval.
+  // Non-fatal: a standup failure must never block the gate advance.
+  try {
+    standupService.postStageStandup(projectId, fromStage, toStage)
+  } catch (e) {
+    console.warn('[Gate] stage standup failed:', e.message)
+  }
 
   return { ok: true, fromStage, toStage, project: findProjectById(projectId) }
 }
