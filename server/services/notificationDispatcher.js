@@ -49,7 +49,7 @@ const NOTIFICATION_RULES = {
   'PLAN_PROPOSED':       { event_type: 'plan.proposed',       severity: 'info',     channels: { app: true } },
   'PLAN_APPROVED':       { event_type: 'plan.approved',       severity: 'info',     channels: { app: true, chat: true } },
   'PLAN_REJECTED':       { event_type: 'plan.rejected',       severity: 'info',     channels: { app: true } },
-  'PLAN_MATERIALISED':   { event_type: 'plan.materialised',   severity: 'info',     channels: { app: true } },
+  'PLAN_MATERIALISED':   { event_type: 'plan.materialised',   severity: 'info',     channels: { app: true, chat: true } },
   'PLAN_DRIFT':          { event_type: 'plan.drift',          severity: 'warn',     channels: { app: true, chat: true } },
   'PLAN_DELAYED':        { event_type: 'plan.delayed',        severity: 'warn',     channels: { app: true, chat: true } },
   'STAGE_STANDUP':       { event_type: 'stage.standup',       severity: 'info',     channels: { chat: true } },

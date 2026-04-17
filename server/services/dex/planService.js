@@ -11,6 +11,7 @@ import { getDb } from '../../db/sqlite.js'
 import { logAudit } from '../../utils/audit.js'
 import * as sessionService from './sessionService.js'
 import * as draftPlanBuilder from './draftPlanBuilder.js'
+import * as planMaterialiser from './planMaterialiser.js'
 import { renderPlanMarkdown } from './planRenderer.js'
 
 const VALID_ACTIONS = ['approve_execute', 'approve_hold', 'propose_cheapest', 'propose_fastest', 'cancel']
@@ -116,14 +117,12 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
       { action, notes },
       'ceo',
     )
-    // Materialisation (work_queue rows) lands in sub-step D. Return the shape
-    // the chat UI will see now so the contract is stable.
+    const result = planMaterialiser.materialisePlan(plan, { action, actor: 'ceo' })
     return {
       status: 'approved',
       action,
       plan_id: planId,
-      materialised: false,
-      note: 'materialisation wired in sub-step D',
+      materialisation: result,
     }
   }
 

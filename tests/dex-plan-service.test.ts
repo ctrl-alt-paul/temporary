@@ -39,6 +39,7 @@ afterAll(() => {
 
 function resetWorld() {
   const db = sqlite.getDb()
+  db.prepare('DELETE FROM work_queue').run()
   db.prepare('DELETE FROM dex_messages').run()
   db.prepare('DELETE FROM dex_sessions').run()
   db.prepare('DELETE FROM tasks').run()
@@ -174,7 +175,7 @@ describe('planService.decidePlan', () => {
     expect(audit).toBeDefined()
   })
 
-  it('approve_execute stubs materialisation (sub-step D wires it)', () => {
+  it('approve_execute materialises work_queue rows (first queued)', () => {
     insertProject('pD2')
     insertTask('d2', 'pD2')
     const plan = planService.createPlan({
@@ -184,10 +185,15 @@ describe('planService.decidePlan', () => {
     const result = planService.decidePlan(plan.id, { action: 'approve_execute' })
     expect(result.status).toBe('approved')
     expect(result.action).toBe('approve_execute')
-    expect(result.materialised).toBe(false)
+    expect(result.materialisation.status).toBe('materialised')
+    expect(result.materialisation.rows).toBe(1)
+    const wq = sqlite.getDb().prepare('SELECT * FROM work_queue WHERE plan_id = ?').get(plan.id)
+    expect(wq.status).toBe('queued')
+    expect(wq.task_id).toBe('d2')
+    expect(wq.plan_sequence).toBe(0)
   })
 
-  it('approve_hold also stubs materialisation', () => {
+  it('approve_hold materialises as scheduled (no queued row)', () => {
     insertProject('pD3')
     insertTask('d3', 'pD3')
     const plan = planService.createPlan({
@@ -196,7 +202,9 @@ describe('planService.decidePlan', () => {
     })
     const result = planService.decidePlan(plan.id, { action: 'approve_hold' })
     expect(result.status).toBe('approved')
-    expect(result.action).toBe('approve_hold')
+    expect(result.materialisation.rows).toBe(1)
+    const wq = sqlite.getDb().prepare('SELECT * FROM work_queue WHERE plan_id = ?').get(plan.id)
+    expect(wq.status).toBe('scheduled')
   })
 
   it('propose_cheapest creates a NEW plan and posts it to the same session', () => {
