@@ -1,0 +1,200 @@
+/**
+ * @module dex/toolRegistry/plan
+ * Phase E §04 — plan-lifecycle tools. Gives Dex-the-agent the verbs to
+ * propose a plan, let the CEO decide on it, and pause / resume / cancel
+ * live plans. Maps 1:1 to planService + planControlService.
+ *
+ * Compensating actions:
+ *   propose_plan → decide_plan(cancel) — pre-materialisation cancel is a
+ *     no-op for work_queue; safe compensation.
+ *   decide_plan(approve_execute|approve_hold) → cancel_plan — reverses
+ *     materialisation by flipping plan's work_queue rows to cancelled.
+ *   decide_plan(cancel) / propose_cheapest / propose_fastest → none.
+ *   pause_project → resume_project (and vice versa).
+ *   cancel_plan → none (terminal).
+ *
+ * Spec: docs/dex/phase-e/04-completion-workflow.md §10
+ */
+import * as planService from '../planService.js'
+import * as planControl from '../planControlService.js'
+import * as sessionService from '../sessionService.js'
+
+const REQUIRED_STRING = (s) => typeof s === 'string' && s.length > 0
+
+/** Minimal plan snapshot for ledger rows. */
+const snapPlan = (plan) => plan ? {
+  id: plan.id,
+  kind: plan.kind,
+  project_id: plan.project_id,
+  tasks: plan.tasks?.length ?? 0,
+} : null
+
+export const PLAN_TOOLS = [
+  {
+    name: 'propose_plan',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Build a DraftPlan for a project (completion/stage/scheduled/review/research/validation) and post it to the chat session for CEO approval.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.kind)) errors.push('kind required')
+      if (!input?.intent || !REQUIRED_STRING(input.intent.intent)) errors.push('intent.intent required')
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => {
+      const sessionId = input.session_id
+        || ctx?.sessionId
+        || sessionService.ensureProjectSession(input.project_id ?? null)?.id
+        || sessionService.ensureGlobalSession().id
+      return planService.createPlan({
+        kind: input.kind,
+        projectId: input.project_id ?? null,
+        intent: input.intent,
+        sessionId,
+        ctx: input.ctx ?? {},
+      })
+    },
+    captureAfter: (output) => snapPlan(output),
+    compensating_action: (_input, output) => output?.id
+      ? { type: 'invoke_tool', tool: 'decide_plan', input: { plan_id: output.id, action: 'cancel' } }
+      : { type: 'none', reason: 'create_failed' },
+  },
+
+  {
+    name: 'feasibility_check',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Read-only feasibility analysis for a project. Produces a DraftPlan with kind=feasibility (no approve buttons, no side effects).',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.project_id)) errors.push('project_id required')
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => {
+      const sessionId = input.session_id
+        || ctx?.sessionId
+        || sessionService.ensureProjectSession(input.project_id)?.id
+        || sessionService.ensureGlobalSession().id
+      return planService.createPlan({
+        kind: 'feasibility',
+        projectId: input.project_id,
+        intent: input.intent || { intent: 'feasibility_check', params: { project_id: input.project_id } },
+        sessionId,
+      })
+    },
+    captureAfter: (output) => snapPlan(output),
+    compensating_action: () => ({ type: 'none', reason: 'feasibility_is_read_only' }),
+  },
+
+  {
+    name: 'decide_plan',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Apply a CEO decision to a DraftPlan. Actions: approve_execute | approve_hold | propose_cheapest | propose_fastest | cancel.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.plan_id)) errors.push('plan_id required')
+      if (!REQUIRED_STRING(input?.action)) errors.push('action required')
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: (input) => {
+      const plan = planService.getPlan(input.plan_id)
+      return snapPlan(plan)
+    },
+    dispatch: async (input) => planService.decidePlan(input.plan_id, {
+      action: input.action,
+      notes: input.notes ?? null,
+    }),
+    captureAfter: (output) => ({
+      status: output?.status,
+      action: output?.action,
+      plan_id: output?.plan_id,
+    }),
+    compensating_action: (input) => {
+      if (input.action === 'approve_execute' || input.action === 'approve_hold') {
+        return { type: 'invoke_tool', tool: 'cancel_plan', input: { plan_id: input.plan_id } }
+      }
+      return { type: 'none', reason: 'decision_is_terminal_or_reversible_by_repropose' }
+    },
+  },
+
+  {
+    name: 'pause_project',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Pause all queued and scheduled work_queue rows for a project. Running tasks finish on their own.',
+    validateInput: (input) => ({
+      ok: REQUIRED_STRING(input?.project_id),
+      errors: REQUIRED_STRING(input?.project_id) ? [] : ['project_id required'],
+    }),
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => planControl.pauseProject(input.project_id, {
+      reason: input.reason ?? null,
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({ status: output?.status, rows: output?.rows }),
+    compensating_action: (input) => ({
+      type: 'invoke_tool',
+      tool: 'resume_project',
+      input: { project_id: input.project_id, reason: 'compensation' },
+    }),
+  },
+
+  {
+    name: 'resume_project',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Resume paused work_queue rows for a project. Updates next_run_at so the scheduler picks up overdue rows immediately. Emits PLAN_DRIFT if credits or spend have moved since plan creation.',
+    validateInput: (input) => ({
+      ok: REQUIRED_STRING(input?.project_id),
+      errors: REQUIRED_STRING(input?.project_id) ? [] : ['project_id required'],
+    }),
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => planControl.resumeProject(input.project_id, {
+      reason: input.reason ?? null,
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({
+      status: output?.status,
+      rows: output?.rows,
+      drift: output?.drift,
+    }),
+    compensating_action: (input) => ({
+      type: 'invoke_tool',
+      tool: 'pause_project',
+      input: { project_id: input.project_id, reason: 'compensation' },
+    }),
+  },
+
+  {
+    name: 'cancel_plan',
+    capability_group: 'planning',
+    danger_zone: true,
+    requires_approval_in: ['autonomous', 'continuous'],
+    severity: 'warn',
+    description: 'Cancel a live plan: flips all non-terminal (queued/scheduled/paused) work_queue rows for plan_id to cancelled. Terminal — cannot be resumed.',
+    validateInput: (input) => ({
+      ok: REQUIRED_STRING(input?.plan_id),
+      errors: REQUIRED_STRING(input?.plan_id) ? [] : ['plan_id required'],
+    }),
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => planControl.cancelPlan(input.plan_id, {
+      reason: input.reason ?? null,
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({ status: output?.status, rows: output?.rows }),
+    compensating_action: () => ({ type: 'none', reason: 'cancel_is_terminal' }),
+  },
+]
