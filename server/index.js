@@ -73,6 +73,7 @@ import registerDexSettings from './routes/dexSettings.js'
 import registerDexSessions from './routes/dexSessions.js'
 import registerDexChat from './routes/dexChat.js'
 import registerDexChatContext from './routes/dexChatContext.js'
+import registerDexPlans from './routes/dexPlans.js'
 import registerNotificationsV2 from './routes/notificationsV2.js'
 import * as heartbeatService from './services/dex/heartbeatService.js'
 import * as monitorService from './services/dex/monitorService.js'
@@ -158,6 +159,7 @@ registerDexSettings(router)
 registerDexSessions(router)
 registerDexChat(router)
 registerDexChatContext(router)
+registerDexPlans(router)
 registerNotificationsV2(router)
 
 // Auto-start the unified scheduler
