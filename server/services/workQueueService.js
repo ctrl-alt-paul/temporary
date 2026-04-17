@@ -638,6 +638,13 @@ export function markCompleted(id, resultJson) {
   const db = getDb()
   const result = resultJson ? (typeof resultJson === 'string' ? resultJson : JSON.stringify(resultJson)) : null
   db.prepare("UPDATE work_queue SET status = 'completed', completed_at = datetime('now'), result_json = ?, updated_at = datetime('now') WHERE id = ?").run(result, id)
+
+  // Phase E §09 §8 — cascade shift the rest of the plan if this row
+  // drifted from its planned block_end. Non-fatal: a cascade failure
+  // must never break the completion.
+  import('./dex/planCascadeService.js')
+    .then(m => { try { m.handleJobCompletion(id) } catch (e) { console.warn('[WQ] cascade shift failed:', e.message) } })
+    .catch(() => { /* module not loaded during early startup */ })
 }
 
 export function markFailed(id, error) {

@@ -1,0 +1,115 @@
+/**
+ * @module dex/planCascadeService
+ * §09 §8 — cascade shift on task overrun.
+ *
+ * When a work_queue row completes and it's part of a plan (`plan_id` is
+ * set), compute the delta between actual completion time and the planned
+ * block_end. If positive (overran), shift all remaining plan rows by the
+ * delta. If pack_mode is 'pack-forward' and delta is negative (finished
+ * early), also shift remaining rows forward so the plan packs tight.
+ *
+ * block_end is not a column today (added planning-side only). We derive it
+ * from scheduled_at + estimated_duration_min at cascade time.
+ *
+ * Emits PLAN_DELAYED (for positive delta) or PLAN_PACKED (for pack-forward
+ * negative delta). notificationDispatcher rule for plan.delayed already
+ * exists; PLAN_PACKED is added in this commit for observability.
+ *
+ * Spec: docs/dex/phase-e/09-calendar-intelligence.md §8
+ */
+import { getDb } from '../../db/sqlite.js'
+import { logAudit } from '../../utils/audit.js'
+import * as settings from './settingsService.js'
+
+/**
+ * Handle completion of a work_queue row. If part of a plan and the
+ * completion drifted from the planned block_end, shift the remaining rows.
+ *
+ * @param {string} jobId                              work_queue row id
+ * @param {string} [completedAtIso]                   override completion time (default: now)
+ * @returns {{status: 'no_plan'|'no_drift'|'cascaded', delta_minutes?: number, rows?: number}}
+ */
+export function handleJobCompletion(jobId, completedAtIso = null) {
+  if (!jobId) throw new Error('handleJobCompletion: jobId required')
+  const db = getDb()
+  const job = db.prepare('SELECT * FROM work_queue WHERE id = ?').get(jobId)
+  if (!job || !job.plan_id) {
+    return { status: 'no_plan' }
+  }
+
+  const completedAt = completedAtIso ? new Date(completedAtIso) : new Date()
+  const plannedEnd = computePlannedEnd(job)
+  if (!plannedEnd) {
+    return { status: 'no_plan' }
+  }
+
+  const deltaMs = completedAt.getTime() - plannedEnd.getTime()
+  const packMode = settings.get('scheduling_pack_mode', 'strict')
+  const deltaMinutes = Math.round(deltaMs / 60000)
+
+  // Strict mode: only shift on overrun (positive delta).
+  // Pack-forward: also shift on early finish (negative delta).
+  const shouldShift = packMode === 'pack-forward'
+    ? deltaMinutes !== 0
+    : deltaMinutes > 0
+  if (!shouldShift) {
+    return { status: 'no_drift', delta_minutes: deltaMinutes }
+  }
+
+  const rowsToShift = db.prepare(`
+    SELECT id, scheduled_at FROM work_queue
+    WHERE plan_id = ?
+      AND status IN ('queued', 'scheduled')
+      AND plan_sequence > ?
+    ORDER BY plan_sequence ASC
+  `).all(job.plan_id, job.plan_sequence ?? -1)
+
+  if (rowsToShift.length === 0) {
+    return { status: 'no_drift', delta_minutes: deltaMinutes }
+  }
+
+  const updateStmt = db.prepare(`
+    UPDATE work_queue
+      SET scheduled_at = ?,
+          next_run_at = ?,
+          updated_at = datetime('now')
+      WHERE id = ?
+  `)
+
+  db.transaction(() => {
+    for (const row of rowsToShift) {
+      const baseMs = row.scheduled_at ? new Date(row.scheduled_at).getTime() : Date.now()
+      const shifted = new Date(baseMs + deltaMs).toISOString()
+      updateStmt.run(shifted, shifted, row.id)
+    }
+  })()
+
+  const eventType = deltaMinutes > 0 ? 'PLAN_DELAYED' : 'PLAN_PACKED'
+  logAudit(
+    db,
+    eventType,
+    'dex_plan',
+    job.plan_id,
+    job.project_id || null,
+    `Plan ${deltaMinutes > 0 ? 'delayed' : 'packed forward'}: ${rowsToShift.length} rows shifted by ${deltaMinutes >= 0 ? '+' : ''}${deltaMinutes}m (task "${job.title}" ${deltaMinutes > 0 ? 'overran' : 'finished early'})`,
+    {
+      delta_minutes: deltaMinutes,
+      delta_min: deltaMinutes,
+      rows: rowsToShift.length,
+      trigger_job_id: jobId,
+      task_title: job.title,
+      pack_mode: packMode,
+    },
+    'dex',
+  )
+
+  return { status: 'cascaded', delta_minutes: deltaMinutes, rows: rowsToShift.length }
+}
+
+function computePlannedEnd(job) {
+  if (!job.scheduled_at) return null
+  const durationMin = job.estimated_duration_min ?? 30
+  return new Date(new Date(job.scheduled_at).getTime() + durationMin * 60 * 1000)
+}
+
+export const __test__ = { computePlannedEnd }

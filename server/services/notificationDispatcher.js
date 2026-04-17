@@ -53,6 +53,7 @@ const NOTIFICATION_RULES = {
   'PLAN_RESCHEDULED':    { event_type: 'plan.rescheduled',    severity: 'info',     channels: { app: true, chat: true } },
   'PLAN_DRIFT':          { event_type: 'plan.drift',          severity: 'warn',     channels: { app: true, chat: true } },
   'PLAN_DELAYED':        { event_type: 'plan.delayed',        severity: 'warn',     channels: { app: true, chat: true } },
+  'PLAN_PACKED':         { event_type: 'plan.packed',         severity: 'info',     channels: { app: true } },
   'STAGE_STANDUP':       { event_type: 'stage.standup',       severity: 'info',     channels: { chat: true } },
   'PROJECT_COMPLETED':   { event_type: 'project.completed',   severity: 'info',     channels: { app: true, telegram: true, chat: true } },
   // Additional specialist + validation events (§05 §6)
