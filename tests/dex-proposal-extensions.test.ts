@@ -234,3 +234,80 @@ describe('attach_evidence tool', () => {
     expect(evidence).toHaveLength(1)
   })
 })
+
+// ─── §10-B — update_proposal status + two new tools ─────────────────────
+
+describe('updateProposal — status (§10-B)', () => {
+  it('accepts closed_after_chat', () => {
+    const p = proposalService.createProposal({ title: 'x', summary: 'x', type: 'feature', source: 'open_scan' })
+    const updated = proposalService.updateProposal(p.id, { status: 'closed_after_chat' })
+    expect(updated.status).toBe('closed_after_chat')
+  })
+
+  it('rejects unknown status', () => {
+    const p = proposalService.createProposal({ title: 'x', summary: 'x', type: 'feature', source: 'open_scan' })
+    expect(() => proposalService.updateProposal(p.id, { status: 'bogus' as any })).toThrow(/status must be one of/)
+  })
+
+  it('rejects unknown type on update', () => {
+    const p = proposalService.createProposal({ title: 'x', summary: 'x', type: 'feature', source: 'open_scan' })
+    expect(() => proposalService.updateProposal(p.id, { type: 'detonate' as any })).toThrow(/type must be one of/)
+  })
+})
+
+describe('request_ceo_input tool', () => {
+  it('validates input', () => {
+    const t = tool('request_ceo_input')
+    expect(t.validateInput({}).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x' }).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x', question: 'Should we?' }).ok).toBe(true)
+    expect(t.validateInput({ proposal_id: 'x', question: 'Q', urgency: 'bad' as any }).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x', question: 'Q', urgency: 'high' }).ok).toBe(true)
+  })
+
+  it('enqueues an approval row and returns the id', async () => {
+    const p = proposalService.createProposal({ title: 'R', summary: 'r', type: 'feature', source: 'open_scan' })
+    const out = await tool('request_ceo_input').dispatch(
+      { proposal_id: p.id, question: 'Do we ship?', urgency: 'normal' },
+      { actor: 'dex' },
+    )
+    expect(out.approval_id).toBeTruthy()
+    const audit = sqlite.getDb().prepare(
+      "SELECT * FROM audit_log WHERE event_type = 'dex_approval_queued' AND id = ?",
+    ).get(out.approval_id)
+    expect(audit).toBeDefined()
+    expect(audit.tool_name).toBe('ceo_input_on_proposal')
+    const inputJson = JSON.parse(audit.input_json)
+    expect(inputJson.proposal_id).toBe(p.id)
+    expect(inputJson.question).toBe('Do we ship?')
+  })
+})
+
+describe('followup_research tool', () => {
+  it('validates input', () => {
+    const t = tool('followup_research')
+    expect(t.validateInput({}).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x' }).ok).toBe(true)
+    expect(t.validateInput({ proposal_id: 'x', focus: 'bad' as any }).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x', focus: 'competitive', depth: 'bad' as any }).ok).toBe(false)
+    expect(t.validateInput({ proposal_id: 'x', focus: 'technical', depth: 'deep' }).ok).toBe(true)
+  })
+
+  it('launches a scan run with proposal-scoped config', async () => {
+    const p = proposalService.createProposal({ title: 'F', summary: 'f', type: 'feature', source: 'open_scan' })
+    const out = await tool('followup_research').dispatch({
+      proposal_id: p.id,
+      focus: 'competitive',
+      depth: 'quick',
+    })
+    expect(out.scan_run_id).toBeTruthy()
+    expect(out.focus).toBe('competitive')
+    const run = sqlite.getDb().prepare('SELECT config_json, trigger_type FROM scan_runs WHERE id = ?').get(out.scan_run_id)
+    expect(run).toBeDefined()
+    const config = JSON.parse(run.config_json)
+    expect(config.subject).toBe('proposal')
+    expect(config.subject_id).toBe(p.id)
+    expect(config.focus).toBe('competitive')
+    expect(config.followup_of).toBe(p.id)
+  })
+})

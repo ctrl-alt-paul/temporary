@@ -71,11 +71,29 @@ const ALLOWED_UPDATE_FIELDS = [
   'title', 'type', 'source', 'summary', 'signal_strength',
   'evidence_json', 'analysis_json', 'target_project_id',
   'recommendation', 'recommendation_rationale', 'estimated_effort',
-  'ceo_notes',
+  'ceo_notes', 'status',
+]
+
+/**
+ * Statuses allowed via updateProposal. The existing approve/reject/shelve
+ * helpers continue to be the preferred path for their specific transitions;
+ * direct status updates are gated to the post-chat closing path (§07).
+ */
+export const VALID_STATUSES = [
+  'pending', 'approved', 'rejected', 'shelved', 'merged', 'split', 'closed_after_chat',
 ]
 
 export function updateProposal(id, updates) {
   getProposal(id) // throws if missing
+  if (updates.status !== undefined && !VALID_STATUSES.includes(updates.status)) {
+    throw new ValidationError(`status must be one of: ${VALID_STATUSES.join(', ')}`)
+  }
+  if (updates.type !== undefined && !VALID_TYPES.includes(updates.type)) {
+    throw new ValidationError(`type must be one of: ${VALID_TYPES.join(', ')}`)
+  }
+  if (updates.source !== undefined && !VALID_SOURCES.includes(updates.source)) {
+    throw new ValidationError(`source must be one of: ${VALID_SOURCES.join(', ')}`)
+  }
   const filtered = {}
   for (const key of ALLOWED_UPDATE_FIELDS) {
     if (updates[key] !== undefined) {

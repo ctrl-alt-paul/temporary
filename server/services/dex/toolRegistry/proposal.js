@@ -5,6 +5,8 @@
  */
 import * as proposalService from '../../proposalService.js'
 import * as marketValidationService from '../../marketValidationService.js'
+import * as approvalsService from '../approvalsService.js'
+import * as scanRunService from '../../scanRunService.js'
 
 const REQ_ID = (i) => ({ ok: !!i?.id, errors: !i?.id ? ['id required'] : [] })
 
@@ -164,6 +166,82 @@ export const PROPOSAL_TOOLS = [
       derivatives: (output?.derivatives || []).map(snap),
     }),
     compensating_action: () => ({ type: 'none', reason: 'split_revert_needs_manual_cleanup' }),
+  },
+
+  // Phase E §10 §4.5 — Queue a "please answer" question about a proposal.
+  {
+    name: 'request_ceo_input',
+    capability_group: 'proposal',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Queue a question about a proposal into the Approvals tab. Urgency low|normal|high — does not block; CEO reads + replies at their pace.',
+    validateInput: (input) => {
+      const errors = []
+      if (!input?.proposal_id) errors.push('proposal_id required')
+      if (!input?.question || typeof input.question !== 'string' || !input.question.trim()) errors.push('question required')
+      const validUrgency = ['low', 'normal', 'high']
+      if (input?.urgency && !validUrgency.includes(input.urgency)) errors.push(`urgency must be one of ${validUrgency.join('|')}`)
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: (input) => proposalService.getProposal(input.proposal_id),
+    dispatch: async (input, ctx) => {
+      const severity = input.urgency === 'high' ? 'warn' : 'info'
+      const id = approvalsService.enqueue({
+        actor: ctx?.actor || 'dex',
+        target_tool: 'ceo_input_on_proposal',
+        target_input: {
+          proposal_id: input.proposal_id,
+          question: input.question,
+          urgency: input.urgency || 'normal',
+        },
+        project_id: null,
+        session_id: ctx?.sessionId || null,
+        parent_action_id: ctx?.parentActionId || null,
+        reason: 'subagent_escalation',
+        severity,
+      })
+      return { approval_id: id, proposal_id: input.proposal_id, urgency: input.urgency || 'normal' }
+    },
+    captureAfter: (output) => ({ approval_id: output?.approval_id }),
+    compensating_action: () => ({ type: 'none', reason: 'queued_question_cannot_be_silently_retracted' }),
+  },
+
+  // Phase E §10 §4.6 — Follow-up scan scoped to a proposal.
+  {
+    name: 'followup_research',
+    capability_group: 'proposal',
+    danger_zone: false, requires_approval_in: [], severity: 'info',
+    description: 'Spawn a research scan scoped to an existing proposal. focus ∈ competitive|technical|market_size|ux. Uses scanRunService.createAndExecuteScan with proposal-scoped config; runs async; proposal record is tagged via followup_of in config_json.',
+    validateInput: (input) => {
+      const errors = []
+      if (!input?.proposal_id) errors.push('proposal_id required')
+      const validFocus = ['competitive', 'technical', 'market_size', 'ux']
+      if (input?.focus && !validFocus.includes(input.focus)) errors.push(`focus must be one of ${validFocus.join('|')}`)
+      const validDepth = ['quick', 'deep']
+      if (input?.depth && !validDepth.includes(input.depth)) errors.push(`depth must be one of ${validDepth.join('|')}`)
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: (input) => proposalService.getProposal(input.proposal_id),
+    dispatch: async (input) => {
+      const proposal = proposalService.getProposal(input.proposal_id)
+      // mode='open' is topic-based and doesn't require a project_id, so
+      // follow-ups against any proposal (with or without target_project_id)
+      // succeed. The scope signal lives in config.subject/subject_id.
+      const mode = input.mode || 'open'
+      const config = {
+        subject: 'proposal',
+        subject_id: input.proposal_id,
+        focus: input.focus || 'competitive',
+        seed_topic: proposal.title,
+        seed_summary: proposal.summary,
+        followup_of: input.proposal_id,
+      }
+      const scan = scanRunService.createAndExecuteScan(mode, input.depth || 'quick', config, 'auto_escalation', null)
+      return { scan_run_id: scan.id, proposal_id: input.proposal_id, focus: config.focus, mode }
+    },
+    captureAfter: (output) => ({ scan_run_id: output?.scan_run_id }),
+    compensating_action: (_input, output) => output?.scan_run_id
+      ? { type: 'invoke_tool', tool: 'cancel_scan', input: { id: output.scan_run_id } }
+      : { type: 'none', reason: 'scan_not_launched' },
   },
 
   // Phase E §10 §4.4 — Append an evidence item to a proposal.
