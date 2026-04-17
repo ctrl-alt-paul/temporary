@@ -66,6 +66,7 @@ export function generateCompletionReport(projectId) {
   })
 
   // 3. Audit → notification dispatcher handles Telegram + app.
+  const daysSpan = computeProjectDays(stats.perTask)
   logAudit(
     db,
     'PROJECT_COMPLETED',
@@ -74,14 +75,26 @@ export function generateCompletionReport(projectId) {
     projectId,
     `Project completed: ${project.name}`,
     {
+      project_name: project.name,
       report_path: reportPath,
+      report_url: project.published_url || reportPath,
       tasks: stats.totalTasks,
       total_cost_usd: stats.totalCost,
+      days: daysSpan,
     },
     'dex',
   )
 
   return { status: 'posted', report_path: reportPath, stats }
+}
+
+function computeProjectDays(perTask) {
+  // Span from first task's start to last task's completion in whole days,
+  // derived from per-task duration data. Returns null when we lack times.
+  const starts = perTask.map(t => t.duration_ms).filter(Boolean)
+  if (starts.length === 0) return null
+  const totalMs = starts.reduce((s, ms) => s + ms, 0)
+  return Math.max(1, Math.round(totalMs / (1000 * 60 * 60 * 24)))
 }
 
 function hasReportBeenPosted(projectId) {

@@ -94,7 +94,7 @@ describe('planService.createPlan', () => {
     expect(row.plan_json).toContain(plan.id)
   })
 
-  it('writes a PLAN_PROPOSED audit entry', () => {
+  it('writes a PLAN_PROPOSED audit entry with template-compatible metadata', () => {
     insertProject('pA1')
     insertTask('ta1', 'pA1')
     const plan = planService.createPlan({
@@ -108,6 +108,12 @@ describe('planService.createPlan', () => {
     ).get(plan.id)
     expect(audit).toBeDefined()
     expect(audit.actor).toBe('dex')
+    const meta = JSON.parse(audit.metadata_json)
+    // These keys are required by notifications/templates.js plan.proposed
+    expect(meta.project_name).toBe('Project pA1')
+    expect(meta.task_count).toBe(1)
+    expect(typeof meta.total_cost_usd).toBe('number')
+    expect(typeof meta.total_duration_min).toBe('number')
   })
 
   it('throws when session_id is unknown', () => {
@@ -191,6 +197,13 @@ describe('planService.decidePlan', () => {
     expect(wq.status).toBe('queued')
     expect(wq.task_id).toBe('d2')
     expect(wq.plan_sequence).toBe(0)
+    // PLAN_APPROVED audit carries first_start for the §05 template
+    const audit = sqlite.getDb().prepare(
+      "SELECT metadata_json FROM audit_log WHERE event_type = 'PLAN_APPROVED' AND entity_id = ?",
+    ).get(plan.id)
+    const meta = JSON.parse(audit.metadata_json)
+    expect(meta.first_start).toBeTruthy()
+    expect(meta.task_count).toBe(1)
   })
 
   it('approve_hold materialises as scheduled (no queued row)', () => {

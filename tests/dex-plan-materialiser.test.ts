@@ -205,7 +205,7 @@ describe('materialisePlan — validation', () => {
 // ─── Audit ────────────────────────────────────────────────────────────────
 
 describe('materialisePlan — audit', () => {
-  it('writes PLAN_MATERIALISED with row count + action', () => {
+  it('writes PLAN_MATERIALISED with template-compatible metadata', () => {
     insertProject('pA')
     insertTask('a1', 'pA')
     insertTask('a2', 'pA')
@@ -217,5 +217,9 @@ describe('materialisePlan — audit', () => {
     const meta = JSON.parse(audit.metadata_json)
     expect(meta.action).toBe('approve_execute')
     expect(meta.rows).toBe(2)
+    // Keys required by notifications/templates.js plan.materialised
+    expect(meta.job_count).toBe(2)
+    expect(meta.start_at).toBeTruthy()
+    expect(meta.plan_kind).toBe('completion')
   })
 })

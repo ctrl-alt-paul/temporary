@@ -57,7 +57,15 @@ export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}
     plan.id,
     projectId,
     `DraftPlan proposed (${plan.kind})`,
-    { kind, intent, tasks: plan.tasks.length, session_id: sessionId },
+    {
+      kind,
+      intent,
+      project_name: projectName,
+      task_count: plan.tasks.length,
+      total_cost_usd: plan.aggregates?.total_cost_usd ?? 0,
+      total_duration_min: plan.aggregates?.total_duration_min ?? 0,
+      session_id: sessionId,
+    },
     'dex',
   )
   return plan
@@ -107,6 +115,12 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
   }
 
   if (action === 'approve_execute' || action === 'approve_hold') {
+    const result = planMaterialiser.materialisePlan(plan, { action, actor: 'ceo' })
+    // Firing order: materialise first so we can surface first_start in the
+    // PLAN_APPROVED metadata for the §05 template (which expects first_start).
+    const firstStart = action === 'approve_execute'
+      ? new Date().toISOString()
+      : (plan.tasks?.[0]?.scheduled_at || null)
     logAudit(
       db,
       'PLAN_APPROVED',
@@ -114,10 +128,14 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
       planId,
       plan.project_id,
       `DraftPlan approved (${action})`,
-      { action, notes },
+      {
+        action,
+        notes,
+        first_start: firstStart,
+        task_count: plan.tasks.length,
+      },
       'ceo',
     )
-    const result = planMaterialiser.materialisePlan(plan, { action, actor: 'ceo' })
     return {
       status: 'approved',
       action,

@@ -204,7 +204,7 @@ describe('generateCompletionReport — degraded paths', () => {
 // ─── Audit ────────────────────────────────────────────────────────────────
 
 describe('generateCompletionReport — audit', () => {
-  it('writes PROJECT_COMPLETED with report_path + counts', () => {
+  it('writes PROJECT_COMPLETED with template-compatible metadata', () => {
     insertProject('pA')
     insertTask('a1', 'pA')
     insertAttempt('a1', { cost_usd: 0.25, decision: { decided_by: 'dex', chosen: { tier: 1 } } })
@@ -216,5 +216,9 @@ describe('generateCompletionReport — audit', () => {
     const meta = JSON.parse(audit.metadata_json)
     expect(meta.tasks).toBe(1)
     expect(meta.report_path).toContain('completion-')
+    // Keys required by notifications/templates.js project.completed
+    expect(meta.project_name).toBe('Project pA')
+    expect(typeof meta.total_cost_usd).toBe('number')
+    expect(meta.report_url).toBeTruthy()
   })
 })

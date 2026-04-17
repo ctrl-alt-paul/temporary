@@ -50,7 +50,7 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
       plan.id,
       plan.project_id,
       'Plan materialised with 0 tasks',
-      { action, rows: 0 },
+      { action, job_count: 0, rows: 0, start_at: null, plan_kind: plan.kind },
       actor,
     )
     return { status: 'materialised', plan_id: plan.id, rows: 0, work_queue_ids: [] }
@@ -108,6 +108,7 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
   })
   tx()
 
+  const startAt = plan.tasks[0]?.scheduled_at ?? (action === 'approve_execute' ? now : null)
   logAudit(
     db,
     'PLAN_MATERIALISED',
@@ -115,7 +116,13 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
     plan.id,
     plan.project_id,
     `Plan materialised: ${ids.length} work_queue rows (${action})`,
-    { action, rows: ids.length, plan_kind: plan.kind },
+    {
+      action,
+      job_count: ids.length,
+      rows: ids.length,
+      start_at: startAt,
+      plan_kind: plan.kind,
+    },
     actor,
   )
 
