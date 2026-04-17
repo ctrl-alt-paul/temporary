@@ -14,6 +14,7 @@ import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'node:crypto'
 import { sendNotification as sendTelegram } from './telegramSender.js'
 import { EventEmitter } from 'node:events'
+import { applyTemplate } from './notifications/templates.js'
 
 export const events = new EventEmitter()
 events.setMaxListeners(50)
@@ -27,11 +28,37 @@ const NOTIFICATION_RULES = {
   'TASK_STARTED':        { event_type: 'task.started',       severity: 'info',     channels: { app: true } },
   'TASK_COMPLETED':      { event_type: 'task.completed',     severity: 'info',     channels: { app: true } },
   'TASK_FAILED':         { event_type: 'task.failed',        severity: 'error',    channels: { app: true, telegram: true } },
+  // NOTE (Phase E §05 §2): TASK_STATUS_CHANGED is split by target status in
+  // processFromAudit() before hitting this map. These kept-in-place entries
+  // are the split targets — the blocked label only fires for 'to=blocked'.
   'TASK_STATUS_CHANGED': { event_type: 'task.blocked',       severity: 'warn',     channels: { app: true } },
+  // Synthetic keys produced by the TASK_STATUS_CHANGED splitter
+  'TASK_STATUS_CHANGED:in_progress':        { event_type: 'task.started',         severity: 'info', channels: { app: true } },
+  'TASK_STATUS_CHANGED:pending_review':     { event_type: 'task.review_pending',  severity: 'info', channels: { app: true } },
+  'TASK_STATUS_CHANGED:review':             { event_type: 'task.review_pending',  severity: 'info', channels: { app: true } },
+  'TASK_STATUS_CHANGED:done':               { event_type: 'task.completed',       severity: 'info', channels: { app: true, telegram: true } },
+  'TASK_STATUS_CHANGED:blocked':            { event_type: 'task.blocked',         severity: 'warn', channels: { app: true, telegram: true, chat: true } },
+  'TASK_STATUS_CHANGED:queued':             { event_type: 'task.reset',           severity: 'info', channels: { app: true } },
+  'TASK_STATUS_CHANGED:paused_quality_floor': { event_type: 'task.quality_floor_pause', severity: 'warn', channels: { app: true, telegram: true, chat: true } },
+  'TASK_STATUS_CHANGED:paused_credits':     { event_type: 'task.credits_pause',   severity: 'warn', channels: { app: true, telegram: true, chat: true } },
   'TASK_STALLED':        { event_type: 'task.stalled',       severity: 'warn',     channels: { app: true, telegram: true } },
   'TASK_RETRY_AUTO':     { event_type: 'task.retry_auto',    severity: 'info',     channels: { app: true } },
   'TASK_QUALITY_FLOOR_VETO': { event_type: 'task.quality_floor_pause', severity: 'warn', channels: { app: true, telegram: true, chat: true } },
   'TASK_CREDITS_PAUSE':  { event_type: 'task.credits_pause',  severity: 'warn',     channels: { app: true, telegram: true, chat: true } },
+  // Phase E §05 §6 — plan lifecycle, stage standup, project completion
+  'PLAN_PROPOSED':       { event_type: 'plan.proposed',       severity: 'info',     channels: { app: true } },
+  'PLAN_APPROVED':       { event_type: 'plan.approved',       severity: 'info',     channels: { app: true, chat: true } },
+  'PLAN_REJECTED':       { event_type: 'plan.rejected',       severity: 'info',     channels: { app: true } },
+  'PLAN_MATERIALISED':   { event_type: 'plan.materialised',   severity: 'info',     channels: { app: true } },
+  'PLAN_DRIFT':          { event_type: 'plan.drift',          severity: 'warn',     channels: { app: true, chat: true } },
+  'PLAN_DELAYED':        { event_type: 'plan.delayed',        severity: 'warn',     channels: { app: true, chat: true } },
+  'STAGE_STANDUP':       { event_type: 'stage.standup',       severity: 'info',     channels: { chat: true } },
+  'PROJECT_COMPLETED':   { event_type: 'project.completed',   severity: 'info',     channels: { app: true, telegram: true, chat: true } },
+  // Additional specialist + validation events (§05 §6)
+  'TASK_VETOED_SOFT':    { event_type: 'task.vetoed_soft',    severity: 'info',     channels: { app: true } },
+  'PROPOSAL_VALIDATION_STARTED':   { event_type: 'proposal.validation_started',   severity: 'info', channels: { app: true } },
+  'PROPOSAL_VALIDATION_COMPLETED': { event_type: 'proposal.validation_completed', severity: 'info', channels: { app: true, chat: true } },
+  'AUTHORITY_ESCALATION_QUEUED':   { event_type: 'authority.escalation_queued',   severity: 'warn', channels: { app: true, telegram: true } },
   'STAGE_ADVANCED':      { event_type: 'pipeline.stage_advanced', severity: 'info', channels: { app: true } },
   'GATE_ADVANCE_REQUESTED': { event_type: 'pipeline.gate_pending', severity: 'warn', channels: { app: true, telegram: true } },
   'GATE_REJECTED':       { event_type: 'pipeline.gate_rejected', severity: 'warn',  channels: { app: true, telegram: true } },
@@ -115,7 +142,9 @@ export function process(evt) {
   if (!rule) return null
 
   const severity = evt.severity || rule.severity
-  const pref = resolvePreference(evt.project_id || null, rule.event_type)
+  // §05 §5 — task-scoped preferences win when the event is about a specific task
+  const taskId = evt.entity_type === 'task' ? evt.entity_id : null
+  const pref = resolvePreference(evt.project_id || null, rule.event_type, taskId)
 
   // Muted check
   if (pref?.muted) return null
@@ -142,8 +171,13 @@ export function process(evt) {
   // Deep-link
   const deep_link = evt.deep_link || resolveDeepLink(evt)
 
-  // Bundling check
-  const bundleKey = `${rule.event_type}:${evt.project_id || 'global'}:${Math.floor(Date.now() / 300000)}`
+  // Bundling check. §05 §4: task-scoped collapse — all events on the same
+  // task within a 5-minute window become a single app-surface row; other
+  // events keep the legacy (event_type, project) key.
+  const window = Math.floor(Date.now() / 300000)
+  const bundleKey = taskId
+    ? `task-activity:${taskId}:${window}`
+    : `${rule.event_type}:${evt.project_id || 'global'}:${window}`
   const existingBundle = channels.app ? findExistingBundle(bundleKey) : null
 
   const id = randomUUID()
@@ -202,14 +236,34 @@ export function process(evt) {
 /**
  * Hook called from logAudit() after every audit_log INSERT. Maps audit
  * event_type to notification rules; skips unmapped events silently.
+ *
+ * Phase E §05 §2 — TASK_STATUS_CHANGED is split by target status so the
+ * same underlying audit event surfaces with a tailored label (started /
+ * review_pending / completed / blocked / reset / paused_quality_floor /
+ * paused_credits). Phase E §05 §3 — a template is applied to populate the
+ * body field that was previously hardcoded to null.
  */
 export function processFromAudit({ eventType, entityType, entityId, projectId, message, metadata }) {
-  if (!NOTIFICATION_RULES[eventType]) return null
+  // Split TASK_STATUS_CHANGED by target status when metadata.to is present
+  let ruleKey = eventType
+  if (eventType === 'TASK_STATUS_CHANGED' && metadata?.to) {
+    const split = `TASK_STATUS_CHANGED:${metadata.to}`
+    if (NOTIFICATION_RULES[split]) ruleKey = split
+  }
 
+  if (!NOTIFICATION_RULES[ruleKey]) return null
+
+  const rule = NOTIFICATION_RULES[ruleKey]
+  const templated = applyTemplate(rule.event_type, { project_id: projectId, entity_id: entityId, message, metadata })
+
+  // process() looks up by its rules-map key (audit-event-type). ruleKey may be
+  // a synthetic 'TASK_STATUS_CHANGED:done' — pass that through so the rule is
+  // findable; process() emits rule.event_type (internal notification type) as
+  // the stored column value.
   return process({
-    event_type: eventType,
-    title: message || eventType,
-    body: null,
+    event_type: ruleKey,
+    title: templated?.title || message || rule.event_type,
+    body: templated?.body ?? null,
     project_id: projectId || null,
     entity_type: entityType || null,
     entity_id: entityId || null,
@@ -222,9 +276,35 @@ export function getRules() { return { ...NOTIFICATION_RULES } }
 
 // ─── Preference resolution ─────────────────────────────────────────────────
 
-function resolvePreference(projectId, eventType) {
+/**
+ * Phase E §05 §5.2 — resolution cascade extended with task scope:
+ *   compound_task (project + task + event)
+ *     > task (task + event)
+ *       > compound (project + event)
+ *         > project
+ *           > event_type
+ *             > global
+ *
+ * task_id is passed only when the source event is tied to a specific task
+ * (entity_type='task' — see process()). For non-task events, the cascade
+ * behaves exactly like the pre-Phase-E version.
+ */
+function resolvePreference(projectId, eventType, taskId = null) {
   const db = getDb()
   let pref = null
+
+  if (taskId && eventType) {
+    pref = db.prepare(
+      `SELECT * FROM notification_preferences WHERE scope='compound_task' AND task_id=? AND event_type=?`
+    ).get(taskId, eventType)
+    if (pref) return pref
+  }
+  if (taskId) {
+    pref = db.prepare(
+      `SELECT * FROM notification_preferences WHERE scope='task' AND task_id=?`
+    ).get(taskId)
+    if (pref) return pref
+  }
   if (projectId && eventType) {
     pref = db.prepare(
       `SELECT * FROM notification_preferences WHERE scope='compound' AND project_id=? AND event_type=?`
