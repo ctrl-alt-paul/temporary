@@ -237,13 +237,47 @@ export function approveToIdeasLab(id, ceoNotes = null) {
 
 export function approveToProjectChat(id, ceoNotes = null) {
   const proposal = getProposal(id)
-  if (!['feature', 'improvement'].includes(proposal.type)) {
-    throw new ValidationError('Only feature/improvement proposals can be routed to Project Chat')
+  if (!['feature', 'improvement', 'project_enhancement', 'project_issue', 'refactor', 'ps_improvement'].includes(proposal.type)) {
+    throw new ValidationError('Only feature/improvement/project_enhancement/project_issue/refactor/ps_improvement proposals can be routed to Project Chat')
+  }
+  if (!proposal.target_project_id) {
+    throw new ValidationError('target_project_id required to route to Project Chat')
   }
   const now = new Date().toISOString()
   const updateFields = { status: 'approved', reviewed_at: now }
   if (ceoNotes) updateFields.ceo_notes = ceoNotes
   proposalRepo.updateFields(id, updateFields)
+
+  // Phase E §10 §7 — post the round-trip welcome system message into the
+  // target project's chat. Fire-and-forget: a chat post failure must not
+  // block the approval.
+  const welcomeBody = [
+    `This conversation is about proposal **"${proposal.title}"**.`,
+    `See Proposals tab → /proposals/${id} for full context.`,
+    proposal.summary ? `\nSummary: ${proposal.summary}` : '',
+  ].filter(Boolean).join('\n')
+
+  import('./projectChatService.js')
+    .then(m => {
+      try {
+        // project_chat_messages.role is CHECK-constrained to ('user',
+        // 'assistant'); this posting is Dex speaking, so 'assistant' is the
+        // semantically correct role. UI can distinguish the welcome via
+        // meta.source === 'proposal_approval' or a non-null source_proposal_id.
+        m.addMessage(
+          proposal.target_project_id,
+          'assistant',
+          welcomeBody,
+          { source: 'proposal_approval', proposal_id: id, proposal_title: proposal.title },
+          null,
+          id,
+        )
+      } catch (err) {
+        console.warn('[proposals] project-chat welcome post failed:', err.message)
+      }
+    })
+    .catch(() => { /* module not ready during early startup */ })
+
   return proposalRepo.findById(id)
 }
 

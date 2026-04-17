@@ -126,16 +126,18 @@ export function getSessionHistory(projectId, sessionId) {
   return sessionRepo.findMessagesBySession(projectId, sessionId)
 }
 
-export function addMessage(projectId, role, content, metaJson = null, sessionId = null) {
+export function addMessage(projectId, role, content, metaJson = null, sessionId = null, sourceProposalId = null) {
   const project = getProject(projectId)
   if (!project) throw new NotFoundError('Project', projectId)
 
   const id = randomUUID()
   const now = new Date().toISOString()
-  sessionRepo.addMessage({
+  const fields = {
     id, project_id: projectId, session_id: sessionId, role, content,
     created_at: now, meta_json: metaJson ? JSON.stringify(metaJson) : null,
-  })
+  }
+  if (sourceProposalId) fields.source_proposal_id = sourceProposalId
+  sessionRepo.addMessage(fields)
 
   // Auto-set session title from first user message
   if (role === 'user' && sessionId) {
