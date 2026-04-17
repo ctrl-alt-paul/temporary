@@ -45,8 +45,12 @@ export const COMPOSITE_TOOLS = [
         ? `${task.description}\n\n---\nRetry guidance: ${input.prompt_suffix}`
         : `Retry guidance: ${input.prompt_suffix}`
       taskService.updateTask(input.id, { description: newDescription })
-      // Fire the real run
-      return taskRunner.runTask(input.id, input.options || {})
+      // Fire the real run — composite tool called from Dex, so orchestrated.
+      return taskRunner.runTask(input.id, {
+        mode: 'orchestrated',
+        caller: 'dex',
+        ...(input.options || {}),
+      })
     },
     captureAfter: (output, input) => ({ id: input.id, status: output?.status || null }),
     compensating_action: (input, _output, before) => before?.description

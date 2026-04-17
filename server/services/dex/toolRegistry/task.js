@@ -139,7 +139,14 @@ export const TASK_TOOLS = [
     // captures deliverables, handles retries. The previous implementation
     // called taskService.startTask() which only flipped status='in_progress'
     // without triggering execution (defect found during Phase B.2 audit).
-    dispatch: async (input) => taskRunner.runTask(input.id, input.options || {}),
+    // Dex-initiated task execution always runs in orchestrated mode so the
+    // Phase E tier resolver + decision record fire. Callers can still pass
+    // `options.pinned_override` via `input.options` for CEO-pinned engines.
+    dispatch: async (input) => taskRunner.runTask(input.id, {
+      mode: 'orchestrated',
+      caller: 'dex',
+      ...(input.options || {}),
+    }),
     captureAfter: (output, input) => ({ id: output?.id ?? input?.id, status: output?.status }),
     compensating_action: (input) => input?.id
       ? { type: 'invoke_tool', tool: 'abort_task', input: { id: input.id } }

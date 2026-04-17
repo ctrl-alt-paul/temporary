@@ -1,5 +1,10 @@
 /**
  * @module dex/tierResolver
+ * Legacy narrow resolver (resolveTier) used by subAgentInvocation. Phase E's
+ * multi-signal resolver lives in tierResolverPhaseE.js and is re-exported
+ * here as `resolve` so the spec §03 §12 API (tierResolver.js exports resolve)
+ * is satisfied without replacing the existing caller.
+ *
  * Resolves the effective engine/model for a sub-agent task given:
  *   - agent_config ladder (from agentConfigService)
  *   - per-task-type max-tier cap
@@ -131,3 +136,6 @@ function stageSetting(projectId, stage) {
     return null
   }
 }
+
+// Phase E §03 §12 — re-export the multi-signal resolver at this path.
+export { resolve } from './tierResolverPhaseE.js'

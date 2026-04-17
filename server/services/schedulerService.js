@@ -269,15 +269,33 @@ async function executeJob(job) {
 
 // ─── Dispatch by Type ───────────────────────────────────────────────────────
 
+/**
+ * §02 §4.6 — map a work_queue row to a runTask runCtx.
+ * Dex- or sub-agent-created jobs run orchestrated; anything else (CEO or
+ * legacy unset) runs manual to preserve CEO intent.
+ */
+function deriveRunCtxFromJob(job) {
+  const createdBy = job?.created_by || 'ceo'
+  if (createdBy === 'dex' || createdBy.startsWith('sub-agent:')) {
+    return { mode: 'orchestrated', caller: 'scheduler' }
+  }
+  return { mode: 'manual', caller: 'scheduler' }
+}
+
 async function dispatch(job) {
+  // §02 §4.6 — derive execution mode from who created the job:
+  //   created_by='dex' or any sub-agent → orchestrated (Dex judgment active)
+  //   created_by='ceo' or missing       → manual (CEO intent preserved)
+  const runCtx = deriveRunCtxFromJob(job)
+
   switch (job.type) {
     case 'task':
-      await taskRunner.runTask(job.task_id, { model: job.model_override })
+      await taskRunner.runTask(job.task_id, { model: job.model_override, ...runCtx })
       return { summary: `Task ${job.task_id} completed` }
 
     case 'pipeline':
       const pConfig = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
-      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override })
+      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override, ...runCtx })
       return { summary: `Pipeline for project ${job.project_id} completed` }
 
     case 'scan': {
