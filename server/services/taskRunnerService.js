@@ -21,12 +21,13 @@ import { existsSync } from 'node:fs'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as pipelineRepo from '../repos/pipelineRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
+import { recordAttemptStart, recordAttemptEnd } from './attemptLifecycle.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import { join } from 'node:path'
 import { randomUUID } from 'crypto'
 import { sendAndStream, getGatewayConfig } from './gatewayHttpClient.js'
 import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
-import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
+import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
@@ -34,7 +35,6 @@ import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 import { discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, ensureCursorGitignore } from '../utils/git.js'
-import { recordOpenClawAttemptEvidence } from './osEvidenceWriter.js'
 import { captureTaskAttemptEvidence } from './osTaskEvidenceCapture.js'
 import { runProjectTests } from '../utils/testRunner.js'
 import { getTranscriptPath, readTranscript } from './transcriptService.js'
@@ -144,31 +144,6 @@ function extractFilePaths(text, projectPath = null) {
 }
 
 // ─── Attempt Tracking ───────────────────────────────────────────────────────
-
-function recordAttemptStart(taskId, attempt, sessionKey, model) {
-  const id = randomUUID()
-  attemptRepo.create({
-    id, task_id: taskId, attempt, session_key: sessionKey,
-    model_used: model, status: 'running',
-  })
-  return id
-}
-
-function recordAttemptEnd(attemptId, usage, model, status = 'completed') {
-  const cost = calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
-  attemptRepo.updateCompletion(attemptId, {
-    tokens_input: usage.prompt_tokens,
-    tokens_output: usage.completion_tokens,
-    cost_usd: cost,
-    status,
-  })
-  // Phase 5 — write the skeleton evidence row (cost_record + session_transcript).
-  // Full artifact enrichment (final_message, file_manifest, validation_result)
-  // happens later via captureAttemptEvidencePostDeliverable, once the deliverable
-  // exists. For aborted/failed attempts that never produce a deliverable, this
-  // skeleton row is still the canonical evidence we have.
-  recordOpenClawAttemptEvidence(attemptId)
-}
 
 /**
  * Post-deliverable evidence capture for OC-gateway attempts. Delegates
