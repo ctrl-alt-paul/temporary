@@ -11,6 +11,7 @@ import { getDb } from '../../db/sqlite.js'
 import { logAudit } from '../../utils/audit.js'
 import * as sessionService from './sessionService.js'
 import * as draftPlanBuilder from './draftPlanBuilder.js'
+import { renderPlanMarkdown } from './planRenderer.js'
 
 const VALID_ACTIONS = ['approve_execute', 'approve_hold', 'propose_cheapest', 'propose_fastest', 'cancel']
 
@@ -37,7 +38,8 @@ export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}
   if (!session) throw new Error('session_not_found')
 
   const plan = draftPlanBuilder.buildDraftPlan({ kind, projectId, intent, ctx })
-  const body = renderPlanPlaceholderBody(plan)
+  const projectName = projectId ? readProjectName(projectId) : null
+  const body = renderPlanMarkdown(plan, { projectName })
 
   sessionService.addMessage(sessionId, {
     role: 'dex',
@@ -137,9 +139,10 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
   // Post the new plan to the same session as the original.
   const origRow = db.prepare('SELECT session_id FROM dex_messages WHERE plan_id = ? LIMIT 1').get(planId)
   if (origRow?.session_id) {
+    const projectName = newPlan.project_id ? readProjectName(newPlan.project_id) : null
     sessionService.addMessage(origRow.session_id, {
       role: 'dex',
-      body: renderPlanPlaceholderBody(newPlan),
+      body: renderPlanMarkdown(newPlan, { projectName }),
       plan_json: JSON.stringify(newPlan),
       plan_id: newPlan.id,
       meta_json: JSON.stringify({
@@ -164,16 +167,9 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
   return { status: 'reproposed', plan: newPlan, optimize, previous_plan_id: planId }
 }
 
-/**
- * Short placeholder rendering used until sub-step C ships the full chat
- * template. Gives the UI something coherent to display in the meantime.
- */
-function renderPlanPlaceholderBody(plan) {
-  const kind = plan.kind
-  const n = plan.tasks.length
-  const duration = plan.aggregates?.total_duration_min ?? 0
-  const cost = plan.aggregates?.total_cost_usd ?? 0
-  return `Plan (${kind}): ${n} task(s), est ${duration}m, $${cost.toFixed(2)}.`
+function readProjectName(projectId) {
+  const row = getDb().prepare('SELECT name FROM projects WHERE id = ?').get(projectId)
+  return row?.name ?? null
 }
 
-export const __test__ = { VALID_ACTIONS, renderPlanPlaceholderBody }
+export const __test__ = { VALID_ACTIONS }
