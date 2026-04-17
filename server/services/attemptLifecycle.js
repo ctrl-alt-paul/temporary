@@ -39,6 +39,7 @@ export function recordAttemptStart(taskId, attempt, sessionKey, model) {
     model_used: model,
     status: 'running',
   })
+  consumePendingDecision(taskId, id)
   return id
 }
 
@@ -76,4 +77,31 @@ export function recordAttemptEnd(attemptId, usage, model, status = 'completed') 
 export function writeDecisionRecord(attemptId, decisionDraft, engineUsed) {
   const json = decisionDraft == null ? null : JSON.stringify(decisionDraft)
   attemptRepo.updateDecisionRecord(attemptId, json, engineUsed ?? null)
+}
+
+/**
+ * Per-task pending decisions. runTask computes the §01 §4 record once before
+ * dispatch and stashes it here; recordAttemptStart picks it up and stamps
+ * every attempt row for that task (a single run may produce multiple
+ * attempts — OC validation retries, CLI resume attempts — all sharing the
+ * same decision). runTask clears the entry when execution completes.
+ *
+ * Single-process assumption (same as other stateful services in this codebase).
+ * @type {Map<string, { record: Object, engine: string }>}
+ */
+const pendingDecisions = new Map()
+
+export function setPendingDecision(taskId, record, engine) {
+  if (!taskId) return
+  pendingDecisions.set(taskId, { record, engine })
+}
+
+export function clearPendingDecision(taskId) {
+  pendingDecisions.delete(taskId)
+}
+
+function consumePendingDecision(taskId, attemptId) {
+  const pending = pendingDecisions.get(taskId)
+  if (!pending) return
+  writeDecisionRecord(attemptId, pending.record, pending.engine)
 }

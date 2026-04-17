@@ -21,7 +21,8 @@ import { existsSync } from 'node:fs'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as pipelineRepo from '../repos/pipelineRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
-import { recordAttemptStart, recordAttemptEnd } from './attemptLifecycle.js'
+import { recordAttemptStart, recordAttemptEnd, clearPendingDecision } from './attemptLifecycle.js'
+import { stashForRun as stashDecisionForRun } from './dex/runDecision.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import { join } from 'node:path'
 import { randomUUID } from 'crypto'
@@ -240,6 +241,18 @@ async function sendWithStallDetection(sessionKey, prompt, model, abortController
 
 // ─── Core: Run Single Task ──────────────────────────────────────────────────
 
+/**
+ * Run a task. Phase E §02 extends options with `mode` and `caller` so Dex-
+ * orchestrated calls can be distinguished from CEO button presses; existing
+ * callers that pass `{}` keep the legacy manual behaviour (CEO intent).
+ *
+ * @param {string} taskId
+ * @param {Object} [options]
+ * @param {'manual'|'orchestrated'} [options.mode]         default 'manual'
+ * @param {'ceo'|'dex'|string} [options.caller]            default 'ceo'
+ * @param {Object|null} [options.pinned_override]          { engine, model } for orchestrated pin
+ * @param {boolean} [options._isRetry]                     internal
+ */
 export async function runTask(taskId, options = {}) {
   const db = getDb()
   const task = getTask(taskId)
@@ -248,6 +261,10 @@ export async function runTask(taskId, options = {}) {
   const projectId = task.project_id
   const runningPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (runningPipeline) throw new PipelineRunningError(projectId)
+
+  const mode = options.mode || 'manual'
+  const caller = options.caller || 'ceo'
+  const pinnedOverride = options.pinned_override || null
 
   startTask(taskId)
   clearTaskStatusReason(taskId)
@@ -258,9 +275,10 @@ export async function runTask(taskId, options = {}) {
   activeAbortControllers.set(taskId, abortController)
 
   try {
-    await executeTask(taskId, projectId, abortController)
+    await executeTask(taskId, projectId, abortController, { mode, caller, pinnedOverride })
   } finally {
     activeAbortControllers.delete(taskId)
+    clearPendingDecision(taskId)
   }
 
   // Auto-Retry
@@ -289,7 +307,7 @@ export async function runTask(taskId, options = {}) {
           }
 
           try {
-            await runTask(taskId, { _isRetry: true })
+            await runTask(taskId, { ...options, _isRetry: true })
           } catch (err) {
             console.error(`[TaskRunner] Auto-retry re-run failed: ${err.message}`)
           }
@@ -307,8 +325,9 @@ export async function runTask(taskId, options = {}) {
 
 /**
  * Internal task execution — separated from runTask so pipeline can also call it.
+ * @param {Object} [runCtx]       Phase E run context ({ mode, caller, pinnedOverride })
  */
-function executeTask(taskId, projectId, abortController) {
+function executeTask(taskId, projectId, abortController, runCtx = { mode: 'manual', caller: 'ceo', pinnedOverride: null }) {
   const db = getDb()
   const task = getTask(taskId)
 
@@ -332,7 +351,7 @@ function executeTask(taskId, projectId, abortController) {
 
   return (async () => {
     try {
-      await executeTaskInner(taskId, projectId, abortController)
+      await executeTaskInner(taskId, projectId, abortController, runCtx)
     } finally {
       if (hardTimeoutHandle) clearTimeout(hardTimeoutHandle)
     }
@@ -341,13 +360,18 @@ function executeTask(taskId, projectId, abortController) {
 
 /**
  * Inner task execution — contains the actual routing logic.
+ * Phase E: builds + stashes the §01 §4 decision record once per task run so
+ * attemptLifecycle stamps every attempt row.
  */
-async function executeTaskInner(taskId, projectId, abortController) {
+async function executeTaskInner(taskId, projectId, abortController, runCtx = { mode: 'manual', caller: 'ceo', pinnedOverride: null }) {
   const task = getTask(taskId)
 
   const project = projectRepo.findById(projectId)
   const stageEngineOverride = resolveStageEngine(projectId, task.stage, task.engine_override)
   const engine = getEffectiveEngine(project, task, stageEngineOverride !== task.engine_override ? stageEngineOverride : null)
+
+  // Phase E — compute once, stamp every attempt for this run
+  stashDecisionForRun(task, project, engine, runCtx)
 
   const isEngineeringBuild = task.department_id === 'engineering' && task.stage === 'build'
   const isQaTask = task.department_id === 'qa'
