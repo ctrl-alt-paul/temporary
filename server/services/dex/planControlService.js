@@ -158,6 +158,79 @@ export function cancelPlan(planId, { reason = null, actor = 'ceo' } = {}) {
   return { status: 'cancelled', rows: result.changes }
 }
 
+/**
+ * Reschedule a live plan — cascade shift every remaining (non-running,
+ * non-terminal) work_queue row by either an absolute new start time or a
+ * fixed minute delta. Running tasks are untouched; completed/failed are
+ * untouched.
+ *
+ * @param {string} planId
+ * @param {Object} input
+ * @param {string} [input.newStartAt]                    ISO new start for plan_sequence=0
+ * @param {number} [input.shiftMinutes]                  alternatively, shift by delta
+ * @param {string} [input.reason]
+ * @param {string} [input.actor]
+ * @returns {{status: 'rescheduled', rows: number, new_starts: Record<string, string>}}
+ */
+export function reschedulePlan(planId, { newStartAt, shiftMinutes, reason = null, actor = 'ceo' } = {}) {
+  if (!planId) throw new Error('reschedulePlan: planId required')
+  if (newStartAt == null && shiftMinutes == null) {
+    throw new Error('reschedulePlan: newStartAt or shiftMinutes required')
+  }
+  const db = getDb()
+  const rows = db.prepare(`
+    SELECT id, scheduled_at, plan_sequence FROM work_queue
+    WHERE plan_id = ? AND status IN ('queued', 'scheduled', 'paused')
+    ORDER BY plan_sequence ASC
+  `).all(planId)
+
+  if (rows.length === 0) {
+    return { status: 'rescheduled', rows: 0, new_starts: {} }
+  }
+
+  // Compute the delta: if newStartAt given, delta = newStartAt - first row's scheduled_at
+  // (or epoch 0 if null). If shiftMinutes given, use it directly.
+  let deltaMs
+  if (newStartAt != null) {
+    const anchor = rows[0].scheduled_at ? new Date(rows[0].scheduled_at).getTime() : new Date().getTime()
+    deltaMs = new Date(newStartAt).getTime() - anchor
+  } else {
+    deltaMs = shiftMinutes * 60 * 1000
+  }
+
+  const updateStmt = db.prepare(`
+    UPDATE work_queue
+      SET scheduled_at = ?,
+          next_run_at = ?,
+          updated_at = datetime('now')
+      WHERE id = ?
+  `)
+
+  const newStarts = {}
+  db.transaction(() => {
+    for (const row of rows) {
+      const base = row.scheduled_at ? new Date(row.scheduled_at).getTime() : new Date().getTime()
+      const shifted = new Date(base + deltaMs).toISOString()
+      updateStmt.run(shifted, shifted, row.id)
+      newStarts[row.id] = shifted
+    }
+  })()
+
+  const firstRow = db.prepare('SELECT project_id FROM work_queue WHERE plan_id = ? LIMIT 1').get(planId)
+  logAudit(
+    db,
+    'PLAN_RESCHEDULED',
+    'dex_plan',
+    planId,
+    firstRow?.project_id || null,
+    `Plan rescheduled: ${rows.length} rows shifted by ${deltaMs >= 0 ? '+' : ''}${Math.round(deltaMs / 60000)}m`,
+    { rows: rows.length, delta_minutes: Math.round(deltaMs / 60000), new_start_at: newStartAt, reason },
+    actor,
+  )
+
+  return { status: 'rescheduled', rows: rows.length, new_starts: newStarts }
+}
+
 // ─── Internals ────────────────────────────────────────────────────────────
 
 function selectNextRunAt(originalScheduledAt, nowIso) {

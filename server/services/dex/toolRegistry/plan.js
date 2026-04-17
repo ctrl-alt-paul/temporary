@@ -235,6 +235,42 @@ export const PLAN_TOOLS = [
   },
 
   {
+    name: 'reschedule_plan',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Cascade-shift a live plan. Either new_start_at (move first block to a new time; rest cascade) or shift_minutes (delta applied to all remaining blocks). Running + completed tasks untouched.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.plan_id)) errors.push('plan_id required')
+      if (input?.new_start_at == null && input?.shift_minutes == null) {
+        errors.push('new_start_at or shift_minutes required')
+      }
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => planControl.reschedulePlan(input.plan_id, {
+      newStartAt: input.new_start_at,
+      shiftMinutes: input.shift_minutes,
+      reason: input.reason ?? null,
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({ status: output?.status, rows: output?.rows }),
+    compensating_action: (input) => {
+      // If shift_minutes was provided, compensate by shifting back by the negative.
+      if (input?.shift_minutes != null) {
+        return {
+          type: 'invoke_tool',
+          tool: 'reschedule_plan',
+          input: { plan_id: input.plan_id, shift_minutes: -input.shift_minutes, reason: 'compensation' },
+        }
+      }
+      return { type: 'none', reason: 'absolute_reschedule_not_reversible_without_pre_snapshot' }
+    },
+  },
+
+  {
     name: 'cancel_plan',
     capability_group: 'planning',
     danger_zone: true,

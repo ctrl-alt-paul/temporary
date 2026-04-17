@@ -265,6 +265,93 @@ describe('cancelPlan', () => {
   })
 })
 
+// ─── reschedulePlan ───────────────────────────────────────────────────────
+
+describe('reschedulePlan', () => {
+  it('shifts all remaining rows by shift_minutes', () => {
+    insertProject('pRS1')
+    insertTask('rs1', 'pRS1')
+    insertTask('rs2', 'pRS1')
+    insertWQRow('pRS1', 'rs1', 'queued', {
+      plan_id: 'plan-rs', plan_sequence: 0,
+      scheduled_at: '2026-04-17T12:00:00.000Z',
+    })
+    insertWQRow('pRS1', 'rs2', 'scheduled', {
+      plan_id: 'plan-rs', plan_sequence: 1,
+      scheduled_at: '2026-04-17T12:30:00.000Z',
+    })
+    const result = planControl.reschedulePlan('plan-rs', { shiftMinutes: 60 })
+    expect(result.rows).toBe(2)
+    const rows = sqlite.getDb().prepare(
+      'SELECT scheduled_at FROM work_queue WHERE plan_id = ? ORDER BY plan_sequence',
+    ).all('plan-rs')
+    expect(rows[0].scheduled_at).toBe('2026-04-17T13:00:00.000Z')
+    expect(rows[1].scheduled_at).toBe('2026-04-17T13:30:00.000Z')
+  })
+
+  it('shifts by absolute new_start_at', () => {
+    insertProject('pRS2')
+    insertTask('rs3', 'pRS2')
+    insertTask('rs4', 'pRS2')
+    insertWQRow('pRS2', 'rs3', 'scheduled', {
+      plan_id: 'plan-rs2', plan_sequence: 0,
+      scheduled_at: '2026-04-17T12:00:00.000Z',
+    })
+    insertWQRow('pRS2', 'rs4', 'scheduled', {
+      plan_id: 'plan-rs2', plan_sequence: 1,
+      scheduled_at: '2026-04-17T13:00:00.000Z',
+    })
+    planControl.reschedulePlan('plan-rs2', { newStartAt: '2026-04-17T18:00:00.000Z' })
+    const rows = sqlite.getDb().prepare(
+      'SELECT scheduled_at FROM work_queue WHERE plan_id = ? ORDER BY plan_sequence',
+    ).all('plan-rs2')
+    // First row moves to 18:00, second keeps its 1h offset from first → 19:00
+    expect(rows[0].scheduled_at).toBe('2026-04-17T18:00:00.000Z')
+    expect(rows[1].scheduled_at).toBe('2026-04-17T19:00:00.000Z')
+  })
+
+  it('leaves running + completed rows alone', () => {
+    insertProject('pRS3')
+    insertTask('rs5', 'pRS3')
+    insertTask('rs6', 'pRS3')
+    insertWQRow('pRS3', 'rs5', 'running', {
+      plan_id: 'plan-rs3', plan_sequence: 0,
+      scheduled_at: '2026-04-17T12:00:00.000Z',
+    })
+    insertWQRow('pRS3', 'rs6', 'scheduled', {
+      plan_id: 'plan-rs3', plan_sequence: 1,
+      scheduled_at: '2026-04-17T13:00:00.000Z',
+    })
+    const result = planControl.reschedulePlan('plan-rs3', { shiftMinutes: 60 })
+    expect(result.rows).toBe(1)
+    const row = sqlite.getDb().prepare(
+      "SELECT scheduled_at FROM work_queue WHERE plan_id = 'plan-rs3' AND status = 'running'",
+    ).get()
+    expect(row.scheduled_at).toBe('2026-04-17T12:00:00.000Z') // unchanged
+  })
+
+  it('throws when no shift params', () => {
+    expect(() => planControl.reschedulePlan('x')).toThrow(/newStartAt or shiftMinutes/)
+  })
+
+  it('writes PLAN_RESCHEDULED audit', () => {
+    insertProject('pRS4')
+    insertTask('rs7', 'pRS4')
+    insertWQRow('pRS4', 'rs7', 'scheduled', {
+      plan_id: 'plan-rs4', plan_sequence: 0,
+      scheduled_at: '2026-04-17T12:00:00.000Z',
+    })
+    planControl.reschedulePlan('plan-rs4', { shiftMinutes: 30, reason: 'conflict' })
+    const audit = sqlite.getDb().prepare(
+      "SELECT * FROM audit_log WHERE event_type = 'PLAN_RESCHEDULED' AND entity_id = 'plan-rs4'",
+    ).get()
+    expect(audit).toBeDefined()
+    const meta = JSON.parse(audit.metadata_json)
+    expect(meta.delta_minutes).toBe(30)
+    expect(meta.reason).toBe('conflict')
+  })
+})
+
 // ─── End-to-end: materialise → pause → resume ─────────────────────────────
 
 describe('end-to-end — materialise then pause/resume', () => {
