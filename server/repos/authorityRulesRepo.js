@@ -31,6 +31,28 @@ export function findById(id, db = getDb()) {
 }
 
 /**
+ * Composite-key lookup for idempotent upsert. Returns the single row matching
+ * (scope, project_id, role, action) exactly — NULL-safe via the `IS` operator.
+ * Backed by `uniq_authority_rules_composite` (migration 085).
+ *
+ * @param {Object} q
+ * @param {'global'|'project'|'role'} q.scope
+ * @param {string|null} [q.project_id]
+ * @param {string|null} [q.role]
+ * @param {string} q.action
+ * @returns {AuthorityRule|null}
+ */
+export function findByComposite({ scope, project_id = null, role = null, action }, db = getDb()) {
+  return db.prepare(`
+    SELECT * FROM authority_rules
+    WHERE scope = ?
+      AND project_id IS ?
+      AND role IS ?
+      AND action = ?
+  `).get(scope, project_id, role, action) || null
+}
+
+/**
  * Cascade-ordered lookup for `resolve()`. Returns the single most-specific rule
  * matching the query, or null if no rule matches.
  *

@@ -70,6 +70,7 @@ import registerDexMonitors from './routes/dexMonitors.js'
 import registerDexInvoke from './routes/dexInvoke.js'
 import registerDexHeartbeat from './routes/dexHeartbeat.js'
 import registerDexSettings from './routes/dexSettings.js'
+import registerDexAuthority from './routes/dexAuthority.js'
 import registerDexSessions from './routes/dexSessions.js'
 import registerDexChat from './routes/dexChat.js'
 import registerDexChatContext from './routes/dexChatContext.js'
@@ -156,6 +157,7 @@ registerDexMonitors(router)
 registerDexInvoke(router)
 registerDexHeartbeat(router)
 registerDexSettings(router)
+registerDexAuthority(router)
 registerDexSessions(router)
 registerDexChat(router)
 registerDexChatContext(router)

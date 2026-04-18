@@ -14,6 +14,7 @@
  *
  * Spec: docs/dex/phase-e/01-authority-model.md §2
  */
+import { randomUUID } from 'node:crypto'
 import * as repo from '../../repos/authorityRulesRepo.js'
 
 /** @typedef {import('../../repos/authorityRulesRepo.js').AuthorityRule} AuthorityRule */
@@ -133,6 +134,46 @@ export function update(id, patch) {
 /** @returns {boolean} */
 export function remove(id) {
   return repo.deleteById(id)
+}
+
+/**
+ * Idempotent upsert keyed by the composite (scope, project_id, role, action).
+ * Used by the Dex HQ Projects tab so each toggle writes to the same row
+ * instead of accumulating duplicates — the route doesn't need to track rule
+ * ids across requests. Existing rows get their resolution/rationale/condition
+ * updated; missing rows get inserted with a fresh UUID.
+ *
+ * @param {Object} input
+ * @param {'global'|'project'|'role'} input.scope
+ * @param {string|null} [input.project_id]
+ * @param {string|null} [input.role]
+ * @param {string} input.action
+ * @param {'auto'|'escalate'|'block'|'log_only'} input.resolution
+ * @param {string|null} [input.rationale]
+ * @param {Object|null} [input.condition]
+ * @param {string} input.created_by         'ceo' | 'dex' (only used on insert)
+ * @returns {AuthorityRule}
+ */
+export function upsertByCompositeKey(input) {
+  validateInput(input, { requireId: false })
+  const { scope, project_id = null, role = null, action, resolution, rationale = null, condition = null, created_by } = input
+  const condition_json = condition == null ? null : JSON.stringify(condition)
+
+  const existing = repo.findByComposite({ scope, project_id, role, action })
+  if (existing) {
+    return repo.updateById(existing.id, { resolution, rationale, condition_json })
+  }
+  return repo.insert({
+    id: randomUUID(),
+    scope,
+    project_id,
+    role,
+    action,
+    condition_json,
+    resolution,
+    rationale,
+    created_by,
+  })
 }
 
 // ─── Internal ──────────────────────────────────────────────────────────────
