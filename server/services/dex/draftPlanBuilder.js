@@ -259,10 +259,17 @@ function buildPlanTask(task, ctx, slotMin) {
   // tasks packed into 15m slots → schedule drift).
   const raw = task.estimated_duration_min ?? TASK_TYPE_DEFAULT_DURATION[task.task_type] ?? 10
   const duration = Math.max(raw, slotMin)
+  // Embed the resolved role + task_type on the plan task AND on the
+  // decision itself so rationaleService / planRenderer can surface the
+  // specialist name + cache-key accurately without re-plumbing the
+  // context. The resolver's output doesn't include these.
+  decision.role = role
   return {
     task_id: task.id,
     title: task.title,
     stage: task.stage || null,
+    task_type: task.task_type || null,
+    role,
     decision,
     estimated_duration_min: duration,
     estimated_cost_usd: decision.chosen?.expected_cost_usd ?? 0,

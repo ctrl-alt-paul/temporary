@@ -97,12 +97,18 @@ export const __test__ = { cache, taskSignature, ruleBased, parseRationaleJson }
 
 // ─── Internals ───────────────────────────────────────────────────────────
 
+/** Specialist label map — phase-e/01 §1 roster. */
+const SPECIALIST_LABELS = {
+  knox: 'Knox', nova: 'Nova', stitch: 'Stitch',
+  stride: 'Stride', rift: 'Rift', echo: 'Echo',
+}
+
 /** Stable signature for cache keying: role, task_type, tier, signals list. */
 function taskSignature(task) {
   const chosen = task?.decision?.chosen ?? {}
   const signals = (task?.decision?.signals_considered || []).slice().sort()
   const payload = JSON.stringify({
-    role: task?.decision?.role ?? null,
+    role: task?.role ?? task?.decision?.role ?? null,
     task_type: task?.task_type ?? null,
     tier: chosen.tier ?? null,
     engine: chosen.engine ?? null,
@@ -118,14 +124,28 @@ function taskSignature(task) {
 function ruleBased(task) {
   const d = task?.decision || {}
   const chosen = d.chosen || {}
-  const role = d.role || 'Specialist'
+  const roleKey = task?.role || d.role || 'specialist'
+  const specialist = SPECIALIST_LABELS[roleKey] || roleKey.charAt(0).toUpperCase() + roleKey.slice(1)
   const tier = chosen.tier ?? '?'
   const engine = chosen.engine || 'unknown'
   const model = chosen.model ? `/${chosen.model}` : ''
   const atFloor = d.effective_floor != null && chosen.tier === d.effective_floor
-  const reason = d.rationale
-    || (atFloor ? 'at specialist floor — cheaper tier would breach quality' : 'role default for this task type')
-  return `${role} picked tier-${tier} (${engine}${model}) — ${reason}.`
+
+  // decision.rationale is an ARRAY of signal strings from the tier
+  // resolver (e.g. ["Role default (nova): tier-1", "Pin applied (task_pin): claude-code/sonnet"]).
+  // Join with "; " for readability. If it's missing, derive from
+  // effective_floor + at_floor.
+  let reason
+  if (Array.isArray(d.rationale) && d.rationale.length > 0) {
+    reason = d.rationale.join('; ')
+  } else if (typeof d.rationale === 'string' && d.rationale) {
+    reason = d.rationale
+  } else if (atFloor) {
+    reason = 'at specialist floor — cheaper tier would breach quality'
+  } else {
+    reason = 'role default for this task type'
+  }
+  return `${specialist} picked tier-${tier} (${engine}${model}) — ${reason}.`
 }
 
 /** Parse the JSON rationale array/object returned by the LLM. */

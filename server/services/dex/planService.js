@@ -82,8 +82,9 @@ export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}
           projectName, settingsSummary, rationales,
         })
         try {
+          // dex_messages has no updated_at column (schema 071) — only body.
           getDb().prepare(
-            "UPDATE dex_messages SET body = ?, updated_at = datetime('now') WHERE id = ?",
+            'UPDATE dex_messages SET body = ? WHERE id = ?',
           ).run(refreshed, message?.id)
         } catch (err) {
           console.warn(`[planService] rationale refresh — message update failed: ${err.message}`)
