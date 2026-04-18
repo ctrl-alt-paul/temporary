@@ -38,11 +38,21 @@ function ToastItem({ notification, onDismiss, onMarkRead }: {
   const { Icon } = config
   const dismissMs = DISMISS_MS[severity] || 0
 
+  // Dismissing a toast must persist read-state to the server. Otherwise the
+  // same notifications resurrect as toasts every time the drawer remounts
+  // (page navigation, refresh, tab switch). Gloworm 2.1: Paul saw the same
+  // 16 notifications pop up every page refresh because only click-through
+  // marked them read, not X-button or auto-dismiss.
+  const dismissAndMarkRead = useCallback(() => {
+    onMarkRead(notification.id)
+    onDismiss(notification.id)
+  }, [notification.id, onMarkRead, onDismiss])
+
   useEffect(() => {
     if (!dismissMs) return
-    const timer = setTimeout(() => onDismiss(notification.id), dismissMs)
+    const timer = setTimeout(dismissAndMarkRead, dismissMs)
     return () => clearTimeout(timer)
-  }, [notification.id, onDismiss, dismissMs])
+  }, [dismissMs, dismissAndMarkRead])
 
   const handleClick = () => {
     onMarkRead(notification.id)
@@ -77,7 +87,7 @@ function ToastItem({ notification, onDismiss, onMarkRead }: {
         </p>
       </div>
       <button
-        onClick={(e) => { e.stopPropagation(); onDismiss(notification.id) }}
+        onClick={(e) => { e.stopPropagation(); dismissAndMarkRead() }}
         className="flex-shrink-0 p-0.5 rounded text-text-tertiary hover:text-text-primary transition-colors"
       >
         <X size={14} />

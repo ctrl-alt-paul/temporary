@@ -9,33 +9,81 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, ToggleSwitch } from '@/components/ui'
 import { Send, Loader2 } from 'lucide-react'
 import { fetchJson } from '@/services/apiClient'
+import { cn } from '@/lib/utils'
 import { SettingRow, SettingSection } from './SettingRow'
 import type { DexSettingsState } from '@/features/dex/hooks/useDexSettings'
 
-/** Default channel routing per event type — sourced from dispatcher's NOTIFICATION_RULES. */
+/** Default channel routing per event type — sourced from dispatcher's NOTIFICATION_RULES.
+ *  Extended post-Gloworm-2.1 so every event the dispatcher emits is mutable
+ *  via this UI — previously task.started, plan.*, and deliverable.approved
+ *  had no toggle and there was no way for a CEO to quiet them. */
 const EVENT_TYPES: { key: string; label: string; category: string }[] = [
+  // Tasks
+  { key: 'task.started', label: 'Task started', category: 'Tasks' },
   { key: 'task.completed', label: 'Task completed', category: 'Tasks' },
   { key: 'task.failed', label: 'Task failed', category: 'Tasks' },
   { key: 'task.stalled', label: 'Task stalled', category: 'Tasks' },
+  { key: 'task.reset', label: 'Task reset to queued', category: 'Tasks' },
+  // Plan lifecycle (§04)
+  { key: 'plan.proposed', label: 'Plan proposed', category: 'Plans' },
+  { key: 'plan.approved', label: 'Plan approved', category: 'Plans' },
+  { key: 'plan.materialised', label: 'Plan materialised (jobs queued)', category: 'Plans' },
+  { key: 'plan.rescheduled', label: 'Plan rescheduled', category: 'Plans' },
+  { key: 'plan.delayed', label: 'Plan delayed (overrun)', category: 'Plans' },
+  // Pipeline
   { key: 'pipeline.gate_pending', label: 'Gate advance requested', category: 'Pipeline' },
   { key: 'pipeline.gate_rejected', label: 'Gate rejected', category: 'Pipeline' },
-  { key: 'deliverable.pending_review', label: 'Deliverable ready', category: 'Deliverables' },
+  { key: 'pipeline.stage_advanced', label: 'Stage advanced', category: 'Pipeline' },
+  // Deliverables
+  { key: 'deliverable.pending_review', label: 'Deliverable ready for review', category: 'Deliverables' },
+  { key: 'deliverable.approved', label: 'Deliverable approved', category: 'Deliverables' },
+  { key: 'deliverable.rejected', label: 'Deliverable rejected', category: 'Deliverables' },
+  // Project
+  { key: 'project.completed', label: 'Project completed', category: 'Project' },
+  { key: 'cost.drift', label: 'Cost drift (actual ≥ 2× expected)', category: 'Project' },
+  // Proposals
   { key: 'proposal.created_by_dex', label: 'Dex filed proposal', category: 'Proposals' },
+  { key: 'proposal.validation_completed', label: 'Proposal validation complete', category: 'Proposals' },
+  // Validation
   { key: 'validation.failed', label: 'Validation failed', category: 'Validation' },
-  { key: 'budget.warn_70', label: 'Budget warning', category: 'Budget' },
-  { key: 'budget.throttle_85', label: 'Budget throttle', category: 'Budget' },
-  { key: 'budget.stop_95', label: 'Budget stop', category: 'Budget' },
+  { key: 'validation.passed', label: 'Validation passed', category: 'Validation' },
+  // Budget
+  { key: 'budget.warn_70', label: 'Budget warning (70%)', category: 'Budget' },
+  { key: 'budget.throttle_85', label: 'Budget throttle (85%)', category: 'Budget' },
+  { key: 'budget.stop_95', label: 'Budget stop (95%)', category: 'Budget' },
+  // Dex
   { key: 'dex.escalation_hard', label: 'Hard escalation', category: 'Dex' },
   { key: 'dex.escalation_soft', label: 'Soft escalation', category: 'Dex' },
-  { key: 'dex.plan_ready_for_review', label: 'Plan ready', category: 'Dex' },
+  { key: 'dex.plan_ready_for_review', label: 'Plan ready (legacy)', category: 'Dex' },
   { key: 'dex.clarifying_question', label: 'Clarifying question', category: 'Dex' },
   { key: 'dex.subagent_consecutive_failures', label: 'Sub-agent failures', category: 'Dex' },
   { key: 'dex.approval_expired_stale', label: 'Stale approval', category: 'Dex' },
+  // Providers / system
   { key: 'provider.auth_expired', label: 'Provider auth expired', category: 'Providers' },
   { key: 'provider.credits_low', label: 'Provider credits low', category: 'Providers' },
   { key: 'job.failed', label: 'Job failed', category: 'Jobs' },
   { key: 'system.daily_digest', label: 'Daily digest', category: 'System' },
   { key: 'os.definition_reverted', label: 'Definition reverted', category: 'System' },
+]
+
+/** "CEO compact" preset — mute task.started/completed/reset,
+ *  plan.materialised, plan.rescheduled, deliverable.approved,
+ *  validation.passed, pipeline.stage_advanced. Leaves decision-surface
+ *  events (plan.proposed, deliverable.pending_review, gate requests,
+ *  proposals, validation.failed, budgets, cost.drift, dex escalations)
+ *  unchanged. Paul: "I only want plans, completions, and things that
+ *  need my decision." */
+export const CEO_COMPACT_MUTED = [
+  'task.started',
+  'task.completed',
+  'task.reset',
+  'plan.materialised',
+  'plan.rescheduled',
+  'plan.delayed',
+  'deliverable.approved',
+  'validation.passed',
+  'pipeline.stage_advanced',
+  'proposal.validation_completed',
 ]
 
 interface EventPref {
@@ -272,18 +320,47 @@ function EventRoutingTable() {
     return {} // No override — uses dispatcher defaults
   }
 
-  const toggleChannel = async (eventType: string, channel: string) => {
-    const current = getChannels(eventType)
-    const updated = { ...current, [channel]: !current[channel] }
+  const getMuted = (eventType: string): boolean => {
+    const pref = prefs.find(p => p.event_type === eventType)
+    return !!pref?.muted
+  }
+
+  const upsertPref = async (eventType: string, channels: Record<string, boolean>, muted: boolean) => {
     try {
       await fetchJson(`/dex/notification-routing/${eventType}`, {
         method: 'PUT',
-        body: JSON.stringify({ channels_json: updated, muted: false }),
+        body: JSON.stringify({ channels_json: channels, muted }),
       })
-      queryClient.invalidateQueries({ queryKey: ['dex-notification-routing'] })
     } catch (err) {
       console.error('[NotificationsTab] Failed to update event routing:', err)
     }
+  }
+
+  const toggleChannel = async (eventType: string, channel: string) => {
+    const current = getChannels(eventType)
+    const updated = { ...current, [channel]: !current[channel] }
+    await upsertPref(eventType, updated, getMuted(eventType))
+    queryClient.invalidateQueries({ queryKey: ['dex-notification-routing'] })
+  }
+
+  const toggleMute = async (eventType: string) => {
+    await upsertPref(eventType, getChannels(eventType), !getMuted(eventType))
+    queryClient.invalidateQueries({ queryKey: ['dex-notification-routing'] })
+  }
+
+  const applyCeoCompact = async () => {
+    // Mute the noisy events, leave decision-surface events untouched.
+    for (const key of CEO_COMPACT_MUTED) {
+      await upsertPref(key, getChannels(key), true)
+    }
+    queryClient.invalidateQueries({ queryKey: ['dex-notification-routing'] })
+  }
+
+  const clearAllMutes = async () => {
+    for (const evt of EVENT_TYPES) {
+      if (getMuted(evt.key)) await upsertPref(evt.key, getChannels(evt.key), false)
+    }
+    queryClient.invalidateQueries({ queryKey: ['dex-notification-routing'] })
   }
 
   // Group events by category
@@ -295,7 +372,17 @@ function EventRoutingTable() {
         <p className="text-xs text-text-tertiary mb-3">
           Override which channels fire for each event type. Empty cells use the dispatcher&apos;s defaults.
           Most events only need app notifications — enable Telegram for the ones you want pushed to your phone.
+          Muting an event stops it reaching any channel (app, Telegram, chat).
         </p>
+
+        <div className="flex items-center gap-2 mb-3">
+          <Button variant="secondary" size="sm" onClick={applyCeoCompact} title="Mute routine task/plan chatter — keep only plans, completions, decisions, budget, escalations">
+            Apply &ldquo;CEO compact&rdquo; preset
+          </Button>
+          <Button variant="secondary" size="sm" onClick={clearAllMutes} title="Unmute every event so all notifications fire again">
+            Clear all mutes
+          </Button>
+        </div>
 
         <div className="border border-border rounded-lg overflow-hidden">
           <table className="w-full text-xs">
@@ -305,6 +392,7 @@ function EventRoutingTable() {
                 <th className="px-3 py-2 text-center text-text-tertiary font-medium w-14">App</th>
                 <th className="px-3 py-2 text-center text-text-tertiary font-medium w-14">TG</th>
                 <th className="px-3 py-2 text-center text-text-tertiary font-medium w-14">Chat</th>
+                <th className="px-3 py-2 text-center text-text-tertiary font-medium w-14">Mute</th>
               </tr>
             </thead>
             <tbody>
@@ -314,7 +402,9 @@ function EventRoutingTable() {
                   category={cat}
                   events={EVENT_TYPES.filter(e => e.category === cat)}
                   getChannels={getChannels}
+                  getMuted={getMuted}
                   onToggle={toggleChannel}
+                  onToggleMute={toggleMute}
                 />
               ))}
             </tbody>
@@ -326,23 +416,26 @@ function EventRoutingTable() {
 }
 
 /** Category group within the event routing table. */
-function EventCategoryGroup({ category, events, getChannels, onToggle }: {
+function EventCategoryGroup({ category, events, getChannels, getMuted, onToggle, onToggleMute }: {
   category: string
   events: typeof EVENT_TYPES
   getChannels: (eventType: string) => Record<string, boolean>
+  getMuted: (eventType: string) => boolean
   onToggle: (eventType: string, channel: string) => void
+  onToggleMute: (eventType: string) => void
 }) {
   return (
     <>
       <tr className="bg-bg-secondary/50">
-        <td colSpan={4} className="px-3 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-wider">
+        <td colSpan={5} className="px-3 py-1.5 text-[10px] font-semibold text-text-tertiary uppercase tracking-wider">
           {category}
         </td>
       </tr>
       {events.map(evt => {
         const ch = getChannels(evt.key)
+        const muted = getMuted(evt.key)
         return (
-          <tr key={evt.key} className="border-t border-border/30 hover:bg-bg-tertiary/30 transition-colors">
+          <tr key={evt.key} className={cn('border-t border-border/30 hover:bg-bg-tertiary/30 transition-colors', muted && 'opacity-60')}>
             <td className="px-3 py-1.5 text-text-secondary">{evt.label}</td>
             {['app', 'telegram', 'chat'].map(channel => (
               <td key={channel} className="px-3 py-1.5 text-center">
@@ -353,6 +446,13 @@ function EventCategoryGroup({ category, events, getChannels, onToggle }: {
                 />
               </td>
             ))}
+            <td className="px-3 py-1.5 text-center">
+              <ToggleSwitch
+                enabled={muted}
+                onToggle={() => onToggleMute(evt.key)}
+                label={`${evt.label} muted`}
+              />
+            </td>
           </tr>
         )
       })}

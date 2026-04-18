@@ -183,11 +183,16 @@ function evalTaskFailure(m) {
   if (!m.project_id) throw new Error('task_failure requires project_id')
   const stageClause = m.condition?.stage ? 'AND stage = ?' : ''
   const since = m.last_checked_at || m.started_at
+  // Wrap both sides in datetime() so the JS ISO ('…T…') cutoff compares
+  // correctly against SQLite's default 'YYYY-MM-DD HH:MM:SS' storage.
+  // Without this, ' ' (ASCII 32) < 'T' (ASCII 84) makes every active task
+  // look older than the cutoff — the Gloworm 2.1 stalled-task monitor
+  // fire-spam bug.
   const sql = `SELECT COUNT(*) as n FROM tasks
                 WHERE project_id = ? AND status = 'blocked'
-                  AND (updated_at > ? OR updated_at = ?)
+                  AND datetime(updated_at) >= datetime(?)
                   ${stageClause}`
-  const args = m.condition?.stage ? [m.project_id, since, since, m.condition.stage] : [m.project_id, since, since]
+  const args = m.condition?.stage ? [m.project_id, since, m.condition.stage] : [m.project_id, since]
   const row = getDb().prepare(sql).get(...args)
   return (row?.n || 0) > 0
 }
@@ -196,9 +201,13 @@ function evalStalledTask(m) {
   if (!m.project_id) throw new Error('stalled_task requires project_id')
   const thresholdMinutes = m.condition?.stall_minutes || 60
   const cutoff = new Date(Date.now() - thresholdMinutes * 60 * 1000).toISOString()
+  // datetime() wrap is critical — SQLite lexicographic compare between
+  // '2026-04-18 01:20:03' and '2026-04-18T00:15:39' returns TRUE for every
+  // live task because ' ' < 'T'. The Gloworm 2.1 stalled_task monitor
+  // fired every 30s for a brand-new task because of this.
   const row = getDb().prepare(
     `SELECT COUNT(*) as n FROM tasks
-      WHERE project_id = ? AND status = 'in_progress' AND updated_at < ?`
+      WHERE project_id = ? AND status = 'in_progress' AND datetime(updated_at) < datetime(?)`
   ).get(m.project_id, cutoff)
   return (row?.n || 0) > 0
 }

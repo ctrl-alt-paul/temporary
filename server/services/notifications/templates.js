@@ -24,8 +24,8 @@ export const TEMPLATES = {
     return {
       title: `${fallback(m.task_title)} — deliverable ready for review`,
       body: m.stage
-        ? `Stage: ${fallback(m.stage)}. Review the deliverable in the task panel.`
-        : 'Review the deliverable in the task panel.',
+        ? `Stage: ${fallback(m.stage)}. Open the project and review it in the Deliverables section (tap the notification to jump there).`
+        : 'Open the project and review it in the Deliverables section (tap the notification to jump there).',
     }
   },
   'deliverable.approved': (evt) => {

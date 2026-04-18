@@ -602,6 +602,36 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
         auto_approved: opts.autoApproved === true,
       },
     )
+
+    // Auto-advance the project stage when CEO (or Dex) approves the final
+    // task in a stage. Previously this only ran inside the pipeline's
+    // captureDeliverable path (i.e. when stage approval_mode='auto'), so a
+    // CEO manually approving the last task of a spec stage left the project
+    // stuck in spec — Gloworm 2.1 retest hit exactly that. QA stage is
+    // excluded because processQaCompletion owns that transition.
+    if (decision === 'approved' && taskMeta.stage && taskMeta.stage !== 'test') {
+      try {
+        const stageTasks = db.prepare(
+          'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+        ).all(del.project_id, taskMeta.stage)
+        const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+        if (allDone) {
+          directAdvance(del.project_id, `Auto-advanced: all ${taskMeta.stage} tasks complete`)
+            .then(advResult => {
+              if (advResult?.ok) {
+                updateProjectIndex(del.project_id)
+                logAudit(db, 'AUTO_ADVANCED', 'project', del.project_id, del.project_id,
+                  `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                  { fromStage: advResult.fromStage, toStage: advResult.toStage, trigger: 'deliverable_approved' }
+                )
+              }
+            })
+            .catch(e => console.error('[Orchestrator] Auto-advance on review failed:', e.message))
+        }
+      } catch (e) {
+        console.error('[Orchestrator] Auto-advance check failed:', e.message)
+      }
+    }
   }
 
   return decision === 'rejected' || decision === 'revision_requested' ? null : getDeliverable(id)
