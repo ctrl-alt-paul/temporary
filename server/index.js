@@ -71,6 +71,7 @@ import registerDexInvoke from './routes/dexInvoke.js'
 import registerDexHeartbeat from './routes/dexHeartbeat.js'
 import registerDexSettings from './routes/dexSettings.js'
 import registerDexAuthority from './routes/dexAuthority.js'
+import registerProjectScheduling from './routes/projectScheduling.js'
 import registerDexSessions from './routes/dexSessions.js'
 import registerDexChat from './routes/dexChat.js'
 import registerDexChatContext from './routes/dexChatContext.js'
@@ -158,6 +159,7 @@ registerDexInvoke(router)
 registerDexHeartbeat(router)
 registerDexSettings(router)
 registerDexAuthority(router)
+registerProjectScheduling(router)
 registerDexSessions(router)
 registerDexChat(router)
 registerDexChatContext(router)
