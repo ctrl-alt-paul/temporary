@@ -487,6 +487,10 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
   `).run(decision, notes || null, id)
 
   const del = db.prepare('SELECT task_id, project_id FROM task_deliverables WHERE id = ?').get(id)
+  // Pull task title + stage once so every audit in this function can include
+  // them in metadata. Notification templates use these to render real
+  // labels instead of the UUID/empty-title fallback from the Gloworm test.
+  const taskMeta = del ? (db.prepare('SELECT title, stage FROM tasks WHERE id = ?').get(del.task_id) || {}) : {}
   if (del) {
     if (decision === 'approved') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
@@ -494,7 +498,12 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
       // Log task completion so heartbeat detects it and can resume pipeline
       logAudit(db, 'TASK_COMPLETED', 'task', del.task_id, del.project_id,
         `Task completed (deliverable approved)`,
-        { deliverable_id: id, approved_by: 'ceo' }
+        {
+          deliverable_id: id,
+          approved_by: opts.approvedBy ?? 'ceo',
+          task_title: opts.taskTitle ?? taskMeta.title ?? null,
+          stage: opts.stage ?? taskMeta.stage ?? null,
+        }
       )
 
       // TODO: R39 — extract to dedicated handler
@@ -581,11 +590,6 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
       db.prepare('DELETE FROM task_deliverables WHERE id = ?').run(id)
     }
 
-    // Pull task metadata so notification templates can render title + stage
-    // without the dispatcher needing a DB round-trip. Gloworm bug 12/13 —
-    // previously rendered as "Deliverable approved: Auto-approved per stage
-    // settings" with no task name or stage.
-    const taskMeta = db.prepare('SELECT title, stage FROM tasks WHERE id = ?').get(del.task_id) || {}
     logAudit(db, `DELIVERABLE_${decision.toUpperCase()}`, 'task_deliverable', id, del.project_id,
       `Deliverable ${decision}: ${notes || 'no notes'}`,
       {

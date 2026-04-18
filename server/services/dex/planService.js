@@ -223,19 +223,16 @@ function maybeCreateCompletionMonitor(projectId, planId) {
       project_id: projectId,
       condition: { plan_id: planId },
       action: {
-        type: 'sequence',
-        steps: [
-          {
-            tool: 'send_notification',
-            input: {
-              event_type: 'project.completed',
-              severity: 'info',
-              project_id: projectId,
-              title: 'Project completed',
-              body: 'All planned tasks are done — see the completion report in chat.',
-            },
-          },
-        ],
+        type: 'invoke_tool',
+        tool: 'send_notification',
+        input: {
+          event_type: 'project.completed',
+          severity: 'info',
+          project_id: projectId,
+          title: 'Project completed',
+          // send_notification tool requires `message` (not `body`).
+          message: 'All planned tasks are done — see the completion report in chat.',
+        },
       },
       fires_on: 'once',
       expires_at: expiresAt,
