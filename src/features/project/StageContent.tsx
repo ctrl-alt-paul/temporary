@@ -237,6 +237,7 @@ export function StageContent({ projectId, stageKey, currentStage, stages, tasks,
   }
 
   const [stopping, setStopping] = useState<string | null>(null)
+  const [stopConfirm, setStopConfirm] = useState<{ id: string; title: string } | null>(null)
   const handleStopTask = async (taskId: string) => {
     setStopping(taskId)
     try {
@@ -503,7 +504,9 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
                   </>
                 )}
                 {(task.status === 'in_progress' || task.status === 'validating' || running === task.id) && (
-                  <button type="button" onClick={() => handleStopTask(task.id)} disabled={stopping === task.id}
+                  <button type="button"
+                    onClick={() => setStopConfirm({ id: task.id, title: task.title })}
+                    disabled={stopping === task.id}
                     className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-semibold bg-accent-red/20 text-accent-red hover:bg-accent-red/30 ring-1 ring-accent-red/30 transition-all disabled:opacity-50">
                     {stopping === task.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Square className="w-3 h-3" />}
                     {stopping === task.id ? 'Stopping…' : 'Stop'}
@@ -707,6 +710,15 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
         confirmVariant="danger"
         onConfirm={() => { if (deleteConfirm) { deleteMut.mutate(deleteConfirm.id); setDeleteConfirm(null) } }}
         onCancel={() => setDeleteConfirm(null)}
+      />
+      <ConfirmDialog
+        open={!!stopConfirm}
+        title="Stop running task?"
+        message={`Stop "${stopConfirm?.title}"? All in-progress work will be lost — the task will reset to queued and changes will be reverted.`}
+        confirmLabel="Stop and discard work"
+        confirmVariant="danger"
+        onConfirm={() => { if (stopConfirm) { handleStopTask(stopConfirm.id); setStopConfirm(null) } }}
+        onCancel={() => setStopConfirm(null)}
       />
       <InputDialog
         open={!!rejectDialog}

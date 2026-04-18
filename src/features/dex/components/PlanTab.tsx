@@ -30,8 +30,19 @@ export function PlanTab({ activeSessionId }: Props) {
   })
 
   const planMsg = data?.messages?.[0]
+  // Two shapes can arrive here:
+  //   1. Legacy DexPlan (bulk plan of tool invocations) — has `steps`.
+  //   2. Phase E DraftPlan (from propose_plan / plan_project_schedule) —
+  //      has `tasks` and is presented in chat, not here.
+  // The Gloworm test crashed reading `plan.steps.length` on a Phase E
+  // plan. Discriminate by shape; for non-bulk-plan messages render the
+  // empty state so this tab only handles its legacy flow.
   const plan: DexPlan | null = planMsg?.plan_json ? (() => {
-    try { return JSON.parse(planMsg.plan_json) } catch { return null }
+    try {
+      const parsed = JSON.parse(planMsg.plan_json) as Partial<DexPlan>
+      if (!parsed || !Array.isArray((parsed as { steps?: unknown }).steps)) return null
+      return parsed as DexPlan
+    } catch { return null }
   })() : null
 
   const handleApproveAll = async () => {
