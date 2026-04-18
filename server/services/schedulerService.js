@@ -199,11 +199,124 @@ async function tick() {
         continue
       }
 
+      // Stage-gate check for plan-materialised rows (Gloworm 2.3 safety fix).
+      // Previously the scheduler fired any row whose scheduled_at <= now, so
+      // a scheduled 7-task plan dispatched design/build/test tasks 15 min
+      // apart regardless of whether the prior deliverable was approved or the
+      // stage gate had advanced. Result: QA task ran with no stage past
+      // approved. Now we verify the stage + predecessor before dispatch.
+      if (job.type === 'task' && job.task_id && job.plan_id) {
+        const block = checkPlanGate(job)
+        if (block) {
+          const firstBlock = job.error !== block.reason
+          console.log(`[Scheduler] Gate-deferring "${job.title}": ${block.reason}`)
+          if (!block.deferable) {
+            // Task's stage is behind the project — row is stale. Skip.
+            workQueueService.cancel(job.id)
+            jobRunLogService.create({ job_id: job.id, status: 'cancelled', started_at: new Date().toISOString() })
+            continue
+          }
+          // Push next_run_at out ~2m so we retry later once the gate opens.
+          const retryAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
+          const { getDb: _getDb } = await import('../db/sqlite.js')
+          _getDb().prepare(
+            "UPDATE work_queue SET next_run_at = ?, error = ?, updated_at = datetime('now') WHERE id = ?"
+          ).run(retryAt, block.reason, job.id)
+          // Emit one notification per gate-block transition so the CEO knows
+          // the schedule is waiting on an approval, without spamming on every
+          // tick.
+          if (firstBlock) {
+            emitNotification({
+              type: 'task.gate_waiting',
+              severity: 'warn',
+              title: `Task waiting on stage gate`,
+              message: `"${job.title}" was scheduled to run but ${block.reason.replace(/_/g, ' ')}. Will retry every 2 min until unblocked.`,
+              project_id: job.project_id,
+            })
+          }
+          continue
+        }
+      }
+
       await executeJob(job)
     }
   } catch (err) {
     console.error('[Scheduler] Tick error:', err.message)
   }
+}
+
+// ─── Plan-row gating ────────────────────────────────────────────────────────
+
+/**
+ * Safety gate for plan-materialised work_queue rows (type=task + plan_id).
+ * Returns null to allow dispatch, or {reason} to defer. Three guards:
+ *
+ *  1. Task stage must match project.stage. If project is BEHIND the task's
+ *     stage, the gate hasn't opened yet — defer. If project is AHEAD, the
+ *     row is stale (e.g. CEO sent the stage back); skip.
+ *  2. The predecessor plan row (by plan_sequence - 1) must be completed.
+ *  3. The predecessor's TASK must be status='done' — meaning its deliverable
+ *     was approved. A completed work_queue row whose task sits at 'review'
+ *     still has an unapproved deliverable; the next row waits.
+ *
+ * Gloworm 2.3 exposed the consequence of running without these guards: the
+ * scheduler dispatched design→build→test tasks in 15-min increments while
+ * none of the deliverables were approved and the stage was still 'build'.
+ *
+ * @param {Object} job work_queue row
+ * @returns {null | {reason: string, deferable: boolean}}
+ */
+function checkPlanGate(job) {
+  const db = getDb()
+
+  const project = db.prepare('SELECT stage FROM projects WHERE id = ?').get(job.project_id)
+  const task = db.prepare('SELECT stage, status FROM tasks WHERE id = ?').get(job.task_id)
+  if (!project || !task) return null
+
+  const stageOrder = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
+  const projectIdx = stageOrder.indexOf(project.stage)
+  const taskIdx = stageOrder.indexOf(task.stage)
+
+  if (taskIdx === -1 || projectIdx === -1) return null
+
+  if (projectIdx < taskIdx) {
+    return {
+      reason: `stage_gate_not_open: project at "${project.stage}", task needs "${task.stage}"`,
+      deferable: true,
+    }
+  }
+  if (projectIdx > taskIdx) {
+    return {
+      reason: `stage_already_past: project at "${project.stage}", task was for "${task.stage}"`,
+      deferable: false,
+    }
+  }
+
+  // Predecessor checks — only if this row has a plan_sequence > 0.
+  if (job.plan_sequence != null && job.plan_sequence > 0 && job.plan_id) {
+    const prev = db.prepare(
+      `SELECT wq.status as wq_status, t.status as t_status, wq.title
+       FROM work_queue wq
+       LEFT JOIN tasks t ON t.id = wq.task_id
+       WHERE wq.plan_id = ? AND wq.plan_sequence = ?`,
+    ).get(job.plan_id, job.plan_sequence - 1)
+    if (prev) {
+      if (prev.wq_status !== 'completed') {
+        return {
+          reason: `predecessor_not_completed: prior row "${prev.title}" is "${prev.wq_status}"`,
+          deferable: true,
+        }
+      }
+      if (prev.t_status && prev.t_status !== 'done') {
+        return {
+          reason: `predecessor_deliverable_not_approved: prior task "${prev.title}" is "${prev.t_status}"`,
+          deferable: true,
+        }
+      }
+    }
+  }
+
+  return null
 }
 
 // ─── Job Execution ──────────────────────────────────────────────────────────
@@ -536,3 +649,6 @@ function scheduleToCron(schedule) {
     }
   }
 }
+
+// Exposed for unit testing — not part of the public API.
+export const __test__ = { checkPlanGate }
