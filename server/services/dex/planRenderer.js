@@ -15,22 +15,32 @@
  * @param {Object} plan                             DraftPlan from draftPlanBuilder
  * @param {Object} [opts]
  * @param {string} [opts.projectName]               display name for the header
+ * @param {Object} [opts.settingsSummary]           {autonomyMode, slotMin, bufferMin, maxReschedule, authority:{approve_deliverable, approve_gate, tier_downgrade}}
+ * @param {Map<string,string>} [opts.rationales]    task_id → plain-English rationale sentence
  * @returns {string}                                markdown body
  */
 export function renderPlanMarkdown(plan, opts = {}) {
-  const { projectName = null } = opts
+  const { projectName = null, settingsSummary = null, rationales = null } = opts
   const lines = []
   const headerTitle = projectName || plan.project_id || '(no project)'
   lines.push(`## Plan: ${plan.kind} — ${headerTitle}`)
 
   const summary = intentSummary(plan.intent)
   if (summary) lines.push(summary)
+
+  // Settings summary block — tells the CEO what defaults/authority were
+  // used to build this plan so they know what they're approving.
+  if (settingsSummary) {
+    lines.push('')
+    lines.push(renderSettingsSummary(settingsSummary))
+  }
+
   lines.push('')
 
   if (plan.tasks.length === 0) {
     lines.push(emptyTasksNote(plan.kind))
   } else {
-    lines.push(renderTasksSection(plan))
+    lines.push(renderTasksSection(plan, rationales))
   }
   lines.push('')
   lines.push(renderBudgetLine(plan))
@@ -44,6 +54,20 @@ export function renderPlanMarkdown(plan, opts = {}) {
   lines.push('')
   lines.push(renderOptionsLine(plan.options || []))
 
+  return lines.join('\n')
+}
+
+function renderSettingsSummary(s) {
+  const lines = ['**Settings used:**']
+  lines.push(`- Autonomy mode: **${s.autonomyMode || 'manual'}**`)
+  if (s.slotMin) lines.push(`- Slot min: ${s.slotMin}m`)
+  if (s.bufferMin != null) lines.push(`- Reschedule buffer: ${s.bufferMin}m · max ${s.maxReschedule ?? 2} attempts`)
+  const a = s.authority || {}
+  const grants = []
+  if (a.approve_deliverable) grants.push('approve deliverables')
+  if (a.approve_gate) grants.push('advance gates')
+  if (a.tier_downgrade) grants.push('downgrade tiers within floor')
+  lines.push(`- Dex authority: ${grants.length ? grants.join(', ') : 'propose only (CEO approves each step)'}`)
   return lines.join('\n')
 }
 
@@ -68,7 +92,7 @@ function summariseParams(params) {
   return parts.join(', ')
 }
 
-function renderTasksSection(plan) {
+function renderTasksSection(plan, rationales = null) {
   const n = plan.tasks.length
   const duration = plan.aggregates?.total_duration_min ?? 0
   const cost = plan.aggregates?.total_cost_usd ?? 0
@@ -76,6 +100,18 @@ function renderTasksSection(plan) {
   lines.push(`**Tasks** (${n}, est ${duration}m, $${cost.toFixed(2)}):`)
   lines.push('')
   lines.push(renderCanonicalTable(plan))
+  // Per-task rationale sub-list — rendered ONLY when the caller
+  // supplies a Map (rationaleService already resolved either LLM-generated
+  // prose or rule-based fallback). Keeps the canonical table clean and
+  // puts explanations below so the table stays scannable.
+  if (rationales && rationales.size > 0) {
+    lines.push('')
+    lines.push('**Why each specialist picked its tier:**')
+    plan.tasks.forEach((t, i) => {
+      const sentence = rationales.get(t.task_id)
+      if (sentence) lines.push(`${i + 1}. ${sentence}`)
+    })
+  }
   return lines.join('\n')
 }
 

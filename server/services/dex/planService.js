@@ -15,6 +15,9 @@ import * as planMaterialiser from './planMaterialiser.js'
 import { renderPlanMarkdown } from './planRenderer.js'
 import * as monitorService from './monitorService.js'
 import * as autonomyService from './autonomyService.js'
+import * as authorityService from './authorityService.js'
+import * as rationaleService from './rationaleService.js'
+import * as settingsService from './settingsService.js'
 
 const VALID_ACTIONS = ['approve_execute', 'approve_hold', 'propose_cheapest', 'propose_fastest', 'cancel']
 
@@ -42,15 +45,52 @@ export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}
 
   const plan = draftPlanBuilder.buildDraftPlan({ kind, projectId, intent, ctx })
   const projectName = projectId ? readProjectName(projectId) : null
-  const body = renderPlanMarkdown(plan, { projectName })
 
-  sessionService.addMessage(sessionId, {
+  // Settings summary: what defaults/authority Dex used to build the plan —
+  // renders above the table so the CEO sees exactly what they're
+  // approving. Per phase-e/01 §2 + Gloworm 2.3 retro.
+  const settingsSummary = buildSettingsSummary(projectId)
+
+  // Rule-based rationales up-front (synchronous, always available).
+  // If plan_rationale_mode is 'cached' or 'fresh', refresh is scheduled
+  // as a background task — once it returns, the chat message body is
+  // patched in place. CEO never waits for an LLM call to see the plan.
+  const ruleBasedMap = new Map(
+    plan.tasks.map(t => [t.task_id, rationaleService.__test__.ruleBased(t)]),
+  )
+
+  const body = renderPlanMarkdown(plan, {
+    projectName,
+    settingsSummary,
+    rationales: ruleBasedMap,
+  })
+
+  const message = sessionService.addMessage(sessionId, {
     role: 'dex',
     body,
     plan_json: JSON.stringify(plan),
     plan_id: plan.id,
-    meta_json: JSON.stringify({ kind: plan.kind, intent: plan.intent }),
+    meta_json: JSON.stringify({ kind: plan.kind, intent: plan.intent, settings_summary: settingsSummary }),
   })
+
+  // Background LLM rationale refresh (fire-and-forget). No await.
+  if (rationaleService.getMode() !== 'off') {
+    rationaleService.generateRationales(plan)
+      .then(rationales => {
+        if (!rationales || rationales.size === 0) return
+        const refreshed = renderPlanMarkdown(plan, {
+          projectName, settingsSummary, rationales,
+        })
+        try {
+          getDb().prepare(
+            "UPDATE dex_messages SET body = ?, updated_at = datetime('now') WHERE id = ?",
+          ).run(refreshed, message?.id)
+        } catch (err) {
+          console.warn(`[planService] rationale refresh — message update failed: ${err.message}`)
+        }
+      })
+      .catch(err => console.warn(`[planService] rationale background refresh failed: ${err.message}`))
+  }
 
   logAudit(
     getDb(),
@@ -198,6 +238,38 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
 function readProjectName(projectId) {
   const row = getDb().prepare('SELECT name FROM projects WHERE id = ?').get(projectId)
   return row?.name ?? null
+}
+
+/**
+ * Build the settings summary block the renderer shows above the task
+ * table. Reads autonomy mode, per-project slot/buffer settings, and the
+ * three Dex authority grants that govern what Dex can do unattended on
+ * this project.
+ */
+function buildSettingsSummary(projectId) {
+  const db = getDb()
+  const projRow = projectId
+    ? db.prepare('SELECT stage, scheduling_slot_min, reschedule_buffer_min, max_reschedule_attempts FROM projects WHERE id = ?').get(projectId) || {}
+    : {}
+  const autonomyMode = (() => {
+    try { return autonomyService.resolveAutonomy({ projectId, action: 'propose_plan' }).mode }
+    catch { return 'manual' }
+  })()
+  const grantsFor = (action) => {
+    try { return authorityService.resolve({ action, projectId, role: 'dex' }).resolution === 'auto' }
+    catch { return false }
+  }
+  return {
+    autonomyMode,
+    slotMin: projRow.scheduling_slot_min ?? Number(settingsService.get('scheduling_slot_min', 15)) ?? 15,
+    bufferMin: projRow.reschedule_buffer_min ?? 30,
+    maxReschedule: projRow.max_reschedule_attempts ?? 2,
+    authority: {
+      approve_deliverable: grantsFor('approve_deliverable_when_stage_manual'),
+      approve_gate: grantsFor('approve_gate'),
+      tier_downgrade: grantsFor('tier_downgrade'),
+    },
+  }
 }
 
 /**

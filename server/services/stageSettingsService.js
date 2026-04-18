@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { VALID_ENGINES } from '../constants/engines.js'
 import * as stageSettingsRepo from '../repos/stageSettingsRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
+import * as authorityService from './dex/authorityService.js'
 
 // Per spec 08 §6.2, stage `approval_mode` governs deliverable/gate auto-
 // approval. Two canonical states — 'auto' (auto-approve when autonomy
@@ -208,31 +209,41 @@ export function isAutoApproval(projectId, stage) {
 
 /**
  * Resolve the effective gate-approval decision for a project+stage, per
- * spec 08 §6.2.
+ * phase-e/01 authority model + spec 08 §6.2.
  *
- *   - 'auto'                          → auto-approve (in autonomous /
- *                                       continuous; queue in supervised)
- *   - 'manual' (also 'force_manual')  → always queue CEO, regardless of
- *                                       autonomy mode or danger-zone
- *                                       allowlist
+ * Precedence (most-specific first):
  *
- * The danger-zone allowlist does NOT override stage `manual` — the
- * allowlist gates OTHER tools (publish_definition_version etc.). Gate and
- * deliverable approval are governed by stage settings only.
- * Previous behaviour (Slice 3 allowlist-overrides-manual) was a spec drift
- * and has been reverted. 'force_manual' is kept as an alias for 'manual'
- * so pre-existing DB rows still work.
+ *   1. `authority_rules` has (scope=project, role=dex, action=<rule>)
+ *      with resolution='auto' — Dex is pre-authorised for this project,
+ *      overrides stage setting. This is the "CEO granted Dex authority
+ *      for this project" path.
+ *   2. Stage `approval_mode='auto'` — auto-approve in autonomous/
+ *      continuous modes; supervised still queues.
+ *   3. Stage `approval_mode='manual'` or 'force_manual' — queue CEO.
  *
  * @param {Object} input
  * @param {string} input.projectId
  * @param {string} input.stage
+ * @param {'approve_deliverable_when_stage_manual'|'approve_gate'} [input.action]
+ *   which authority_rules action to consult when stage=manual (defaults
+ *   to the deliverable rule — the common case).
  * @returns {{ decision: 'auto'|'manual', reason: string }}
  */
-export function resolveStageApproval({ projectId, stage }) {
+export function resolveStageApproval({ projectId, stage, action = 'approve_deliverable_when_stage_manual' }) {
   const setting = getStageSetting(projectId, stage)
   const approvalMode = setting.approval_mode
   if (approvalMode === 'auto') return { decision: 'auto', reason: 'stage_auto' }
-  // 'manual' and 'force_manual' both queue CEO. Spec does not distinguish.
+
+  // Stage is manual (or legacy force_manual). Check the authority rule —
+  // CEO can grant Dex per-project override via the Dex HQ Projects tab.
+  try {
+    const result = authorityService.resolve({ action, projectId, role: 'dex' })
+    if (result?.resolution === 'auto') {
+      return { decision: 'auto', reason: `authority_grant:${action}` }
+    }
+  } catch {
+    // Fail closed: if the resolver throws, queue CEO.
+  }
   return { decision: 'manual', reason: 'stage_manual' }
 }
 

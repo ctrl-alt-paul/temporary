@@ -200,37 +200,79 @@ async function tick() {
       }
 
       // Stage-gate check for plan-materialised rows (Gloworm 2.3 safety fix).
-      // Previously the scheduler fired any row whose scheduled_at <= now, so
-      // a scheduled 7-task plan dispatched design/build/test tasks 15 min
-      // apart regardless of whether the prior deliverable was approved or the
-      // stage gate had advanced. Result: QA task ran with no stage past
-      // approved. Now we verify the stage + predecessor before dispatch.
+      // If the row's predecessor isn't done OR the project stage hasn't
+      // advanced, we defer. Per Paul's rule (Gloworm 2.3 retro):
+      //   - push scheduled_at + next_run_at forward by the project's
+      //     reschedule_buffer_min (default 30 min)
+      //   - increment reschedule_attempts
+      //   - on the 3rd block (attempts >= max_reschedule_attempts), PAUSE
+      //     this row + all remaining plan siblings so they stop firing;
+      //     CEO can resume manually once the root cause is handled.
       if (job.type === 'task' && job.task_id && job.plan_id) {
         const block = checkPlanGate(job)
         if (block) {
           const firstBlock = job.error !== block.reason
-          console.log(`[Scheduler] Gate-deferring "${job.title}": ${block.reason}`)
+          console.log(`[Scheduler] Gate-deferring "${job.title}" (attempt ${(job.reschedule_attempts || 0) + 1}): ${block.reason}`)
           if (!block.deferable) {
-            // Task's stage is behind the project — row is stale. Skip.
             workQueueService.cancel(job.id)
             jobRunLogService.create({ job_id: job.id, status: 'cancelled', started_at: new Date().toISOString() })
             continue
           }
-          // Push next_run_at out ~2m so we retry later once the gate opens.
-          const retryAt = new Date(Date.now() + 2 * 60 * 1000).toISOString()
           const { getDb: _getDb } = await import('../db/sqlite.js')
-          _getDb().prepare(
-            "UPDATE work_queue SET next_run_at = ?, error = ?, updated_at = datetime('now') WHERE id = ?"
-          ).run(retryAt, block.reason, job.id)
-          // Emit one notification per gate-block transition so the CEO knows
-          // the schedule is waiting on an approval, without spamming on every
-          // tick.
+          const db = _getDb()
+          const proj = db.prepare(
+            'SELECT reschedule_buffer_min, max_reschedule_attempts FROM projects WHERE id = ?',
+          ).get(job.project_id) || {}
+          const bufferMin = proj.reschedule_buffer_min ?? 30
+          const maxAttempts = proj.max_reschedule_attempts ?? 2
+          const attempts = (job.reschedule_attempts || 0) + 1
+
+          if (attempts > maxAttempts) {
+            // Pause this row + all later plan siblings. Scheduler skips
+            // paused rows naturally (status IN queued|scheduled in getDueJobs).
+            const paused = db.prepare(
+              `UPDATE work_queue
+               SET status = 'paused',
+                   error = ?,
+                   updated_at = datetime('now')
+               WHERE plan_id = ?
+                 AND status IN ('queued', 'scheduled')
+                 AND (id = ? OR plan_sequence >= ?)`,
+            ).run(
+              `paused: ${block.reason} (after ${maxAttempts} reschedules)`,
+              job.plan_id, job.id, job.plan_sequence ?? -1,
+            )
+            emitNotification({
+              type: 'plan.paused_reschedule_exhausted',
+              severity: 'warn',
+              title: 'Plan paused — reschedule attempts exhausted',
+              message: `"${job.title}" was deferred ${maxAttempts} times because ${block.reason.replace(/_/g, ' ')}. Paused this row + ${paused.changes - 1} downstream rows. Resume when the upstream gate opens.`,
+              project_id: job.project_id,
+            })
+            continue
+          }
+
+          // Shift scheduled_at + next_run_at forward by the buffer, bump
+          // attempts, record the reason.
+          const now = Date.now()
+          const originalScheduled = job.scheduled_at ? new Date(job.scheduled_at).getTime() : now
+          const nextSlot = Math.max(originalScheduled, now) + bufferMin * 60 * 1000
+          const nextIso = new Date(nextSlot).toISOString()
+          db.prepare(
+            `UPDATE work_queue
+               SET scheduled_at = ?,
+                   next_run_at = ?,
+                   reschedule_attempts = ?,
+                   error = ?,
+                   updated_at = datetime('now')
+             WHERE id = ?`,
+          ).run(nextIso, nextIso, attempts, block.reason, job.id)
           if (firstBlock) {
             emitNotification({
               type: 'task.gate_waiting',
               severity: 'warn',
-              title: `Task waiting on stage gate`,
-              message: `"${job.title}" was scheduled to run but ${block.reason.replace(/_/g, ' ')}. Will retry every 2 min until unblocked.`,
+              title: `Task rescheduled waiting on stage gate`,
+              message: `"${job.title}" deferred by ${bufferMin} min (${block.reason.replace(/_/g, ' ')}). Attempt ${attempts}/${maxAttempts}.`,
               project_id: job.project_id,
             })
           }

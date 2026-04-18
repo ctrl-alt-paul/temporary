@@ -19,8 +19,9 @@ import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
-import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
+import { resolveStageModel, isAutoApproval, getWireframeMode, resolveStageApproval } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
+import * as authorityService from './dex/authorityService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
@@ -397,12 +398,23 @@ export function createDeliverable(params) {
   }
 
 
-  // TODO: R39 — auto-advance side effect should be event-driven, not inline
-  // Auto-approve: wireframe tasks use wireframe_mode (authoritative), all others use stage approval
+  // Auto-approve decision (phase-e/01 §2 + spec 08 §6.2):
+  //   wireframe tasks: wireframe_mode ('auto' = auto-approve)
+  //   all others: resolveStageApproval consults authority_rules first —
+  //     if CEO has granted Dex `approve_deliverable_when_stage_manual`
+  //     for this project, stage=manual is overridden. Otherwise stage
+  //     setting wins (auto → auto-approve, manual → queue CEO).
+  const stageApproval = taskFull
+    ? resolveStageApproval({
+        projectId: project_id,
+        stage: taskFull.stage,
+        action: 'approve_deliverable_when_stage_manual',
+      })
+    : null
   const shouldAutoApprove = taskFull && (
     taskFull.task_type === 'wireframe'
       ? getWireframeMode(project_id) === 'auto'
-      : isAutoApproval(project_id, taskFull.stage)
+      : stageApproval?.decision === 'auto'
   )
   if (shouldAutoApprove) {
     logAudit(db, 'AUTO_APPROVED', 'task_deliverable', id, project_id,
@@ -428,17 +440,28 @@ export function createDeliverable(params) {
         ).all(project_id, taskFull.stage)
         const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
         if (allDone) {
-          directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
-            .then(advResult => {
-              if (advResult.ok) {
-                updateProjectIndex(project_id)
-                logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
-                  `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
-                  { fromStage: advResult.fromStage, toStage: advResult.toStage }
-                )
-              }
-            })
-            .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+          // Gate advance is a separate authority from deliverable approve.
+          // Stage-auto implicitly allows advance (coupled by convention).
+          // Stage-manual requires `approve_gate` authority for the project.
+          const gateAuth = authorityService.resolve({
+            action: 'approve_gate', projectId: project_id, role: 'dex',
+          })
+          const gateAllowed = isAutoApproval(project_id, taskFull.stage) || gateAuth.resolution === 'auto'
+          if (!gateAllowed) {
+            console.log(`[Orchestrator] All stage tasks done, but approve_gate authority=${gateAuth.resolution} — queueing CEO instead of auto-advance`)
+          } else {
+            directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
+              .then(advResult => {
+                if (advResult.ok) {
+                  updateProjectIndex(project_id)
+                  logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
+                    `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                    { fromStage: advResult.fromStage, toStage: advResult.toStage, authority: gateAuth.matched_via }
+                  )
+                }
+              })
+              .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+          }
         }
       } else {
         console.log(`[Orchestrator] captureDeliverable auto-advance skipped: task stage "${taskFull.stage}" ≠ project stage "${project?.stage}"`)
@@ -651,17 +674,27 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
           ).all(del.project_id, taskMeta.stage)
           const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
           if (allDone) {
-            directAdvance(del.project_id, `Auto-advanced: all ${taskMeta.stage} tasks complete`)
-              .then(advResult => {
-                if (advResult?.ok) {
-                  updateProjectIndex(del.project_id)
-                  logAudit(db, 'AUTO_ADVANCED', 'project', del.project_id, del.project_id,
-                    `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
-                    { fromStage: advResult.fromStage, toStage: advResult.toStage, trigger: 'deliverable_approved' }
-                  )
-                }
-              })
-              .catch(e => console.error('[Orchestrator] Auto-advance on review failed:', e.message))
+            // Gate advance authority — CEO-approved deliverable → advance
+            // only when stage is auto OR authority grants approve_gate.
+            const gateAuth = authorityService.resolve({
+              action: 'approve_gate', projectId: del.project_id, role: 'dex',
+            })
+            const gateAllowed = isAutoApproval(del.project_id, taskMeta.stage) || gateAuth.resolution === 'auto'
+            if (!gateAllowed) {
+              console.log(`[Orchestrator] Review-path auto-advance skipped: approve_gate authority=${gateAuth.resolution}`)
+            } else {
+              directAdvance(del.project_id, `Auto-advanced: all ${taskMeta.stage} tasks complete`)
+                .then(advResult => {
+                  if (advResult?.ok) {
+                    updateProjectIndex(del.project_id)
+                    logAudit(db, 'AUTO_ADVANCED', 'project', del.project_id, del.project_id,
+                      `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                      { fromStage: advResult.fromStage, toStage: advResult.toStage, trigger: 'deliverable_approved', authority: gateAuth.matched_via }
+                    )
+                  }
+                })
+                .catch(e => console.error('[Orchestrator] Auto-advance on review failed:', e.message))
+            }
           }
         }
       } catch (e) {
