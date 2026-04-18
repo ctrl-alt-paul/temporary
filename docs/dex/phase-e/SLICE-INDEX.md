@@ -35,7 +35,7 @@ This file is the entry point for every fresh session that continues Phase E. **R
 | # | Slice | Doc | Status | Depends on | Rough size |
 |---|---|---|---|---|---|
 | 1 | Authority wiring + reschedule + plan rationale | — | **DONE** (`1a546be` + `220f6e4`) | — | shipped |
-| 2 | UI + visibility pass | `slice-02-ui-visibility.md` | pending | slice 1 | large (~1.5 days) |
+| 2 | UI + visibility pass | `slice-02-ui-visibility.md` | **DONE** (`359a7df` → `0f6752a`, 7 commits, 2026-04-19, pending CEO browser sign-off) | slice 1 | shipped |
 | 3 | §13 Dex Guide maintenance | `slice-03-dex-guide.md` | pending | slice 2 (prompt storage decision) | medium |
 | 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
 | 5 | §10 §5.1 `review_project` composite | `slice-05-review-project.md` | pending | — | large |
@@ -59,7 +59,17 @@ Spec dependencies first; user-facing UX before infra polish; non-user-facing val
 8. **Slice 9** (§07 UI parity remainder) — interleave earlier pieces as they unblock work, finish the rest here.
 9. **Slice 10** (coding-standards validators) — last; self-contained.
 
-## Previous-session history (read before slice 2)
+## Previous-session history (read before slice 2 — now shipped, but drift patterns still relevant)
+
+> Slice 2 ships 7 commits (`359a7df` → `0f6752a`, 2026-04-19). See
+> `slice-02-ui-visibility.md` §4 for a per-commit map and a note on
+> three CEO-driven deviations from the original spec:
+> (1) no StageSettingsForm extraction — link-out instead;
+> (2) three authority toggles → six (grouped);
+> (3) global authority editor restored on the Danger Zone tab, not a
+> dedicated Authority tab — enforces the Danger Zone = global,
+> Projects = per-project mental model.
+
 
 Three distinct drifts occurred during slice 1 and its precursors. A fresh session needs to know what was tried, what didn't stick, and why — so these failures don't recur.
 

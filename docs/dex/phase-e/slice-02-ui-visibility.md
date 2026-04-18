@@ -1,6 +1,6 @@
 # Slice 02 — UI + visibility pass
 
-**Status:** pending
+**Status:** SHIPPED 2026-04-19 (7 commits: `359a7df` → `0f6752a`). Pending CEO sign-off in the browser.
 **Depends on:** slice 1 (shipped `1a546be` + `220f6e4`) — authority wiring + reschedule + plan rationale
 **Estimated size:** large (~1.5 days)
 
@@ -32,23 +32,46 @@ Authority model + tier resolution + UI parity scope:
 
 ## 4. What's shipped (context)
 
+### Slice 1 groundwork this slice built on
 - `1a546be` — authority wiring into `resolveStageApproval` + `captureDeliverable` + `reviewDeliverable` auto-advance; per-project reschedule policy; rationaleService; planRenderer settings summary + rationale list.
 - `220f6e4` — slice-1 audit fixes: `dex_messages.updated_at` doesn't exist (UPDATE drops it); `buildPlanTask` embeds `role` + `task_type`; `rationaleService` joins array rationales with `;` and maps role→specialist name.
 
+### Slice 2 commits (2026-04-18 → 2026-04-19)
+
+| # | Commit | Summary |
+|---|---|---|
+| 1 | `359a7df` | Backend authority-rules CRUD routes + migration 085 (unique composite index) + `authorityService.upsertByCompositeKey` |
+| 2 | `48ec3dd` | Backend `PUT /api/projects/:id/scheduling` with range validation + `PROJECT_SCHEDULING_UPDATED` ledger |
+| 3 | `8b7cda4` | `AgentsTab.AGENT_LABELS` aligned to Phase E §01 §1 roster |
+| 4 | `a78fb64` | Initial Projects tab UI (3 authority toggles, scheduling, autonomy, one link) |
+| 5 | `f4cd467` | **Post-CEO-retrospective restructure**. Projects tab ↔ Danger Zone clean split (globals vs per-project). Six grouped authority toggles. Tool-permission overrides moved from DangerZone. Stage Settings direct link. Optimistic-state UX fix. New `Authority — global defaults` section on DangerZone editing seed rows in place via `upsertByCompositeKey(scope=global)`. |
+| 6 | `c5379d6` | Task-card meta line + `GET /api/tasks/:id/latest-decision` endpoint + `TaskMetaChip` component. Shared `server/constants/specialistMap.js` consolidating DEPARTMENT_ROLE_MAP + SPECIALIST_LABELS previously duplicated in `draftPlanBuilder.js` + `rationaleService.js`. |
+| 7 | `0f6752a` | Extended `tests/dex-governance-phase-e.test.ts` with the CEO-grant → resolver-flip end-to-end (5 new cases). |
+
+### CEO-driven deviations from the original slice spec
+
+Three that are worth knowing about in later slices:
+
+1. **No StageSettingsForm extraction** — spec originally said extract the stage-settings form from `StageSettingsDialog.tsx` into a shared component so the Projects tab could embed it. CEO chose Option C during slice mid-review: don't extract; the Projects tab gets a **link** to the existing dialog (opens via `?settings=stage`). Rationale: keeps per-stage engine/model/approval tuning in one place as the dialog grows. Any future Phase E slice that wants to surface per-stage info on the Projects tab should use the same link pattern, not duplicate.
+
+2. **Three authority toggles → six** — slice spec said three. Paul pointed out that autonomous/continuous-mode projects need `approve_gate` and `send_back_stage` grants or Dex can't advance stages at all. Expanded to six grouped: Gate flow (3), Deliverables (1), Cost & quality (2). Slice §8 tier-downgrade note is honoured.
+
+3. **Global authority editor restored on Danger Zone** — spec §01 §8 originally called for a dedicated "Authority tab". This slice skipped that tab but CEO observed the globals weren't editable anywhere. Resolution: put global authority defaults on the Danger Zone tab alongside tool permissions. Mental model locked: **Danger Zone = global permissions, Projects = per-project deviations.** The per-project danger-zone overrides section moved from DangerZone → Projects to enforce this split. No orphaned "Authority tab" needed.
+
 ## 5. What this slice ships — acceptance criteria
 
-- [ ] `GET /api/dex/authority-rules?projectId=X` — list all rules (project-scoped + global). Reads `authority_rules` table.
-- [ ] `PUT /api/dex/authority-rules` — upsert a rule by `(scope, project_id, role, action)` composite. Body: `{scope, project_id?, role, action, resolution, rationale?}`. Ledgered via `logAudit`.
-- [ ] `DELETE /api/dex/authority-rules/:id` — remove a per-project grant. Ledgered.
-- [ ] `PUT /api/projects/:id/scheduling` — update `reschedule_buffer_min`, `max_reschedule_attempts`, `scheduling_slot_min`. Validate ranges (buffer ≥ 1, attempts 0–10, slot ≥ 5).
-- [ ] New `ProjectsTab.tsx` in Dex HQ Settings. For each project: autonomy mode selector (reuses `set_autonomy_mode` tool), three Dex authority toggles, scheduling fields, inline stage-settings panel. Writes via the routes above.
-- [ ] Register the tab in `DexSettingsPage.TABS` + `TabContent` switch. Position: after "Agents", before "Danger Zone".
-- [ ] `AgentsTab.AGENT_LABELS` fixed to match phase-e/01 §1 (see §8 below — current labels are wrong for every specialist).
-- [ ] Specialist prompt editor **deferred**: flag the design question (prompt-layer composition) in a new `docs/dex/phase-e/open-questions.md` entry. Do NOT ship an editor until CEO answers.
-- [ ] Task card (project detail page) + deliverable card show `Specialist · engine/model · duration · cost · [session link]` compact meta line. Pulled from `task_deliverables.department_id` / `model_used` / attempt cost.
-- [ ] Tests added (see §7).
-- [ ] Typecheck clean, service boots clean, all 12+ touched server modules smoke-import.
-- [ ] CEO confirms: can toggle "Dex can advance gates" for a project, set slot=15 / buffer=30 / attempts=2, see the grant appear in the plan-settings summary block when Dex proposes a plan.
+- [x] `GET /api/dex/authority-rules?projectId=X` — list all rules (project-scoped + global). Reads `authority_rules` table. Shipped `359a7df`.
+- [x] `PUT /api/dex/authority-rules` — upsert a rule by `(scope, project_id, role, action)` composite. Body: `{scope, project_id?, role, action, resolution, rationale?}`. Ledgered via `logAudit`. Shipped `359a7df`.
+- [x] `DELETE /api/dex/authority-rules/:id` — remove a per-project grant. Ledgered. Shipped `359a7df`.
+- [x] `PUT /api/projects/:id/scheduling` — update `reschedule_buffer_min`, `max_reschedule_attempts`, `scheduling_slot_min`. Validate ranges (buffer ≥ 1, attempts 0–10, slot ≥ 5). Shipped `48ec3dd`.
+- [x] New `ProjectsTab.tsx` in Dex HQ Settings. Shipped `a78fb64` → restructured in `f4cd467` after CEO retrospective (see §4 below). Final shape: autonomy mode, **six** grouped authority toggles (3-state Inherit/Auto/Escalate), per-project tool permission overrides, scheduling fields, and two links into the project (detail page + Stage Settings dialog via `?settings=stage`).
+- [x] Register the tab in `DexSettingsPage.TABS` + `TabContent` switch. Position: after "Agents", before "Danger Zone". Shipped `a78fb64`.
+- [x] `AgentsTab.AGENT_LABELS` fixed to match phase-e/01 §1 — Knox/Stitch/Stride/Rift/Echo labels were all wrong. Shipped `8b7cda4`.
+- [x] Specialist prompt editor **deferred**: design question logged in `docs/dex/phase-e/open-questions.md` (§1 specialist prompt layering). No editor until CEO answers. Shipped `<this commit>`.
+- [x] Task card (project detail page) meta line shipped `c5379d6`. Shows `Specialist · Tier · engine/model · duration · cost · session-id` via new `GET /api/tasks/:id/latest-decision` endpoint. Unrun tasks show the planned specialist from `DEPARTMENT_ROLE_MAP`. **Deliverable card meta line NOT shipped** — there's no standalone deliverable card in the codebase today (deliverables render inline within `TaskExpandedDetails`). Leaving for a future polish if CEO wants separate surfacing.
+- [x] Tests added — `tests/authority-rules-route.test.ts` (9), `tests/projects-scheduling-route.test.ts` (11), `tests/dex-governance-phase-e.test.ts` (+5 new cases). Shipped across `359a7df`, `48ec3dd`, `0f6752a`.
+- [x] Typecheck clean, service boots clean, all touched server modules smoke-import — verified after every commit.
+- [ ] **CEO confirms** (still pending browser verification): can toggle the six authority actions per project, edit the global authority defaults on Danger Zone, set scheduling fields, see the Stage Settings dialog open via the direct link, and see the task-card meta line on a running task.
 
 ## 6. Files you'll touch
 
