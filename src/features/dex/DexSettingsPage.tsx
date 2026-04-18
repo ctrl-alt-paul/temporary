@@ -142,7 +142,7 @@ function TabContent({ tab, settings }: { tab: string; settings: ReturnType<typeo
   switch (tab) {
     case 'general': return <GeneralTab settings={settings} />
     case 'agents': return <AgentsTab settings={settings} />
-    case 'projects': return <ProjectsTab />
+    case 'projects': return <ProjectsTab settings={settings} />
     case 'danger-zone': return <DangerZoneTab settings={settings} />
     case 'budget': return <BudgetTab settings={settings} />
     case 'notifications': return <NotificationsTab settings={settings} />
