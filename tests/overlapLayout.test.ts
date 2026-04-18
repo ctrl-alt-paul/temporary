@@ -2,7 +2,7 @@
 // Verifies overlapping jobs land in different lanes with correct totalLanes counts.
 
 import { describe, it, expect } from 'vitest'
-import { layoutOverlaps } from '../src/features/calendar/overlapLayout'
+import { layoutOverlaps, pushDownForInflated } from '../src/features/calendar/overlapLayout'
 import type { WorkQueueJob } from '../src/services/WorkQueueService'
 
 function makeJob(id: string, startIso: string, durationMin: number): WorkQueueJob {
@@ -81,5 +81,59 @@ describe('layoutOverlaps', () => {
     ])
     const lanes = r.map((x) => x.lane).sort()
     expect(lanes).toEqual([0, 1])
+  })
+})
+
+describe('pushDownForInflated', () => {
+  it('no shift when nothing is inflated', () => {
+    const blocks = [
+      { id: 'a', lane: 0, top: 0, height: 30 },
+      { id: 'b', lane: 0, top: 30, height: 30 },
+      { id: 'c', lane: 0, top: 60, height: 30 },
+    ]
+    const shifted = pushDownForInflated(blocks)
+    expect(shifted.get('a')).toBe(0)
+    expect(shifted.get('b')).toBe(30)
+    expect(shifted.get('c')).toBe(60)
+  })
+
+  it('pushes the next block down when a prior block overflows its slot', () => {
+    // Gloworm 2.1: a running task at top=0 scheduled for 15m (height 30)
+    // gets inflated to 56 for meta+progress; next block at top=30 must
+    // shift to 56 to avoid visual overlap.
+    const blocks = [
+      { id: 'running', lane: 0, top: 0, height: 56 },
+      { id: 'next', lane: 0, top: 30, height: 30 },
+      { id: 'after', lane: 0, top: 60, height: 30 },
+    ]
+    const shifted = pushDownForInflated(blocks)
+    expect(shifted.get('running')).toBe(0)
+    expect(shifted.get('next')).toBe(56)
+    // cascade continues: after was at 60, next's bottom is now 56+30=86
+    expect(shifted.get('after')).toBe(86)
+  })
+
+  it('keeps lanes independent — a running block in lane 0 does not shift lane 1', () => {
+    const blocks = [
+      { id: 'lane0-a', lane: 0, top: 0, height: 56 },
+      { id: 'lane0-b', lane: 0, top: 30, height: 30 },
+      { id: 'lane1-a', lane: 1, top: 15, height: 30 },
+    ]
+    const shifted = pushDownForInflated(blocks)
+    expect(shifted.get('lane0-b')).toBe(56)
+    // lane 1 block at top=15 is unaffected by lane 0 overflow
+    expect(shifted.get('lane1-a')).toBe(15)
+  })
+
+  it('handles unordered input (sorts internally)', () => {
+    const blocks = [
+      { id: 'c', lane: 0, top: 60, height: 30 },
+      { id: 'a', lane: 0, top: 0, height: 56 },
+      { id: 'b', lane: 0, top: 30, height: 30 },
+    ]
+    const shifted = pushDownForInflated(blocks)
+    expect(shifted.get('a')).toBe(0)
+    expect(shifted.get('b')).toBe(56)
+    expect(shifted.get('c')).toBe(86)
   })
 })
