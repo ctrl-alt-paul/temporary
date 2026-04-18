@@ -1,0 +1,126 @@
+# Phase E — Remaining Slice Index
+
+**Branch:** `phase-e-dex-intelligence` (54 commits ahead of `main` at slice-1 close)
+**Status dates:** slice 1 closed 2026-04-18 (commits `1a546be` + audit `220f6e4`)
+
+This file is the entry point for every fresh session that continues Phase E. **Read this first**, then open the specific slice doc for the work you're picking up.
+
+## Hard rules every session must follow
+
+1. **READ THE SPEC BEFORE CODE.** Previous sessions drifted significantly by writing code based on assumptions. Every slice doc lists specific spec files + section numbers. Open them. If the spec contradicts what you're about to write, the spec wins unless CEO explicitly says otherwise — and an explicit CEO override gets recorded in the slice doc as a design-drift entry.
+2. **When uncertain, research the codebase — don't guess.** `git grep`, `Grep` tool, and `sqlite3` on the live DB are your friends. Record what you found in the slice doc so future sessions don't re-investigate.
+3. **Check the branch + service before starting.** `git branch --show-current` must return `phase-e-dex-intelligence`. `systemctl --user is-active mission-control-dev.service` must return `active`. Restart if not.
+4. **Don't merge to main** without CEO say-so. Everything stays on the branch.
+5. **Commit per-sub-slice.** Each acceptance criterion that's independently verifiable gets its own commit. No mega-commits — they make revert painful.
+
+## Opening prompt (copy into every fresh session)
+
+> We're continuing Phase E on branch `phase-e-dex-intelligence`.
+> Working directory: `/home/paul/.openclaw/workspace/projects/mission-control`.
+>
+> Read these in order before any code:
+> 1. `docs/dex/phase-e/SLICE-INDEX.md` — this file
+> 2. `docs/dex/phase-e/slice-<NN>-<name>.md` — for the slice we're picking up
+> 3. The spec files that slice doc lists as MUST READ
+>
+> Refresh on standards:
+> - `/home/paul/.openclaw/workspace/docs/agent-references/coding-standards.md`
+> - `/home/paul/.openclaw/workspace/docs/agent-references/ps-db-schema.md`
+> - `/home/paul/.openclaw/workspace/docs/agent-references/ps-operations.md`
+>
+> Verify branch + service state, then confirm with me which slice to pick up.
+
+## Slice map
+
+| # | Slice | Doc | Status | Depends on | Rough size |
+|---|---|---|---|---|---|
+| 1 | Authority wiring + reschedule + plan rationale | — | **DONE** (`1a546be` + `220f6e4`) | — | shipped |
+| 2 | UI + visibility pass | `slice-02-ui-visibility.md` | pending | slice 1 | large (~1.5 days) |
+| 3 | §13 Dex Guide maintenance | `slice-03-dex-guide.md` | pending | slice 2 (prompt storage decision) | medium |
+| 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
+| 5 | §10 §5.1 `review_project` composite | `slice-05-review-project.md` | pending | — | large |
+| 6 | §10 §5.6 Completion "Want me to review?" | `slice-06-completion-hook.md` | pending | slice 5 | small |
+| 7 | §10 §5.2 `audit_ps` composite | `slice-07-audit-ps.md` | pending | — | medium |
+| 8 | §10 §5.5 Autonomous cadence monitor | `slice-08-autonomous-cadence.md` | pending | slices 5 + 7 | small |
+| 9 | §07 UI parity remainder | `slice-09-ui-parity.md` | pending | — (can interleave with others) | medium |
+| 10 | §06 coding-standards validators | `slice-10-coding-validators.md` | pending | — | small |
+
+## Recommended order
+
+Spec dependencies first; user-facing UX before infra polish; non-user-facing validators last.
+
+1. **Slice 2** (UI + visibility) — unlocks the "Gloworm-flow CEO experience" (authority toggles, who ran what, specialist prompts).
+2. **Slice 4** (credits forecast) — §09 planner currently runs blind. Makes plan cost estimates real.
+3. **Slice 3** (Dex Guide maintenance) — establishes the rule "every new tool registers a Guide entry". Doing this early means slices 5–8 auto-register their guide entries.
+4. **Slice 5** (`review_project` composite).
+5. **Slice 6** (completion hook) — depends on 5.
+6. **Slice 7** (`audit_ps`).
+7. **Slice 8** (autonomous cadence) — depends on 5 + 7.
+8. **Slice 9** (§07 UI parity remainder) — interleave earlier pieces as they unblock work, finish the rest here.
+9. **Slice 10** (coding-standards validators) — last; self-contained.
+
+## Previous-session history (read before slice 2)
+
+Three distinct drifts occurred during slice 1 and its precursors. A fresh session needs to know what was tried, what didn't stick, and why — so these failures don't recur.
+
+### Drift #1 — Removed `approve_gate` from `never_allowlistable`
+
+- When: 2026-04-18 Gloworm 2.1 retro, commit `1a977e4` (reverted in `28a7467`).
+- What happened: CEO feedback wanted Dex to auto-approve gates under allowlist. I removed `approve_gate` from `never_allowlistable` in `dangerZoneGate.js` and migration 081.
+- Why it was wrong: misread the intent. Spec 05 §9 + 08h §3.1 say `approve_gate` is never-allowlistable via the danger-zone list. Per-project override is done via `authority_rules` (phase-e/01 §2), not the allowlist. Two separate mechanisms.
+- Resolution: re-reverted in `28a7467`. `approve_gate` stays never-allowlistable via the danger-zone allowlist. Per-project grants happen through `authority_rules`.
+
+### Drift #2 — Three-state stage approval (`force_manual`)
+
+- When: 2026-04-18 Gloworm 2.1 slice 3, commits `1a977e4` + `60689f8`.
+- What happened: Added `force_manual` as a third approval_mode so `manual` could be "overridable by allowlist" and `force_manual` could be "always CEO".
+- Why it was wrong: Spec 08 §6.2 defines two states only (auto/manual). Manual always queues CEO regardless of allowlist — the allowlist governs OTHER tools. The override mechanism the CEO wanted IS authority_rules, not a stage enum.
+- Resolution: reverted in `28a7467`. `force_manual` kept as legacy alias that `resolveStageApproval` normalises to `manual`. Two states canonical. If a DB row still says `force_manual`, backend treats it as `manual`.
+
+### Drift #3 — Three silent bugs in plan preview render (slice-1 audit)
+
+- When: caught 2026-04-18 during the slice-1 double-check, fixed in `220f6e4`.
+- `dex_messages.updated_at` column doesn't exist. Background rationale refresh UPDATE included it, threw silently.
+- `decision.role` isn't set by the tier resolver; rule-based rationale fell back to the literal string "Specialist".
+- `decision.rationale` is an ARRAY of signal strings but was coerced with commas — unreadable prose.
+- Resolution: `draftPlanBuilder.buildPlanTask` now embeds `task.role` + `task.task_type` + sets `decision.role`. `rationaleService.ruleBased` joins the array with `; ` and maps role→specialist name via SPECIALIST_LABELS. The UPDATE drops the missing column.
+
+## Invariants carried forward (don't break these)
+
+From slice 1 + earlier work — still load-bearing, don't regress:
+
+- `scheduled_at` is a **hard floor** for task-type plan rows. Early finish never pulls the next row forward (slice-1 cascade fix).
+- `next_run_at` on a plan row must be set at materialisation time (planMaterialiser) AND respect the `scheduled_at` floor via `COALESCE` in `getDueJobs`.
+- `authority_rules` resolves most-specific first (project+role+action > project+action > role+action > global+action). `authorityService.resolve` returns `resolution='escalate'` as fail-closed default.
+- `reviewDeliverable` is idempotent — a second approve on an already-approved deliverable is a no-op.
+- `approve_gate` + `send_back_stage` stay in `never_allowlistable` in the danger-zone JSON. CEO uses `authority_rules` for per-project grants.
+- `force_manual` stage rows render as `manual` — don't reintroduce a third state.
+- Deliverable auto-approve precedence (spec 08 §6.2 + phase-e/01):
+  1. `authority_rules(project, dex, approve_deliverable_when_stage_manual) = auto` → auto
+  2. Else stage `approval_mode='auto'` → auto
+  3. Else → queue CEO
+- Plan-row gate check (slice 1): predecessor task must be `status='done'` (deliverable approved) AND project.stage must match task.stage. On block, defer by `projects.reschedule_buffer_min` up to `projects.max_reschedule_attempts` times, then pause remaining siblings.
+
+## Where things live
+
+- Spec source-of-truth: `docs/dex/` + `docs/dex/phase-e/`. If code contradicts spec and spec is right, change the code.
+- Live DB: `server/data/project-studio.db`.
+- Migrations dir: `server/db/migrations/` — latest is `084_authority_and_reschedule_plumbing.sql`.
+- Authority rules live in table `authority_rules`; see migration 073. Resolver at `server/services/dex/authorityService.js`.
+- Dex persona prompt lives in `dex_settings.persona_prompt` (migration 082 is current).
+- Pre-existing test flake: `phase5-orchestrator.test.ts > should have 18 migration files` — the test NAME says 18 but asserts `toHaveLength(41)`; actual is 85+. Stale test, not a regression. Someone should update the expectation to `>= 41` or delete it.
+
+## How to build a new slice doc
+
+Template lives at `slice-TEMPLATE.md`. Every slice doc has these eight sections in this order:
+
+1. MUST READ FIRST — specific spec files + sections (hard requirement)
+2. Opening prompt for the fresh session (copy-pasteable)
+3. Mistakes we made last time — don't repeat
+4. What's shipped (cross-linked to commits)
+5. What this slice ships — acceptance criteria as checkboxes
+6. Files you'll touch (with line numbers where known)
+7. Tests to add
+8. Known gotchas / research-first items
+
+If a section doesn't apply, explicitly say "N/A — first slice of this area" instead of omitting it.
