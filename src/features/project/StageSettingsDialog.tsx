@@ -314,7 +314,7 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
     setSaved(false)
   }
 
-  const handleApprovalChange = (stage: string, mode: 'manual' | 'auto') => {
+  const handleApprovalChange = (stage: string, mode: 'manual' | 'auto' | 'force_manual') => {
     setLocalSettings(prev => ({ ...prev, [stage]: { ...prev[stage], approval_mode: mode } }))
     setSaved(false)
   }
@@ -623,31 +623,48 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                 <div className="space-y-1">
                   {SETTABLE_STAGES.map((stage, i) => {
                     const setting = localSettings[stage.key] ?? {}
-                    const isAuto = setting.approval_mode === 'auto'
+                    const mode = (setting.approval_mode ?? 'manual') as 'auto' | 'manual' | 'force_manual'
                     const showBugRouting = stage.key === 'test'
                     const showWireframe = stage.key === 'design'
+                    // Three-state cycle (Gloworm bug 14 fix): auto → manual
+                    // → force_manual → auto. `manual` can be overridden by
+                    // a danger-zone allowlist grant; `force_manual` cannot.
+                    const nextMode: Record<typeof mode, typeof mode> = {
+                      auto: 'manual',
+                      manual: 'force_manual',
+                      force_manual: 'auto',
+                    }
+                    const modeLabel = mode === 'auto' ? '⚡ Auto'
+                      : mode === 'manual' ? '👁 Manual (overridable)'
+                      : '🔒 Force manual'
+                    const modeClass = mode === 'auto'
+                      ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan'
+                      : mode === 'manual'
+                        ? 'border-accent-amber/30 bg-accent-amber/5 text-accent-amber'
+                        : 'border-accent-red/40 bg-accent-red/10 text-accent-red'
+                    const modeHint = mode === 'auto'
+                      ? 'Deliverables auto-approve on validation pass. Pipeline continues.'
+                      : mode === 'manual'
+                        ? 'CEO reviews by default. Allowlisting approve_deliverable/approve_gate lets Dex auto-approve.'
+                        : 'CEO must approve — Dex cannot auto-advance even when allowlisted.'
 
                     return (
                       <motion.div key={stage.key}
                         initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.02 }}
                         className={cn('rounded-lg border p-2.5 transition-all',
-                          isAuto ? 'border-accent-cyan/20 bg-accent-cyan/5' : 'border-border/50'
+                          mode === 'auto' ? 'border-accent-cyan/20 bg-accent-cyan/5' : 'border-border/50'
                         )}>
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-1.5">
                             <span className="text-base leading-none">{stage.emoji}</span>
                             <span className="text-sm font-medium text-text-primary">{stage.label}</span>
                           </div>
-                          <button type="button" onClick={() => handleApprovalChange(stage.key, isAuto ? 'manual' : 'auto')}
-                            className={cn('px-2.5 py-1 rounded-md border text-[11px] font-medium transition-all',
-                              isAuto ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan' : 'border-accent-amber/30 bg-accent-amber/5 text-accent-amber'
-                            )}>
-                            {isAuto ? '⚡ Auto' : '👁 Manual'}
+                          <button type="button" onClick={() => handleApprovalChange(stage.key, nextMode[mode])}
+                            className={cn('px-2.5 py-1 rounded-md border text-[11px] font-medium transition-all', modeClass)}>
+                            {modeLabel}
                           </button>
                         </div>
-                        <p className="text-[10px] text-text-tertiary mt-1">
-                          {isAuto ? 'Deliverables auto-approve on validation pass. Pipeline continues.' : 'Deliverables need CEO approval before pipeline advances.'}
-                        </p>
+                        <p className="text-[10px] text-text-tertiary mt-1">{modeHint}</p>
 
                         {/* Stage-specific controls */}
                         {(showBugRouting || showWireframe) && (

@@ -30,7 +30,10 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
   revert_definition: 'Revert an OS definition to a previous version',
   approve_proposal: 'Approve a proposal without CEO review',
   create_project_from_brief: 'Create a new project from a briefed idea',
-  approve_gate: 'Advance a project through a pipeline gate (always requires CEO)',
+  // Gloworm fix: approve_gate is now allowlistable (previously blocked).
+  // force_manual stages still refuse Dex auto-approval even if granted.
+  approve_gate: 'Advance a project through a pipeline gate. Force-manual stages always block Dex.',
+  approve_deliverable: 'Approve a task deliverable on stages configured `manual`. Force-manual stages always block Dex.',
   send_back_stage: 'Send a project back to a previous stage (always requires CEO)',
 }
 
