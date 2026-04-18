@@ -32,6 +32,7 @@ import { TaskExpandedDetails } from './TaskExpandedDetails'
 import { DeliverablePanel } from './DeliverablePanel'
 import { BriefStageViewer } from './BriefStageViewer'
 import { ElapsedTimer, LastActivityLabel } from './LastActivityLabel'
+import { TaskMetaChip } from './TaskMetaChip'
 
 /** Props for the StageContent component. */
 interface StageContentProps {
@@ -458,6 +459,12 @@ className="p-3 flex flex-col gap-3 sm:flex-row sm:items-center cursor-pointer ho
                   {(task.status === 'in_progress' || task.status === 'validating') && lastActivity?.[task.id] && (
                     <LastActivityLabel activity={lastActivity[task.id]} />
                   )}
+                </div>
+                <div className="mt-1">
+                  <TaskMetaChip
+                    taskId={task.id}
+                    isActive={task.status === 'in_progress' || task.status === 'validating' || running === task.id}
+                  />
                 </div>
               </div>
               <div className={cn('flex flex-wrap shrink-0 w-full sm:w-auto', isNarrowMobile ? 'gap-0.5' : 'gap-1')} onClick={e => e.stopPropagation()}>

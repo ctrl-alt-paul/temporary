@@ -17,6 +17,7 @@ import * as tierResolverPhaseE from './tierResolverPhaseE.js'
 import * as phaseEFlags from './phaseEFlags.js'
 import * as scheduleMath from './scheduleMathService.js'
 import * as settings from './settingsService.js'
+import { roleForDepartment } from '../../constants/specialistMap.js'
 
 const DEFAULT_SLOT_MIN = 15
 
@@ -80,14 +81,9 @@ const REMAINING_STATUSES = ['queued', 'scheduled', 'paused', 'paused_quality_flo
 const STAGE_ORDER = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
 const STAGE_INDEX = new Map(STAGE_ORDER.map((s, i) => [s, i]))
 
-/** Department → specialist role used when resolving tier per task. */
-const DEPARTMENT_ROLE_MAP = {
-  engineering: 'stride',
-  design: 'nova',
-  qa: 'rift',
-  product: 'echo',
-  ops: 'echo',
-}
+// DEPARTMENT_ROLE_MAP moved to server/constants/specialistMap.js so the
+// tier resolver, rationale service, task meta endpoint and UI all read
+// from one place. Imported lazily to avoid reshuffling module order.
 
 /** Approve options shown to CEO for execution-kind plans (§4.1). */
 const APPROVE_OPTIONS = [
@@ -251,7 +247,7 @@ function readCurrentStage(projectId) {
 // ─── Per-task plan shape ──────────────────────────────────────────────────
 
 function buildPlanTask(task, ctx, slotMin) {
-  const role = DEPARTMENT_ROLE_MAP[task.department_id] || 'stride'
+  const role = roleForDepartment(task.department_id)
   const decision = tierResolverPhaseE.resolve(task, { role, ...ctx })
   // estimated_duration_min comes from the task row (LLM-set) with a fallback
   // per task_type. Enforce the slot floor at plan time so the chat brief

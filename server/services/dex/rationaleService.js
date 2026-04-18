@@ -21,6 +21,7 @@ import * as settingsService from './settingsService.js'
 import { createConversation } from '../llmConversation.js'
 import { randomUUID } from 'node:crypto'
 import crypto from 'node:crypto'
+import { specialistLabel } from '../../constants/specialistMap.js'
 
 /** In-process cache: Map<signatureHash, rationaleText> */
 const cache = new Map()
@@ -97,11 +98,8 @@ export const __test__ = { cache, taskSignature, ruleBased, parseRationaleJson }
 
 // ─── Internals ───────────────────────────────────────────────────────────
 
-/** Specialist label map — phase-e/01 §1 roster. */
-const SPECIALIST_LABELS = {
-  knox: 'Knox', nova: 'Nova', stitch: 'Stitch',
-  stride: 'Stride', rift: 'Rift', echo: 'Echo',
-}
+// SPECIALIST_LABELS now lives in server/constants/specialistMap.js so
+// task meta, plan builder, and rationale service stay in sync.
 
 /** Stable signature for cache keying: role, task_type, tier, signals list. */
 function taskSignature(task) {
@@ -125,7 +123,7 @@ function ruleBased(task) {
   const d = task?.decision || {}
   const chosen = d.chosen || {}
   const roleKey = task?.role || d.role || 'specialist'
-  const specialist = SPECIALIST_LABELS[roleKey] || roleKey.charAt(0).toUpperCase() + roleKey.slice(1)
+  const specialist = specialistLabel(roleKey)
   const tier = chosen.tier ?? '?'
   const engine = chosen.engine || 'unknown'
   const model = chosen.model ? `/${chosen.model}` : ''
