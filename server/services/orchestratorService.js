@@ -379,7 +379,7 @@ export function createDeliverable(params) {
 
   logAudit(db, 'DELIVERABLE_CREATED', 'task_deliverable', id, project_id,
     `Deliverable created for task: ${params.title || task_id}`,
-    { task_id, department_id, model_used, tokens_input, tokens_output, cost_usd }
+    { task_id, task_title: params.title || null, stage: taskFull?.stage || null, department_id, model_used, tokens_input, tokens_output, cost_usd }
   )
 
   // Extract published URL from launch-stage deliverables
@@ -407,9 +407,9 @@ export function createDeliverable(params) {
   if (shouldAutoApprove) {
     logAudit(db, 'AUTO_APPROVED', 'task_deliverable', id, project_id,
       `Deliverable auto-approved for task: ${params.title || task_id}`,
-      { task_id, stage: taskFull.stage }
+      { task_id, task_title: params.title || null, stage: taskFull.stage, approved_by: 'dex', auto_approved: true }
     )
-    reviewDeliverable(id, 'approved', 'Auto-approved per stage settings')
+    reviewDeliverable(id, 'approved', `Auto-approved (stage: ${taskFull.stage})`, { approvedBy: 'dex', autoApproved: true, stage: taskFull.stage, taskTitle: params.title || null })
 
     // Check if all tasks in this stage are now done — if so, auto-advance the gate.
     // EXCEPTION: QA (test stage) tasks must NOT auto-advance here.
@@ -476,7 +476,7 @@ export function getProjectDeliverables(projectId) {
   `).all(projectId)
 }
 
-export function reviewDeliverable(id, decision, notes = '') {
+export function reviewDeliverable(id, decision, notes = '', opts = {}) {
   const db = getDb()
   const valid = ['approved', 'rejected', 'revision_requested']
   if (!valid.includes(decision)) throw new ValidationError(`Invalid decision: ${decision}`)
@@ -581,9 +581,22 @@ export function reviewDeliverable(id, decision, notes = '') {
       db.prepare('DELETE FROM task_deliverables WHERE id = ?').run(id)
     }
 
+    // Pull task metadata so notification templates can render title + stage
+    // without the dispatcher needing a DB round-trip. Gloworm bug 12/13 —
+    // previously rendered as "Deliverable approved: Auto-approved per stage
+    // settings" with no task name or stage.
+    const taskMeta = db.prepare('SELECT title, stage FROM tasks WHERE id = ?').get(del.task_id) || {}
     logAudit(db, `DELIVERABLE_${decision.toUpperCase()}`, 'task_deliverable', id, del.project_id,
       `Deliverable ${decision}: ${notes || 'no notes'}`,
-      { task_id: del.task_id, decision, notes }
+      {
+        task_id: del.task_id,
+        task_title: opts.taskTitle ?? taskMeta.title ?? null,
+        stage: opts.stage ?? taskMeta.stage ?? null,
+        decision,
+        notes,
+        approved_by: opts.approvedBy ?? 'ceo',
+        auto_approved: opts.autoApproved === true,
+      },
     )
   }
 

@@ -219,7 +219,7 @@ export function transitionTask(id, newStatus) {
   }
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', id, task.project_id,
     `${task.title}: ${statusLabels[task.status]} → ${statusLabels[newStatus]}`,
-    { from: task.status, to: newStatus }
+    { from: task.status, to: newStatus, task_title: task.title, stage: task.stage }
   )
 
   return getTask(id)
@@ -326,7 +326,7 @@ export function resetTaskStatus(taskId) {
 
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
     `${task.title}: Reset to Queued`,
-    { from: task.status, to: 'queued' }
+    { from: task.status, to: 'queued', task_title: task.title, stage: task.stage }
   )
 
   return getTask(taskId)
@@ -347,7 +347,7 @@ export function sendBackTasks(taskIds) {
 
     logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
       `${task.title}: ${task.status} → Queued (send-back)`,
-      { from: task.status, to: 'queued' }
+      { from: task.status, to: 'queued', task_title: task.title, stage: task.stage }
     )
   }
 }

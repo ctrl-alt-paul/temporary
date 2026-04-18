@@ -28,10 +28,13 @@ const NOTIFICATION_RULES = {
   'TASK_STARTED':        { event_type: 'task.started',       severity: 'info',     channels: { app: true } },
   'TASK_COMPLETED':      { event_type: 'task.completed',     severity: 'info',     channels: { app: true } },
   'TASK_FAILED':         { event_type: 'task.failed',        severity: 'error',    channels: { app: true, telegram: true } },
-  // NOTE (Phase E §05 §2): TASK_STATUS_CHANGED is split by target status in
-  // processFromAudit() before hitting this map. These kept-in-place entries
-  // are the split targets — the blocked label only fires for 'to=blocked'.
-  'TASK_STATUS_CHANGED': { event_type: 'task.blocked',       severity: 'warn',     channels: { app: true } },
+  // NOTE (Phase E §05 §2, Gloworm fix): TASK_STATUS_CHANGED is split by
+  // target status in processFromAudit() before hitting this map. The
+  // unsplit fallback (metadata.to missing) used to fire as 'task.blocked'
+  // severity=warn, which painted every queued→in_progress transition as a
+  // block. Degrade to a generic low-severity label instead; real status
+  // changes always provide metadata.to so they route to the split keys.
+  'TASK_STATUS_CHANGED': { event_type: 'task.status_changed', severity: 'info',    channels: {} },
   // Synthetic keys produced by the TASK_STATUS_CHANGED splitter
   'TASK_STATUS_CHANGED:in_progress':        { event_type: 'task.started',         severity: 'info', channels: { app: true } },
   'TASK_STATUS_CHANGED:pending_review':     { event_type: 'task.review_pending',  severity: 'info', channels: { app: true } },

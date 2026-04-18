@@ -97,16 +97,26 @@ describe('TASK_STATUS_CHANGED splitter (§05 §2)', () => {
     expect(row.body).toMatch(/Auto-retry exhausted/)
   })
 
-  it('falls back to legacy mapping when metadata.to is missing', () => {
+  it('falls back silently when metadata.to is missing (Gloworm bug 19 fix)', () => {
+    // Previously the unsplit TASK_STATUS_CHANGED fired as task.blocked
+    // severity=warn, which painted every Queued→In Progress transition as
+    // a block. Now the fallback has no channels, so process() skips the
+    // app insert. If a row does exist (via some prior test), it is not
+    // tagged task.blocked.
+    const before = sqlite.getDb().prepare(
+      "SELECT COUNT(*) as n FROM notifications WHERE entity_id = 't-sp-5-unsplit'"
+    ).get() as any
     dispatcher.processFromAudit({
       eventType: 'TASK_STATUS_CHANGED',
-      entityType: 'task', entityId: 't-sp-5', projectId: 'p-sp',
+      entityType: 'task', entityId: 't-sp-5-unsplit', projectId: 'p-sp',
       message: 'no metadata.to',
       metadata: null,
     })
-    const row = sqlite.getDb().prepare("SELECT event_type FROM notifications").get() as any
-    // No metadata.to → no split → default rule still fires with its legacy label.
-    expect(row.event_type).toBe('task.blocked')
+    const after = sqlite.getDb().prepare(
+      "SELECT COUNT(*) as n, MAX(event_type) as evt FROM notifications WHERE entity_id = 't-sp-5-unsplit'"
+    ).get() as any
+    expect(after.n).toBe(before.n)
+    if (after.evt) expect(after.evt).not.toBe('task.blocked')
   })
 })
 
@@ -129,6 +139,31 @@ describe('Body templates (§05 §3)', () => {
     expect(out.title).toMatch(/Gloworm 2\.0/)
     expect(out.body).toMatch(/\$4\.81/)
     expect(out.body).toMatch(/12d/)
+  })
+
+  it('deliverable.pending_review renders task title, not UUID (Gloworm bug 12)', () => {
+    const out = templates.applyTemplate('deliverable.pending_review', {
+      metadata: { task_title: 'Write product spec', stage: 'spec' },
+    })
+    expect(out.title).toMatch(/Write product spec/)
+    expect(out.title).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/) // no UUID leakage
+    expect(out.body).toMatch(/Stage: spec/)
+  })
+
+  it('deliverable.approved names the stage (Gloworm bug 13)', () => {
+    const out = templates.applyTemplate('deliverable.approved', {
+      metadata: { task_title: 'Build scaffold', stage: 'build', auto_approved: true, approved_by: 'dex' },
+    })
+    expect(out.title).toMatch(/Build scaffold/)
+    expect(out.body).toMatch(/Auto-approved/)
+    expect(out.body).toMatch(/stage: build/)
+  })
+
+  it('deliverable.approved credits ceo when not auto-approved', () => {
+    const out = templates.applyTemplate('deliverable.approved', {
+      metadata: { task_title: 'Ship build', stage: 'launch', approved_by: 'ceo' },
+    })
+    expect(out.body).toMatch(/Approved by ceo/)
   })
 
   it('gracefully degrades when metadata is missing', () => {

@@ -18,6 +18,34 @@ const fallback = (s) => (s == null || s === '' ? '—' : String(s))
  * @type {Record<string, (evt: {project_id?:string, entity_id?:string, message?:string, metadata?:Object}) => TemplateOutput>}
  */
 export const TEMPLATES = {
+  // Deliverable lifecycle (Gloworm bug 12/13 — rendered task UUIDs before).
+  'deliverable.pending_review': (evt) => {
+    const m = evt.metadata || {}
+    return {
+      title: `${fallback(m.task_title)} — deliverable ready for review`,
+      body: m.stage
+        ? `Stage: ${fallback(m.stage)}. Review the deliverable in the task panel.`
+        : 'Review the deliverable in the task panel.',
+    }
+  },
+  'deliverable.approved': (evt) => {
+    const m = evt.metadata || {}
+    const who = m.approved_by === 'dex' || m.auto_approved
+      ? `Auto-approved (stage: ${fallback(m.stage)})`
+      : `Approved by ${fallback(m.approved_by || 'ceo')}`
+    return {
+      title: `${fallback(m.task_title)} — deliverable approved`,
+      body: who + (m.notes && m.notes !== 'Auto-approved per stage settings' ? ` · ${m.notes}` : ''),
+    }
+  },
+  'deliverable.rejected': (evt) => {
+    const m = evt.metadata || {}
+    return {
+      title: `${fallback(m.task_title)} — deliverable rejected`,
+      body: `Reason: ${fallback(m.notes || 'not provided')}. Task reset to queued.`,
+    }
+  },
+
   // Task lifecycle (split from TASK_STATUS_CHANGED)
   'task.started': (evt) => {
     const m = evt.metadata || {}
@@ -40,6 +68,17 @@ export const TEMPLATES = {
     return {
       title: `${fallback(m.task_title || m.title)} — reset to queued`,
       body: evt.message || 'Task was moved back to queued.',
+    }
+  },
+  // Fallback for the rare TASK_STATUS_CHANGED that lacks metadata.to — no
+  // channels enabled in the rule, so this entry is mostly here so the audit
+  // trail renders a clean description if anyone inspects a notification
+  // that slipped through.
+  'task.status_changed': (evt) => {
+    const m = evt.metadata || {}
+    return {
+      title: `${fallback(m.task_title || m.title)} — status changed`,
+      body: evt.message || 'Task status changed.',
     }
   },
   'task.blocked': (evt) => {
