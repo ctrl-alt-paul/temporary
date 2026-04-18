@@ -623,30 +623,26 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                 <div className="space-y-1">
                   {SETTABLE_STAGES.map((stage, i) => {
                     const setting = localSettings[stage.key] ?? {}
-                    const mode = (setting.approval_mode ?? 'manual') as 'auto' | 'manual' | 'force_manual'
+                    // Per spec 08 §6.2, stage approval is two-state: auto or
+                    // manual. A brief three-state detour (force_manual) was
+                    // reverted after re-reading the spec; force_manual rows
+                    // still present in legacy DBs are treated as manual by
+                    // the backend resolveStageApproval helper.
+                    const rawMode = (setting.approval_mode ?? 'manual') as 'auto' | 'manual' | 'force_manual'
+                    const mode: 'auto' | 'manual' = rawMode === 'auto' ? 'auto' : 'manual'
                     const showBugRouting = stage.key === 'test'
                     const showWireframe = stage.key === 'design'
-                    // Three-state cycle (Gloworm bug 14 fix): auto → manual
-                    // → force_manual → auto. `manual` can be overridden by
-                    // a danger-zone allowlist grant; `force_manual` cannot.
                     const nextMode: Record<typeof mode, typeof mode> = {
                       auto: 'manual',
-                      manual: 'force_manual',
-                      force_manual: 'auto',
+                      manual: 'auto',
                     }
-                    const modeLabel = mode === 'auto' ? '⚡ Auto'
-                      : mode === 'manual' ? '👁 Manual (overridable)'
-                      : '🔒 Force manual'
+                    const modeLabel = mode === 'auto' ? '⚡ Auto' : '👁 Manual'
                     const modeClass = mode === 'auto'
                       ? 'border-accent-cyan/40 bg-accent-cyan/10 text-accent-cyan'
-                      : mode === 'manual'
-                        ? 'border-accent-amber/30 bg-accent-amber/5 text-accent-amber'
-                        : 'border-accent-red/40 bg-accent-red/10 text-accent-red'
+                      : 'border-accent-amber/30 bg-accent-amber/5 text-accent-amber'
                     const modeHint = mode === 'auto'
                       ? 'Deliverables auto-approve on validation pass. Pipeline continues.'
-                      : mode === 'manual'
-                        ? 'CEO reviews by default. Allowlisting approve_deliverable/approve_gate lets Dex auto-approve.'
-                        : 'CEO must approve — Dex cannot auto-advance even when allowlisted.'
+                      : 'CEO approves each deliverable. Danger-zone allowlist cannot override this.'
 
                     return (
                       <motion.div key={stage.key}

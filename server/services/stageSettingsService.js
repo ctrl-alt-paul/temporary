@@ -10,9 +10,12 @@ import { VALID_ENGINES } from '../constants/engines.js'
 import * as stageSettingsRepo from '../repos/stageSettingsRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 
-// Three-state approval mode (Gloworm bug 3/14): 'manual' can be overridden
-// by a danger-zone allowlist grant; 'force_manual' can never be — it's the
-// CEO's hard "I must review this stage" escape hatch.
+// Per spec 08 §6.2, stage `approval_mode` governs deliverable/gate auto-
+// approval. Two canonical states — 'auto' (auto-approve when autonomy
+// allows) and 'manual' (always queue CEO, regardless of danger-zone
+// allowlist). 'force_manual' is kept as a no-code-path alias for 'manual'
+// to avoid migrating existing settings, but it's normalised to 'manual'
+// by resolveStageApproval.
 const VALID_APPROVAL_MODES = ['manual', 'auto', 'force_manual']
 
 // Stages that support settings (post-project creation stages)
@@ -204,36 +207,32 @@ export function isAutoApproval(projectId, stage) {
 }
 
 /**
- * Resolve the effective gate-approval decision for a project+stage, honouring
- * the three-state approval_mode plus the danger-zone allowlist (Gloworm bug
- * 3/14 fix):
+ * Resolve the effective gate-approval decision for a project+stage, per
+ * spec 08 §6.2.
  *
- *   - 'auto'         → auto-approve always
- *   - 'manual'       → auto-approve ONLY if the allowlist grants `toolName`
- *                      in autonomous/continuous mode
- *   - 'force_manual' → always block auto-approval (CEO escape hatch)
+ *   - 'auto'                          → auto-approve (in autonomous /
+ *                                       continuous; queue in supervised)
+ *   - 'manual' (also 'force_manual')  → always queue CEO, regardless of
+ *                                       autonomy mode or danger-zone
+ *                                       allowlist
+ *
+ * The danger-zone allowlist does NOT override stage `manual` — the
+ * allowlist gates OTHER tools (publish_definition_version etc.). Gate and
+ * deliverable approval are governed by stage settings only.
+ * Previous behaviour (Slice 3 allowlist-overrides-manual) was a spec drift
+ * and has been reverted. 'force_manual' is kept as an alias for 'manual'
+ * so pre-existing DB rows still work.
  *
  * @param {Object} input
  * @param {string} input.projectId
  * @param {string} input.stage
- * @param {string} input.toolName         'approve_gate' | 'approve_deliverable'
- * @param {string} input.mode             autonomy mode from resolveAutonomy
- * @param {function} input.allowlistCheck (toolName, {mode, projectId}) => {allowed: bool}
- * @returns {{ decision: 'auto'|'manual'|'blocked', reason: string }}
+ * @returns {{ decision: 'auto'|'manual', reason: string }}
  */
-export function resolveStageApproval({ projectId, stage, toolName, mode, allowlistCheck }) {
+export function resolveStageApproval({ projectId, stage }) {
   const setting = getStageSetting(projectId, stage)
   const approvalMode = setting.approval_mode
   if (approvalMode === 'auto') return { decision: 'auto', reason: 'stage_auto' }
-  if (approvalMode === 'force_manual') return { decision: 'blocked', reason: 'stage_force_manual' }
-
-  // manual: allowlist can override
-  if (typeof allowlistCheck === 'function') {
-    const gate = allowlistCheck(toolName, { mode, projectId })
-    if (gate?.allowed) {
-      return { decision: 'auto', reason: `stage_manual_overridden_by_allowlist_${toolName}` }
-    }
-  }
+  // 'manual' and 'force_manual' both queue CEO. Spec does not distinguish.
   return { decision: 'manual', reason: 'stage_manual' }
 }
 

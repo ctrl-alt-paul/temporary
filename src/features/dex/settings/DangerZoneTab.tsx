@@ -30,11 +30,12 @@ const TOOL_DESCRIPTIONS: Record<string, string> = {
   revert_definition: 'Revert an OS definition to a previous version',
   approve_proposal: 'Approve a proposal without CEO review',
   create_project_from_brief: 'Create a new project from a briefed idea',
-  // Gloworm fix: approve_gate is now allowlistable (previously blocked).
-  // force_manual stages still refuse Dex auto-approval even if granted.
-  approve_gate: 'Advance a project through a pipeline gate. Force-manual stages always block Dex.',
-  approve_deliverable: 'Approve a task deliverable on stages configured `manual`. Force-manual stages always block Dex.',
-  send_back_stage: 'Send a project back to a previous stage (always requires CEO)',
+  // Per spec 05 §9 + 08h §3.1 these are never-allowlistable. Deliverable /
+  // gate auto-approval is controlled by stage `approval_mode`, not by this
+  // allowlist — so there is no approve_deliverable / approve_gate toggle
+  // here.
+  approve_gate: 'Always requires CEO — cannot be allowlisted',
+  send_back_stage: 'Always requires CEO — cannot be allowlisted',
 }
 
 interface ProjectRow {

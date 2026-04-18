@@ -92,70 +92,50 @@ beforeEach(() => resetWorld())
 
 // ─── resolveStageApproval (three-state) ──────────────────────────────────
 
-describe('stageSettingsService.resolveStageApproval', () => {
+describe('stageSettingsService.resolveStageApproval (spec 08 §6.2)', () => {
   it("auto → decision='auto'", () => {
     insertProject('pA')
     insertStageSetting('pA', 'build', 'auto')
-    const r = stageSettings.resolveStageApproval({
-      projectId: 'pA', stage: 'build', toolName: 'approve_deliverable',
-      mode: 'continuous', allowlistCheck: dangerZoneGate.check,
-    })
+    const r = stageSettings.resolveStageApproval({ projectId: 'pA', stage: 'build' })
     expect(r.decision).toBe('auto')
     expect(r.reason).toBe('stage_auto')
   })
 
-  it("manual + no allowlist → decision='manual'", () => {
+  it("manual → decision='manual' (allowlist cannot override)", () => {
     insertProject('pM')
     insertStageSetting('pM', 'build', 'manual')
-    const r = stageSettings.resolveStageApproval({
-      projectId: 'pM', stage: 'build', toolName: 'approve_deliverable',
-      mode: 'continuous', allowlistCheck: dangerZoneGate.check,
-    })
-    expect(r.decision).toBe('manual')
-  })
-
-  it("manual + allowlisted → decision='auto' (CEO opted in)", () => {
-    insertProject('pML')
-    insertStageSetting('pML', 'build', 'manual')
+    // Even with the allowlist granting approve_deliverable globally, spec
+    // 08 §6.2 says stage=manual always queues CEO — the allowlist does NOT
+    // override stage approval_mode (reverted from earlier Slice 3 drift).
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: true })
-    const r = stageSettings.resolveStageApproval({
-      projectId: 'pML', stage: 'build', toolName: 'approve_deliverable',
-      mode: 'continuous', allowlistCheck: dangerZoneGate.check,
-    })
-    expect(r.decision).toBe('auto')
-    expect(r.reason).toMatch(/overridden_by_allowlist/)
-    // Cleanup for subsequent tests
+    const r = stageSettings.resolveStageApproval({ projectId: 'pM', stage: 'build' })
+    expect(r.decision).toBe('manual')
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: false })
   })
 
-  it("force_manual → decision='blocked' even when allowlisted", () => {
+  it("force_manual is treated as manual (legacy alias, same behaviour)", () => {
     insertProject('pFM')
     insertStageSetting('pFM', 'build', 'force_manual')
-    dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: true })
-    const r = stageSettings.resolveStageApproval({
-      projectId: 'pFM', stage: 'build', toolName: 'approve_deliverable',
-      mode: 'continuous', allowlistCheck: dangerZoneGate.check,
-    })
-    expect(r.decision).toBe('blocked')
-    expect(r.reason).toBe('stage_force_manual')
-    dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: false })
+    const r = stageSettings.resolveStageApproval({ projectId: 'pFM', stage: 'build' })
+    expect(r.decision).toBe('manual')
   })
 })
 
-// ─── approve_gate allowlistability ───────────────────────────────────────
+// ─── approve_gate stays never-allowlistable per spec 05 §9 / 08h §3.1 ────
 
-describe('dangerZoneGate — approve_gate is now allowlistable', () => {
-  it('approve_gate is not in never_allowlistable', () => {
-    // With no allowlist entry, the gate should return not_allowlisted
-    // (but NOT never_allowlistable — that was the Gloworm blocker).
+describe('dangerZoneGate — approve_gate is never_allowlistable', () => {
+  it('approve_gate is in never_allowlistable', () => {
     const r = dangerZoneGate.check('approve_gate', { mode: 'continuous' })
-    expect(r.reason).not.toBe('never_allowlistable')
+    expect(r.allowed).toBe(false)
+    expect(r.reason).toBe('never_allowlistable')
   })
 
-  it('approve_gate can be allowlisted at global scope', () => {
+  it('approve_gate cannot be granted even if CEO tries to allowlist it', () => {
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_gate', enabled: true })
     const r = dangerZoneGate.check('approve_gate', { mode: 'continuous' })
-    expect(r.allowed).toBe(true)
+    // setFlag still writes the key, but check() still blocks on
+    // never_allowlistable — that list wins.
+    expect(r.reason).toBe('never_allowlistable')
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_gate', enabled: false })
   })
 
@@ -165,23 +145,14 @@ describe('dangerZoneGate — approve_gate is now allowlistable', () => {
   })
 })
 
-// ─── approve_gate tool validateInput blocks on force_manual ──────────────
+// ─── approve_gate tool validateInput — only REQ_PROJECT now ──────────────
 
-describe('approve_gate tool — refuses on force_manual stage', () => {
-  it('returns ok=false when current stage is force_manual', () => {
+describe('approve_gate tool validator', () => {
+  it('returns ok=true with a valid project_id (toolbelt enforces never_allowlistable at invoke)', () => {
     insertProject('pG1', { stage: 'launch' })
-    insertStageSetting('pG1', 'launch', 'force_manual')
+    insertStageSetting('pG1', 'launch', 'manual')
     const approveGate = toolRegistry.findTool('approve_gate')
     const result = approveGate.validateInput({ project_id: 'pG1' })
-    expect(result.ok).toBe(false)
-    expect(result.errors[0]).toMatch(/force_manual/)
-  })
-
-  it('returns ok=true when stage is auto or manual', () => {
-    insertProject('pG2', { stage: 'launch' })
-    insertStageSetting('pG2', 'launch', 'manual')
-    const approveGate = toolRegistry.findTool('approve_gate')
-    const result = approveGate.validateInput({ project_id: 'pG2' })
     expect(result.ok).toBe(true)
   })
 })

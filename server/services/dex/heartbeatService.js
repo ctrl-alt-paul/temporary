@@ -244,7 +244,7 @@ async function handleEvent(evt) {
         //                  grants approve_deliverable (CEO opted in)
         //   force_manual → always queue CEO, regardless of allowlist
         const stageApproval = taskId
-          ? resolveTaskStageApproval(projectId, taskId, mode)
+          ? resolveTaskStageApproval(projectId, taskId)
           : { decision: 'auto', reason: 'no_task' }
         if (stageApproval.decision !== 'auto') {
           console.log(`[Heartbeat] Stage approval_mode blocks auto-approve (${stageApproval.reason}) — queueing CEO approval for deliverable ${deliverableId}`)
@@ -492,19 +492,14 @@ function parseJsonSetting(key, fallback) {
  * opted in to `approve_deliverable` can override a `manual` stage setting.
  * `force_manual` always blocks auto-approval.
  */
-function resolveTaskStageApproval(projectId, taskId, mode) {
+function resolveTaskStageApproval(projectId, taskId) {
   try {
     const db = getDb()
     const task = db.prepare('SELECT stage FROM tasks WHERE id = ?').get(taskId)
     const stage = task?.stage || null
     if (!stage) return { decision: 'auto', reason: 'no_task_stage' }
-    return stageSettings.resolveStageApproval({
-      projectId,
-      stage,
-      toolName: 'approve_deliverable',
-      mode,
-      allowlistCheck: dangerZoneGate.check,
-    })
+    // Spec 08 §6.2: stage setting is the sole gate. No allowlist override.
+    return stageSettings.resolveStageApproval({ projectId, stage })
   } catch (err) {
     console.warn('[Heartbeat] resolveTaskStageApproval failed:', err.message)
     return { decision: 'auto', reason: 'resolver_error' }
