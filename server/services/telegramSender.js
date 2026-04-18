@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import * as settingsService from './dex/settingsService.js'
+import { shouldHoldForQuietHours } from './notifications/quietHoursUtil.js'
 
 const execAsync = promisify(execFile)
 const DEFAULT_CHAT_ID = '6869966788'
@@ -24,6 +25,15 @@ const DEFAULT_CHAT_ID = '6869966788'
  * @returns {Promise<{ok:boolean, error?:string}>}
  */
 export async function sendNotification(opts) {
+  // Belt-and-braces quiet-hours enforcement. The dispatcher already holds
+  // notifications during quiet hours, but direct callers (heartbeat
+  // summaries, completion-report push, ad-hoc digest, etc.) bypassed the
+  // check — Paul saw Telegram alerts overnight despite configuring
+  // quiet hours (Gloworm bug 17). Critical severity still gets through.
+  if (shouldHoldForQuietHours(opts.severity)) {
+    return { ok: false, error: 'held_for_quiet_hours' }
+  }
+
   const chatId = settingsService.get('telegram_chat_id', DEFAULT_CHAT_ID)
   const psUrl = settingsService.get('ps_public_url', 'https://openclaw-linux-gui.tail14d082.ts.net:9090')
 
@@ -60,6 +70,10 @@ export async function sendNotification(opts) {
  * @returns {Promise<{ok:boolean, error?:string}>}
  */
 export async function sendDigest(digestMarkdown) {
+  // Digests are informational, so they defer during quiet hours too.
+  if (shouldHoldForQuietHours('info')) {
+    return { ok: false, error: 'held_for_quiet_hours' }
+  }
   const chatId = settingsService.get('telegram_chat_id', DEFAULT_CHAT_ID)
   try {
     await execAsync('openclaw', [

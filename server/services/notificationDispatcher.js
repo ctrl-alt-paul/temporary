@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto'
 import { sendNotification as sendTelegram } from './telegramSender.js'
 import { EventEmitter } from 'node:events'
 import { applyTemplate } from './notifications/templates.js'
+import { isInQuietHours as _isInQuietHours } from './notifications/quietHoursUtil.js'
 
 export const events = new EventEmitter()
 events.setMaxListeners(50)
@@ -382,18 +383,9 @@ function findExistingBundle(bundleKey) {
 
 // ─── Quiet hours ───────────────────────────────────────────────────────────
 
-function isInQuietHours(qh) {
-  if (!qh?.start || !qh?.end) return false
-  const tz = qh.tz || 'Australia/Brisbane'
-  try {
-    const now = new Date().toLocaleTimeString('en-AU', { timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit' })
-    const start = qh.start
-    const end = qh.end
-    // Handle overnight range (e.g. 22:00 → 07:00)
-    if (start > end) return now >= start || now < end
-    return now >= start && now < end
-  } catch { return false }
-}
+// Delegated to the shared util (server/services/notifications/quietHoursUtil)
+// so telegramSender's last-line-of-defence check evaluates the same way.
+const isInQuietHours = _isInQuietHours
 
 /**
  * Release held quiet-hours notifications. Called from heartbeat tick when
