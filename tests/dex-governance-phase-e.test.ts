@@ -60,6 +60,11 @@ function resetWorld() {
   db.prepare('DELETE FROM dex_sessions').run()
   db.prepare('DELETE FROM tasks').run()
   db.prepare('DELETE FROM project_stage_settings').run()
+  // Clear ONLY project-scoped authority rules — migration 073 seeds the
+  // global defaults and those are invariants the resolver tests rely on.
+  // Must run BEFORE the projects DELETE because authority_rules.project_id
+  // has an ON-nothing FK to projects.id.
+  db.prepare("DELETE FROM authority_rules WHERE scope = 'project'").run()
   db.prepare('DELETE FROM projects').run()
   db.prepare('DELETE FROM audit_log').run()
   const session = sessionService.ensureGlobalSession()
@@ -212,5 +217,115 @@ describe('planService.decidePlan — auto-creates project_completion monitor', (
 
     const monitors = monitorService.list({ project_id: 'pAM3', kind: 'project_completion' })
     expect(monitors.filter((m: any) => m.status === 'active').length).toBe(1)
+  })
+})
+
+// ─── authority_rules per-project grant unlocks auto-approval on manual ───
+//
+// End-to-end integration for slice 2: CEO writes a per-project authority
+// rule via the Projects tab (route → authorityService.upsertByCompositeKey
+// → authority_rules row). The next time a deliverable on a manual stage is
+// reviewed, stageSettingsService.resolveStageApproval — which is the same
+// code path orchestratorService.reviewDeliverable + captureDeliverable use
+// to decide auto-vs-queue — consults authority_rules and flips the
+// decision from 'manual' to 'auto'. Proves the full wire is live without
+// having to fabricate a full task run context.
+
+describe('authority_rules — CEO grant flips manual stage to auto (slice 2)', () => {
+  it('no project rule → resolver says manual (baseline)', () => {
+    insertProject('pAuthA')
+    insertStageSetting('pAuthA', 'build', 'manual')
+    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthA', stage: 'build' })
+    expect(r.decision).toBe('manual')
+    expect(r.reason).toBe('stage_manual')
+  })
+
+  it('CEO upserts (project, dex, approve_deliverable_when_stage_manual, auto) → resolver flips to auto', async () => {
+    insertProject('pAuthB')
+    insertStageSetting('pAuthB', 'build', 'manual')
+
+    const authSvc = await import('../server/services/dex/authorityService.js')
+    authSvc.upsertByCompositeKey({
+      scope: 'project',
+      project_id: 'pAuthB',
+      role: 'dex',
+      action: 'approve_deliverable_when_stage_manual',
+      resolution: 'auto',
+      created_by: 'ceo',
+    })
+
+    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthB', stage: 'build' })
+    expect(r.decision).toBe('auto')
+    expect(r.reason).toBe('authority_grant:approve_deliverable_when_stage_manual')
+  })
+
+  it('resolution=escalate keeps the decision as manual (not a grant)', async () => {
+    insertProject('pAuthC')
+    insertStageSetting('pAuthC', 'build', 'manual')
+
+    const authSvc = await import('../server/services/dex/authorityService.js')
+    authSvc.upsertByCompositeKey({
+      scope: 'project',
+      project_id: 'pAuthC',
+      role: 'dex',
+      action: 'approve_deliverable_when_stage_manual',
+      resolution: 'escalate',
+      created_by: 'ceo',
+    })
+
+    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthC', stage: 'build' })
+    expect(r.decision).toBe('manual')
+  })
+
+  it('upsert is idempotent — same composite key updates existing row (migration 085 index)', async () => {
+    insertProject('pAuthD')
+    const authSvc = await import('../server/services/dex/authorityService.js')
+
+    authSvc.upsertByCompositeKey({
+      scope: 'project', project_id: 'pAuthD', role: 'dex',
+      action: 'approve_deliverable_when_stage_manual',
+      resolution: 'auto', created_by: 'ceo',
+    })
+    authSvc.upsertByCompositeKey({
+      scope: 'project', project_id: 'pAuthD', role: 'dex',
+      action: 'approve_deliverable_when_stage_manual',
+      resolution: 'escalate', created_by: 'ceo',
+    })
+
+    const count = sqlite.getDb().prepare(`
+      SELECT COUNT(*) as n FROM authority_rules
+      WHERE scope = 'project' AND project_id = 'pAuthD' AND role = 'dex'
+        AND action = 'approve_deliverable_when_stage_manual'
+    `).get() as any
+    expect(count.n).toBe(1)
+
+    const row = sqlite.getDb().prepare(`
+      SELECT resolution FROM authority_rules
+      WHERE scope = 'project' AND project_id = 'pAuthD' AND role = 'dex'
+        AND action = 'approve_deliverable_when_stage_manual'
+    `).get() as any
+    expect(row.resolution).toBe('escalate')
+  })
+
+  it('removing the project rule falls back to the global seed (stage_manual)', async () => {
+    insertProject('pAuthE')
+    insertStageSetting('pAuthE', 'build', 'manual')
+
+    const authSvc = await import('../server/services/dex/authorityService.js')
+    const rule = authSvc.upsertByCompositeKey({
+      scope: 'project', project_id: 'pAuthE', role: 'dex',
+      action: 'approve_deliverable_when_stage_manual',
+      resolution: 'auto', created_by: 'ceo',
+    })
+    // sanity: grant is in effect
+    expect(stageSettings.resolveStageApproval({ projectId: 'pAuthE', stage: 'build' }).decision).toBe('auto')
+
+    // CEO clicks 'Inherit' — route DELETEs the per-project row.
+    authSvc.remove(rule.id)
+
+    // Resolver now falls through to global seed (approve_deliverable_when_stage_manual = block).
+    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthE', stage: 'build' })
+    expect(r.decision).toBe('manual')
+    expect(r.reason).toBe('stage_manual')
   })
 })
