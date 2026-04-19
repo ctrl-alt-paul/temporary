@@ -82,6 +82,42 @@ export function HeartbeatTab({ settings }: Props) {
           </div>
         </SettingRow>
       </SettingSection>
+
+      <SettingSection title="Autonomous reviews">
+        <SettingRow
+          label="Project review cadence"
+          description="Every N days, Dex auto-reviews your recently-maintained projects and files proposals for improvements. 0 disables the autonomous cadence — manual 'review project X' always works."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={0}
+              max={365}
+              value={settings.get('auto_review_cadence_days', 0)}
+              onChange={e => settings.set('auto_review_cadence_days', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">days (0 = off)</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="PS audit cadence"
+          description="Every N days, Dex audits Project Studio itself (playbooks, prompts, validators, recent failure patterns) and files ps_improvement proposals. 0 disables."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={0}
+              max={365}
+              value={settings.get('auto_ps_audit_cadence_days', 7)}
+              onChange={e => settings.set('auto_ps_audit_cadence_days', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">days (0 = off)</span>
+          </div>
+        </SettingRow>
+      </SettingSection>
     </div>
   )
 }
