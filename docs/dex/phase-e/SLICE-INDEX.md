@@ -62,6 +62,7 @@ This file is the entry point for every fresh session that continues Phase E. **R
 | 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
 | 5 | Reviews + specialist personas + prompt editor + cadence UI | `slice-05-review-project.md` | pending | — | 2–3 days (combined with ex-slice-5.5) |
 | 5.6 | §10 §6 + §7 Proposals UI pass | `slice-05.6-proposals-ui.md` | pending | slice 5 | medium |
+| 6.5 | End-to-end smoke harness (Flavour B) | `slice-06.5-e2e-harness.md` | pending | slices 1–6 | medium |
 | 6 | §10 §5.6 Completion "Want me to review?" | `slice-06-completion-hook.md` | pending | slice 5 | small |
 | 7 | §10 §5.2 `audit_ps` composite | `slice-07-audit-ps.md` | pending | — | medium |
 | 8 | §10 §5.5 Autonomous cadence monitor | `slice-08-autonomous-cadence.md` | pending | slices 5 + 7 | small |
