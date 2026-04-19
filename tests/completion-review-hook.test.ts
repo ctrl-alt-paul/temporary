@@ -69,6 +69,36 @@ describe('renderReport — review offer', () => {
     const body = completionReport.__test__.renderReport(project, stats, { includeOffer: false })
     expect(body).not.toMatch(/Want me to review/)
   })
+
+  it('interpolates the expiry window from expiryHours (24 → hours)', () => {
+    const body = completionReport.__test__.renderReport(project, stats, { expiryHours: 24 })
+    expect(body).toMatch(/within 24 hours/)
+  })
+
+  it('formats the expiry window as days when >= 48 hours', () => {
+    const body = completionReport.__test__.renderReport(project, stats, { expiryHours: 72 })
+    expect(body).toMatch(/within 3 days/)
+    expect(body).not.toMatch(/72 hours/)
+  })
+
+  it('handles singular / plural cleanly', () => {
+    const oneHour = completionReport.__test__.renderReport(project, stats, { expiryHours: 1 })
+    expect(oneHour).toMatch(/within 1 hour\b/)
+    const oneDay = completionReport.__test__.renderReport(project, stats, { expiryHours: 48 })
+    expect(oneDay).toMatch(/within 2 days/)
+  })
+
+  it('generateCompletionReport uses the live expiry setting in the body', () => {
+    settings.set('completion_review_expiry_hours', 72)
+    completionReport.generateCompletionReport('pHook')
+    const body = sqlite.getDb().prepare(
+      `SELECT body FROM dex_messages WHERE session_id IN
+        (SELECT id FROM dex_sessions WHERE project_id = 'pHook')
+        ORDER BY created_at DESC LIMIT 1`,
+    ).get()
+    expect(body?.body).toMatch(/within 3 days/)
+    settings.set('completion_review_expiry_hours', 24)
+  })
 })
 
 describe('shouldIncludeReviewOffer', () => {

@@ -48,7 +48,8 @@ export function generateCompletionReport(projectId) {
   // cadence-driven review ran for this project within the configured
   // window (hook for slice 8). Default is 0 hours = never skip.
   const includeOffer = shouldIncludeReviewOffer(projectId)
-  const body = renderReport(project, stats, { includeOffer })
+  const expiryHours = Number(settingsService.get('completion_review_expiry_hours', 24)) || 24
+  const body = renderReport(project, stats, { includeOffer, expiryHours })
 
   // 1. Disk artefact
   const reportPath = writeDiskArtefact(projectId, body)
@@ -244,7 +245,7 @@ function listOpenProposals(projectId) {
 
 // ─── Render ───────────────────────────────────────────────────────────────
 
-function renderReport(project, stats, { includeOffer = true } = {}) {
+function renderReport(project, stats, { includeOffer = true, expiryHours = 24 } = {}) {
   const lines = []
   const now = new Date().toISOString()
   lines.push(`# ${project.name} — Completion Report`)
@@ -290,12 +291,26 @@ function renderReport(project, stats, { includeOffer = true } = {}) {
   // the final thing in the CEO's view of the report. Short-circuits
   // when cadence dedup has recently fired a review.
   if (includeOffer) {
+    const windowText = formatExpiryWindow(expiryHours)
     lines.push('')
     lines.push('---')
     lines.push('')
-    lines.push('**Want me to review what we built and propose improvements?** Reply `yes` (or "review it" / "go ahead and review") within 24 hours and I\'ll run a project review — Stitch, Rift, Nova, and Echo will each look at the codebase and file findings as tasks and proposals.')
+    lines.push(`**Want me to review what we built and propose improvements?** Reply \`yes\` (or "review it" / "go ahead and review") within ${windowText} and I'll run a project review — Stitch, Rift, Nova, and Echo will each look at the codebase and file findings as tasks and proposals.`)
   }
   return lines.join('\n')
+}
+
+/**
+ * Render the expiry window in whichever unit reads naturally —
+ * 24 → "24 hours", 48 → "2 days", 72 → "3 days", etc. Keeps the
+ * offer body readable regardless of what CEO sets
+ * completion_review_expiry_hours to.
+ */
+function formatExpiryWindow(hours) {
+  if (hours <= 0) return '0 hours'
+  if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'}`
+  const days = Math.round(hours / 24)
+  return `${days} day${days === 1 ? '' : 's'}`
 }
 
 function formatDistribution(dist) {
