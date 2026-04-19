@@ -48,9 +48,7 @@ export default function ProjectDetail() {
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(initialStage)
   const [showFileExplorer, setShowFileExplorer] = useState(false)
-  // Auto-open the Stage Settings dialog when arrived here with ?settings=stage
-  // (used by the Dex HQ Projects tab so CEO has a direct jump-in from there).
-  const [showStageSettings, setShowStageSettings] = useState(searchParams.get('settings') === 'stage')
+  const [showStageSettings, setShowStageSettings] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()

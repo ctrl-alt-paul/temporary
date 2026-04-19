@@ -24,6 +24,7 @@ import {
   type AuthorityRule, type AuthorityResolution, type ProjectScheduling,
 } from '@/services/DexAuthorityService'
 import type { DexAutonomyMode } from '@/types/dex'
+import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
 import { AUTHORITY_ACTIONS, AUTHORITY_GROUPS, resolutionLabel, type AuthorityActionMeta } from './authorityActions'
 import { AuthorityPill, type PillState } from './AuthorityPill'
 
@@ -85,6 +86,7 @@ export function ProjectCard({
 // ─── Header ────────────────────────────────────────────────────────────────
 
 function CardHeader({ project }: { project: ProjectRow }) {
+  const [showStageDialog, setShowStageDialog] = useState(false)
   return (
     <div className="px-4 py-3 flex flex-wrap items-center gap-3 border-b border-border/60">
       <div className="flex-1 min-w-0">
@@ -101,15 +103,23 @@ function CardHeader({ project }: { project: ProjectRow }) {
           <ExternalLink className="w-3 h-3" />
           Project
         </Link>
-        <Link
-          to={`/projects/${project.id}?settings=stage`}
+        <button
+          type="button"
+          onClick={() => setShowStageDialog(true)}
           className="inline-flex items-center gap-1 text-text-tertiary hover:text-accent-cyan"
-          title="Open this project's Stage Settings dialog — engine, model and approval mode per stage."
+          title="Open the Stage Settings dialog here on Dex HQ — no page navigation. Engine, model, and approval mode per stage."
         >
           <Sliders className="w-3 h-3" />
           Stage Settings
-        </Link>
+        </button>
       </div>
+      {showStageDialog && (
+        <StageSettingsDialog
+          open={showStageDialog}
+          projectId={project.id}
+          onClose={() => setShowStageDialog(false)}
+        />
+      )}
     </div>
   )
 }
