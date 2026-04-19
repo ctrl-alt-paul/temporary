@@ -145,7 +145,7 @@ export function getPlan(planId) {
  * @param {{action: string, notes?: string, ctx?: object}} input
  * @returns {Object}                                    shape depends on action
  */
-export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
+export async function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
   if (!VALID_ACTIONS.includes(action)) throw new Error(`Invalid action: ${action}`)
   const plan = getPlan(planId)
   if (!plan) throw new Error('plan_not_found')
@@ -158,6 +158,14 @@ export function decidePlan(planId, { action, notes = null, ctx = {} } = {}) {
   }
 
   if (action === 'approve_execute' || action === 'approve_hold') {
+    // Slice 05 — review plans don't materialise into work_queue; their
+    // "tasks" are synthesised specialist invocations, not real schedulable
+    // work. On approve_execute, run the review synchronously and post the
+    // summary to chat. approve_hold still just logs (no materialise, no run).
+    if (plan.kind === 'review' && action === 'approve_execute') {
+      return runReviewPlan(plan, planId, db)
+    }
+
     const result = planMaterialiser.materialisePlan(plan, { action, actor: 'ceo' })
     // Firing order: materialise first so we can surface first_start in the
     // PLAN_APPROVED metadata for the §05 template (which expects first_start).
@@ -317,4 +325,65 @@ function maybeCreateCompletionMonitor(projectId, planId) {
   }
 }
 
-export const __test__ = { VALID_ACTIONS, maybeCreateCompletionMonitor }
+/**
+ * Slice 05 — approve_execute on a kind='review' plan runs the review
+ * fan-out synchronously (instead of materialising into work_queue) and
+ * posts a summary to the originating chat session.
+ */
+async function runReviewPlan(plan, planId, db) {
+  const reviewService = await import('./reviewProjectService.js')
+  const summary = await reviewService.reviewProject(plan.project_id, { sessionId: null })
+
+  logAudit(
+    db,
+    'PLAN_APPROVED',
+    'dex_plan',
+    planId,
+    plan.project_id,
+    `Review plan approved and executed`,
+    {
+      action: 'approve_execute',
+      plan_kind: 'review',
+      findings_total: summary?.summary?.findings_total ?? 0,
+      tasks_created: summary?.summary?.tasks_created ?? 0,
+      proposals_created: summary?.summary?.proposals_created ?? 0,
+    },
+    'ceo',
+  )
+
+  // Post a summary message back to whichever session hosted the plan.
+  const origRow = db.prepare('SELECT session_id FROM dex_messages WHERE plan_id = ? LIMIT 1').get(planId)
+  if (origRow?.session_id && summary?.ok) {
+    const s = summary.summary
+    const lines = [
+      `**Review complete — ${s.project_name || 'project'}**`,
+      ``,
+      `- Findings: ${s.findings_total}`,
+      `- Tasks created: ${s.tasks_created}`,
+      `- Proposals filed: ${s.proposals_created}`,
+      s.proposals_attached ? `- Evidence attached to existing: ${s.proposals_attached}` : null,
+      `- Low-signal skipped: ${s.skipped_low_signal}`,
+      s.specialist_errors?.length ? `- Specialist errors: ${s.specialist_errors.length}` : null,
+    ].filter(Boolean)
+    sessionService.addMessage(origRow.session_id, {
+      role: 'dex',
+      body: lines.join('\n'),
+      meta_json: JSON.stringify({ kind: 'review_summary', plan_id: planId }),
+    })
+  } else if (origRow?.session_id && !summary?.ok) {
+    sessionService.addMessage(origRow.session_id, {
+      role: 'dex',
+      body: `Review failed: ${summary?.error || 'unknown error'}`,
+      meta_json: JSON.stringify({ kind: 'review_error', plan_id: planId }),
+    })
+  }
+
+  return {
+    status: 'approved',
+    action: 'approve_execute',
+    plan_id: planId,
+    review_summary: summary?.summary ?? null,
+  }
+}
+
+export const __test__ = { VALID_ACTIONS, maybeCreateCompletionMonitor, runReviewPlan }

@@ -166,14 +166,14 @@ describe('planService.getPlan', () => {
 // ─── decidePlan ───────────────────────────────────────────────────────────
 
 describe('planService.decidePlan', () => {
-  it('cancel writes a PLAN_CANCELLED audit and returns cancelled', () => {
+  it('cancel writes a PLAN_CANCELLED audit and returns cancelled', async () => {
     insertProject('pD1')
     insertTask('d1', 'pD1')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD1',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    const result = planService.decidePlan(plan.id, { action: 'cancel', notes: 'not now' })
+    const result = await planService.decidePlan(plan.id, { action: 'cancel', notes: 'not now' })
     expect(result.status).toBe('cancelled')
     const audit = sqlite.getDb().prepare(
       "SELECT * FROM audit_log WHERE event_type = 'PLAN_CANCELLED' AND entity_id = ?",
@@ -181,14 +181,14 @@ describe('planService.decidePlan', () => {
     expect(audit).toBeDefined()
   })
 
-  it('approve_execute materialises work_queue rows (first queued)', () => {
+  it('approve_execute materialises work_queue rows (first queued)', async () => {
     insertProject('pD2')
     insertTask('d2', 'pD2')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD2',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    const result = planService.decidePlan(plan.id, { action: 'approve_execute' })
+    const result = await planService.decidePlan(plan.id, { action: 'approve_execute' })
     expect(result.status).toBe('approved')
     expect(result.action).toBe('approve_execute')
     expect(result.materialisation.status).toBe('materialised')
@@ -206,28 +206,28 @@ describe('planService.decidePlan', () => {
     expect(meta.task_count).toBe(1)
   })
 
-  it('approve_hold materialises as scheduled (no queued row)', () => {
+  it('approve_hold materialises as scheduled (no queued row)', async () => {
     insertProject('pD3')
     insertTask('d3', 'pD3')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD3',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    const result = planService.decidePlan(plan.id, { action: 'approve_hold' })
+    const result = await planService.decidePlan(plan.id, { action: 'approve_hold' })
     expect(result.status).toBe('approved')
     expect(result.materialisation.rows).toBe(1)
     const wq = sqlite.getDb().prepare('SELECT * FROM work_queue WHERE plan_id = ?').get(plan.id)
     expect(wq.status).toBe('scheduled')
   })
 
-  it('propose_cheapest creates a NEW plan and posts it to the same session', () => {
+  it('propose_cheapest creates a NEW plan and posts it to the same session', async () => {
     insertProject('pD4')
     insertTask('d4', 'pD4')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD4',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    const result = planService.decidePlan(plan.id, { action: 'propose_cheapest' })
+    const result = await planService.decidePlan(plan.id, { action: 'propose_cheapest' })
     expect(result.status).toBe('reproposed')
     expect(result.optimize).toBe('cheapest')
     expect(result.plan.id).not.toBe(plan.id)
@@ -239,31 +239,31 @@ describe('planService.decidePlan', () => {
     expect(rows.map((r: any) => r.plan_id)).toContain(result.plan.id)
   })
 
-  it('propose_fastest produces a new plan with optimize=fastest', () => {
+  it('propose_fastest produces a new plan with optimize=fastest', async () => {
     insertProject('pD5')
     insertTask('d5', 'pD5')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD5',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    const result = planService.decidePlan(plan.id, { action: 'propose_fastest' })
+    const result = await planService.decidePlan(plan.id, { action: 'propose_fastest' })
     expect(result.optimize).toBe('fastest')
   })
 
-  it('throws on unknown action', () => {
+  it('throws on unknown action', async () => {
     insertProject('pD6')
     insertTask('d6', 'pD6')
     const plan = planService.createPlan({
       kind: 'completion', projectId: 'pD6',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    expect(() => planService.decidePlan(plan.id, { action: 'detonate' as any }))
-      .toThrow(/Invalid action/)
+    await expect(planService.decidePlan(plan.id, { action: 'detonate' as any }))
+      .rejects.toThrow(/Invalid action/)
   })
 
-  it('throws when plan not found', () => {
-    expect(() => planService.decidePlan('nope', { action: 'cancel' }))
-      .toThrow(/plan_not_found/)
+  it('throws when plan not found', async () => {
+    await expect(planService.decidePlan('nope', { action: 'cancel' }))
+      .rejects.toThrow(/plan_not_found/)
   })
 })
 

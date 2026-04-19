@@ -37,11 +37,11 @@ export default function register(router) {
     res.json(200, { plan })
   })
 
-  router.post('/api/dex/plans/:id/decide', (req, res) => {
+  router.post('/api/dex/plans/:id/decide', async (req, res) => {
     const { action, notes, ctx } = req.body || {}
     if (!action) return res.json(400, { error: 'action required' })
     try {
-      const result = planService.decidePlan(req.params.id, { action, notes, ctx })
+      const result = await planService.decidePlan(req.params.id, { action, notes, ctx })
       res.json(200, { result })
     } catch (err) {
       const code = err.message === 'plan_not_found' ? 404 : 400

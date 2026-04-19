@@ -174,7 +174,7 @@ describe('planService.decidePlan — auto-creates project_completion monitor', (
       kind: 'completion', projectId: 'pAM1',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    planService.decidePlan(plan.id, { action: 'approve_execute' })
+    await planService.decidePlan(plan.id, { action: 'approve_execute' })
 
     const monitors = monitorService.list({ project_id: 'pAM1', kind: 'project_completion' })
     expect(monitors.length).toBeGreaterThanOrEqual(1)
@@ -191,7 +191,7 @@ describe('planService.decidePlan — auto-creates project_completion monitor', (
       kind: 'completion', projectId: 'pAM2',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    planService.decidePlan(plan.id, { action: 'approve_execute' })
+    await planService.decidePlan(plan.id, { action: 'approve_execute' })
 
     const monitors = monitorService.list({ project_id: 'pAM2', kind: 'project_completion' })
     expect(monitors.length).toBe(0)
@@ -207,13 +207,13 @@ describe('planService.decidePlan — auto-creates project_completion monitor', (
       kind: 'completion', projectId: 'pAM3',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    planService.decidePlan(p1.id, { action: 'approve_execute' })
+    await planService.decidePlan(p1.id, { action: 'approve_execute' })
 
     const p2 = planService.createPlan({
       kind: 'completion', projectId: 'pAM3',
       intent: { intent: 'complete_project', params: {} }, sessionId,
     })
-    planService.decidePlan(p2.id, { action: 'approve_execute' })
+    await planService.decidePlan(p2.id, { action: 'approve_execute' })
 
     const monitors = monitorService.list({ project_id: 'pAM3', kind: 'project_completion' })
     expect(monitors.filter((m: any) => m.status === 'active').length).toBe(1)

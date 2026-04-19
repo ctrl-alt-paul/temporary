@@ -93,7 +93,7 @@ describe('feasibility mode — end-to-end smoke', () => {
     expect(msg.body).toContain('Close')
   })
 
-  it('decide(cancel) has no work_queue side effects', () => {
+  it('decide(cancel) has no work_queue side effects', async () => {
     insertProject('pF2')
     insertTask('f3', 'pF2')
     const plan = planService.createPlan({
@@ -102,7 +102,7 @@ describe('feasibility mode — end-to-end smoke', () => {
       intent: { intent: 'feasibility_check', params: {} },
       sessionId,
     })
-    planService.decidePlan(plan.id, { action: 'cancel' })
+    await planService.decidePlan(plan.id, { action: 'cancel' })
 
     const count = sqlite.getDb().prepare(
       'SELECT COUNT(*) as n FROM work_queue WHERE plan_id = ?',
