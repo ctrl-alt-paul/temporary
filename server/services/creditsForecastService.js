@@ -197,12 +197,93 @@ export function summariseDailyIntoRollup(opts = {}) {
   return result
 }
 
+// ─── projectAt (phase-e §11 §5) ────────────────────────────────────────────
+
+/**
+ * Project a provider's utilization % at a given past-or-future ISO time.
+ * - Recent/near-future: linear velocity projection off recent snapshots;
+ *   respects resets_at — anything after the next reset returns 0% with
+ *   resets_in_window: true.
+ * - Ancient past (> credits_snapshot_retention_days old): falls back to
+ *   credits_daily.avg_utilization_pct for that date with confidence='low'.
+ *
+ * @param {string} provider
+ * @param {string} atIso           ISO timestamp (past or future)
+ * @param {string|null} [windowLabel] optional Claude window label (5h, 7d, ...)
+ * @returns {{ provider: string, at: string,
+ *             projected_utilization_pct: number | null,
+ *             confidence: 'high' | 'medium' | 'low',
+ *             resets_in_window: boolean,
+ *             source: 'recent' | 'rollup' | 'none' }}
+ */
+export function projectAt(provider, atIso, windowLabel = null) {
+  const empty = {
+    provider: provider || null, at: atIso || null,
+    projected_utilization_pct: null, confidence: 'low',
+    resets_in_window: false, source: 'none',
+  }
+  if (!provider || !atIso) return empty
+  const atMs = new Date(atIso).getTime()
+  if (!Number.isFinite(atMs)) return empty
+
+  // Ancient past → credits_daily fallback.
+  const retentionDays = Number(settings.get('credits_snapshot_retention_days', 90)) || 90
+  const ageMs = Date.now() - atMs
+  if (ageMs > retentionDays * 24 * 60 * 60 * 1000) {
+    const ymd = atIso.slice(0, 10)
+    const row = getDb().prepare(
+      `SELECT avg_utilization_pct FROM credits_daily WHERE provider = ? AND date = ?`,
+    ).get(provider, ymd)
+    return {
+      provider, at: atIso,
+      projected_utilization_pct: row?.avg_utilization_pct ?? null,
+      confidence: 'low',
+      resets_in_window: false,
+      source: row ? 'rollup' : 'none',
+    }
+  }
+
+  // Recent/future → reuse computeForecast for velocity + confidence.
+  const f = computeForecast(provider, windowLabel)
+  if (f.current_pct === null) {
+    return { ...empty, provider, at: atIso }
+  }
+
+  const nowMs = f.latest_captured_at ? new Date(f.latest_captured_at).getTime() : Date.now()
+  const resetsMs = f.resets_at ? new Date(f.resets_at).getTime() : null
+  const resetsInWindow = resetsMs !== null && resetsMs > nowMs && resetsMs <= atMs
+
+  if (resetsInWindow) {
+    return {
+      provider, at: atIso, projected_utilization_pct: 0,
+      confidence: f.confidence, resets_in_window: true, source: 'recent',
+    }
+  }
+
+  if (f.velocity_pct_per_hour === null) {
+    // No velocity → best we can do is hold current.
+    return {
+      provider, at: atIso, projected_utilization_pct: f.current_pct,
+      confidence: 'low', resets_in_window: false, source: 'recent',
+    }
+  }
+
+  const deltaHours = (atMs - nowMs) / (60 * 60 * 1000)
+  const projected = clamp(f.current_pct + f.velocity_pct_per_hour * deltaHours, 0, 100)
+  return {
+    provider, at: atIso, projected_utilization_pct: projected,
+    confidence: f.confidence, resets_in_window: false, source: 'recent',
+  }
+}
+
 // ─── Internals ─────────────────────────────────────────────────────────────
 
 function yesterdayUtc() {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000)
   return d.toISOString().slice(0, 10)
 }
+
+function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)) }
 
 function computeVelocity(provider, windowLabel, hoursBack) {
   const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000).toISOString()
