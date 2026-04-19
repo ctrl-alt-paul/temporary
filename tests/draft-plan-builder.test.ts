@@ -326,13 +326,13 @@ describe('buildDraftPlan — review/research/validation return shells', () => {
     insertTask('r1', 'pRev')
   })
 
-  it('review returns tasks=[] with approve options (§10 will fill)', () => {
+  it('review returns 4 synthesised tasks (one per review specialist) + approve options', () => {
     const plan = draftPlanBuilder.buildDraftPlan({
       kind: 'review',
       projectId: 'pRev',
       intent: intent('review_project'),
     })
-    expect(plan.tasks).toEqual([])
+    expect(plan.tasks).toHaveLength(4)
     expect(plan.options.map((o: any) => o.action)).toContain('approve_execute')
   })
 
@@ -570,6 +570,52 @@ describe('buildDraftPlan — credits-pressure risk', () => {
       intent: intent('complete_project'),
     })
     expect(plan.risks.some((r: string) => /credits pressure/i.test(r))).toBe(false)
+  })
+})
+
+// ─── Review kind (slice 05) ───────────────────────────────────────────────
+
+describe('buildDraftPlan — kind=review', () => {
+  beforeAll(() => {
+    resetTasksAndProjects()
+    insertProject('pReview')
+  })
+
+  it('synthesises 4 plan tasks, one per review specialist', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'review',
+      projectId: 'pReview',
+      intent: intent('review_project', { project_id: 'pReview' }),
+    })
+    expect(plan.tasks).toHaveLength(4)
+    const roles = plan.tasks.map((t: any) => t.role).sort()
+    expect(roles).toEqual(['echo', 'nova', 'rift', 'stitch'])
+    for (const t of plan.tasks) {
+      expect(t.task_type).toBe('review')
+      expect(t.stage).toBe('review')
+      expect(t.title).toMatch(/Review by /)
+      expect(t.decision).toBeDefined()
+      expect(t.decision.chosen).toBeDefined()
+    }
+  })
+
+  it('aggregates duration + tier distribution for review plan', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'review',
+      projectId: 'pReview',
+      intent: intent('review_project'),
+    })
+    expect(plan.aggregates.total_duration_min).toBeGreaterThan(0)
+    const totalTier = (plan.aggregates.tier_distribution[1] || 0)
+      + (plan.aggregates.tier_distribution[2] || 0)
+      + (plan.aggregates.tier_distribution[3] || 0)
+    expect(totalTier).toBe(4)
+  })
+
+  it('selectTasksForKind(review) throws without a projectId', () => {
+    expect(() => draftPlanBuilder.selectTasksForKind({
+      kind: 'review', projectId: null, params: {},
+    })).toThrow(/requires projectId/)
   })
 })
 

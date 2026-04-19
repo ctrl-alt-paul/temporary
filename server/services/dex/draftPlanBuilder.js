@@ -210,6 +210,7 @@ export function selectTasksForKind({ kind, projectId, params }) {
     case 'scheduled':
       return listRemainingTasks(projectId)
     case 'review':
+      return synthesiseReviewTasks(projectId)
     case 'research':
     case 'validation':
       // Tasks synthesised by Dex tools in Group 3 (§10). Sub-step A returns
@@ -218,6 +219,37 @@ export function selectTasksForKind({ kind, projectId, params }) {
     default:
       return []
   }
+}
+
+/**
+ * Synthesise one virtual plan-task per review specialist so the DraftPlan
+ * chat brief shows the cost envelope up front. These aren't real tasks
+ * rows — they flow through buildPlanTask with a role_override so the tier
+ * resolver picks the right specialist without needing a department
+ * mapping (stitch has no department in DEPARTMENT_ROLE_MAP).
+ * §5.1 roster: Stitch, Rift, Nova, Echo.
+ */
+function synthesiseReviewTasks(projectId) {
+  const specialists = [
+    { role: 'stitch', label: 'Stitch', duration: 15 },
+    { role: 'rift',   label: 'Rift',   duration: 15 },
+    { role: 'nova',   label: 'Nova',   duration: 15 },
+    { role: 'echo',   label: 'Echo',   duration: 10 },
+  ]
+  const now = new Date().toISOString()
+  return specialists.map((s, idx) => ({
+    id: `review-${projectId}-${s.role}`,
+    project_id: projectId,
+    title: `Review by ${s.label}`,
+    stage: 'review',
+    status: 'queued',
+    task_type: 'review',
+    department_id: null,
+    role_override: s.role,
+    estimated_duration_min: s.duration,
+    sort_order: idx,
+    created_at: now,
+  }))
 }
 
 function listRemainingTasks(projectId) {
@@ -248,7 +280,7 @@ function readCurrentStage(projectId) {
 // ─── Per-task plan shape ──────────────────────────────────────────────────
 
 function buildPlanTask(task, ctx, slotMin) {
-  const role = roleForDepartment(task.department_id)
+  const role = task.role_override || roleForDepartment(task.department_id)
   const decision = tierResolverPhaseE.resolve(task, { role, ...ctx })
   // estimated_duration_min comes from the task row (LLM-set) with a fallback
   // per task_type. Enforce the slot floor at plan time so the chat brief
