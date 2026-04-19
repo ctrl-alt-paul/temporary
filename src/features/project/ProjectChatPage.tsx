@@ -460,10 +460,21 @@ export default function ProjectChat() {
     queryClient.invalidateQueries({ queryKey: ['session-history', projectId, sessionId] })
   }
 
-  /** View a past session's transcript (read-only) */
+  /**
+   * Clicking a session row in the dropdown:
+   * - Active session → switch to it (setActiveSessionId).
+   * - Archived session → open the read-only transcript viewer.
+   * - Current session → no-op.
+   */
   const handleViewSession = (sessionId: string) => {
-    setViewingSessionId(sessionId)
     setShowHistoryDropdown(false)
+    if (sessionId === activeSessionId) return
+    const target = sessions.find(s => s.id === sessionId)
+    if (target?.status === 'active') {
+      setActiveSessionId(sessionId)
+      return
+    }
+    setViewingSessionId(sessionId)
   }
 
   // ─── Canvas operations ──────────────────────────────────────────────────

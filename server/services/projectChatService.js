@@ -416,7 +416,11 @@ export function setNeedsAssessment(projectId) {
 export function getProjectChatData(projectId, sessionId = null, sessionType = 'chat') {
   const messages = getMessages(projectId, sessionId)
   const canvas = getCanvasState(projectId)
-  const sessions = listSessions(projectId, sessionType)
+  // Return ALL sessions regardless of type so the history dropdown can
+  // surface proposal-approval + review sessions alongside normal chats.
+  // Messages are still scoped to `sessionId`; the "active" fallback
+  // (used when no sessionId is passed) remains type-scoped.
+  const sessions = listSessions(projectId, null)
   const activeSession = getActiveSession(projectId, sessionType)
   return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }

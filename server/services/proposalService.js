@@ -272,9 +272,15 @@ function writeProposalWelcome(proposal, id) {
     ].filter(Boolean).join('\n')
     const sessionTitle = `Proposal: ${proposal.title.slice(0, 60)}${proposal.title.length > 60 ? '…' : ''}`
 
+    // session_type='proposal' keeps proposal sessions out of the generic
+    // findActiveByProjectId(projectId, 'chat') lookup. Otherwise every
+    // approval would make its own proposal session the project's "most
+    // recent active chat" — polluting ensureSession() for the next new
+    // generic chat. The sessions still appear in SessionHistoryDropdown
+    // (which shows all session types).
     const session = projectChatService.createSession(proposal.target_project_id, {
       title: sessionTitle,
-      sessionType: 'chat',
+      sessionType: 'proposal',
     })
     projectChatService.addMessage(
       proposal.target_project_id,
