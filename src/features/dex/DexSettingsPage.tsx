@@ -23,7 +23,7 @@ import { EscalationTab } from '@/features/dex/settings/EscalationTab'
 import { HeartbeatTab } from '@/features/dex/settings/HeartbeatTab'
 import { MemoryTab } from '@/features/dex/settings/MemoryTab'
 import { PersonalityTab } from '@/features/dex/settings/PersonalityTab'
-import { PersonaPromptTab } from '@/features/dex/settings/PersonaPromptTab'
+import { PersonasAndPromptsTab } from '@/features/dex/settings/PersonasAndPromptsTab'
 
 const TABS = [
   { id: 'general', label: 'General', icon: Settings, description: 'Defaults, timezone, concurrency' },
@@ -36,7 +36,7 @@ const TABS = [
   { id: 'heartbeat', label: 'Heartbeat', icon: Activity, description: 'Monitoring intervals' },
   { id: 'memory', label: 'Memory', icon: Brain, description: 'Retention, compaction, summarisation' },
   { id: 'personality', label: 'Personality', icon: Smile, description: 'Tone, verbosity, proactiveness' },
-  { id: 'persona', label: 'Persona Prompt', icon: FileText, description: 'Dex system prompt editor' },
+  { id: 'persona', label: 'Personas & Prompts', icon: FileText, description: 'Dex + specialist personas and task-type prompts' },
 ] as const
 
 export default function DexSettingsPage() {
@@ -150,7 +150,7 @@ function TabContent({ tab, settings }: { tab: string; settings: ReturnType<typeo
     case 'heartbeat': return <HeartbeatTab settings={settings} />
     case 'memory': return <MemoryTab settings={settings} />
     case 'personality': return <PersonalityTab settings={settings} />
-    case 'persona': return <PersonaPromptTab settings={settings} />
+    case 'persona': return <PersonasAndPromptsTab settings={settings} />
     default: return null
   }
 }
