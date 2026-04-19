@@ -46,6 +46,7 @@ export interface Proposal {
   validation_id: string | null
   model_used: string | null
   similar_to_json: string | null
+  chat_session_id: string | null
   created_at: string
   reviewed_at: string | null
 }
@@ -258,6 +259,15 @@ export async function rejectProposal(id: string, reason?: string): Promise<Propo
 export async function shelveProposal(id: string): Promise<Proposal> {
   const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}/shelve`, {
     method: 'POST',
+  })
+  return data.proposal
+}
+
+/** Revert an approved/rejected/shelved proposal back to pending. */
+export async function reopenProposal(id: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status: 'pending' }),
   })
   return data.proposal
 }

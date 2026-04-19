@@ -93,7 +93,10 @@ export default function ProposalsPage() {
       // Pending tab with no indication that anything happened on the other
       // side (§10 §7 round-trip linkage).
       if (variables.route === 'project_chat' && approvedProposal?.target_project_id) {
-        navigate(`/projects/${approvedProposal.target_project_id}/chat`)
+        const sessionQs = approvedProposal.chat_session_id
+          ? `?session=${approvedProposal.chat_session_id}`
+          : ''
+        navigate(`/projects/${approvedProposal.target_project_id}/chat${sessionQs}`)
       } else if (variables.route === 'ideas_lab' && approvedProposal?.target_idea_id) {
         navigate(`/ideas?idea=${approvedProposal.target_idea_id}`)
       } else if (variables.route === 'ideas_lab') {
@@ -118,6 +121,14 @@ export default function ProposalsPage() {
     },
   })
 
+  const reopenMut = useMutation({
+    mutationFn: (id: string) => ProposalService.reopenProposal(id),
+    onSuccess: () => {
+      invalidate()
+      setSelectedProposal(null)
+    },
+  })
+
   const runScanMut = useMutation({
     mutationFn: ({ mode, depth, config, model }: { mode: ScanMode; depth: ScanDepth; config: Record<string, unknown>; model?: string | null }) =>
       ScanService.runScan(mode, depth, config, model),
@@ -128,7 +139,7 @@ export default function ProposalsPage() {
     },
   })
 
-  const isActioning = approveMut.isPending || rejectMut.isPending || shelveMut.isPending
+  const isActioning = approveMut.isPending || rejectMut.isPending || shelveMut.isPending || reopenMut.isPending
 
   // ── Derived data ───────────────────────────────────────────────────────
 
@@ -166,6 +177,7 @@ export default function ProposalsPage() {
 
   const handleReject = (id: string) => rejectMut.mutate(id)
   const handleShelve = (id: string) => shelveMut.mutate(id)
+  const handleReopen = (id: string) => reopenMut.mutate(id)
 
   // ── Render ─────────────────────────────────────────────────────────────
 
@@ -258,6 +270,7 @@ export default function ProposalsPage() {
               onShelve={handleShelve}
               onSelect={setSelectedProposal}
               onCompareMerge={(primary, other) => setCompare({ primary, other })}
+              onReopen={handleReopen}
               isActioning={isActioning}
             />
           </TabsContent>
@@ -311,6 +324,7 @@ function ProposalList({
   onShelve,
   onSelect,
   onCompareMerge,
+  onReopen,
   isActioning,
 }: {
   proposals: Proposal[]
@@ -321,6 +335,7 @@ function ProposalList({
   onShelve: (id: string) => void
   onSelect: (p: Proposal) => void
   onCompareMerge: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
+  onReopen: (id: string) => void
   isActioning: boolean
 }) {
   if (isLoading) {
@@ -354,6 +369,7 @@ function ProposalList({
           onShelve={onShelve}
           onSelect={onSelect}
           onCompareMerge={onCompareMerge}
+          onReopen={onReopen}
           isActioning={isActioning}
         />
       ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   BarChart3,
@@ -10,6 +11,8 @@ import {
   Archive,
   X,
   ChevronDown,
+  MessageSquare,
+  RotateCcw,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -88,6 +91,7 @@ interface ProposalCardProps {
   onShelve: (id: string) => void
   onSelect: (proposal: Proposal) => void
   onCompareMerge?: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
+  onReopen?: (id: string) => void
   isActioning?: boolean
 }
 
@@ -98,8 +102,10 @@ export function ProposalCard({
   onShelve,
   onSelect,
   onCompareMerge,
+  onReopen,
   isActioning,
 }: ProposalCardProps) {
+  const navigate = useNavigate()
   const [approveOpen, setApproveOpen] = useState(false)
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
@@ -273,9 +279,42 @@ export function ProposalCard({
             </Button>
           </div>
         ) : (
-          <Badge variant={proposal.status === 'approved' ? 'green' : proposal.status === 'shelved' ? 'amber' : 'default'}>
-            {proposal.status}
-          </Badge>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge variant={proposal.status === 'approved' ? 'green' : proposal.status === 'shelved' ? 'amber' : 'default'}>
+              {proposal.status}
+            </Badge>
+            {/* Approved to project_chat → deep-link back to the dedicated
+                session that received the welcome message. Only render when
+                the chat_session_id was captured (approvals shipped after
+                slice 5.6). */}
+            {proposal.status === 'approved' && proposal.chat_session_id && proposal.target_project_id && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isActioning}
+                onClick={() => navigate(`/projects/${proposal.target_project_id}/chat?session=${proposal.chat_session_id}`)}
+                className="gap-1"
+              >
+                <MessageSquare size={14} />
+                Open chat
+              </Button>
+            )}
+            {/* Revert non-pending back to pending. Used when CEO decides the
+                approve / reject / shelve was premature. */}
+            {onReopen && proposal.status !== 'pending' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={isActioning}
+                onClick={() => onReopen(proposal.id)}
+                className="gap-1"
+                title="Move back to pending"
+              >
+                <RotateCcw size={14} />
+                Reopen
+              </Button>
+            )}
+          </div>
         )}
 
         <span className="text-xs text-text-tertiary ml-auto">

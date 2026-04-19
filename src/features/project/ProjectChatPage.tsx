@@ -161,13 +161,22 @@ export default function ProjectChat() {
   useEffect(() => {
     if (!projectId || sessionInitRef.current) return
     sessionInitRef.current = true
+    // Deep-link support (§10 §7 round-trip): /projects/:id/chat?session=<id>
+    // jumps straight to a specific session (e.g. the one created when a
+    // proposal was approved to project-chat). Bypasses ensureSession so
+    // the "active" session isn't changed unintentionally.
+    const requestedSession = searchParams.get('session')
+    if (requestedSession) {
+      setActiveSessionId(requestedSession)
+      return
+    }
     const sessionOpts = isReviewMode
       ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review', reviewType }
       : {}
     ensureSession(projectId, sessionOpts).then(session => {
       setActiveSessionId(session.id)
     }).catch(err => console.error('[ProjectChat] Failed to ensure session:', err))
-  }, [projectId, isReviewMode, reviewMode, reviewTaskId])
+  }, [projectId, isReviewMode, reviewMode, reviewTaskId, searchParams])
 
   // Sync activeSessionId from server response when it arrives
   useEffect(() => {

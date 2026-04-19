@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import * as proposalRepo from '../repos/proposalRepo.js'
 import * as scanRunRepo from '../repos/scanRunRepo.js'
+import * as projectChatService from './projectChatService.js'
 import { createIdea, addCanvasItem } from './ideasService.js'
 import { NotFoundError, ValidationError } from '../utils/errors.js'
 
@@ -248,37 +249,46 @@ export function approveToProjectChat(id, ceoNotes = null) {
   if (ceoNotes) updateFields.ceo_notes = ceoNotes
   proposalRepo.updateFields(id, updateFields)
 
-  // Phase E §10 §7 — post the round-trip welcome system message into the
-  // target project's chat. Fire-and-forget: a chat post failure must not
-  // block the approval.
-  const welcomeBody = [
-    `This conversation is about proposal **"${proposal.title}"**.`,
-    `See Proposals tab → /proposals/${id} for full context.`,
-    proposal.summary ? `\nSummary: ${proposal.summary}` : '',
-  ].filter(Boolean).join('\n')
-
-  import('./projectChatService.js')
-    .then(m => {
-      try {
-        // project_chat_messages.role is CHECK-constrained to ('user',
-        // 'assistant'); this posting is Dex speaking, so 'assistant' is the
-        // semantically correct role. UI can distinguish the welcome via
-        // meta.source === 'proposal_approval' or a non-null source_proposal_id.
-        m.addMessage(
-          proposal.target_project_id,
-          'assistant',
-          welcomeBody,
-          { source: 'proposal_approval', proposal_id: id, proposal_title: proposal.title },
-          null,
-          id,
-        )
-      } catch (err) {
-        console.warn('[proposals] project-chat welcome post failed:', err.message)
-      }
-    })
-    .catch(() => { /* module not ready during early startup */ })
+  // Phase E §10 §7 — post the round-trip welcome into a NEW project-chat
+  // session dedicated to this proposal. session_id must be populated so
+  // the welcome appears in the UI (getSessionHistory filters by session).
+  // Session title = "Proposal: <title>" so CEO can spot it in the session
+  // list; source_proposal_id on the message links everything together,
+  // and proposals.chat_session_id lets the proposal card deep-link back.
+  const sessionId = writeProposalWelcome(proposal, id)
+  if (sessionId) {
+    proposalRepo.updateFields(id, { chat_session_id: sessionId })
+  }
 
   return proposalRepo.findById(id)
+}
+
+function writeProposalWelcome(proposal, id) {
+  try {
+    const body = [
+      `This conversation is about proposal **"${proposal.title}"**.`,
+      `See Proposals tab → /proposals/${id} for full context.`,
+      proposal.summary ? `\nSummary: ${proposal.summary}` : '',
+    ].filter(Boolean).join('\n')
+    const sessionTitle = `Proposal: ${proposal.title.slice(0, 60)}${proposal.title.length > 60 ? '…' : ''}`
+
+    const session = projectChatService.createSession(proposal.target_project_id, {
+      title: sessionTitle,
+      sessionType: 'chat',
+    })
+    projectChatService.addMessage(
+      proposal.target_project_id,
+      'assistant',
+      body,
+      { source: 'proposal_approval', proposal_id: id, proposal_title: proposal.title },
+      session.id,
+      id,
+    )
+    return session.id
+  } catch (err) {
+    console.warn('[proposals] project-chat welcome post failed:', err.message)
+    return null
+  }
 }
 
 export function rejectProposal(id, reason = null) {
