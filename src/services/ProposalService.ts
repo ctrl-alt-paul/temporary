@@ -74,11 +74,20 @@ export interface ProposalStats {
 }
 
 export interface EvidenceItem {
+  // Scan-style fields (open_scan proposals)
   url?: string
   title?: string
   source?: string
   relevance?: string
   date?: string
+  // Dex-style fields (review / audit / research proposals). Spec §10 §6.6.
+  // kind='note' → free-text evidence (value is usually file:line or a sentence)
+  // kind='url'  → URL (same as classic url field)
+  // kind='file' → file path
+  // kind='audit_ref' → audit_log row id (clickable navigation TODO)
+  kind?: 'note' | 'url' | 'file' | 'audit_ref'
+  value?: string
+  note?: string
 }
 
 export interface AnalysisData {

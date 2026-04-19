@@ -79,39 +79,35 @@ function Accordion({
   )
 }
 
-function EvidenceSection({ evidence, signalStrength }: { evidence: EvidenceItem[]; signalStrength?: string }) {
+function EvidenceSection({
+  evidence, signalStrength, source,
+}: {
+  evidence: EvidenceItem[]
+  signalStrength?: string
+  source?: string
+}) {
   const [showAll, setShowAll] = useState(false)
   const visible = showAll ? evidence : evidence.slice(0, 3)
   const remaining = evidence.length - 3
   const isStrong = signalStrength === 'strong'
 
+  // Source-aware renderer dispatch (§10 §6.6).
+  // Review / audit / research proposals carry {kind, value, note?} items;
+  // scan proposals carry {url, title, source, relevance, date}.
+  const renderer = source === 'dex_project_review' ? 'review'
+    : source === 'dex_ps_audit' ? 'audit'
+    : 'generic'
+
   return (
     <div className={cn(
       'space-y-2 rounded-lg p-3',
-      isStrong && 'border border-accent-green/20 bg-accent-green/[0.03] shadow-[inset_0_1px_20px_rgba(0,255,136,0.04)]'
+      isStrong && 'border border-accent-green/20 bg-accent-green/[0.03] shadow-[inset_0_1px_20px_rgba(0,255,136,0.04)]',
     )}>
-      {visible.map((item, i) => (
-        <div key={i} className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
-            {item.url && (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent-cyan hover:underline flex items-center gap-1.5 text-xs"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ExternalLink size={11} />
-                {item.url}
-              </a>
-            )}
-          </div>
-          {item.source && <div className="text-xs text-text-tertiary mt-1.5">Source: {item.source}</div>}
-          {item.relevance && <div className="text-xs text-text-secondary mt-1">{item.relevance}</div>}
-          {item.date && <div className="text-xs text-text-tertiary mt-1">{item.date}</div>}
-        </div>
-      ))}
+      {visible.map((item, i) => {
+        if (renderer === 'review') return <ReviewEvidenceRow key={i} item={item} />
+        if (renderer === 'audit') return <AuditEvidenceRow key={i} item={item} />
+        return <GenericEvidenceRow key={i} item={item} />
+      })}
       {!showAll && remaining > 0 && (
         <button
           className="text-xs text-accent-cyan hover:underline"
@@ -120,6 +116,68 @@ function EvidenceSection({ evidence, signalStrength }: { evidence: EvidenceItem[
           +{remaining} more
         </button>
       )}
+    </div>
+  )
+}
+
+/** Scan-style evidence — URLs + titles + relevance. */
+function GenericEvidenceRow({ item }: { item: EvidenceItem }) {
+  // Tolerate dex-style items mistakenly routed here — show whatever's present.
+  const fallbackText = item.value ?? item.note
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
+        {item.url && (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-cyan hover:underline flex items-center gap-1.5 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ExternalLink size={11} />
+            {item.url}
+          </a>
+        )}
+        {!item.url && fallbackText && (
+          <span className="text-xs text-text-secondary break-words">{fallbackText}</span>
+        )}
+      </div>
+      {item.source && <div className="text-xs text-text-tertiary mt-1.5">Source: {item.source}</div>}
+      {item.relevance && <div className="text-xs text-text-secondary mt-1">{item.relevance}</div>}
+      {item.date && <div className="text-xs text-text-tertiary mt-1">{item.date}</div>}
+    </div>
+  )
+}
+
+/** Review-style evidence — monospace file:line list with optional note. */
+function ReviewEvidenceRow({ item }: { item: EvidenceItem }) {
+  const value = item.value ?? item.url ?? ''
+  if (!value && !item.note) return null
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      {value && (
+        <code className="block text-xs text-accent-cyan font-mono break-all">{value}</code>
+      )}
+      {item.note && (
+        <p className="text-xs text-text-secondary mt-1.5 leading-relaxed">{item.note}</p>
+      )}
+    </div>
+  )
+}
+
+/** Audit-style evidence — references an audit_log row (clickable navigation is a future enhancement). */
+function AuditEvidenceRow({ item }: { item: EvidenceItem }) {
+  const ref = item.value ?? ''
+  if (!ref) return null
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-text-tertiary">Audit</span>
+        <code className="text-xs text-text-secondary font-mono">{ref}</code>
+      </div>
+      {item.note && <p className="text-xs text-text-secondary mt-1.5">{item.note}</p>}
     </div>
   )
 }
@@ -358,7 +416,11 @@ export function ProposalDetail({
               <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">
                 Evidence ({evidence.length} signal{evidence.length !== 1 ? 's' : ''})
               </h3>
-              <EvidenceSection evidence={evidence} signalStrength={proposal.signal_strength} />
+              <EvidenceSection
+                evidence={evidence}
+                signalStrength={proposal.signal_strength}
+                source={proposal.source}
+              />
             </section>
           )}
 
