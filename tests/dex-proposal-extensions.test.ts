@@ -311,3 +311,75 @@ describe('followup_research tool', () => {
     expect(config.followup_of).toBe(p.id)
   })
 })
+
+// ─── Slice 05 — target_project_id auto-fill + required for project-scoped sources
+
+describe('create_proposal tool — target_project_id hotfix (slice 05)', () => {
+  beforeEach(() => {
+    sqlite.getDb().prepare('DELETE FROM proposals').run()
+    sqlite.getDb().prepare('DELETE FROM projects').run()
+    sqlite.getDb().prepare(
+      `INSERT INTO projects (id, name, stage, status) VALUES ('pTP', 'Project TP', 'maintain', 'active')`,
+    ).run()
+  })
+
+  it('auto-fills target_project_id from ctx.projectId when caller omits it', async () => {
+    const out = await tool('create_proposal').dispatch(
+      {
+        title: 'Review finding',
+        summary: 'Something to improve',
+        type: 'project_enhancement',
+        source: 'dex_project_review',
+      },
+      { projectId: 'pTP' },
+    )
+    expect(out.id).toBeTruthy()
+    expect(out.target_project_id).toBe('pTP')
+  })
+
+  it('respects explicit target_project_id over ctx.projectId', async () => {
+    sqlite.getDb().prepare(
+      `INSERT INTO projects (id, name, stage, status) VALUES ('pTP2', 'TP2', 'build', 'active')`,
+    ).run()
+    const out = await tool('create_proposal').dispatch(
+      {
+        title: 'X',
+        summary: 'Y',
+        type: 'project_enhancement',
+        source: 'dex_project_review',
+        target_project_id: 'pTP2',
+      },
+      { projectId: 'pTP' },
+    )
+    expect(out.target_project_id).toBe('pTP2')
+  })
+
+  it('throws when source is project-scoped but neither input nor ctx has a project', async () => {
+    await expect(
+      tool('create_proposal').dispatch(
+        {
+          title: 'X', summary: 'Y', type: 'project_enhancement', source: 'dex_project_review',
+        },
+        {},
+      ),
+    ).rejects.toThrow(/target_project_id required/)
+  })
+
+  it('does not require target_project_id for non-project-scoped sources', async () => {
+    const out = await tool('create_proposal').dispatch(
+      { title: 'Market idea', summary: 'scan said so', type: 'new_product', source: 'open_scan' },
+      {},
+    )
+    expect(out.id).toBeTruthy()
+    expect(out.target_project_id).toBeNull()
+  })
+
+  it('enforces the same rule for dex_ps_audit source', async () => {
+    await expect(
+      tool('create_proposal').dispatch(
+        { title: 'PS audit finding', summary: 'x', type: 'ps_improvement', source: 'dex_ps_audit' },
+        {},
+      ),
+    ).rejects.toThrow(/target_project_id required/)
+  })
+})

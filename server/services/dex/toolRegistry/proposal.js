@@ -17,16 +17,32 @@ export const PROPOSAL_TOOLS = [
     name: 'create_proposal',
     capability_group: 'proposal',
     danger_zone: false, requires_approval_in: [], severity: 'info',
-    description: 'File a new proposal (discovery, feature, improvement, market_gap)',
+    description: 'File a new proposal (discovery, feature, improvement, market_gap, project_enhancement, ps_improvement)',
     validateInput: (input) => {
       const errors = []
       if (!input?.title) errors.push('title required')
       if (!input?.summary) errors.push('summary required')
-      if (!input?.type) errors.push('type required (new_product|market_gap|feature|improvement)')
+      if (!input?.type) errors.push('type required (new_product|market_gap|feature|improvement|...)')
       return { ok: errors.length === 0, errors }
     },
     captureBefore: () => null,
-    dispatch: async (input) => proposalService.createProposal(input),
+    dispatch: async (input, ctx = {}) => {
+      // Project-scoped sources MUST link to the target project so the
+      // Proposals UI can show the project badge + deep link. Auto-fill
+      // from ctx.projectId when the caller omitted it (Dex in a project
+      // chat always has ctx.projectId set). Throw if still missing —
+      // caught during slice-05 smoke test where Dex filed review
+      // proposals without a project link and the UI couldn't show it.
+      const merged = { ...input }
+      const projectScopedSources = ['dex_project_review', 'dex_ps_audit']
+      if (!merged.target_project_id && ctx.projectId) {
+        merged.target_project_id = ctx.projectId
+      }
+      if (projectScopedSources.includes(merged.source) && !merged.target_project_id) {
+        throw new Error(`target_project_id required when source='${merged.source}' — pass it in input or in ctx.projectId`)
+      }
+      return proposalService.createProposal(merged)
+    },
     captureAfter: (output) => snap(output),
     compensating_action: (_i, output) => output?.id
       ? { type: 'invoke_tool', tool: 'shelve_proposal', input: { id: output.id } }
