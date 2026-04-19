@@ -270,13 +270,25 @@ async function invokeSafe(tool, input, projectId) {
   }
 }
 
-/** Most recent audit events for the project since the run started. */
+/**
+ * Most recent audit events for the project since the run started.
+ *
+ * IMPORTANT: audit_log.created_at is stored by SQLite's datetime('now') as
+ * `YYYY-MM-DD HH:MM:SS` (space separator). JS ISO strings use `T` and end
+ * in `Z` — lexicographic comparison of `'2026-04-19 13:32:54' >= '2026-04-19T13:30:01.000Z'`
+ * returns FALSE (space 0x20 < T 0x54), so a raw ISO parameter silently
+ * excludes every row. Wrapping the parameter with SQLite's `datetime()`
+ * forces it to parse and compare as an actual time value.
+ *
+ * This bug ate 10 minutes of my first smoke run. The same pattern lives
+ * in heartbeatService.pollNewEvents (fixed in the same commit).
+ */
 function recentEvents(projectId, runStartMs) {
   const sinceIso = new Date(runStartMs).toISOString()
   return getDb().prepare(
     `SELECT id, event_type, entity_id, metadata_json, created_at
        FROM audit_log
-      WHERE project_id = ? AND created_at >= ?
+      WHERE project_id = ? AND created_at >= datetime(?)
       ORDER BY created_at ASC`,
   ).all(projectId, sinceIso)
 }
@@ -289,7 +301,7 @@ export function sumProjectCost(projectId, runStartMs) {
        FROM task_run_attempts tra
        JOIN tasks t ON t.id = tra.task_id
       WHERE t.project_id = ?
-        AND tra.started_at >= ?`,
+        AND tra.started_at >= datetime(?)`,
   ).get(projectId, sinceIso)
   return Number(row?.total) || 0
 }
@@ -301,21 +313,36 @@ function finalise({ runId, projectId, runStart, outcome, extra = {} }) {
   const totalCost = sumProjectCost(projectId, runStart)
   const reportPath = writeReport({ runId, projectId, runStart, outcome, totalCost, extra })
 
-  // Global session summary so CEO sees the result in their main chat.
+  // Full summary into the project's Dex HQ session — keeps the whole
+  // story (plan proposal, completion report, review, smoke summary)
+  // in one place for CEO to scroll through post-mortem.
   try {
-    const globalSession = sessionService.ensureGlobalSession()
-    sessionService.addMessage(globalSession.id, {
+    const projectSession = sessionService.ensureProjectSession(projectId)
+    sessionService.addMessage(projectSession.id, {
       role: 'dex',
       body: [
         `**E2E smoke run complete — \`${outcome}\`**`,
         ``,
         `- Run id: \`${runId}\``,
-        `- Project: ${projectId}`,
         `- Duration: ${duration_min} min`,
         `- Total cost: $${totalCost.toFixed(4)}`,
         reportPath ? `- Report: \`${reportPath}\`` : null,
       ].filter(Boolean).join('\n'),
       meta_json: JSON.stringify({ kind: 'e2e_smoke_summary', run_id: runId, outcome }),
+    })
+  } catch (err) {
+    console.warn('[e2e-smoke] project session summary post failed:', err.message)
+  }
+
+  // One-liner into the global session so CEO's home chat shows the
+  // signal even without navigating into the smoke project.
+  try {
+    const globalSession = sessionService.ensureGlobalSession()
+    const shortRun = runId.slice(0, 8)
+    sessionService.addMessage(globalSession.id, {
+      role: 'dex',
+      body: `E2E smoke \`${shortRun}\` — **${outcome}** (${duration_min} min, $${totalCost.toFixed(4)}). See the smoke project's session for the full summary.`,
+      meta_json: JSON.stringify({ kind: 'e2e_smoke_signal', run_id: runId, project_id: projectId, outcome }),
     })
   } catch { /* non-fatal */ }
 

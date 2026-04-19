@@ -134,8 +134,13 @@ describe('sumProjectCost', () => {
 
     const now = Date.now()
     const runStart = now - 60_000
-    const afterStart = new Date(now - 30_000).toISOString()
-    const beforeStart = new Date(now - 120_000).toISOString()
+    // Mirrors production: task_run_attempts.started_at is SQLite default
+    // format ('YYYY-MM-DD HH:MM:SS') — not ISO. sumProjectCost uses
+    // datetime(?) to parse the JS-side ISO cutoff, so both sides compare
+    // as real times regardless of source format.
+    const toSqlite = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ')
+    const afterStart = toSqlite(now - 30_000)
+    const beforeStart = toSqlite(now - 120_000)
 
     db.prepare(
       `INSERT INTO task_run_attempts (id, task_id, attempt, status, started_at, cost_usd)
@@ -185,6 +190,46 @@ describe('intent parser — run_e2e_smoke rule', () => {
     expect(r.intent).not.toBe('run_e2e_smoke')
   })
 })
+
+describe('recentEvents — datetime comparison (regression)', () => {
+  it('returns events whose created_at is after the ISO runStart', () => {
+    // Seeds a project then inserts an audit row with SQLite default
+    // format, simulating what logAudit produces. The recentEvents
+    // helper must see it despite the ISO runStart — would have been
+    // excluded by naive lexicographic compare (' ' < 'T').
+    const seeded = e2eSmokeService_seedHelper()
+    const db = sqlite.getDb()
+    const runStartIso = new Date(Date.now() - 60_000).toISOString()
+    const afterCreatedAt = new Date(Date.now() - 30_000)
+      .toISOString().slice(0, 19).replace('T', ' ') // SQLite default format
+    db.prepare(
+      `INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, created_at, actor)
+       VALUES (?, 'DELIVERABLE_CREATED', 'project', ?, ?, 'test', ?, 'dex')`,
+    ).run(randomUUID(), seeded.projectId, seeded.projectId, afterCreatedAt)
+
+    const events = e2eSmoke.__test__.recentEvents(seeded.projectId, new Date(runStartIso).getTime())
+    expect(events.some((e: any) => e.event_type === 'DELIVERABLE_CREATED')).toBe(true)
+  })
+
+  it('excludes events created BEFORE the runStart', () => {
+    const seeded = e2eSmokeService_seedHelper()
+    const db = sqlite.getDb()
+    const runStartIso = new Date(Date.now() - 30_000).toISOString()
+    const beforeCreatedAt = new Date(Date.now() - 120_000)
+      .toISOString().slice(0, 19).replace('T', ' ')
+    db.prepare(
+      `INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, created_at, actor)
+       VALUES (?, 'DELIVERABLE_CREATED', 'project', ?, ?, 'old', ?, 'dex')`,
+    ).run(randomUUID(), seeded.projectId, seeded.projectId, beforeCreatedAt)
+
+    const events = e2eSmoke.__test__.recentEvents(seeded.projectId, new Date(runStartIso).getTime())
+    expect(events.some((e: any) => e.message === 'old')).toBe(false)
+  })
+})
+
+function e2eSmokeService_seedHelper() {
+  return e2eSmoke.seedSmokeProject()
+}
 
 describe('toolbelt registration', () => {
   it('registers run_e2e_smoke with danger_zone=true + diagnostics group', () => {

@@ -141,10 +141,18 @@ function fastTick() {
 
 function pollNewEvents(since) {
   if (!since) return []
+  // audit_log.created_at is SQLite-format ('YYYY-MM-DD HH:MM:SS') but
+  // `since` is a JS ISO string (T-separated, ends in Z). Raw lex
+  // comparison returns FALSE for any row (' ' < 'T'), so the heartbeat
+  // has been silently missing every event. datetime(?) forces SQLite
+  // to parse ISO into its native format first. Caught during slice-6.5
+  // smoke: a supervised-mode deliverable created at 13:32:54 never
+  // triggered the Telegram notification path that lives in
+  // handleEvent(DELIVERABLE_CREATED → supervised → dispatcher.dispatch).
   return getDb().prepare(`
     SELECT id, event_type, entity_type, entity_id, project_id, message, metadata_json, created_at
     FROM audit_log
-    WHERE created_at > ?
+    WHERE created_at > datetime(?)
       AND event_type IN (
         'TASK_COMPLETED', 'TASK_FAILED', 'TASK_STATUS_CHANGED',
         'GATE_ADVANCE_REQUESTED', 'DELIVERABLE_CREATED',
