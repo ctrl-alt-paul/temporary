@@ -31,3 +31,112 @@ surfaced in the same "Personas & Prompts" tab as the specialists.
 `loadPrompt(key, fallback)` util in `server/services/promptLoader.js`.
 
 **Owner (original):** CEO (Paul)
+
+---
+
+## 2. Stage coupling — out-of-stage tasks are orphaned
+
+**Surfaced by:** slice 5 live smoke test (Gloworm review, 2026-04-19)
+**Raised:** 2026-04-19
+**Status:** open — no code until a proper plan is made
+
+**The symptom:**
+Dex reviewed Gloworm (stage: `maintain`) and filed an "implement ghost
+mode" task at `stage='build'`. The scheduler's `checkPlanGate` refuses
+to dispatch any task where `project.stage > task.stage` (the
+`stage_already_past` rule). A build-stage task on a maintain-stage
+project is permanently unrunnable through the normal pipeline, and the
+task row is also not in `work_queue` — it's orphaned in `tasks`.
+
+**The deeper gap:**
+The pipeline assumes tasks are steps toward the current stage gate. It
+has no concept of *reactive work on an already-shipped project*. Real
+use cases hit this immediately:
+
+| Project state | Review finds | What CEO wants |
+|---|---|---|
+| `maintain` | "typo in README" | Do it now; don't regress stages |
+| `maintain` | "implement ghost mode" | Start a v2 build cycle formally |
+| `launch` | "QA coverage gap" | Loop back to test stage |
+| `test` | "design inconsistency" | Send back to design (works today) |
+| `build` | "idea for next version" | Proposal for later, not a task now |
+
+**Candidate approaches (no decision yet):**
+
+1. **Reactive execution mode** — new `tasks.execution_mode` column
+   (`pipeline` | `reactive`); reactive tasks bypass `checkPlanGate`,
+   don't need predecessors, don't advance gates. Review-generated
+   tasks default to `reactive`.
+2. **New dev cycle flow** — new `start_next_cycle` tool rewinds
+   `project.stage` to `build` and materialises a plan of related
+   proposals into a full pipeline run.
+3. **Severity-aware routing** — review findings >~20-line fix become
+   proposals, not tasks. CEO upgrades multiple related proposals into
+   a new cycle.
+
+Options 1–3 are complementary, not exclusive. The right answer is
+probably a mix.
+
+**What a good plan covers:**
+- Reactive vs pipeline split at the task level.
+- How "new cycle" project-state-rewind works without losing history.
+- UI surface for CEO to see reactive work separate from pipeline work.
+- Default routing rules from review findings into the right lane.
+- Migration of existing orphaned tasks (there's one right now:
+  Gloworm ghost-mode task `9fd07e83`).
+
+**Needs:**
+- Proper design session (could produce a sibling spec in
+  `docs/dex/phase-e/`).
+- Then a dedicated slice doc.
+
+**Owner:** CEO (Paul)
+
+---
+
+## 3. Reviews cover all project stages, not just completion
+
+**Surfaced by:** slice 5 live smoke test (2026-04-19)
+**Raised:** 2026-04-19
+**Status:** open — design needed alongside open question #2
+
+**The observation:**
+Reviews aren't only a completion/maintain-stage thing. CEO may ask to
+review a project at any stage — spec, design, build, test, launch,
+maintain, grow. The review output (tasks + proposals) has to route
+into the right place for each stage:
+
+- Review during `build` → findings are in-scope for the current build
+  plan; tasks feed the current pipeline.
+- Review during `test` → findings may trigger `send_back_stage` to
+  design/build.
+- Review during `launch` → findings either block the launch (critical)
+  or get deferred to post-launch reactive work.
+- Review during `maintain` / `grow` → findings fit the reactive /
+  new-cycle model from open question #2.
+
+**Why it matters:**
+Slice 5 only implemented the "review the whole project, route findings
+to tasks/proposals" flow. It doesn't know about the stage-aware
+routing above. Reviews in the middle of a pipeline might currently
+file tasks that don't match the current stage and create the same
+orphaned-task problem as #2.
+
+**Candidate approach:**
+Pass the project's current stage into the review prompts so
+specialists know what kind of findings are actionable now vs. deferred.
+Dex's filter step would then route findings per stage:
+
+- Findings matching the current stage → real tasks in that stage.
+- Findings for earlier stages → `send_back_stage` suggestion.
+- Findings for later stages → proposal, not task.
+- Findings unrelated to the pipeline → reactive or proposal, depending
+  on severity.
+
+This is tightly coupled to open question #2 — solve both together.
+
+**Needs:**
+- Combined design session with open question #2.
+- Sibling spec + slice.
+
+**Owner:** CEO (Paul)
