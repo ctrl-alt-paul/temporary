@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   X,
@@ -14,12 +15,14 @@ import {
   Calendar,
   Ruler,
   Loader2,
+  MessageSquare,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import type { Proposal, EvidenceItem, AnalysisData } from '@/services/ProposalService'
+import * as dexHq from '@/services/DexHqService'
 import { TargetProjectBadge } from './TargetProjectBadge'
 import {
   TYPE_LABELS,
@@ -259,10 +262,54 @@ export function ProposalDetail({
   onShelve,
   isActioning,
 }: ProposalDetailProps) {
+  const navigate = useNavigate()
   const evidence = parseEvidence(proposal.evidence_json)
   const analysis = parseAnalysis(proposal.analysis_json)
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
+  const [askingDex, setAskingDex] = useState(false)
+  const [askDexError, setAskDexError] = useState<string | null>(null)
+
+  const handleAskDex = async () => {
+    setAskingDex(true)
+    setAskDexError(null)
+    try {
+      // Ensure a project session when the proposal is project-scoped, else
+      // the global session. Re-uses an existing session rather than creating
+      // a new one per spec §11 "Ask-Dex is chat injection, not a separate
+      // thread type."
+      const { session } = proposal.target_project_id
+        ? await dexHq.ensureProjectSession(proposal.target_project_id)
+        : await dexHq.ensureGlobalSession()
+
+      const firstEvidence = evidence.slice(0, 2).map(e => {
+        const label = e.value ?? e.url ?? e.title ?? ''
+        return e.note ? `- ${label} — ${e.note}` : `- ${label}`
+      }).filter(line => line.trim() !== '- ').join('\n')
+
+      const body = [
+        `**Proposal context — "${proposal.title}"**`,
+        ``,
+        proposal.summary,
+        proposal.recommendation_rationale ? `\n_Dex's take: ${proposal.recommendation_rationale}_` : null,
+        firstEvidence ? `\n**Top evidence:**\n${firstEvidence}` : null,
+        `\n[Full proposal](/proposals) (status: \`${proposal.status}\`)`,
+        ``,
+        `You can now ask follow-up questions about this proposal.`,
+      ].filter(Boolean).join('\n')
+
+      await dexHq.addMessage(session.id, {
+        role: 'system',
+        body,
+        meta_json: JSON.stringify({ kind: 'ask_dex_context', proposal_id: proposal.id }),
+      })
+      navigate(`/dex?session=${session.id}`)
+    } catch (err) {
+      setAskDexError((err as Error)?.message ?? 'Failed to open Dex chat')
+    } finally {
+      setAskingDex(false)
+    }
+  }
 
   // ─── Validation State ──────────────────────────────────────────────────
   const [validationReports, setValidationReports] = useState<ValidationReportType[]>([])
@@ -391,13 +438,28 @@ export function ProposalDetail({
                 )}
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
-            >
-              <X size={20} />
-            </button>
+            <div className="flex items-start gap-1">
+              <button
+                type="button"
+                onClick={handleAskDex}
+                disabled={askingDex}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-accent-cyan/40 bg-accent-cyan/[0.08] text-xs font-medium text-accent-cyan hover:bg-accent-cyan/[0.18] transition-colors disabled:opacity-50"
+                title="Open Dex HQ chat with this proposal pre-seeded as context"
+              >
+                {askingDex ? <Loader2 size={12} className="animate-spin" /> : <MessageSquare size={12} />}
+                Ask Dex
+              </button>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
+          {askDexError && (
+            <p className="text-xs text-accent-red mt-2">Ask Dex failed: {askDexError}</p>
+          )}
         </div>
 
         {/* Scrollable body */}
