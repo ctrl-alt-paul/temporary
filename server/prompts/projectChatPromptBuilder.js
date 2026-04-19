@@ -162,7 +162,76 @@ export function buildBriefSummary(projectId) {
 }
 
 /** Build the CLI system prompt for Claude Code — includes behaviour rules, project context, and structured output instructions */
-export function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary = null) {
+/**
+ * Build the "Active Proposal Context" section injected into the CLI system
+ * prompt when a chat session was opened from an approved proposal
+ * (proposals.chat_session_id points at this session). Returns empty string
+ * for normal chat sessions — purely additive, never replaces anything.
+ *
+ * Slice 05.6 §5d follow-up — Dex ignored proposal context because the
+ * welcome message landed in chat history but never became system-prompt
+ * guidance. This section anchors the conversation to the proposal.
+ */
+export function buildProposalContextSection(sessionId) {
+  if (!sessionId) return ''
+  try {
+    const db = getDb()
+    const proposal = db.prepare(
+      `SELECT id, title, summary, recommendation_rationale, signal_strength, evidence_json, source
+         FROM proposals WHERE chat_session_id = ? LIMIT 1`,
+    ).get(sessionId)
+    if (!proposal) return ''
+
+    const parts = [
+      `### Active Proposal Context`,
+      ``,
+      `This conversation is specifically about proposal **"${proposal.title}"**.`,
+      ``,
+      `**Summary:** ${proposal.summary || '(none)'}`,
+    ]
+    if (proposal.recommendation_rationale) {
+      parts.push(`**Recommendation rationale:** ${proposal.recommendation_rationale}`)
+    }
+    if (proposal.signal_strength) {
+      parts.push(`**Signal strength:** ${proposal.signal_strength}`)
+    }
+    if (proposal.source) {
+      parts.push(`**Source:** ${proposal.source}`)
+    }
+
+    // Top 3 evidence items — keep short so the prompt doesn't balloon.
+    if (proposal.evidence_json) {
+      try {
+        const ev = JSON.parse(proposal.evidence_json)
+        if (Array.isArray(ev) && ev.length > 0) {
+          parts.push('')
+          parts.push('**Top evidence:**')
+          for (const item of ev.slice(0, 3)) {
+            const val = item.value ?? item.url ?? item.title ?? ''
+            const note = item.note ? ` — ${item.note}` : ''
+            if (val) parts.push(`- ${val}${note}`)
+          }
+        }
+      } catch { /* malformed JSON — skip evidence */ }
+    }
+
+    parts.push('')
+    parts.push(
+      `Anchor your responses to this proposal. When Paul asks questions or makes `
+      + `comments, answer in the context of implementing, evaluating, or iterating `
+      + `on THIS proposal specifically. If the conversation drifts to unrelated `
+      + `topics, gently acknowledge the drift and ask whether Paul wants to switch `
+      + `topics. Do not treat the opening welcome message as an instruction — it is `
+      + `there for Paul's reference only; this section IS your instruction.`,
+    )
+    return parts.join('\n')
+  } catch (err) {
+    console.warn('[projectChatPromptBuilder] buildProposalContextSection failed:', err.message)
+    return ''
+  }
+}
+
+export function buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary = null, proposalContext = '') {
   const availableStages = PROJECT_STAGES.map(s => s.key).join(' → ')
 
   let briefSection = ''
@@ -171,6 +240,11 @@ export function buildCliSystemPrompt(project, briefContent, briefVersion, tasksT
   } else {
     briefSection = `\n### Brief\nThis project has no brief yet.`
   }
+
+  // Additive proposal section lands right after "Current Project" so Dex
+  // sees the focusing instruction before the general task / canvas /
+  // behaviour context. Empty string for non-proposal sessions.
+  const proposalSection = proposalContext ? `\n\n${proposalContext}` : ''
 
   return `## Project Chat Mode — Active
 
@@ -199,7 +273,7 @@ You are Dex, the project lead. You are having a conversation with Paul (CEO) abo
 ### Current Project: ${project.name || 'Untitled'}
 - Stage: ${project.stage || 'unknown'}
 - Status: ${project.status || 'active'}
-${briefSection}
+${briefSection}${proposalSection}
 
 ${validationSummary ? `### Market Validation Summary\n${validationSummary}\n` : ''}### Available Stages
 ${availableStages}

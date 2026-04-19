@@ -30,6 +30,7 @@ import {
   buildCliSystemPrompt,
   buildReviewSystemPrompt,
   buildTaskReviewContext,
+  buildProposalContextSection,
 } from '../prompts/projectChatPromptBuilder.js'
 
 export { getNextRecommendedSortOrder, normalizeSortOrderForNewTask }
@@ -201,7 +202,7 @@ export function deleteCanvasItem(id) {
 // ─── Prompt State ───────────────────────────────────────────────────────────
 
 /** Get full prompt state — builds system prompt for Claude CLI (written to temp file) */
-export function getPromptState(projectId) {
+export function getPromptState(projectId, sessionId = null) {
   const project = getProject(projectId)
   if (!project) throw new NotFoundError('Project', projectId)
 
@@ -209,8 +210,13 @@ export function getPromptState(projectId) {
   const tasksText = buildTasksTextForPrompt(projectId)
   const canvasText = buildCanvasTextForPrompt(projectId, getCanvasState)
   const validationSummary = buildValidationSummary(projectId)
+  // Slice 05.6 follow-up: when the session was opened from an approved
+  // proposal, inject proposal context into the system prompt so Dex
+  // responds in the context of that proposal specifically. Empty string
+  // for normal chat sessions.
+  const proposalContext = sessionId ? buildProposalContextSection(sessionId) : ''
 
-  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary)
+  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary, proposalContext)
   return { systemPrompt, canvasText }
 }
 

@@ -98,10 +98,12 @@ export default function register(router) {
     res.json(200, { ok: true })
   })
 
-  // Get prompt state
+  // Get prompt state. Accepts optional ?sessionId= so the preview reflects
+  // proposal context when the session was opened from an approved proposal.
   router.get('/api/project-chat/:id/prompt-state', (req, res) => {
     try {
-      const state = projectChat.getPromptState(req.params.id)
+      const sessionId = req.query.sessionId || null
+      const state = projectChat.getPromptState(req.params.id, sessionId)
       res.json(200, state)
     } catch (err) {
       res.json(404, { error: err.message })
@@ -290,7 +292,9 @@ export default function register(router) {
       })
       systemPromptContent = systemPrompt
     } else {
-      const { systemPrompt } = projectChat.getPromptState(projectId)
+      // Pass sessionId so getPromptState can inject proposal context when
+      // the session was opened from an approved proposal (slice 05.6).
+      const { systemPrompt } = projectChat.getPromptState(projectId, sessionId)
       systemPromptContent = systemPrompt
     }
 
