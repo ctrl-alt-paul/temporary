@@ -18,6 +18,7 @@ import { ProposalDetail } from './ProposalDetail'
 import { ScanActivityBar } from './ScanActivityBar'
 import { RunScanModal } from './RunScanModal'
 import { ScanProgress } from './ScanProgress'
+import { ProposalCompareView } from './ProposalCompareView'
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
@@ -50,6 +51,7 @@ export default function ProposalsPage() {
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null)
   const [showScanModal, setShowScanModal] = useState(false)
   const [activeScanId, setActiveScanId] = useState<string | null>(null)
+  const [compare, setCompare] = useState<{ primary: { id: string; title: string }; other: { id: string; title: string } } | null>(null)
 
   // ── Data fetching ──────────────────────────────────────────────────────
 
@@ -241,6 +243,7 @@ export default function ProposalsPage() {
               onReject={handleReject}
               onShelve={handleShelve}
               onSelect={setSelectedProposal}
+              onCompareMerge={(primary, other) => setCompare({ primary, other })}
               isActioning={isActioning}
             />
           </TabsContent>
@@ -269,6 +272,16 @@ export default function ProposalsPage() {
         onSubmit={(mode, depth, config, model) => runScanMut.mutate({ mode, depth, config, model })}
         isSubmitting={runScanMut.isPending}
       />
+
+      <AnimatePresence>
+        {compare && (
+          <ProposalCompareView
+            primary={compare.primary}
+            other={compare.other}
+            onClose={() => setCompare(null)}
+          />
+        )}
+      </AnimatePresence>
     </PageContainer>
   )
 }
@@ -283,6 +296,7 @@ function ProposalList({
   onReject,
   onShelve,
   onSelect,
+  onCompareMerge,
   isActioning,
 }: {
   proposals: Proposal[]
@@ -292,6 +306,7 @@ function ProposalList({
   onReject: (id: string) => void
   onShelve: (id: string) => void
   onSelect: (p: Proposal) => void
+  onCompareMerge: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
   isActioning: boolean
 }) {
   if (isLoading) {
@@ -324,6 +339,7 @@ function ProposalList({
           onReject={onReject}
           onShelve={onShelve}
           onSelect={onSelect}
+          onCompareMerge={onCompareMerge}
           isActioning={isActioning}
         />
       ))}

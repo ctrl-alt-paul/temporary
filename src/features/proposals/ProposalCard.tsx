@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { TargetProjectBadge } from './TargetProjectBadge'
 import { ValidationChip } from './ValidationChip'
+import { MergeDetectorBadge } from './MergeDetectorBadge'
 import type {
   Proposal,
   ProposalType,
@@ -86,6 +87,7 @@ interface ProposalCardProps {
   onReject: (id: string) => void
   onShelve: (id: string) => void
   onSelect: (proposal: Proposal) => void
+  onCompareMerge?: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
   isActioning?: boolean
 }
 
@@ -95,6 +97,7 @@ export function ProposalCard({
   onReject,
   onShelve,
   onSelect,
+  onCompareMerge,
   isActioning,
 }: ProposalCardProps) {
   const [approveOpen, setApproveOpen] = useState(false)
@@ -125,6 +128,17 @@ export function ProposalCard({
           </h3>
           {proposal.target_project_id && (
             <TargetProjectBadge targetProjectId={proposal.target_project_id} />
+          )}
+          {onCompareMerge && (
+            <MergeDetectorBadge
+              proposal={proposal}
+              onOpenCompare={(otherId, otherTitle) =>
+                onCompareMerge(
+                  { id: proposal.id, title: proposal.title },
+                  { id: otherId, title: otherTitle },
+                )
+              }
+            />
           )}
         </div>
         <Badge variant={typeBadgeVariant[proposal.type]}>
