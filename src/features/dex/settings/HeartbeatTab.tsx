@@ -117,6 +117,40 @@ export function HeartbeatTab({ settings }: Props) {
             <span className="text-xs text-text-tertiary shrink-0">days (0 = off)</span>
           </div>
         </SettingRow>
+
+        <SettingRow
+          label="Completion review offer window"
+          description="When a project reaches maintain, Dex posts a 'Want me to review?' offer alongside the completion report. If you reply 'yes' within this window, Dex runs a project review. Stale offers are ignored."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={720}
+              value={settings.get('completion_review_expiry_hours', 24)}
+              onChange={e => settings.set('completion_review_expiry_hours', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">hours</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Completion / cadence review dedup"
+          description="If an autonomous cadence review ran for a project within this window, skip the completion-offer on that project's next completion to avoid double-reviewing. 0 disables dedup — Dex always offers."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={0}
+              max={720}
+              value={settings.get('completion_review_cadence_dedup_hours', 0)}
+              onChange={e => settings.set('completion_review_cadence_dedup_hours', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">hours (0 = off)</span>
+          </div>
+        </SettingRow>
       </SettingSection>
     </div>
   )
