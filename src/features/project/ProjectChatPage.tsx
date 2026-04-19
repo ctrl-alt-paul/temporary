@@ -90,8 +90,11 @@ export default function ProjectChat() {
   const analysisAbortRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  // Session state
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  // Session state. Initialise from ?session= synchronously so that the
+  // chatQuery-sync effect below doesn't race and overwrite the deep-link
+  // with the backend's "last active chat" session (§10 §7 round-trip).
+  const initialSessionFromUrl = searchParams.get('session')
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(initialSessionFromUrl)
   const [viewingSessionId, setViewingSessionId] = useState<string | null>(null)
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false)
   const [showOverflowMenu, setShowOverflowMenu] = useState(false)
@@ -161,22 +164,19 @@ export default function ProjectChat() {
   useEffect(() => {
     if (!projectId || sessionInitRef.current) return
     sessionInitRef.current = true
-    // Deep-link support (§10 §7 round-trip): /projects/:id/chat?session=<id>
-    // jumps straight to a specific session (e.g. the one created when a
-    // proposal was approved to project-chat). Bypasses ensureSession so
-    // the "active" session isn't changed unintentionally.
-    const requestedSession = searchParams.get('session')
-    if (requestedSession) {
-      setActiveSessionId(requestedSession)
-      return
-    }
+    // Deep-link: when ?session= is in the URL, activeSessionId was already
+    // set from it synchronously at useState init (above). Nothing else to
+    // do here — skip ensureSession so we don't clobber the deep-linked
+    // session. Otherwise ensure the project has an active session and
+    // select it.
+    if (initialSessionFromUrl) return
     const sessionOpts = isReviewMode
       ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review', reviewType }
       : {}
     ensureSession(projectId, sessionOpts).then(session => {
       setActiveSessionId(session.id)
     }).catch(err => console.error('[ProjectChat] Failed to ensure session:', err))
-  }, [projectId, isReviewMode, reviewMode, reviewTaskId, searchParams])
+  }, [projectId, isReviewMode, reviewMode, reviewTaskId, initialSessionFromUrl])
 
   // Sync activeSessionId from server response when it arrives
   useEffect(() => {
