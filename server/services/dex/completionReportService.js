@@ -22,6 +22,7 @@ import { logAudit } from '../../utils/audit.js'
 import { findPathById as findProjectPathById } from '../../repos/projectRepo.js'
 import { resolveProjectPath } from '../projectService.js'
 import * as sessionService from './sessionService.js'
+import * as settingsService from './settingsService.js'
 
 /**
  * Generate and deliver the completion report for a project.
@@ -43,7 +44,11 @@ export function generateCompletionReport(projectId) {
   }
 
   const stats = gatherStats(projectId, project)
-  const body = renderReport(project, stats)
+  // Slice 06 — decide whether to include the review offer. Skipped when a
+  // cadence-driven review ran for this project within the configured
+  // window (hook for slice 8). Default is 0 hours = never skip.
+  const includeOffer = shouldIncludeReviewOffer(projectId)
+  const body = renderReport(project, stats, { includeOffer })
 
   // 1. Disk artefact
   const reportPath = writeDiskArtefact(projectId, body)
@@ -85,7 +90,53 @@ export function generateCompletionReport(projectId) {
     'dex',
   )
 
-  return { status: 'posted', report_path: reportPath, stats }
+  // 4. Slice 06 — record the review offer audit when the report body
+  // includes it. The intent parser uses this audit's timestamp to
+  // resolve a CEO "yes" / "do it" reply to review_project within the
+  // expiry window.
+  if (includeOffer) {
+    logAudit(
+      db,
+      'COMPLETION_REVIEW_OFFERED',
+      'project',
+      projectId,
+      projectId,
+      `Review offer posted for project: ${project.name}`,
+      { project_name: project.name, report_path: reportPath },
+      'dex',
+    )
+  }
+
+  return { status: 'posted', report_path: reportPath, stats, offerIncluded: includeOffer }
+}
+
+/**
+ * Slice 06 — decide whether to append the "Want me to review?" offer to
+ * the completion report. Skipped when a cadence-driven review ran for
+ * this project within completion_review_cadence_dedup_hours. Default 0
+ * means never skip — the hook always offers.
+ *
+ * The cadence lookup is by source='dex_project_review' in audit_log —
+ * slice 8 (autonomous cadence) will log that event type when the
+ * cadence fires. Safe to return true today even if the setting is >0,
+ * since no cadence audits exist yet.
+ */
+function shouldIncludeReviewOffer(projectId) {
+  const dedupHours = Number(settingsService.get('completion_review_cadence_dedup_hours', 0)) || 0
+  if (dedupHours <= 0) return true
+  try {
+    const cutoff = new Date(Date.now() - dedupHours * 60 * 60 * 1000).toISOString()
+    const recent = getDb().prepare(
+      `SELECT id FROM audit_log
+        WHERE project_id = ?
+          AND event_type = 'REVIEW_PROJECT_CADENCE_FIRED'
+          AND created_at >= ?
+        LIMIT 1`,
+    ).get(projectId, cutoff)
+    return !recent
+  } catch {
+    return true
+  }
 }
 
 function computeProjectDays(perTask) {
@@ -193,7 +244,7 @@ function listOpenProposals(projectId) {
 
 // ─── Render ───────────────────────────────────────────────────────────────
 
-function renderReport(project, stats) {
+function renderReport(project, stats, { includeOffer = true } = {}) {
   const lines = []
   const now = new Date().toISOString()
   lines.push(`# ${project.name} — Completion Report`)
@@ -234,6 +285,16 @@ function renderReport(project, stats) {
   lines.push('## Artefacts')
   lines.push(`- Repo: ${project.path || '—'}`)
   lines.push(`- Published URL: ${project.published_url || '—'}`)
+
+  // Slice 06 §5.6 — review offer appended as the last section so it's
+  // the final thing in the CEO's view of the report. Short-circuits
+  // when cadence dedup has recently fired a review.
+  if (includeOffer) {
+    lines.push('')
+    lines.push('---')
+    lines.push('')
+    lines.push('**Want me to review what we built and propose improvements?** Reply `yes` (or "review it" / "go ahead and review") within 24 hours and I\'ll run a project review — Stitch, Rift, Nova, and Echo will each look at the codebase and file findings as tasks and proposals.')
+  }
   return lines.join('\n')
 }
 
@@ -272,4 +333,4 @@ function writeDiskArtefact(projectId, body) {
   }
 }
 
-export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, writeDiskArtefact }
+export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, writeDiskArtefact, shouldIncludeReviewOffer }
