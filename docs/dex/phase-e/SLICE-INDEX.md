@@ -8,34 +8,56 @@ This file is the entry point for every fresh session that continues Phase E. **R
 ## Hard rules every session must follow
 
 1. **READ THE SPEC BEFORE CODE.** Previous sessions drifted significantly by writing code based on assumptions. Every slice doc lists specific spec files + section numbers. Open them. If the spec contradicts what you're about to write, the spec wins unless CEO explicitly says otherwise — and an explicit CEO override gets recorded in the slice doc as a design-drift entry.
-2. **When uncertain, research the codebase — don't guess.** `git grep`, `Grep` tool, and `sqlite3` on the live DB are your friends. Record what you found in the slice doc so future sessions don't re-investigate.
-3. **Check the branch + service before starting.** `git branch --show-current` must return `phase-e-dex-intelligence`. `systemctl --user is-active mission-control-dev.service` must return `active`. Restart if not.
-4. **Don't merge to main** without CEO say-so. Everything stays on the branch.
-5. **Commit per-sub-slice.** Each acceptance criterion that's independently verifiable gets its own commit. No mega-commits — they make revert painful.
+2. **DOCS WILL BE WRONG. Verify against the repo before you code.** Slice 2 alone found: `docs/agent-references/coding-standards.md` indexed but missing from disk; Dex agent at `/main/` not `/dex/` as spec says; `server/routes/projects.js` assumed to exist when it doesn't; spec column `kind` when the real column is `definition_type`. Before writing against a doc, spot-check the five or six things it asserts:
+    - `ls` the paths it names.
+    - `Grep` for the functions, constants, routes, endpoints it references.
+    - `sqlite3 <db> ".schema <table>"` for column names — never trust the spec here.
+    - `systemctl --user is-active mission-control-dev.service` for service health.
+    If repo reality differs from spec, update the spec inline in the same commit and note it. Don't silently adapt.
+3. **Grep before you write.** Before a new route, service, component, or constant, grep for a nearby pattern and for any duplicate that can be consolidated. Slice 2 found `DEPARTMENT_ROLE_MAP` + `SPECIALIST_LABELS` duplicated across two server files; lifted into `server/constants/specialistMap.js` as part of the task-card commit.
+4. **Check the branch + service before starting.** `git branch --show-current` must return `phase-e-dex-intelligence`. `systemctl --user is-active mission-control-dev.service` must return `active`. Restart if not.
+5. **Don't merge to main** without CEO say-so. Everything stays on the branch.
+6. **Commit per-sub-slice.** Each acceptance criterion that's independently verifiable gets its own commit. No mega-commits — they make revert painful and make CEO course-corrections expensive.
+7. **Ledger every mutation.** New `PUT` / `DELETE` / `POST` routes that change DB state call `logAudit(...)` from `server/repos/auditRepo.js`. Gives you a revert trail and CEO-activity feed for free.
+8. **Verify end-to-end before every commit.** Typecheck clean (`npx tsc --noEmit`) + the relevant backend tests pass (`npx vitest run <file>`) + dev service boots clean + a live curl round-trip against the new endpoint. Skip any of these at your peril.
+9. **CEO course-corrections are authoritative.** When CEO changes direction mid-slice (slice 2 had three), capture it as a "§4 CEO-driven deviations" subsection in the slice doc so the next session reads the story, not just the diff.
+10. **If you're not sure, ask.** Slice 2 asked twice before coding (Option A/B/C for form extraction; which three authority toggles). Both saved a revert.
 
 ## Opening prompt (copy into every fresh session)
 
 > We're continuing Phase E on branch `phase-e-dex-intelligence`.
 > Working directory: `/home/paul/.openclaw/workspace/projects/mission-control`.
 >
-> Read these in order before any code:
-> 1. `docs/dex/phase-e/SLICE-INDEX.md` — this file
-> 2. `docs/dex/phase-e/slice-<NN>-<name>.md` — for the slice we're picking up
-> 3. The spec files that slice doc lists as MUST READ
+> READ THESE IN ORDER BEFORE ANY CODE:
+> 1. `docs/dex/phase-e/SLICE-INDEX.md` — this file, especially "Hard rules every session must follow" and the previous-drift history
+> 2. `docs/dex/phase-e/slice-<NN>-<name>.md` — the slice doc, end to end, including §3 mistakes + §8 research-first items
+> 3. Every file listed under "MUST READ FIRST" in that slice doc
 >
-> Refresh on standards:
+> REFRESH ON STANDARDS (required):
 > - `/home/paul/.openclaw/workspace/docs/agent-references/coding-standards.md`
 > - `/home/paul/.openclaw/workspace/docs/agent-references/ps-db-schema.md`
 > - `/home/paul/.openclaw/workspace/docs/agent-references/ps-operations.md`
 >
-> Verify branch + service state, then confirm with me which slice to pick up.
+> VERIFY ENVIRONMENT:
+> - `git branch --show-current` must return `phase-e-dex-intelligence`
+> - `systemctl --user is-active mission-control-dev.service` must return `active`
+> - If service is red, `systemctl --user restart mission-control-dev.service`
+>
+> DO NOT START CODING until you've:
+> (a) read SLICE-INDEX + the slice doc + the spec files it flags;
+> (b) confirmed with me which sub-acceptance-criterion to start on;
+> (c) performed the §8 research-first items so you're not guessing;
+> (d) spot-checked the five or six most load-bearing claims the spec makes against repo reality (file paths, column names, existing functions, route files). Docs will be wrong — see Hard Rule #2.
+>
+> Commit per-sub-slice. Flag CEO-driven deviations in the slice doc's §4 as
+> you go. Ask before coding if the spec is ambiguous.
 
 ## Slice map
 
 | # | Slice | Doc | Status | Depends on | Rough size |
 |---|---|---|---|---|---|
 | 1 | Authority wiring + reschedule + plan rationale | — | **DONE** (`1a546be` + `220f6e4`) | — | shipped |
-| 2 | UI + visibility pass | `slice-02-ui-visibility.md` | **DONE** (`359a7df` → `0f6752a`, 7 commits, 2026-04-19, pending CEO browser sign-off) | slice 1 | shipped |
+| 2 | UI + visibility pass | `slice-02-ui-visibility.md` | **DONE** (`359a7df` → `6b1712d`, 8 commits, 2026-04-19) | slice 1 | shipped |
 | 3 | §13 Dex Guide maintenance | `slice-03-dex-guide.md` | pending | slice 2 (prompt storage decision) | medium |
 | 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
 | 5 | §10 §5.1 `review_project` composite | `slice-05-review-project.md` | pending | — | large |

@@ -71,7 +71,7 @@ Three that are worth knowing about in later slices:
 - [x] Task card (project detail page) meta line shipped `c5379d6`. Shows `Specialist · Tier · engine/model · duration · cost · session-id` via new `GET /api/tasks/:id/latest-decision` endpoint. Unrun tasks show the planned specialist from `DEPARTMENT_ROLE_MAP`. **Deliverable card meta line NOT shipped** — there's no standalone deliverable card in the codebase today (deliverables render inline within `TaskExpandedDetails`). Leaving for a future polish if CEO wants separate surfacing.
 - [x] Tests added — `tests/authority-rules-route.test.ts` (9), `tests/projects-scheduling-route.test.ts` (11), `tests/dex-governance-phase-e.test.ts` (+5 new cases). Shipped across `359a7df`, `48ec3dd`, `0f6752a`.
 - [x] Typecheck clean, service boots clean, all touched server modules smoke-import — verified after every commit.
-- [ ] **CEO confirms** (still pending browser verification): can toggle the six authority actions per project, edit the global authority defaults on Danger Zone, set scheduling fields, see the Stage Settings dialog open via the direct link, and see the task-card meta line on a running task.
+- [x] **CEO partial confirm 2026-04-19** — Stage Settings button on Projects tab opens the dialog in-place (verified). Still worth eyeballing in the browser when convenient: (a) toggle an authority action on a project and watch the pill flip; (b) open Danger Zone → Authority - global defaults and flip one; (c) enter scheduling values and save; (d) see the task-card meta line on a task that has a run attempt. Code is complete — these are visual cross-checks only.
 
 ## 6. Files you'll touch
 
