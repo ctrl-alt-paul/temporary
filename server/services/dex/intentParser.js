@@ -33,6 +33,7 @@ export const INTENT_NAMES = [
   'cancel',
   'what_is_blocking',
   'overnight_safe',
+  'run_e2e_smoke',
 ]
 
 /**
@@ -143,6 +144,12 @@ const INTENT_RULES = [
   {
     pattern: /^\s*what(?:'?s|\s+is)\s+(?:stopping|blocking)\s+(?:project\s+)?(.+?)(?:\s+from\s+finishing)?\??\s*$/i,
     build: m => ({ intent: 'what_is_blocking', params: { project_name: m[1] } }),
+  },
+
+  // Diagnostics — slice 6.5
+  {
+    pattern: /^\s*run\s+(?:e2e\s+|end[-\s]?to[-\s]?end\s+)?smoke(?:\s+test)?\s*$/i,
+    build: () => ({ intent: 'run_e2e_smoke', params: {} }),
   },
 ]
 

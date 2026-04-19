@@ -12,7 +12,7 @@ Agreed architecture (confirmed in-session):
 
 - **Dummy project, not a user-created one** — harness controls everything. Created via canonical `createProjectFromBrief` path (idea → brief → project → spec task auto-seeded), not via a bespoke bypass.
 - **Weather widget brief** — small enough to run cheaply, complex enough to exercise multiple specialists. Brief lives as a fixture file.
-- **Direct API POSTs** — harness talks to the real backend via `/api/...` endpoints, NOT browser automation. Same contract as the UI.
+- **Tool-direct API POSTs** — harness invokes `/api/dex/invoke` tool endpoints directly (`propose_plan` / `decide_plan` / `review_deliverable` / `advance_gate` / `review_project`). NOT browser automation, NOT chat-mimic through `/api/dex/chat/stream`. Deliberate MVP tradeoff: tests orchestration (scheduler, specialist fan-out, gates, completion, review) where real bugs hide — does NOT test Dex's LLM chat-interpretation layer (separate follow-up).
 - **Supervised autonomy mode** — exercises the approval chain. Harness scripts the CEO "Approve" replies.
 - **Event-driven state machine** — harness polls audit_log + session messages, responds on event, not on wall-clock time. Deterministic against slow LLMs.
 - **Real LLM calls, Sonnet** — cost-bounded, realistic behaviour.
