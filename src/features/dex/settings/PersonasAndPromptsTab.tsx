@@ -10,7 +10,7 @@
  */
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui'
-import { Save, RotateCcw, History } from 'lucide-react'
+import { Save, RotateCcw, History, ChevronDown, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { fetchJson } from '@/services/apiClient'
 import type { DexSettingsState } from '@/features/dex/hooks/useDexSettings'
@@ -74,6 +74,10 @@ export function PersonasAndPromptsTab({ settings }: Props) {
       {activeAgent === 'dex'
         ? <DexPersonaEditor settings={settings} />
         : <SpecialistPersonaEditor role={activeAgent} />}
+
+      {activeAgent !== 'dex' && (
+        <TaskTypePromptsSection role={activeAgent} />
+      )}
     </div>
   )
 }
@@ -335,6 +339,198 @@ function SpecialistPersonaEditor({ role }: { role: AgentKey }) {
         This persona loads on every task {role} runs. Task-type prompts layer on top;
         task-type wins on disagreement.
       </p>
+    </div>
+  )
+}
+
+// ─── Task-type prompts per agent ───────────────────────────────────────────
+
+function TaskTypePromptsSection({ role }: { role: AgentKey }) {
+  const [defs, setDefs] = useState<OsDefSummary[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setLoading(true)
+      try {
+        const keyPrefix = `task-prompt/${role}/`
+        const list = await fetchJson<{ definitions: OsDefSummary[] }>(
+          `/os/definitions?type=prompt&search=${encodeURIComponent(keyPrefix)}`,
+        )
+        if (cancelled) return
+        setDefs(list.definitions.filter(d => d.key.startsWith(keyPrefix)))
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [role])
+
+  return (
+    <div className="pt-6 border-t border-border space-y-3">
+      <div>
+        <h3 className="text-sm font-semibold text-text-primary">Task-type prompts</h3>
+        <p className="text-xs text-text-tertiary mt-0.5">
+          Role-play for specific kinds of work. Layers on top of the persona;
+          task-type wins on disagreement.
+        </p>
+      </div>
+      {loading && <p className="text-xs text-text-tertiary py-2">Loading task-type prompts…</p>}
+      {!loading && defs.length === 0 && (
+        <p className="text-xs text-text-tertiary py-2">
+          No task-type prompts yet for {role}.
+        </p>
+      )}
+      {!loading && defs.map(d => (
+        <TaskTypePromptCard key={d.id} summary={d} />
+      ))}
+    </div>
+  )
+}
+
+function TaskTypePromptCard({ summary }: { summary: OsDefSummary }) {
+  const [expanded, setExpanded] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [detail, setDetail] = useState<OsDefDetail | null>(null)
+  const [versions, setVersions] = useState<OsVersion[]>([])
+  const [text, setText] = useState('')
+  const [hasChanges, setHasChanges] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [saveMessage, setSaveMessage] = useState<string | null>(null)
+
+  // task-type = last segment of the key
+  const taskType = summary.key.split('/').slice(2).join('/') || summary.title
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const d = await fetchJson<OsDefDetail>(`/os/definitions/${summary.id}`)
+      setDetail(d)
+      setText(d.current_version?.content_body ?? '')
+      const v = await fetchJson<{ versions: OsVersion[] }>(`/os/definitions/${summary.id}/versions`)
+      setVersions(v.versions)
+      setHasChanges(false)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleExpand = async () => {
+    if (!expanded && !detail) await load()
+    setExpanded(e => !e)
+  }
+
+  const handleSave = async () => {
+    if (!detail) return
+    setSaving(true)
+    try {
+      const draft = await fetchJson<{ version: OsVersion }>(
+        `/os/definitions/${summary.id}/versions`,
+        { method: 'POST', body: JSON.stringify({ content_body: text, content_format: 'markdown' }) },
+      )
+      await fetchJson(
+        `/os/definition-versions/${draft.version.id}/publish`,
+        { method: 'POST', body: JSON.stringify({}) },
+      )
+      setSaveMessage('Saved')
+      setTimeout(() => setSaveMessage(null), 2000)
+      await load()
+    } catch (err) {
+      setSaveMessage(`Error: ${(err as Error).message}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleRestore = (v: OsVersion) => {
+    setText(v.content_body)
+    setHasChanges(true)
+    setShowHistory(false)
+  }
+
+  return (
+    <div className="border border-border rounded-lg bg-bg-tertiary/40">
+      <button
+        type="button"
+        onClick={handleExpand}
+        className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-bg-tertiary/80 transition-colors"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {expanded
+            ? <ChevronDown className="w-3.5 h-3.5 text-text-tertiary shrink-0" />
+            : <ChevronRight className="w-3.5 h-3.5 text-text-tertiary shrink-0" />}
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-text-primary truncate">{summary.title}</p>
+            <p className="text-[10px] text-text-tertiary truncate">
+              <code>{summary.key}</code> · task type: <strong>{taskType}</strong>
+            </p>
+          </div>
+        </div>
+      </button>
+
+      {expanded && (
+        <div className="px-3 pb-3 pt-1 space-y-3">
+          {loading && <p className="text-xs text-text-tertiary py-2">Loading…</p>}
+          {!loading && detail && (
+            <>
+              <div className="flex items-center justify-between">
+                <p className="text-[10px] text-text-tertiary">
+                  v{detail.current_version?.version_number ?? '—'} · {text.trim().split(/\s+/).filter(Boolean).length} words
+                </p>
+                <div className="flex items-center gap-2">
+                  {saveMessage && (
+                    <span className={`text-xs ${saveMessage.startsWith('Error') ? 'text-accent-red' : 'text-accent-green'}`}>
+                      {saveMessage}
+                    </span>
+                  )}
+                  <Button variant="secondary" size="sm" onClick={() => setShowHistory(!showHistory)}>
+                    <History className="w-3.5 h-3.5 mr-1.5" />
+                    History ({versions.length})
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={handleSave}
+                    disabled={!hasChanges || saving}
+                  >
+                    <Save className="w-3.5 h-3.5 mr-1.5" />
+                    Save
+                  </Button>
+                </div>
+              </div>
+
+              {showHistory && versions.length > 0 && (
+                <div className="border border-border rounded-lg bg-bg-secondary max-h-40 overflow-y-auto divide-y divide-border/50">
+                  {[...versions].reverse().map(v => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => handleRestore(v)}
+                      className="w-full flex items-center justify-between px-3 py-2 text-left hover:bg-bg-hover transition-colors"
+                    >
+                      <span className="text-xs text-text-secondary truncate max-w-[70%]">
+                        v{v.version_number} · {v.content_body.slice(0, 70)}…
+                      </span>
+                      <span className="text-[10px] text-text-tertiary shrink-0">
+                        {new Date(v.created_at).toLocaleDateString()}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <textarea
+                value={text}
+                onChange={e => { setText(e.target.value); setHasChanges(true) }}
+                className="w-full min-h-[180px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-xs text-text-primary font-mono leading-relaxed focus:outline-none focus:ring-2 focus:ring-accent-cyan/50 focus:border-accent-cyan resize-y"
+                spellCheck={false}
+              />
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
