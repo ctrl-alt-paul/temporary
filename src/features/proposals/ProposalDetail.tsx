@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import type { Proposal, EvidenceItem, AnalysisData } from '@/services/ProposalService'
+import { TargetProjectBadge } from './TargetProjectBadge'
 import {
   TYPE_LABELS,
   SIGNAL_LABELS,
@@ -299,13 +300,16 @@ export function ProposalDetail({
         <div className="flex-shrink-0 px-6 py-4 border-b border-border">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <Badge variant={signalVariant} dot>
                   {SIGNAL_LABELS[proposal.signal_strength]}
                 </Badge>
                 <Badge variant={typeVariant}>
                   {TYPE_LABELS[proposal.type]}
                 </Badge>
+                {proposal.target_project_id && (
+                  <TargetProjectBadge targetProjectId={proposal.target_project_id} />
+                )}
               </div>
               <h2 className="text-lg font-semibold text-text-primary">{proposal.title}</h2>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-text-tertiary">

@@ -14,6 +14,7 @@ import {
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
+import { TargetProjectBadge } from './TargetProjectBadge'
 import type {
   Proposal,
   ProposalType,
@@ -114,13 +115,16 @@ export function ProposalCard({
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3 mb-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Badge variant={signalBadgeVariant[proposal.signal_strength]} dot>
             {SIGNAL_LABELS[proposal.signal_strength]}
           </Badge>
           <h3 className="text-base font-semibold text-text-primary truncate">
             {proposal.title}
           </h3>
+          {proposal.target_project_id && (
+            <TargetProjectBadge targetProjectId={proposal.target_project_id} />
+          )}
         </div>
         <Badge variant={typeBadgeVariant[proposal.type]}>
           {TYPE_LABELS[proposal.type]}
