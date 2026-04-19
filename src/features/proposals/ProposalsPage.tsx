@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import { Inbox, Radar } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
@@ -46,6 +47,7 @@ const SOURCE_CHIPS: { value: SourceFilter; label: string }[] = [
 
 export default function ProposalsPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TabFilter>('pending')
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null)
@@ -82,9 +84,21 @@ export default function ProposalsPage() {
   const approveMut = useMutation({
     mutationFn: ({ id, route, notes }: { id: string; route: 'ideas_lab' | 'project_chat'; notes?: string }) =>
       ProposalService.approveProposal(id, route, notes),
-    onSuccess: () => {
+    onSuccess: (approvedProposal, variables) => {
       invalidate()
       setSelectedProposal(null)
+      // Destination-aware navigation — approval posts a welcome message in
+      // the target chat / idea, so take CEO there so the round-trip is
+      // visible. Without this, the CEO just sees the card vanish from the
+      // Pending tab with no indication that anything happened on the other
+      // side (§10 §7 round-trip linkage).
+      if (variables.route === 'project_chat' && approvedProposal?.target_project_id) {
+        navigate(`/projects/${approvedProposal.target_project_id}/chat`)
+      } else if (variables.route === 'ideas_lab' && approvedProposal?.target_idea_id) {
+        navigate(`/ideas?idea=${approvedProposal.target_idea_id}`)
+      } else if (variables.route === 'ideas_lab') {
+        navigate('/ideas')
+      }
     },
   })
 
