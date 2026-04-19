@@ -333,4 +333,33 @@ function writeDiskArtefact(projectId, body) {
   }
 }
 
+/**
+ * Slice 06 — resolve the most recent COMPLETION_REVIEW_OFFERED audit for a
+ * project, but only if it's inside the expiry window. Returns
+ * { project_id, offered_at } or null.
+ *
+ * Callers pass this into intentParser.parseIntent(text, {ctx:
+ * {pendingCompletionReview}}). A bare "yes" from the CEO within the window
+ * then resolves to review_project instead of 'unknown'. Outside the window,
+ * the offer has expired and the reply is ignored.
+ */
+export function getPendingCompletionReview(projectId) {
+  if (!projectId) return null
+  const expiryHours = Number(settingsService.get('completion_review_expiry_hours', 24)) || 24
+  const cutoff = new Date(Date.now() - expiryHours * 60 * 60 * 1000).toISOString()
+  try {
+    const row = getDb().prepare(
+      `SELECT id, created_at FROM audit_log
+        WHERE project_id = ?
+          AND event_type = 'COMPLETION_REVIEW_OFFERED'
+          AND created_at >= ?
+        ORDER BY created_at DESC LIMIT 1`,
+    ).get(projectId, cutoff)
+    if (!row) return null
+    return { project_id: projectId, offered_at: row.created_at }
+  } catch {
+    return null
+  }
+}
+
 export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, writeDiskArtefact, shouldIncludeReviewOffer }

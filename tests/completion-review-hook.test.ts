@@ -103,6 +103,48 @@ describe('shouldIncludeReviewOffer', () => {
   })
 })
 
+describe('getPendingCompletionReview', () => {
+  it('returns null when no COMPLETION_REVIEW_OFFERED audit exists', () => {
+    const r = completionReport.getPendingCompletionReview('pHook')
+    expect(r).toBeNull()
+  })
+
+  it('returns the project+timestamp when offered within the expiry window', () => {
+    completionReport.generateCompletionReport('pHook')
+    const r = completionReport.getPendingCompletionReview('pHook')
+    expect(r).not.toBeNull()
+    expect(r.project_id).toBe('pHook')
+    expect(typeof r.offered_at).toBe('string')
+  })
+
+  it('returns null when the offer is older than the expiry window', () => {
+    settings.set('completion_review_expiry_hours', 1)
+    const oldIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString()
+    sqlite.getDb().prepare(
+      `INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, created_at, actor)
+       VALUES (?, 'COMPLETION_REVIEW_OFFERED', 'project', 'pHook', 'pHook', 'old offer', ?, 'dex')`,
+    ).run('old-offer', oldIso)
+    const r = completionReport.getPendingCompletionReview('pHook')
+    expect(r).toBeNull()
+    settings.set('completion_review_expiry_hours', 24)
+  })
+
+  it('returns the most recent offer when multiple exist within window', () => {
+    const ts1 = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const ts2 = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+    sqlite.getDb().prepare(
+      `INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, created_at, actor)
+       VALUES (?, 'COMPLETION_REVIEW_OFFERED', 'project', 'pHook', 'pHook', 'first', ?, 'dex')`,
+    ).run('first', ts1)
+    sqlite.getDb().prepare(
+      `INSERT INTO audit_log (id, event_type, entity_type, entity_id, project_id, message, created_at, actor)
+       VALUES (?, 'COMPLETION_REVIEW_OFFERED', 'project', 'pHook', 'pHook', 'second', ?, 'dex')`,
+    ).run('second', ts2)
+    const r = completionReport.getPendingCompletionReview('pHook')
+    expect(r?.offered_at).toBe(ts2)
+  })
+})
+
 describe('generateCompletionReport — offer audit', () => {
   it('logs COMPLETION_REVIEW_OFFERED on first run', () => {
     const result = completionReport.generateCompletionReport('pHook')

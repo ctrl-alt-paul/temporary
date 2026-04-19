@@ -147,6 +147,26 @@ const INTENT_RULES = [
 ]
 
 /**
+ * Context-sensitive rule: affirmative reply after a recent
+ * COMPLETION_REVIEW_OFFERED audit resolves to review_project.
+ *
+ * Slice 06 §5.6. The ctx.pendingCompletionReview pre-resolved by the
+ * caller (e.g. a chat handler scanning audit_log) lets the parser
+ * promote a generic "yes" to a specific review intent without adding a
+ * whole audit-reading path inside the parser.
+ */
+const AFFIRMATIVE_REVIEW_PATTERN = /^\s*(?:yes(?:\s+please)?|yep|yeah|sure|go(?:\s+ahead)?(?:\s+and\s+review)?|do\s+it|review\s+it|ok(?:ay)?|let['’]?s\s+do\s+it)\s*[.!]?\s*$/i
+
+function matchContextualRule(text, ctx) {
+  if (!ctx?.pendingCompletionReview?.project_id) return null
+  if (!AFFIRMATIVE_REVIEW_PATTERN.test(text)) return null
+  return {
+    intent: 'review_project',
+    params: { project_id: ctx.pendingCompletionReview.project_id },
+  }
+}
+
+/**
  * Parse a CEO prompt into a structured intent.
  *
  * @param {string} text                                 the raw CEO message
@@ -154,11 +174,23 @@ const INTENT_RULES = [
  * @param {boolean} [opts.skipLlm]                      disable LLM fallback (tests)
  * @param {Function} [opts.llmSender]                   injected send(prompt, validateFn) for tests
  * @param {string} [opts.sessionKey]                    gateway session label; defaults to 'dex-intent-parser'
- * @returns {Promise<{intent: string, params: object, confidence: 'high'|'medium'|'low', matched_by: 'rule'|'llm'|'fallback'}>}
+ * @param {Object} [opts.ctx]                           optional conversation context
+ * @param {Object} [opts.ctx.pendingCompletionReview]   { project_id, offered_at } — caller pre-resolves from
+ *                                                      a recent COMPLETION_REVIEW_OFFERED audit; "yes" et al.
+ *                                                      within the 24h window then resolve to review_project.
+ * @returns {Promise<{intent: string, params: object, confidence: 'high'|'medium'|'low', matched_by: 'rule'|'context'|'llm'|'fallback'}>}
  */
 export async function parseIntent(text, opts = {}) {
   if (!text || typeof text !== 'string') {
     return { intent: 'unknown', params: {}, confidence: 'low', matched_by: 'fallback' }
+  }
+
+  // Context-sensitive rules run FIRST — a bare "yes" after a completion
+  // offer should never degrade to the LLM fallback, and no other rule
+  // matches it anyway.
+  const ctxResult = matchContextualRule(text, opts.ctx)
+  if (ctxResult) {
+    return { ...ctxResult, confidence: 'high', matched_by: 'context' }
   }
 
   const ruleResult = matchRule(text)

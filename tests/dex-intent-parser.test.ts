@@ -203,3 +203,55 @@ describe('intentParser.validateClassification', () => {
     expect(v.valid).toBe(false)
   })
 })
+
+// ─── Slice 06 — contextual "yes" after COMPLETION_REVIEW_OFFERED ──────
+
+describe('intentParser — completion-review contextual rule', () => {
+  const ctx = { pendingCompletionReview: { project_id: 'pReview', offered_at: '2026-04-19T10:00:00Z' } }
+
+  it('resolves "yes" after a completion offer to review_project', async () => {
+    const r = await intentParser.parseIntent('yes', { skipLlm: true, ctx })
+    expect(r.intent).toBe('review_project')
+    expect(r.params.project_id).toBe('pReview')
+    expect(r.matched_by).toBe('context')
+    expect(r.confidence).toBe('high')
+  })
+
+  it('resolves "Yes please" / "yeah" / "sure" likewise', async () => {
+    for (const text of ['Yes please', 'yeah', 'sure', 'Sure.', 'yep', 'okay']) {
+      const r = await intentParser.parseIntent(text, { skipLlm: true, ctx })
+      expect(r.intent).toBe('review_project')
+      expect(r.matched_by).toBe('context')
+    }
+  })
+
+  it('resolves "review it" / "go ahead" / "do it" / "let\'s do it"', async () => {
+    for (const text of ['review it', 'Go ahead', 'go ahead and review', "let's do it", 'do it']) {
+      const r = await intentParser.parseIntent(text, { skipLlm: true, ctx })
+      expect(r.intent).toBe('review_project')
+      expect(r.matched_by).toBe('context')
+    }
+  })
+
+  it('ignores "yes" when no pending offer in ctx', async () => {
+    const r = await intentParser.parseIntent('yes', { skipLlm: true })
+    expect(r.intent).not.toBe('review_project')
+  })
+
+  it('does not override a text-matched canonical rule', async () => {
+    // "review project Foo" matches the existing review_project rule
+    // directly — contextual rule must not clobber it with a different
+    // project_id.
+    const r = await intentParser.parseIntent('review project Foo', { skipLlm: true, ctx })
+    expect(r.intent).toBe('review_project')
+    expect(r.params.project_name).toBe('Foo')
+    expect(r.matched_by).toBe('rule') // canonical rule wins over contextual
+  })
+
+  it('ignores "no" / "not now" after the offer', async () => {
+    for (const text of ['no', 'not now', 'skip it', 'maybe later']) {
+      const r = await intentParser.parseIntent(text, { skipLlm: true, ctx })
+      expect(r.intent).toBe('unknown')
+    }
+  })
+})
