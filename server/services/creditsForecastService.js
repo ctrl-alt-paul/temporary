@@ -5,9 +5,11 @@
  * (budgetGate) treat low confidence as "allow but don't auto-block" during
  * the bootstrap period.
  *
- * Spec: docs/dex/05-safety-and-budget.md §3, docs/dex/08g-budget-gate.md §4
+ * Spec: docs/dex/05-safety-and-budget.md §3, docs/dex/08g-budget-gate.md §4,
+ *       docs/dex/phase-e/11-credits-attribution.md §4–§5 (retention + projectAt)
  */
 import { getDb } from '../db/sqlite.js'
+import * as settings from './dex/settingsService.js'
 
 const VELOCITY_WINDOW_HOURS = 1
 const FALLBACK_WINDOWS = [2, 4]   // tried in order when primary window has <3 samples
@@ -112,7 +114,95 @@ export function listHistory({ provider, window_label = null, since = null, limit
   ).all(...values, Math.min(Number(limit) || 200, 2000))
 }
 
+// ─── Daily rollup (phase-e §11 §4) ─────────────────────────────────────────
+
+/**
+ * Summarise one UTC day's snapshots into the credits_daily rollup.
+ * Idempotent per (date, provider): re-running upserts the same stats. If
+ * `deleteOldSnapshots` is true AND `credits_snapshot_retention_days > 0`,
+ * also deletes raw snapshots older than the retention cutoff.
+ *
+ * @param {Object} [opts]
+ * @param {string} [opts.date]                 UTC YYYY-MM-DD; default = yesterday
+ * @param {boolean} [opts.deleteOldSnapshots]  default true (opt-out via false)
+ * @returns {{ date, providers_rolled_up: number, snapshots_deleted: number,
+ *             retention_days: number | null }}
+ */
+export function summariseDailyIntoRollup(opts = {}) {
+  const date = opts.date || yesterdayUtc()
+  const deleteOldSnapshots = opts.deleteOldSnapshots !== false
+
+  const db = getDb()
+  const rangeStart = `${date}T00:00:00.000Z`
+  const rangeEnd = `${date}T23:59:59.999Z`
+
+  const rows = db.prepare(
+    `SELECT provider,
+            AVG(utilization_pct) AS avg_u,
+            MIN(utilization_pct) AS min_u,
+            MAX(utilization_pct) AS max_u,
+            SUM(cost_usd_today)  AS total_cost,
+            COUNT(*)             AS snapshots
+       FROM credits_snapshots
+      WHERE fetch_ok = 1
+        AND captured_at >= ?
+        AND captured_at <= ?
+        AND utilization_pct IS NOT NULL
+      GROUP BY provider`,
+  ).all(rangeStart, rangeEnd)
+
+  const upsert = db.prepare(
+    `INSERT INTO credits_daily
+       (date, provider, avg_utilization_pct, min_utilization_pct,
+        max_utilization_pct, total_cost_usd, snapshots_counted)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(date, provider) DO UPDATE SET
+       avg_utilization_pct = excluded.avg_utilization_pct,
+       min_utilization_pct = excluded.min_utilization_pct,
+       max_utilization_pct = excluded.max_utilization_pct,
+       total_cost_usd      = excluded.total_cost_usd,
+       snapshots_counted   = excluded.snapshots_counted`,
+  )
+
+  const txn = db.transaction(batch => {
+    for (const r of batch) {
+      upsert.run(
+        date, r.provider,
+        r.avg_u ?? null, r.min_u ?? null, r.max_u ?? null,
+        r.total_cost ?? null, r.snapshots ?? 0,
+      )
+    }
+  })
+  txn(rows)
+
+  const result = {
+    date,
+    providers_rolled_up: rows.length,
+    snapshots_deleted: 0,
+    retention_days: null,
+  }
+
+  if (deleteOldSnapshots) {
+    const retentionDays = Number(settings.get('credits_snapshot_retention_days', 90)) || 0
+    result.retention_days = retentionDays
+    if (retentionDays > 0) {
+      const cutoff = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000).toISOString()
+      const res = db.prepare(
+        `DELETE FROM credits_snapshots WHERE captured_at < ?`,
+      ).run(cutoff)
+      result.snapshots_deleted = res.changes
+    }
+  }
+
+  return result
+}
+
 // ─── Internals ─────────────────────────────────────────────────────────────
+
+function yesterdayUtc() {
+  const d = new Date(Date.now() - 24 * 60 * 60 * 1000)
+  return d.toISOString().slice(0, 10)
+}
 
 function computeVelocity(provider, windowLabel, hoursBack) {
   const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000).toISOString()
