@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/Button'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import type { Proposal, EvidenceItem, AnalysisData } from '@/services/ProposalService'
+import { pickEvidenceRenderer } from '@/services/ProposalService'
 import * as dexHq from '@/services/DexHqService'
 import { TargetProjectBadge } from './TargetProjectBadge'
 import {
@@ -94,12 +95,9 @@ function EvidenceSection({
   const remaining = evidence.length - 3
   const isStrong = signalStrength === 'strong'
 
-  // Source-aware renderer dispatch (§10 §6.6).
-  // Review / audit / research proposals carry {kind, value, note?} items;
-  // scan proposals carry {url, title, source, relevance, date}.
-  const renderer = source === 'dex_project_review' ? 'review'
-    : source === 'dex_ps_audit' ? 'audit'
-    : 'generic'
+  // Source-aware renderer dispatch — see pickEvidenceRenderer in
+  // ProposalService (shared helper, unit tested).
+  const renderer = pickEvidenceRenderer(source)
 
   return (
     <div className={cn(

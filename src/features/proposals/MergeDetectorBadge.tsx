@@ -13,9 +13,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import type { Proposal } from '@/services/ProposalService'
-import { parseSimilarity } from '@/services/ProposalService'
-
-const RENDER_THRESHOLD = 0.5
+import { pickMergeBadgeMatch } from '@/services/ProposalService'
 
 interface Props {
   proposal: Proposal
@@ -26,21 +24,17 @@ interface Props {
 export function MergeDetectorBadge({ proposal, onOpenCompare, className }: Props) {
   const queryClient = useQueryClient()
 
-  // Resolve the top similar match that is still open.
+  // Resolve the top similar match that is still open. Logic lives in the
+  // shared pickMergeBadgeMatch helper (unit tested); the hook just
+  // provides the per-id status lookup from react-query cache.
   const match = useMemo(() => {
-    const matches = parseSimilarity(proposal.similar_to_json)
-      .filter(m => m.score >= RENDER_THRESHOLD)
-    if (matches.length === 0) return null
-
-    // Read the cached proposals list (populated by ProposalsPage) to check status.
     const allProposals = queryClient.getQueryData<Proposal[]>(['proposals']) || []
-    for (const m of matches) {
-      const other = allProposals.find(p => p.id === m.id)
-      if (other && (other.status === 'pending' || other.status === 'approved')) {
-        return { ...m, title: other.title } // prefer live title over cached
-      }
-    }
-    return null
+    const statusById = (id: string) => allProposals.find(p => p.id === id)?.status
+    const top = pickMergeBadgeMatch(proposal.similar_to_json, statusById)
+    if (!top) return null
+    // Prefer the live title from the cached list over the one embedded in similar_to_json.
+    const other = allProposals.find(p => p.id === top.id)
+    return other ? { ...top, title: other.title } : top
   }, [proposal.similar_to_json, queryClient])
 
   if (!match) return null

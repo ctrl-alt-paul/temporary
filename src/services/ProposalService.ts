@@ -106,6 +106,38 @@ export function parseEvidence(json: string | null): EvidenceItem[] {
   try { return JSON.parse(json) } catch { return [] }
 }
 
+/**
+ * Pick which evidence renderer ProposalDetail should use for a given source.
+ * Dex-filed project-review proposals carry {kind, value, note?} items;
+ * PS-audit proposals carry audit refs; everything else uses the legacy
+ * scan renderer. Spec §10 §6.6.
+ */
+export function pickEvidenceRenderer(source: string | null | undefined): 'review' | 'audit' | 'generic' {
+  if (source === 'dex_project_review') return 'review'
+  if (source === 'dex_ps_audit') return 'audit'
+  return 'generic'
+}
+
+const MERGE_BADGE_SCORE_FLOOR = 0.5
+
+/**
+ * Given a proposal's similar_to_json and a lookup of other proposals' status,
+ * return the top match that is still "open" (pending or approved) above the
+ * merge-badge threshold. Returns null when no actionable dupe exists.
+ * Spec §10 §6.4.
+ */
+export function pickMergeBadgeMatch(
+  similarJson: string | null,
+  statusById: (id: string) => string | undefined,
+): SimilarityMatch | null {
+  const matches = parseSimilarity(similarJson).filter(m => m.score >= MERGE_BADGE_SCORE_FLOOR)
+  for (const m of matches) {
+    const status = statusById(m.id)
+    if (status === 'pending' || status === 'approved') return m
+  }
+  return null
+}
+
 export function parseAnalysis(json: string | null): AnalysisData | null {
   if (!json) return null
   try { return JSON.parse(json) } catch { return null }
