@@ -60,7 +60,7 @@ This file is the entry point for every fresh session that continues Phase E. **R
 | 2 | UI + visibility pass | `slice-02-ui-visibility.md` | **DONE** (`359a7df` → `6b1712d`, 8 commits, 2026-04-19) | slice 1 | shipped |
 | 3 | §13 Dex Guide maintenance | `slice-03-dex-guide.md` | pending | slice 2 (prompt storage decision) | medium |
 | 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
-| 5 | §10 §5.1 `review_project` composite | `slice-05-review-project.md` | pending | — | large |
+| 5 | Reviews + specialist personas + prompt editor + cadence UI | `slice-05-review-project.md` | pending | — | 2–3 days (combined with ex-slice-5.5) |
 | 6 | §10 §5.6 Completion "Want me to review?" | `slice-06-completion-hook.md` | pending | slice 5 | small |
 | 7 | §10 §5.2 `audit_ps` composite | `slice-07-audit-ps.md` | pending | — | medium |
 | 8 | §10 §5.5 Autonomous cadence monitor | `slice-08-autonomous-cadence.md` | pending | slices 5 + 7 | small |

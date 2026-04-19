@@ -5,39 +5,29 @@ work can start. Keep this file lean — entries come in, entries come out.
 
 ---
 
-## 1. Specialist prompt layering
+## 1. Specialist prompt layering — **RESOLVED 2026-04-19**
 
 **Surfaced by:** slice 2 (UI + visibility)
 **Raised:** 2026-04-18
-**Status:** open — no editor shipped until answered
+**Resolved:** 2026-04-19 (CEO decision during slice 5 scoping)
+**Status:** closed — implementation landed in slice 5
 
-**The question:**
-Right now the only editable system prompt is Dex's persona (lives in the
-OC agent config at `~/.openclaw/agents/main/`, editable via Dex HQ
-Settings → Persona Prompt). Specialists (Knox/Nova/Stitch/Stride/Rift/Echo)
-have no equivalent surface. CEO asked for one. Before we build an editor
-we need to decide what a "specialist prompt" actually is:
+**Resolution (CEO, 2026-04-19):** persona **composes** with the task-type
+prompt. Persona is role-wide identity and loads on every task the
+specialist runs. Task-type prompts are role-play for a specific kind of
+work (review, feature, scaffolding, etc.) and layer on top. **Task-type
+wins on disagreement** — most-specific rule, same shape as the authority
+cascade. Per-task context (project path, tasks, deliverables) is auto-
+injected by code, not editable.
 
-- **Composes** with the per-task-type playbook (prepended / appended)?
-- **Replaces** the playbook entirely for that specialist?
-- **Sits above** as role-wide guidance, with the playbook layered on per
-  task type?
+**Scope:** applies to all 6 specialists identically (Stitch, Rift, Nova,
+Stride, Knox, Echo). Dex keeps its existing single persona editor, now
+surfaced in the same "Personas & Prompts" tab as the specialists.
 
-Each has different authoring ergonomics and different drift risks with
-the existing `os_definitions` playbooks. The tier resolver's
-DEPARTMENT_ROLE_MAP + playbook slots assume one playbook per (department,
-task_type) — adding a specialist dimension changes that shape.
+**Implementation:** slice 5 (combined with what would have been slice
+5.5 — prompt editor UI). Personas stored as `persona/{agent}` rows in
+`os_definitions`; task-type prompts stored as
+`task-prompt/{agent}/{task_type}` rows. Loader helper is a single shared
+`loadPrompt(key, fallback)` util in `server/services/promptLoader.js`.
 
-**Why it matters:**
-Engineering tasks route to Stride by DEPARTMENT_ROLE_MAP today. If CEO
-writes a "Stride prompt" that only applies to certain task_types
-(feature/integration but not scaffolding), the loader needs to know that
-slice. Without a decision the editor is pure speculation.
-
-**Needs:**
-- CEO written decision on the three options.
-- Scope: applies to all six specialists identically or only a subset?
-- Precedence: what wins when the specialist prompt and the playbook
-  disagree?
-
-**Owner:** CEO (Paul)
+**Owner (original):** CEO (Paul)
