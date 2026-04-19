@@ -16,10 +16,10 @@
 import { randomUUID } from 'node:crypto'
 import { spawnCliEngine } from './cliEngineService.js'
 import { ensureCliLogsDir, getTranscriptPath } from './transcriptService.js'
-import * as defRepo from '../repos/osDefinitionRepo.js'
 import * as repo from '../repos/osWorkflowReviewRepo.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
+import { loadPrompt } from './promptLoader.js'
 import {
   CLI_REVIEW_KEY, CLI_APPLY_KEY, CLI_VERIFY_KEY, CLI_REGISTRY_UPDATE_KEY,
   CLI_REVIEW_PROMPT_DEFAULT, CLI_APPLY_PROMPT_DEFAULT,
@@ -28,16 +28,6 @@ import {
 
 const REVIEW_TIMEOUT_MS = 10 * 60 * 1000  // 10 min
 const APPLY_TIMEOUT_MS = 15 * 60 * 1000   // 15 min
-
-/** Load a managed prompt from DB, falling back to hardcoded default. */
-function loadPrompt(key, fallback) {
-  try {
-    const def = defRepo.findByKey(key)
-    if (!def?.current_version_id) return fallback
-    const v = defRepo.findVersionById(def.current_version_id)
-    return v?.content_body || fallback
-  } catch { return fallback }
-}
 
 /** Get the project root path (parent of the server directory). */
 function getProjectPath() {
