@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import * as ProposalService from '@/services/ProposalService'
 import * as ScanService from '@/services/ScanService'
 import type { Proposal } from '@/services/ProposalService'
+import { SOURCE_LABELS } from '@/services/ProposalService'
 import type { ScanMode, ScanDepth } from '@/services/ScanService'
 import { MetricsBar } from './MetricsBar'
 import { ProposalCard } from './ProposalCard'
@@ -28,12 +29,24 @@ function isThisWeek(dateStr: string): boolean {
 }
 
 type TabFilter = 'pending' | 'approved' | 'shelved' | 'all'
+type SourceFilter = 'all' | 'open_scan' | 'dex_project_review' | 'dex_ps_audit' | 'dex_research' | 'ceo_request' | 'specialist_surfaced'
+
+const SOURCE_CHIPS: { value: SourceFilter; label: string }[] = [
+  { value: 'all',                 label: 'All' },
+  { value: 'open_scan',           label: SOURCE_LABELS.open_scan },
+  { value: 'dex_project_review',  label: SOURCE_LABELS.dex_project_review },
+  { value: 'dex_ps_audit',        label: SOURCE_LABELS.dex_ps_audit },
+  { value: 'dex_research',        label: SOURCE_LABELS.dex_research },
+  { value: 'ceo_request',         label: SOURCE_LABELS.ceo_request },
+  { value: 'specialist_surfaced', label: SOURCE_LABELS.specialist_surfaced },
+]
 
 // ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function ProposalsPage() {
   const queryClient = useQueryClient()
   const [activeTab, setActiveTab] = useState<TabFilter>('pending')
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null)
   const [showScanModal, setShowScanModal] = useState(false)
   const [activeScanId, setActiveScanId] = useState<string | null>(null)
@@ -105,9 +118,19 @@ export default function ProposalsPage() {
 
   const filtered = useMemo(() => {
     if (!proposals) return []
-    if (activeTab === 'all') return proposals
-    return proposals.filter((p) => p.status === activeTab)
-  }, [proposals, activeTab])
+    let rows = activeTab === 'all' ? proposals : proposals.filter((p) => p.status === activeTab)
+    if (sourceFilter !== 'all') rows = rows.filter((p) => p.source === sourceFilter)
+    return rows
+  }, [proposals, activeTab, sourceFilter])
+
+  const sourceCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const p of proposals ?? []) {
+      if (!p.source) continue
+      counts[p.source] = (counts[p.source] || 0) + 1
+    }
+    return counts
+  }, [proposals])
 
   const weekCount = useMemo(
     () => (proposals ?? []).filter((p) => isThisWeek(p.created_at)).length,
@@ -156,6 +179,39 @@ export default function ProposalsPage() {
       )}
 
       <MetricsBar stats={stats} weekCount={weekCount} totalSpend={totalSpend} />
+
+      {/* Source filter chip row (§10 §6.1) */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-4" role="tablist" aria-label="Filter by source">
+        {SOURCE_CHIPS.map(chip => {
+          const count = chip.value === 'all'
+            ? (proposals?.length ?? 0)
+            : (sourceCounts[chip.value] ?? 0)
+          const active = sourceFilter === chip.value
+          const disabled = chip.value !== 'all' && count === 0
+          return (
+            <button
+              key={chip.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              disabled={disabled}
+              onClick={() => setSourceFilter(chip.value)}
+              className={cn(
+                'px-3 py-1 rounded-full text-xs font-medium transition-colors',
+                'border',
+                active
+                  ? 'bg-accent-cyan/15 text-accent-cyan border-accent-cyan/40'
+                  : disabled
+                    ? 'bg-transparent text-text-tertiary border-border/40 cursor-not-allowed opacity-50'
+                    : 'bg-bg-tertiary text-text-secondary border-border hover:text-text-primary hover:border-border-hover',
+              )}
+            >
+              {chip.label}
+              {count > 0 && <span className="ml-1.5 text-[10px] opacity-70">{count}</span>}
+            </button>
+          )
+        })}
+      </div>
 
       <Tabs defaultValue="pending" onChange={(v) => setActiveTab(v as TabFilter)}>
         <TabsList className="mb-4">
