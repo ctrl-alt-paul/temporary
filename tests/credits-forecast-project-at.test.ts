@@ -120,4 +120,21 @@ describe('projectAt', () => {
     expect(res.source).toBe('none')
     expect(res.projected_utilization_pct).toBe(null)
   })
+
+  it('finds windowed snapshots when caller omits windowLabel', () => {
+    // Mimics live Claude: every snapshot row has a window_label
+    // (Session/Sonnet/Week) — no window_label IS NULL row exists.
+    const nowMs = Date.now()
+    for (let i = 3; i >= 0; i--) {
+      const ts = new Date(nowMs - i * 60 * 60 * 1000).toISOString()
+      sqlite.getDb().prepare(
+        `INSERT INTO credits_snapshots (id, captured_at, provider, window_label, utilization_pct, fetch_ok)
+         VALUES (?, ?, 'claude', 'Session', ?, 1)`,
+      ).run(`cs-win-${i}`, ts, 40 - i * 10)
+    }
+    const at = new Date(nowMs + 60 * 60 * 1000).toISOString()
+    const res = forecast.projectAt('claude', at)
+    expect(res.source).toBe('recent')
+    expect(res.projected_utilization_pct).not.toBeNull()
+  })
 })

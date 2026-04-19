@@ -243,8 +243,13 @@ export function projectAt(provider, atIso, windowLabel = null) {
     }
   }
 
-  // Recent/future → reuse computeForecast for velocity + confidence.
-  const f = computeForecast(provider, windowLabel)
+  // Recent/future → reuse computeForecast for velocity + confidence. When
+  // the caller didn't specify a window, pick the most-recent window that
+  // actually carries a utilization number (providers like Claude have
+  // Session/Sonnet/Week rows but no NULL-window row, so a bare
+  // computeForecast(provider) would miss them).
+  const effectiveWindow = windowLabel ?? pickDefaultWindowLabel(provider)
+  const f = computeForecast(provider, effectiveWindow)
   if (f.current_pct === null) {
     return { ...empty, provider, at: atIso }
   }
@@ -284,6 +289,20 @@ function yesterdayUtc() {
 }
 
 function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)) }
+
+/**
+ * Pick the most-recent window_label for a provider that carries a real
+ * utilization_pct. Returns null when nothing matches (caller then uses the
+ * bare window_label IS NULL path and likely returns empty).
+ */
+function pickDefaultWindowLabel(provider) {
+  const row = getDb().prepare(
+    `SELECT window_label FROM credits_snapshots
+      WHERE provider = ? AND fetch_ok = 1 AND utilization_pct IS NOT NULL
+      ORDER BY captured_at DESC LIMIT 1`,
+  ).get(provider)
+  return row?.window_label ?? null
+}
 
 function computeVelocity(provider, windowLabel, hoursBack) {
   const since = new Date(Date.now() - hoursBack * 60 * 60 * 1000).toISOString()
