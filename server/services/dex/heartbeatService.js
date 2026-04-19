@@ -223,9 +223,12 @@ async function handleEvent(evt) {
             from_stage: getCurrentStage(projectId),
           })
         } else if (allDone) {
-          // No paused pipeline but all tasks done — advance gate
+          // No paused pipeline but all tasks done — advance gate. Tool
+          // is registered as `approve_gate`, not `advance_gate`; the
+          // latter was the historical name but never made it into the
+          // registry. Caught during slice-6.5 smoke audit.
           console.log(`[Heartbeat] All stage tasks done for ${projectId} — attempting gate advance (${mode})`)
-          await invokeForProject(projectId, mode, 'advance_gate', { project_id: projectId })
+          await invokeForProject(projectId, mode, 'approve_gate', { project_id: projectId })
         }
       }
       break
@@ -270,9 +273,13 @@ async function handleEvent(evt) {
         }
 
         console.log(`[Heartbeat] Auto-approving deliverable ${deliverableId} for task ${taskId} (${mode}, ${stageApproval.reason})`)
+        // review_deliverable's validator requires decision='approved'
+        // (past tense) — 'approve' silently fails validation and the
+        // auto-approve path never completes. Caught during slice-6.5
+        // smoke audit.
         const result = await invokeForProject(projectId, mode, 'review_deliverable', {
           id: deliverableId,
-          decision: 'approve',
+          decision: 'approved',
           notes: `Auto-approved by Dex (${mode} mode)`,
         })
         if (result.ok) {

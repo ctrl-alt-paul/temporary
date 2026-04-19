@@ -178,7 +178,14 @@ async function driveStateMachine({ runId, projectId, runStart }) {
     return abort('decide_plan_threw', { error: err.message })
   }
 
-  // Main event loop.
+  // Track which stages we've already advanced so we don't re-fire.
+  const gatesAdvanced = new Set()
+
+  // Main loop: drain pending deliverables (event-driven), then check whether
+  // the current stage is done and proactively advance the gate. Audit events
+  // for GATE_ADVANCE_REQUESTED don't fire automatically — that's only set
+  // when someone explicitly calls requestAdvancement — so the harness polls
+  // project/tasks state to know when to advance.
   while (true) {
     const runtimeMin = (Date.now() - runStart) / 60_000
     if (runtimeMin > maxWaitMin) {
@@ -198,45 +205,36 @@ async function driveStateMachine({ runId, projectId, runStart }) {
       })
     }
 
-    // Scan audit_log for newly-fired events we care about.
+    // Step 1 — drain deliverable-review events. Approving a deliverable
+    // marks the task done and (via orchestratorService) parses the
+    // TASK_PLAN for spec deliverables to materialise subsequent-stage
+    // tasks.
     const events = recentEvents(projectId, runStart)
-
     for (const evt of events) {
       if (handled.has(evt.id)) continue
 
-      // Deliverable review (supervised mode queues approval; we approve).
       if (evt.event_type === 'DELIVERABLE_CREATED' && phase === 'executing') {
         const delivId = evt.entity_id
         if (delivId) {
-          await invokeSafe('review_deliverable', { id: delivId, decision: 'approve', notes: 'E2E smoke auto-approve' }, projectId)
+          await invokeSafe(
+            'review_deliverable',
+            { id: delivId, decision: 'approved', notes: 'E2E smoke auto-approve' },
+            projectId,
+          )
           handled.add(evt.id)
           lastProgressAt = Date.now()
         }
         continue
       }
 
-      // Gate advance.
-      if (evt.event_type === 'GATE_ADVANCE_REQUESTED' && phase === 'executing') {
-        await invokeSafe('advance_gate', { project_id: projectId }, projectId)
-        handled.add(evt.id)
-        lastProgressAt = Date.now()
-        continue
-      }
-
-      // Completion report posted + review offered.
       if (evt.event_type === 'COMPLETION_REVIEW_OFFERED' && phase === 'executing') {
         phase = 'review_offered'
         handled.add(evt.id)
         lastProgressAt = Date.now()
-
-        // Invoke review_project directly (equivalent to CEO typing "yes").
         const res = await invokeSafe('review_project', { project_id: projectId }, projectId)
         if (res?.ok && res.output?.summary) {
-          // review_project is synchronous — finish inline.
-          phase = 'done'
           return finalise({
-            runId, projectId, runStart,
-            outcome: 'ok',
+            runId, projectId, runStart, outcome: 'ok',
             extra: { review_summary: res.output.summary },
           })
         } else if (res && !res.ok) {
@@ -245,12 +243,32 @@ async function driveStateMachine({ runId, projectId, runStart }) {
         continue
       }
 
-      // Safety: project completed but no review offer within window -> still done.
       if (evt.event_type === 'PROJECT_COMPLETED' && phase === 'executing') {
         handled.add(evt.id)
         lastProgressAt = Date.now()
-        // Wait one more poll; review offer audit fires right after.
         continue
+      }
+    }
+
+    // Step 2 — if we're still executing, check whether the current stage
+    // has all its tasks done. If yes and we haven't advanced this gate,
+    // fire approve_gate with _bypass_gates (the tool is danger-zone and
+    // would otherwise queue for CEO approval in supervised mode — but the
+    // harness IS the CEO).
+    if (phase === 'executing') {
+      const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+      const currentStage = project?.stage
+      if (currentStage && currentStage !== 'maintain' && !gatesAdvanced.has(currentStage)) {
+        if (allStageTasksDone(projectId, currentStage)) {
+          gatesAdvanced.add(currentStage)
+          await invokeSafe(
+            'approve_gate',
+            { project_id: projectId, notes: 'E2E smoke auto-advance' },
+            projectId,
+            { _bypass_gates: true },
+          )
+          lastProgressAt = Date.now()
+        }
       }
     }
 
@@ -258,12 +276,29 @@ async function driveStateMachine({ runId, projectId, runStart }) {
   }
 }
 
-/** Safe toolbelt invoke — returns result or null on throw. */
-async function invokeSafe(tool, input, projectId) {
+/** True when every task at the given stage for the project is done/skipped. */
+function allStageTasksDone(projectId, stage) {
+  const tasks = getDb().prepare(
+    `SELECT status FROM tasks WHERE project_id = ? AND stage = ?`,
+  ).all(projectId, stage)
+  if (tasks.length === 0) return false
+  return tasks.every(t => t.status === 'done' || t.status === 'skipped')
+}
+
+/**
+ * Safe toolbelt invoke — returns result or null on throw. Extra ctx
+ * fields (e.g. _bypass_gates) can be passed in; they merge over the
+ * default harness ctx.
+ */
+async function invokeSafe(tool, input, projectId, extraCtx = {}) {
   try {
-    return await toolbelt.invoke(tool, input, {
-      actor: 'e2e-smoke', mode: 'autonomous', projectId,
+    const result = await toolbelt.invoke(tool, input, {
+      actor: 'e2e-smoke', mode: 'autonomous', projectId, ...extraCtx,
     })
+    if (!result?.ok) {
+      console.warn(`[e2e-smoke] ${tool} returned not-ok:`, result?.reason, result?.error)
+    }
+    return result
   } catch (err) {
     console.warn(`[e2e-smoke] ${tool} threw:`, err.message)
     return null
