@@ -15,6 +15,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { TargetProjectBadge } from './TargetProjectBadge'
+import { ValidationChip } from './ValidationChip'
 import type {
   Proposal,
   ProposalType,
@@ -233,16 +234,10 @@ export function ProposalCard({
               )}
             </div>
 
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isActioning}
-              onClick={() => onSelect(proposal)}
-              className="gap-1"
-            >
-              <Search size={14} />
-              Validate
-            </Button>
+            <ValidationChip
+              validationId={proposal.validation_id}
+              onValidate={() => onSelect(proposal)}
+            />
 
             <Button
               size="sm"
