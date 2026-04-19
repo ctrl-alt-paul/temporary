@@ -226,6 +226,69 @@ export function BudgetTab({ settings }: Props) {
         </SettingRow>
       </SettingSection>
 
+      <SettingSection title="Credits & forecasting">
+        <SettingRow
+          label="Healthy threshold"
+          description="Above this % remaining, Dex feels no credits pressure."
+        >
+          <div className="flex items-center gap-2">
+            <input type="number" min={1} max={100}
+              value={settings.get('credits_healthy_pct', 10)}
+              onChange={e => settings.set('credits_healthy_pct', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary" />
+            <span className="text-xs text-text-tertiary shrink-0">% remaining</span>
+          </div>
+        </SettingRow>
+        <SettingRow
+          label="Warn threshold"
+          description="Below this % remaining, the tier resolver prefers fallback providers."
+        >
+          <div className="flex items-center gap-2">
+            <input type="number" min={1} max={100}
+              value={settings.get('credits_warn_pct', 5)}
+              onChange={e => settings.set('credits_warn_pct', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary" />
+            <span className="text-xs text-text-tertiary shrink-0">% remaining</span>
+          </div>
+        </SettingRow>
+        <SettingRow
+          label="Pause threshold"
+          description="Below this % remaining, Dex pauses dispatch for that provider."
+        >
+          <div className="flex items-center gap-2">
+            <input type="number" min={1} max={100}
+              value={settings.get('credits_pause_pct', 1)}
+              onChange={e => settings.set('credits_pause_pct', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary" />
+            <span className="text-xs text-text-tertiary shrink-0">% remaining</span>
+          </div>
+        </SettingRow>
+        <SettingRow
+          label="Plan risk threshold"
+          description="When drafting a scheduled plan, flag any task whose provider is forecast to be at or above this utilization % at its scheduled time. 85 = flag when ≤15% remaining."
+        >
+          <div className="flex items-center gap-2">
+            <input type="number" min={1} max={100}
+              value={settings.get('credits_plan_risk_pct', 85)}
+              onChange={e => settings.set('credits_plan_risk_pct', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary" />
+            <span className="text-xs text-text-tertiary shrink-0">% utilization</span>
+          </div>
+        </SettingRow>
+        <SettingRow
+          label="Snapshot retention"
+          description="Days to keep raw 5-min credits snapshots. Older rows are summarised into a daily rollup and then deleted."
+        >
+          <div className="flex items-center gap-2">
+            <input type="number" min={0} max={365}
+              value={settings.get('credits_snapshot_retention_days', 90)}
+              onChange={e => settings.set('credits_snapshot_retention_days', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary" />
+            <span className="text-xs text-text-tertiary shrink-0">days</span>
+          </div>
+        </SettingRow>
+      </SettingSection>
+
       <SettingSection title="Bootstrap & forecasting">
         <SettingRow label="Bootstrap grace period" description="Days before a new gate starts enforcing.">
           <div className="flex items-center gap-2">
