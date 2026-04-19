@@ -1,0 +1,9 @@
+{
+  "_comment": "Canonical CEO prompts the E2E smoke harness posts into the project's Dex HQ session. Short, natural phrasings that match the existing intent-parser rules + Dex's persona. See slice-06.5-e2e-harness.md §5c for the state-machine mapping.",
+  "start_project": "Complete project {project_name}",
+  "approve_plan": "Approve",
+  "approve_deliverable": "Approve",
+  "advance_gate": "Approve",
+  "yes_to_review": "Yes, review it",
+  "approve_review_plan": "Approve"
+}

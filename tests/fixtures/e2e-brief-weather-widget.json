@@ -1,0 +1,41 @@
+{
+  "name": "Weather Widget",
+  "description": "A single-page weather widget that shows today's temperature and conditions for a user-entered city. Fetches from Open-Meteo (no API key required). Plain HTML/CSS/JS, no framework.",
+  "problem": "A minimal, shareable web-based weather checker without ads, sign-ups, or app install friction.",
+  "targetUsers": "Anyone who wants a quick current-weather glance without downloading a weather app.",
+  "features": {
+    "must": [
+      "Input field for city name",
+      "Fetch current weather from Open-Meteo public API (no key required)",
+      "Display: city, temperature (°C), weather icon or emoji, feels-like temperature",
+      "Clean responsive layout, mobile-first",
+      "Error message when city cannot be geocoded"
+    ],
+    "should": [
+      "Remember last-searched city in localStorage so it auto-loads on next visit"
+    ],
+    "could": [],
+    "wontHave": [
+      "Multi-day forecast",
+      "Hourly forecast",
+      "User accounts",
+      "Geolocation",
+      "Backend / server of any kind"
+    ]
+  },
+  "techStack": "Plain HTML + CSS + JavaScript (ES modules). Single index.html entry point. Fetches from api.open-meteo.com. No framework, no build step.",
+  "constraints": "Web-only. Must be publishable as a static site via here.now. No API key required (Open-Meteo is keyless).",
+  "risks": [
+    { "text": "Open-Meteo uptime / rate limits", "severity": "low" },
+    { "text": "Ambiguous city names (e.g. 'Springfield') — first geocoding result wins; users can clarify", "severity": "low" }
+  ],
+  "successMetrics": "CEO can open the deployed page, type a city, see the current weather within 2 seconds.",
+  "decisions": [
+    { "text": "Use Open-Meteo (keyless) not OpenWeatherMap (needs key)", "rationale": "Keyless = simpler deploy, no secret management" },
+    { "text": "No geolocation", "rationale": "Keeps the app permissionless and friction-free" },
+    { "text": "One file per concern (index.html / style.css / app.js)", "rationale": "Maintainability for a small app without over-engineering" }
+  ],
+  "openQuestions": [],
+  "completionPct": 100,
+  "generatedAt": "2026-04-20T00:00:00.000Z"
+}
