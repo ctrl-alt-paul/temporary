@@ -513,6 +513,66 @@ describe('buildDraftPlan — scheduling', () => {
   })
 })
 
+// ─── Credits-pressure risk (slice 04) ─────────────────────────────────────
+
+describe('buildDraftPlan — credits-pressure risk', () => {
+  function primeClaudeUtilization(pct: number) {
+    const db = sqlite.getDb()
+    db.prepare('DELETE FROM credits_snapshots').run()
+    // Four rising samples giving ~0 velocity at `pct` so projectAt holds
+    // close to `pct` for the task's scheduled_at.
+    for (let i = 3; i >= 0; i--) {
+      const ts = new Date(Date.now() - i * 60 * 60 * 1000).toISOString()
+      db.prepare(
+        `INSERT INTO credits_snapshots (id, captured_at, provider, window_label, utilization_pct, fetch_ok)
+         VALUES (?, ?, 'claude', NULL, ?, 1)`,
+      ).run(`cs-${i}-${Date.now()}`, ts, pct)
+    }
+  }
+
+  beforeAll(() => {
+    resetTasksAndProjects()
+    insertProject('pCred')
+    // feature task → Stride → claude/claude-sonnet (engineering dept)
+    insertTask('cr1', 'pCred', { task_type: 'feature', estimated_duration_min: 20, title: 'Risky build task' })
+  })
+
+  it('adds a credits-pressure risk when provider forecast ≥ threshold at scheduled_at', () => {
+    primeClaudeUtilization(92)
+    const startAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pCred',
+      intent: intent('plan_over_window'),
+      ctx: { schedule: { start_at: startAt } },
+    })
+    expect(plan.tasks[0].scheduled_at).toBeTruthy()
+    expect(plan.risks.some((r: string) => /credits pressure/i.test(r))).toBe(true)
+  })
+
+  it('does not flag when provider forecast is healthy', () => {
+    primeClaudeUtilization(10)
+    const startAt = new Date(Date.now() + 60 * 60 * 1000).toISOString()
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pCred',
+      intent: intent('plan_over_window'),
+      ctx: { schedule: { start_at: startAt } },
+    })
+    expect(plan.risks.some((r: string) => /credits pressure/i.test(r))).toBe(false)
+  })
+
+  it('does not flag tasks without scheduled_at (unscheduled plan)', () => {
+    primeClaudeUtilization(92)
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion',
+      projectId: 'pCred',
+      intent: intent('complete_project'),
+    })
+    expect(plan.risks.some((r: string) => /credits pressure/i.test(r))).toBe(false)
+  })
+})
+
 // ─── Budget pct bump risk ─────────────────────────────────────────────────
 
 describe('buildDraftPlan — budget bump risk', () => {

@@ -17,6 +17,7 @@ import * as tierResolverPhaseE from './tierResolverPhaseE.js'
 import * as phaseEFlags from './phaseEFlags.js'
 import * as scheduleMath from './scheduleMathService.js'
 import * as settings from './settingsService.js'
+import * as creditsForecast from '../creditsForecastService.js'
 import { roleForDepartment } from '../../constants/specialistMap.js'
 
 const DEFAULT_SLOT_MIN = 15
@@ -371,5 +372,37 @@ function deriveRisks(planTasks, aggregates) {
     risks.push(`Plan increases project spend by ~${aggregates.budget_pct_after}%`)
   }
 
+  risks.push(...deriveCreditsPressureRisks(planTasks))
+
+  return risks
+}
+
+/**
+ * For each scheduled task, consult creditsForecast.projectAt() at the
+ * task's scheduled_at. Flag a credits-pressure risk when the projected
+ * provider utilization is ≥ credits_plan_risk_pct (default 85 = 15%
+ * remaining). Reset-in-window is a relief signal and suppresses the
+ * flag. §11 §5 / slice-04 §5.
+ */
+function deriveCreditsPressureRisks(planTasks) {
+  const scheduled = planTasks.filter(t => t.scheduled_at)
+  if (scheduled.length === 0) return []
+  const threshold = Number(settings.get('credits_plan_risk_pct', 85)) || 85
+
+  const risks = []
+  for (const t of scheduled) {
+    const provider = inferProvider(t.decision?.chosen?.engine, t.decision?.chosen?.model)
+    if (!provider || provider === 'unknown') continue
+    const f = creditsForecast.projectAt(provider, t.scheduled_at)
+    if (f.resets_in_window) continue
+    if (f.projected_utilization_pct == null) continue
+    if (f.projected_utilization_pct >= threshold) {
+      const remaining = Math.max(0, 100 - f.projected_utilization_pct).toFixed(0)
+      risks.push(
+        `Credits pressure: "${t.title}" scheduled when ${provider} is forecast`
+        + ` at ${f.projected_utilization_pct.toFixed(0)}% utilization (~${remaining}% remaining)`,
+      )
+    }
+  }
   return risks
 }
