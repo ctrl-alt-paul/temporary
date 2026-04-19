@@ -3,7 +3,11 @@
  * Controls how frequently Dex checks for events, stalled tasks, and monitors.
  * @module features/dex/settings/HeartbeatTab
  */
+import { useState } from 'react'
+import { Play, Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui'
 import { SettingRow, SettingSection } from './SettingRow'
+import { invokeTool } from '@/services/DexHqService'
 import type { DexSettingsState } from '@/features/dex/hooks/useDexSettings'
 
 interface Props {
@@ -152,6 +156,148 @@ export function HeartbeatTab({ settings }: Props) {
           </div>
         </SettingRow>
       </SettingSection>
+
+      <DiagnosticsSection settings={settings} />
     </div>
+  )
+}
+
+// ─── Diagnostics — slice 6.5 ──────────────────────────────────────────────
+
+function DiagnosticsSection({ settings }: { settings: DexSettingsState }) {
+  const [running, setRunning] = useState(false)
+  const [lastRun, setLastRun] = useState<{ runId: string; projectId?: string; ok: boolean; error?: string } | null>(null)
+
+  const handleRunSmoke = async () => {
+    if (!confirm('Run the end-to-end smoke harness? This creates a throwaway project, makes real LLM calls (~20–60 min, up to ~$10), and writes a report to docs/smoke-reports/.')) {
+      return
+    }
+    setRunning(true)
+    try {
+      const result = await invokeTool('run_e2e_smoke', {}, {})
+      const output = (result?.output ?? {}) as { runId?: string; projectId?: string; ok?: boolean; error?: string }
+      setLastRun({
+        runId: output.runId ?? 'unknown',
+        projectId: output.projectId,
+        ok: result?.ok !== false && output.ok !== false,
+        error: output.error ?? result?.error,
+      })
+    } catch (err) {
+      setLastRun({ runId: 'failed', ok: false, error: (err as Error).message })
+    } finally {
+      setRunning(false)
+    }
+  }
+
+  return (
+    <>
+      <SettingSection title="Diagnostics — end-to-end smoke (slice 6.5)">
+        <div className="py-3 space-y-3">
+          <p className="text-xs text-text-tertiary leading-relaxed">
+            The smoke harness creates a throwaway Weather Widget project and drives it through the full pipeline with real LLM calls.
+            Keeps the project + folder after the run so you can inspect the outcome. Report lands in <code className="text-[10px]">docs/smoke-reports/</code>.
+          </p>
+          <div className="flex items-center gap-3">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={handleRunSmoke}
+              disabled={running}
+              className="gap-1.5"
+            >
+              {running ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+              {running ? 'Starting…' : 'Run end-to-end smoke test'}
+            </Button>
+            {lastRun && (
+              <span className={`text-xs ${lastRun.ok ? 'text-accent-green' : 'text-accent-red'}`}>
+                {lastRun.ok
+                  ? `Started run ${lastRun.runId.slice(0, 8)}… — see Dex HQ chat for the summary when it completes.`
+                  : `Failed: ${lastRun.error || 'unknown error'}`}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <SettingRow
+          label="Cost cap per run"
+          description="Hard dollar ceiling. Harness aborts when the cumulative cost of specialist attempts for the smoke project exceeds this number."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={settings.get('e2e_smoke_max_cost_usd', 10)}
+              onChange={e => settings.set('e2e_smoke_max_cost_usd', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">$ USD</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Total runtime cap"
+          description="Abort if the run exceeds this many minutes, regardless of progress. Protects against stuck-forever runs bleeding money."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={5}
+              max={360}
+              value={settings.get('e2e_smoke_max_wait_min', 90)}
+              onChange={e => settings.set('e2e_smoke_max_wait_min', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">minutes</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Per-event stuck timeout"
+          description="If the harness is waiting for an expected event (deliverable review, gate advance, review offer) and it doesn't fire within this window, the run aborts as 'stuck'."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={settings.get('e2e_smoke_per_event_timeout_min', 10)}
+              onChange={e => settings.set('e2e_smoke_per_event_timeout_min', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">minutes</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Event poll interval"
+          description="How often the harness's state machine polls audit_log for progress. Lower = more responsive, higher = less load."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={60}
+              value={settings.get('e2e_smoke_event_poll_sec', 3)}
+              onChange={e => settings.set('e2e_smoke_event_poll_sec', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">seconds</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Harness model preference"
+          description="LLM tier the harness hints at for specialist calls. Tier resolver still applies role-floor + budget gate on top."
+        >
+          <input
+            type="text"
+            value={settings.get('e2e_smoke_model', 'sonnet')}
+            onChange={e => settings.set('e2e_smoke_model', e.target.value)}
+            className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+          />
+        </SettingRow>
+      </SettingSection>
+    </>
   )
 }
