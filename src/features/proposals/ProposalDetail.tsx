@@ -269,7 +269,12 @@ export function ProposalDetail({
   const typeVariant = proposal.type === 'new_product' ? 'cyan' as const
     : proposal.type === 'market_gap' ? 'magenta' as const
     : proposal.type === 'feature' ? 'purple' as const
-    : 'green' as const
+    : proposal.type === 'improvement' ? 'green' as const
+    : proposal.type === 'project_enhancement' ? 'purple' as const
+    : proposal.type === 'project_issue' ? 'amber' as const
+    : proposal.type === 'ps_improvement' ? 'amber' as const
+    : proposal.type === 'research' ? 'cyan' as const
+    : 'default' as const
 
   return (
     <>

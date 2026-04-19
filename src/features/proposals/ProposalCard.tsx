@@ -48,11 +48,16 @@ const signalBadgeVariant: Record<SignalStrength, 'green' | 'amber' | 'default'> 
   weak: 'default',
 }
 
-const typeBadgeVariant: Record<ProposalType, 'cyan' | 'magenta' | 'purple' | 'green'> = {
+const typeBadgeVariant: Record<ProposalType, 'cyan' | 'magenta' | 'purple' | 'green' | 'amber' | 'default'> = {
   new_product: 'cyan',
   market_gap: 'magenta',
   feature: 'purple',
   improvement: 'green',
+  project_enhancement: 'purple',
+  project_issue: 'amber',
+  ps_improvement: 'amber',
+  research: 'cyan',
+  refactor: 'default',
 }
 
 const recStyle: Record<Recommendation, { variant: string; className: string }> = {

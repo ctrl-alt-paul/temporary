@@ -6,8 +6,19 @@ import { fetchJson } from './apiClient'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
-export type ProposalType = 'new_product' | 'market_gap' | 'feature' | 'improvement'
-export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'shelved' | 'merged'
+export type ProposalType =
+  | 'new_product' | 'market_gap' | 'feature' | 'improvement'
+  | 'ps_improvement' | 'project_issue' | 'project_enhancement'
+  | 'research' | 'refactor'
+export type ProposalStatus =
+  | 'pending' | 'approved' | 'rejected' | 'shelved'
+  | 'merged' | 'split' | 'closed_after_chat'
+/** Source is convention in the DB (no enum), but these are the known values. */
+export type ProposalSource =
+  | 'open_scan'
+  | 'dex_project_review' | 'dex_ps_audit' | 'dex_research'
+  | 'ceo_request' | 'specialist_surfaced'
+  | (string & {}) // tolerate unknown sources without breaking the type
 export type SignalStrength = 'weak' | 'moderate' | 'strong'
 export type Recommendation = 'explore' | 'build' | 'watch' | 'skip'
 export type EffortSize = 'small' | 'medium' | 'large'
@@ -34,8 +45,24 @@ export interface Proposal {
   ceo_notes: string | null
   validation_id: string | null
   model_used: string | null
+  similar_to_json: string | null
   created_at: string
   reviewed_at: string | null
+}
+
+/** One entry in proposals.similar_to_json — populated by proposalSimilarityService. */
+export interface SimilarityMatch {
+  id: string
+  title: string
+  score: number
+}
+
+export function parseSimilarity(json: string | null): SimilarityMatch[] {
+  if (!json) return []
+  try {
+    const v = JSON.parse(json)
+    return Array.isArray(v) ? v : []
+  } catch { return [] }
 }
 
 export interface ProposalStats {
@@ -98,6 +125,20 @@ export const TYPE_LABELS: Record<ProposalType, string> = {
   market_gap: 'Market Gap',
   feature: 'Feature',
   improvement: 'Improvement',
+  ps_improvement: 'PS Improvement',
+  project_issue: 'Project Issue',
+  project_enhancement: 'Project Enhancement',
+  research: 'Research',
+  refactor: 'Refactor',
+}
+
+export const SOURCE_LABELS: Record<string, string> = {
+  open_scan: 'Market scan',
+  dex_project_review: 'Project review',
+  dex_ps_audit: 'PS audit',
+  dex_research: 'Research',
+  ceo_request: 'CEO request',
+  specialist_surfaced: 'Specialist',
 }
 
 export const SIGNAL_LABELS: Record<SignalStrength, string> = {
