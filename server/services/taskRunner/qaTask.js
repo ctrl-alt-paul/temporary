@@ -6,14 +6,8 @@
  * invalid QA reports (missing recommendation, malformed BUG_FIXES JSON).
  * On a valid report, captures a deliverable.
  *
- * ⚠️  CONCERN #04 GAP — see docs/audit/system-concerns/00-index.md.
- * The QA report's recommendation (Ship / Fix Required / Block) is NOT
- * yet routed after capture on this execution path. `processQaCompletion`
- * (imported by taskRunnerService but unused at dispatch time) needs to
- * be called here. That's a behaviour change, scheduled as a follow-up
- * slice — this refactor slice moves code only.
+ * Known issues affecting this module are tracked in docs/audit/open-issues.md.
  *
- * Extracted from taskRunnerService.js as part of M1 refactor (2026-04-20).
  * @module server/services/taskRunner/qaTask
  */
 import * as taskRepo from '../../repos/taskRepo.js'
@@ -144,9 +138,6 @@ export async function runQaTaskWithValidation(taskId, projectId, sessionKey, mod
     }
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model, qaValidationJson)
     captureAttemptEvidencePostDeliverable(attemptId, taskId)
-    // TODO(concern #04): after capture, call processQaCompletion(projectId, taskId, projectPath)
-    // and act on its { recommendation, action } return — currently the only caller
-    // is pipelineExecutor.executePipeline, which the scheduler-driven path never hits.
     return
   }
 }

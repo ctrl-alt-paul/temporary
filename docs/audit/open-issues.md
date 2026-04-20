@@ -1,0 +1,344 @@
+# Open Issues — centralised tracker
+
+**Purpose.** Single source of truth for every known bug, gap, or concern in this codebase. Agents add new issues here. Agents read this before starting work to avoid duplicating investigation. Chat sessions come and go — this doc doesn't.
+
+**Rules for agents.**
+- **Never use in-file TODO / FIXME / XXX markers.** Add an entry here instead.
+- **Never "discover" an issue without logging it here.** If you find it mid-refactor, append it before moving on.
+- **Never fix an issue without reading its "Blast radius" section first.** Every fix affects something else — the radius says what to re-test.
+- **Use the template below.** Be consistent so other agents can parse the doc programmatically if needed.
+
+## Status legend
+
+- 🔴 **critical** — causing correctness bugs in production behaviour.
+- 🟡 **high** — known failure mode, not yet producing bad output but will.
+- 🔵 **medium** — architectural drift, quality-of-life, cleanup.
+- ⚪ **low** — nice-to-have.
+- ✅ **resolved** — keep the entry for 30 days then delete.
+
+## Entry template
+
+```
+### #NNN — Title (🔴/🟡/🔵/⚪)
+
+**Status:** open | in progress | ✅ resolved (date)
+**Surfaced by:** how this was found (smoke run / test / CEO report / code review)
+**Date:** YYYY-MM-DD
+
+**Symptom.** What the user sees.
+
+**Root cause.** The actual bug, with file:line.
+
+**Recommended fix.** Concrete: new code shape, or a reference to a pattern used elsewhere.
+
+**Why this fix.** Rationale. Alternatives considered and rejected.
+
+**Blast radius.** What else uses / depends on this code. What must be re-tested after the fix.
+
+**Resolution slice.** Named slice expected to land this fix. (Optional — not every issue needs a dedicated slice.)
+```
+
+---
+
+# Critical — correctness bugs firing in production today
+
+### #001 — QA "Fix Required" silently treated as Ship (🔴)
+
+**Status:** open
+**Surfaced by:** slice-6.5 smoke harness (2026-04-20) — QA report said Fix Required with a valid BUG_FIXES block; pipeline ignored it, shipped broken code.
+**Date:** 2026-04-20
+
+**Symptom.** When QA task recommends `Fix Required 🟡` or `Block 🔴`, the pipeline:
+- Does NOT create engineering bug-fix tasks from the `<!--BUG_FIXES-->` block.
+- Does NOT roll the project back to `build` stage.
+- DOES approve the QA deliverable and auto-advance the gate.
+
+Net effect: broken code ships. Every autonomous/continuous project is exposed.
+
+**Root cause.** `processQaCompletion` (`server/services/qaBugRoutingService.js:381`) is only called from `pipelineExecutor.js:283`. The scheduler-driven path (`schedulerService.dispatch` → `taskRunnerService.runTask` → `executeTaskInner` → `runQaTaskWithValidation` in `taskRunner/qaTask.js`) never calls it. That's the path every real autonomous/supervised project uses.
+
+Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA deliverable approval regardless of recommendation, racing ahead of any routing check.
+
+**Recommended fix.**
+1. In `server/services/taskRunner/qaTask.js`, after `captureDeliverable`, call `processQaCompletion(projectId, taskId, projectPath)`. Act on its `{ recommendation, action }` return:
+   - `ship` → continue as today.
+   - `fix_required` → the service already creates engineering bug-fix tasks + a re-test QA task; then call `send_back_stage` to roll the project back to `build`.
+   - `block` → pause + escalate to CEO via notification.
+2. In `orchestratorService.reviewDeliverable`, when `taskMeta.department_id === 'qa'`, skip the auto-`directAdvance`. Let the QA routing own the transition.
+3. In `server/services/dex/e2eSmokeService.js`, before auto-approving a QA deliverable, parse the report recommendation. If not `ship`, skip the approval and log `E2E_SMOKE_FAILED` with reason `qa_fix_required_ignored` — the smoke is then a fidelity check for QA routing.
+
+**Why this fix.** The routing service is already correct — it's just not reached from the scheduler path. Wiring it in is the minimum change. Blocking the race via the orchestrator guard is the second half: without it, the deliverable approval beats the routing.
+
+**Blast radius.**
+- Every QA task in every project. Test with: ship path, fix_required path, block path.
+- `pipelineExecutor.js:283` already calls `processQaCompletion` — decide whether to keep the duplicate call (idempotent via the same audit guard as completion reports?) or remove it. Recommended: keep pipeline path as-is for now, add scheduler path, decide in consolidation slice whether the pipeline call becomes redundant.
+- `e2eSmokeService` — tests: verify smoke reports now list `qa_recommendation` and that a fix_required smoke fails clean.
+
+**Resolution slice.** Slice N+1 after M2 refactor (orchestrator split) — isolating `reviewDeliverable` first makes the orchestrator guard cleaner.
+
+---
+
+### #002 — work_queue.status stuck at `failed` after successful retry (🔴)
+
+**Status:** open
+**Surfaced by:** Smoke project `6dddf864...` 2026-04-20. README task permanently blocked because predecessor Publish work_queue row stayed `failed` even though the task completed on attempt 2.
+**Date:** 2026-04-20
+
+**Symptom.** Task attempts 2+ complete and `tasks.status='done'`, but the corresponding `work_queue.status` stays `failed` from attempt 1. Downstream plan rows depending on this predecessor never dispatch — scheduler's `checkPlanGate` reads the stale wq.status and defers forever, eventually pausing the whole plan silently.
+
+**Root cause.** Two linked bugs:
+1. The runner marks a `work_queue` row `failed` when an attempt errors, but doesn't flip it to `completed` when a subsequent attempt on the same task succeeds.
+2. `schedulerService.checkPlanGate` at `schedulerService.js:346` reads `prev.wq_status` (stale) instead of `prev.t_status` (truth). The comment at line 300 even says tasks.status is the source of truth, but the check at 346 uses wq.status.
+
+**Recommended fix.**
+- In the post-run work_queue update path (likely `schedulerService.js` around where it calls `runTask`), on task success flip the most-recent work_queue row for that task from `failed` → `completed`.
+- In `checkPlanGate` (`schedulerService.js:346`), drop the `wq_status !== 'completed'` check. Trust `t_status !== 'done'` at line 352 only. The comment/intent at line 300-302 aligns with this.
+
+**Why this fix.** `tasks.status` is the canonical task-completion signal. `work_queue.status` is operational (queued / scheduled / running / completed / failed / cancelled) and shouldn't gate downstream logic. The two checks today are redundant-but-contradictory.
+
+**Blast radius.**
+- Every multi-step plan. Verify: (a) normal sequential plans still progress; (b) a retried task's plan siblings now dispatch; (c) a legitimately-failed task (no retry) still blocks downstream.
+- `workQueueService` — add a `markCompletedAfterRetry` method or equivalent.
+- Tests: `tests/scheduler.test.ts`, `tests/work-queue.test.ts` need coverage for retry→downstream flow.
+
+**Resolution slice.** Slice B per modularity-map.md.
+
+---
+
+### #003 — `here.now` CLI shell-out fails silently, causes task retries (🔴)
+
+**Status:** open
+**Surfaced by:** Smoke project 2026-04-20. Wireframe + Publish tasks each had two attempts. Deliverable summary quotes: *"I hit a missing CLI before. I'm checking the skill's bundled publish script path and using that directly."*
+**Date:** 2026-04-20
+
+**Symptom.** When a task needs to publish to here.now, it shells out to `here.now deploy ...`. If the CLI binary isn't on PATH for the engine's environment (varies per OC gateway / CLI engine), the task fails silently, retries with a workaround, and succeeds. Every publish is flaky.
+
+**Root cause.** Agents are expected to know about the `here.now` CLI and invoke it via shell. The invocation depends on whichever engine environment is active. OC gateway ≠ claude-code CLI ≠ codex CLI ≠ cursor CLI.
+
+**Recommended fix.** Register a new toolbelt tool `publish_static_site` in `server/services/dex/toolRegistry/`. The tool's implementation uses the here.now HTTP API (or the OC internal call) directly — no shell-out to a CLI binary. Any engine invokes it via `toolbelt.invoke('publish_static_site', { project_path, ... })`, same path as every other tool.
+
+Update playbooks that instruct agents to "publish to here.now" — they should reference the tool, not the CLI.
+
+**Why this fix.** Paul's direction: *"if the agent can't use the skill properly then make it a tool."* Benefits:
+- Works identically across every engine (no PATH dependence).
+- Goes through the toolbelt wrapper → ledger audit trail.
+- Gate-able if publishing to production ever needs a danger-zone flag.
+- Single source of truth for "how PS publishes".
+
+**Blast radius.**
+- Every wireframe task + every launch/publish task.
+- `here.now` CLI should stop appearing in playbooks.
+- Tests: add unit tests for `publish_static_site` tool; integration test via smoke harness.
+
+**Resolution slice.** Dedicated slice after M2.
+
+---
+
+### #004 — Global `notification_preferences` row forces Telegram on every event (🟡)
+
+**Status:** open
+**Surfaced by:** Smoke investigation 2026-04-20 — CEO received a Telegram notification for a stage standup that shouldn't route to Telegram by default.
+**Date:** 2026-04-20
+
+**Symptom.** Events whose `NOTIFICATION_RULES` default is chat-only (e.g. `STAGE_STANDUP`) get routed to Telegram anyway. User receives alerts they didn't ask for.
+
+**Root cause.** `notification_preferences` table has a single global row with `channels_json={"app":true,"telegram":true}` (no `event_type` filter). In `notificationDispatcher.js:164-168`, the merge is `prefChannels.telegram ?? rule.channels.telegram ?? false`. The global pref's `telegram:true` OVERRIDES every rule's default `chat:true`. User effectively has Telegram on for all events unless they explicitly mute per-event.
+
+**Recommended fix.** Either:
+- (a) Remove the global catch-all row. Let per-event-type prefs opt-in to Telegram. Users who want everything on Telegram enable it per category via the Notifications tab UI.
+- (b) Change the merge semantics at `notificationDispatcher.js:164-168` so per-event rule defaults win over global pref defaults — global pref only overrides when it matches the specific event.
+
+Recommended: (a). Simpler, safer, and matches what the NotificationsTab UI already assumes.
+
+**Why this fix.** The global catch-all creates surprising behaviour that directly contradicts the rule-level defaults. Users can't trust the per-event toggles as the source of truth.
+
+**Blast radius.** Every notification. Verify: (a) critical-severity events (budget stop, hard escalation) still reach Telegram even without a pref row; (b) plan.proposed and deliverable.pending_review still reach both app + telegram per their rule defaults; (c) stage.standup and validation.passed are chat-only per their rule defaults.
+
+**Resolution slice.** Slice C per modularity-map.md (chat + notification paths consolidation).
+
+---
+
+### #005 — Dex HQ chat messages duplicated via two independent paths (🟡)
+
+**Status:** open
+**Surfaced by:** Smoke project chat review 2026-04-20 — "Deliverable ready for review: Deliverable created for task: <uuid>" + "Task completed: Task completed (deliverable approved)" firing side by side.
+**Date:** 2026-04-20
+
+**Symptom.** Chat shows raw audit strings, duplicated messages for the same event, bare UUIDs. Looks sloppy.
+
+**Root cause.** Two independent code paths post to Dex HQ chat:
+1. `heartbeatService.js:~247` — `emitHeartbeatNote(projectId, 'Deliverable ready for review: ' + evt.message)`. Raw audit string concatenation.
+2. `notificationDispatcher.js:361` — `deliverChat(evt)` — templated via NOTIFICATION_RULES.
+
+Neither knows about the other. No dedup. Plus `TASK_COMPLETED` fires both heartbeat's "Task completed:" note and dispatcher's "task.completed" template.
+
+**Recommended fix.** Deprecate `heartbeatService.emitHeartbeatNote` for chat posts. Every audit event projects to chat via the notification dispatcher's `deliverChat`. Templates provide consistent formatting (no bare UUIDs, no duplicate text).
+
+Stop-gap if the full consolidation is too big: add a dedup window in `emitHeartbeatNote` keyed on (project_id, event_type, entity_id) with 10s TTL.
+
+**Why this fix.** One event projection layer. Consistent formatting. Dedup for free.
+
+**Blast radius.** Every chat message. Verify: (a) all event types still surface in chat; (b) no message gets lost because a code path was removed; (c) messages are readable (templated, not raw).
+
+**Resolution slice.** Slice C per modularity-map.md.
+
+---
+
+### #006 — `StageStandup` "Shipped: 0 tasks" always zero (🟡)
+
+**Status:** open
+**Surfaced by:** Smoke stage standups 2026-04-20.
+**Date:** 2026-04-20
+
+**Symptom.** Every stage standup in chat reads `Shipped: 0 tasks` even when 6+ tasks shipped.
+
+**Root cause.** `server/services/dex/standupService.js:~103` filters tasks by `status='completed'`. Tasks are marked `status='done'` (`orchestratorService.js:~542`, taskRepo). Status enum mismatch — `completed` doesn't exist.
+
+**Recommended fix.** Change `status='completed'` → `status='done'` at the filter query.
+
+**Why this fix.** One-character bug (`'done'` vs `'completed'`). Trivial.
+
+**Blast radius.** Standup message only. Verify with a stage completion that actually has `done` tasks.
+
+**Resolution slice.** Absorbed into Slice C (chat cleanup), or shipped alone as a trivial one-line fix.
+
+---
+
+### #007 — Report tab timestamps use `toLocaleString()` instead of shared helper (🔵)
+
+**Status:** open
+**Surfaced by:** CEO screenshot 2026-04-20.
+**Date:** 2026-04-20
+
+**Symptom.** Dates on the Report tab in project detail page format inconsistently vs the rest of the app.
+
+**Root cause.** `src/features/project/ProjectReport.tsx:~303` uses `new Date(review.created_at).toLocaleString()`. Rest of app uses `formatDateTime()` from `src/services/dateTimeFormat.ts` (en-AU locale, UTC-normalised).
+
+**Recommended fix.**
+```tsx
+import { formatDateTime } from '@/services/dateTimeFormat'
+// replace: new Date(review.created_at).toLocaleString()
+// with:    formatDateTime(review.created_at)
+```
+
+**Why this fix.** Use the shared helper. Consistency.
+
+**Blast radius.** One line. Verify visual output on the Report tab matches other date displays.
+
+**Resolution slice.** Absorbed into a quality-of-life slice, or one-off micro-commit.
+
+---
+
+### #008 — Project detail page polling stops between task transitions (🔵)
+
+**Status:** open
+**Surfaced by:** CEO observation 2026-04-20 — some stages live-update, others need manual reload.
+**Date:** 2026-04-20
+
+**Symptom.** While a task is running, page refetches every 5s. Between tasks (transition window), refetch stops. User sees stale state until next task fires.
+
+**Root cause.** `src/features/project/ProjectDetailPage.tsx:~75` — `refetchInterval` is `5000` only when `pipeline.isRunning || pipeline.currentTaskId || hasActiveTask`. Goes to `false` between tasks.
+
+**Recommended fix.** Set a permanent baseline interval (`refetchInterval: 3000`, always on) so the UI converges within 3s even between task transitions.
+
+Longer-term fix (its own slice): SSE-driven query invalidation on audit events.
+
+**Why this fix.** Tiny cost (one DB read per 3s per open tab). Kills the "stages went quiet, had to refresh" UX entirely.
+
+**Blast radius.** Backend query load. Verify: with multiple tabs open, DB load stays reasonable.
+
+**Resolution slice.** Part of a CEO UX slice.
+
+---
+
+### #009 — Reports not surfaced on project detail page (🔵)
+
+**Status:** open
+**Surfaced by:** CEO ask 2026-04-20 — "reports should be accessible on the project details page - report button."
+**Date:** 2026-04-20
+
+**Symptom.** Completion reports (`docs/reports/completion-*.md`), QA round reports (`docs/qa/round-*.md`), and smoke-run reports (`docs/smoke-reports/*.md` for smoke projects) exist on disk but aren't linked from the UI. User has to open files directly.
+
+**Root cause.** The Report tab in `ProjectReport.tsx` today renders only Dex-review scorecards (`project_reviews` table). It doesn't scan the project's `docs/` folder for markdown reports.
+
+**Recommended fix.** Extend the Report tab:
+1. List every `docs/reports/*.md` + `docs/qa/round-*.md` (+ `docs/smoke-reports/*.md` if this is a smoke project).
+2. Click a report → render the markdown inline (use existing markdown renderer).
+3. Keep existing Dex-review display as a separate section at the top.
+
+**Why this fix.** CEO explicit direction. Reports are already being written; just need surfacing.
+
+**Blast radius.** New backend endpoint to list reports; new frontend renderer. Verify: works for normal projects (no smoke reports), smoke projects (all three), projects with no reports yet.
+
+**Resolution slice.** CEO UX slice.
+
+---
+
+### #010 — Plan display shows wrong engines when tasks pinned mid-flight (🟡)
+
+**Status:** open
+**Surfaced by:** Smoke run 2026-04-20 — plan listed sonnet/opus/codex for 6 tasks; execution correctly used openclaw+gpt-5.4 from task pin.
+**Date:** 2026-04-20
+
+**Symptom.** CEO sees a plan in chat claiming specific engines/models per task. Dispatch actually uses different engines. Plan "lies" to the CEO.
+
+**Root cause.** In smoke harness main loop, order is: (1) `applySmokePins`, (2) process events (includes `TASK_PLAN_PARSED` which creates 6 unpinned tasks), (3) `directAdvance` + `replanRemaining`. `replanRemaining` calls `propose_plan` which reads tasks before the next tick's `applySmokePins` can pin them. Planner sees unpinned rows → resolver picks default tiers → plan shows wrong values. Dispatch is correct because pin happens on the next tick before scheduler fires.
+
+**Recommended fix.**
+1. Move `applySmokePins(projectId)` call to run between `directAdvance` and `replanRemaining` in `e2eSmokeService.js:~283`. One-line move. Smoke-specific.
+2. Wire `intentParser.pin_engine` intent through to `propose_plan`'s `ctx.pinnedOverride`. Allows CEO to type "use gpt-5.4 for all tasks" and see the plan reflect it. Global.
+3. In `draftPlanBuilder.buildPlanTask`, surface pin in the plan's rationale string: "pinned to openclaw + gpt-5.4 (task pin)" so users can see why the resolver chose what it chose.
+
+**Why this fix.** (1) fixes the smoke plan fidelity immediately. (2) is the real CEO-driven use case. (3) makes the plan self-explanatory when pins are active.
+
+**Blast radius.** (1) Smoke only. (2+3) Every plan proposal. Tests: `draft-plan-builder.test.ts`, `dex-intent-parser.test.ts`, smoke harness test.
+
+**Resolution slice.** Own slice, medium size.
+
+---
+
+# Known gaps from the 15-concern audit
+
+See [system-concerns/00-index.md](./system-concerns/00-index.md) for the architectural concerns list. The issues above are the correctness bugs derived from those concerns. Other concerns (authority cascade composition, maintain-stage behaviour, CEO↔Dex chat wiring) will get their own entries here as they're investigated.
+
+# Test-suite health
+
+### #T01 — Full test suite shows 33 failures across 19 files (🔵)
+
+**Status:** open — partial triage done, per-file categorization pending
+**Surfaced by:** Serial test run 2026-04-20 post-M1 refactor (`vitest run tests/ --no-file-parallelism`).
+**Date:** 2026-04-20
+
+**Symptom.** `Test Files 19 failed | 124 passed (143). Tests 33 failed | 2949 passed (2982)`. Many failures are in tests that don't touch the code modified by recent refactors — they've drifted as the project evolved.
+
+**Confirmed failure patterns** (from 2026-04-20 serial run):
+
+- **Migration count drift.** `settings-analytics.test.ts:17` expects `files.length === 41` but the repo has 90 migrations. Same pattern previously found in `github-lifecycle.test.ts` (fixed ad-hoc) and `pipeline-settings-integration.test.ts:32`. Every test that hardcodes a migration count will fail as migrations are added.
+- **Text-assertion drift.** `task-description-quality.test.ts:128` expects the string `'Acceptance criteria check'` in a validation detail message, but the actual implementation returns `'Some AC keywords not detected — manual review recommended...'`. Implementation evolved; test didn't follow.
+- **Source-inspection drift.** Tests that `grep` specific strings from service files — they break on refactors. Fixed one in M1 (`task-reset.test.ts` → now scans `taskRunner/` folder). Others likely exist.
+
+**Recommended fix.** A test-suite health slice that:
+1. Per-file categorization: run each of the 19 failing files in isolation, record the root cause.
+2. For count drift: replace `toHaveLength(41)` with `toBeGreaterThan(40)` where the exact count isn't semantically meaningful, OR delete the count check entirely (it adds no value).
+3. For text drift: update the assertion to match current implementation, OR rewrite as behavioural (does the validator actually work?) instead of string-matching.
+4. For source-inspection: replace with behavioural tests where the test concern can be expressed as "does calling X produce Y" rather than "does the source file contain the string Z".
+5. Real regressions (if any): log as dedicated `#` entries here, assign to relevant resolution slice.
+
+**Why this fix.** Brittle tests = false positives = agents learn to ignore test failures = real regressions slip through. A 1.1% failure rate in a frequently-touched codebase is noise that hides signal. Fixing the drift makes the test suite trustworthy again.
+
+**Blast radius.** Tests only. No production behaviour change.
+
+**Prerequisite for other slices.** The QA routing fix (#001) + work_queue retry fix (#002) will both add tests. Those new tests should be trusted — so the drift cleanup helps here too.
+
+**Resolution slice.** Dedicated test-suite health slice. Lower priority than critical correctness bugs; can be done in parallel by a different session.
+
+---
+
+# How to use this document
+
+- Skim the severity section you're working in. Add your issue if it's not already here.
+- Before picking up any issue: read the Blast radius. Understand what will change.
+- When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
+- This document IS the todo list. No in-code TODOs.
+
+_Last updated: 2026-04-20._
