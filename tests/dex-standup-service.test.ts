@@ -78,8 +78,8 @@ beforeEach(() => resetWorld())
 describe('postStageStandup — happy path', () => {
   it('posts a message with kind=stage_standup and writes STAGE_STANDUP audit', () => {
     insertProject('pS1', 'Gloworm')
-    insertTask('t1', 'pS1', { stage: 'build', status: 'completed' })
-    insertTask('t2', 'pS1', { stage: 'build', status: 'completed' })
+    insertTask('t1', 'pS1', { stage: 'build', status: 'done' })
+    insertTask('t2', 'pS1', { stage: 'build', status: 'done' })
     insertTask('t3', 'pS1', { stage: 'test', status: 'queued' })
 
     const result = standupService.postStageStandup('pS1', 'build', 'test')
@@ -101,7 +101,7 @@ describe('postStageStandup — happy path', () => {
 
   it('template mentions the next pending task in the new stage', () => {
     insertProject('pS2')
-    insertTask('n1', 'pS2', { stage: 'build', status: 'completed' })
+    insertTask('n1', 'pS2', { stage: 'build', status: 'done' })
     insertTask('n2', 'pS2', { stage: 'test', status: 'queued', title: 'QA run', estimated_duration_min: 12 })
     standupService.postStageStandup('pS2', 'build', 'test')
     const msg = sqlite.getDb().prepare(
@@ -113,7 +113,7 @@ describe('postStageStandup — happy path', () => {
 
   it('shows "no pending tasks" when the new stage is empty', () => {
     insertProject('pS3')
-    insertTask('done1', 'pS3', { stage: 'build', status: 'completed' })
+    insertTask('done1', 'pS3', { stage: 'build', status: 'done' })
     standupService.postStageStandup('pS3', 'build', 'test')
     const msg = sqlite.getDb().prepare(
       "SELECT * FROM dex_messages WHERE body LIKE '%Stage standup%'",
@@ -127,7 +127,7 @@ describe('postStageStandup — happy path', () => {
 describe('postStageStandup — idempotency', () => {
   it('a second call for the same transition is skipped', () => {
     insertProject('pI')
-    insertTask('i1', 'pI', { stage: 'build', status: 'completed' })
+    insertTask('i1', 'pI', { stage: 'build', status: 'done' })
     standupService.postStageStandup('pI', 'build', 'test')
     const second = standupService.postStageStandup('pI', 'build', 'test')
     expect(second.status).toBe('skipped')
@@ -143,7 +143,7 @@ describe('postStageStandup — idempotency', () => {
 describe('postStageStandup — risks from decision records', () => {
   it('flags tasks that ran at tier floor', () => {
     insertProject('pR1')
-    insertTask('r1', 'pR1', { stage: 'build', status: 'completed', title: 'Floor task' })
+    insertTask('r1', 'pR1', { stage: 'build', status: 'done', title: 'Floor task' })
     insertAttempt('r1', { chosen: { tier: 2 }, effective_floor: 2 })
     standupService.postStageStandup('pR1', 'build', 'test')
     const msg = sqlite.getDb().prepare(
@@ -155,7 +155,7 @@ describe('postStageStandup — risks from decision records', () => {
 
   it('flags CEO-forced overrides', () => {
     insertProject('pR2')
-    insertTask('r2', 'pR2', { stage: 'build', status: 'completed', title: 'Forced task' })
+    insertTask('r2', 'pR2', { stage: 'build', status: 'done', title: 'Forced task' })
     insertAttempt('r2', {
       chosen: { tier: 3 },
       effective_floor: 2,
@@ -170,13 +170,39 @@ describe('postStageStandup — risks from decision records', () => {
 
   it('no risks flagged when decisions are clean', () => {
     insertProject('pR3')
-    insertTask('r3', 'pR3', { stage: 'build', status: 'completed' })
+    insertTask('r3', 'pR3', { stage: 'build', status: 'done' })
     insertAttempt('r3', { chosen: { tier: 1 }, effective_floor: 3 })
     standupService.postStageStandup('pR3', 'build', 'test')
     const msg = sqlite.getDb().prepare(
       "SELECT * FROM dex_messages WHERE body LIKE '%Stage standup%'",
     ).get()
     expect(msg.body).toContain('Risks flagged: none')
+  })
+})
+
+// ─── Concern #006 — status='done' enum (slice L2) ────────────────────────
+
+describe("postStageStandup — listShippedTasks matches tasks.status='done'", () => {
+  it('counts done tasks (not legacy "completed") in the shipped roll-up', () => {
+    insertProject('p006a')
+    insertTask('a1', 'p006a', { stage: 'build', status: 'done' })
+    insertTask('a2', 'p006a', { stage: 'build', status: 'done' })
+    insertTask('a3', 'p006a', { stage: 'build', status: 'in_progress' }) // not shipped
+    const result = standupService.postStageStandup('p006a', 'build', 'test')
+    expect(result.status).toBe('posted')
+    expect(result.shipped).toBe(2)
+    const msg = sqlite.getDb().prepare(
+      "SELECT body FROM dex_messages WHERE body LIKE '%Stage standup%'",
+    ).get() as any
+    expect(msg.body).toContain('Shipped: 2 task')
+  })
+
+  it('legacy status="completed" rows are NOT counted as shipped (regression check)', () => {
+    insertProject('p006b')
+    insertTask('b1', 'p006b', { stage: 'build', status: 'completed' }) // wrong enum
+    insertTask('b2', 'p006b', { stage: 'build', status: 'done' })
+    const result = standupService.postStageStandup('p006b', 'build', 'test')
+    expect(result.shipped).toBe(1)
   })
 })
 

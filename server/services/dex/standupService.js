@@ -97,10 +97,12 @@ function hasStandupBeenPosted(projectId, toStage) {
 }
 
 function listShippedTasks(projectId, fromStage) {
+  // tasks.status enum is 'done' (set by taskRepo.markDone). Earlier 'completed'
+  // filter never matched any row → "Shipped: 0 tasks" forever (concern #006).
   return getDb().prepare(`
     SELECT id, title, task_type, department_id, completed_at
     FROM tasks
-    WHERE project_id = ? AND stage = ? AND status = 'completed'
+    WHERE project_id = ? AND stage = ? AND status = 'done'
     ORDER BY completed_at ASC
   `).all(projectId, fromStage)
 }
