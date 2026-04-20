@@ -287,14 +287,28 @@ function DiagnosticsSection({ settings }: { settings: DexSettingsState }) {
         </SettingRow>
 
         <SettingRow
-          label="Harness model preference"
-          description="LLM tier the harness hints at for specialist calls. Tier resolver still applies role-floor + budget gate on top."
+          label="Harness engine pin"
+          description="Engine pinned on every task in the smoke project. Overrides the tier resolver and scheduler — every task dispatches to this engine. Leave blank to fall back to normal tier resolution."
         >
           <input
             type="text"
-            value={settings.get('e2e_smoke_model', 'sonnet')}
+            value={settings.get('e2e_smoke_engine', 'openclaw')}
+            onChange={e => settings.set('e2e_smoke_engine', e.target.value)}
+            className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            placeholder="openclaw"
+          />
+        </SettingRow>
+
+        <SettingRow
+          label="Harness model pin"
+          description="Model pinned on every smoke task. Paired with the engine above. For codex CLI, use a model the CLI accepts (e.g. gpt-5.4)."
+        >
+          <input
+            type="text"
+            value={settings.get('e2e_smoke_model', 'gpt-5.4')}
             onChange={e => settings.set('e2e_smoke_model', e.target.value)}
             className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            placeholder="gpt-5.4"
           />
         </SettingRow>
       </SettingSection>

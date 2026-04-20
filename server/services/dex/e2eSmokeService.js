@@ -115,7 +115,47 @@ export function seedSmokeProject() {
   // to fire for deliverable review + gate advance.
   projectRepo.updateField(project.id, 'dex_autonomy_mode', 'supervised')
 
+  // Pin engine + model on every task in the smoke project. See
+  // applySmokePins for why task-level override is the right layer (bypasses
+  // the plan → scheduler engine-drift bug).
+  applySmokePins(project.id)
+
   return { projectId: project.id, briefId, ideaId: idea.id, projectName }
+}
+
+/**
+ * Apply `e2e_smoke_engine` + `e2e_smoke_model` settings as task pins on every
+ * task in the smoke project. Idempotent: only pins tasks whose
+ * engine_override is NULL, so a task the CEO has manually customised is
+ * preserved, and re-invocation during the main loop only picks up newly
+ * created tasks (spec → TASK_PLAN_PARSED creates design/build/test/launch
+ * rows mid-flight).
+ *
+ * Task-level pins are chosen deliberately over project/stage-level or
+ * plan-time decisions: `taskRunnerService` calls `resolveStageEngine` with
+ * `task.engine_override` at priority #1 (stageSettingsService.js:141-146),
+ * which means the dispatch honours the pin regardless of what the tier
+ * resolver, scheduler, or plan materialiser decided. This bypasses the
+ * open engine-drift bug where plan-time decisions get dropped at dispatch.
+ *
+ * No-op when either setting is empty — lets CEO clear the pin by blanking
+ * the field in Dex HQ → Settings → Heartbeat → Diagnostics.
+ */
+export function applySmokePins(projectId) {
+  if (!projectId) return { pinned: 0 }
+  const engine = settingsService.get('e2e_smoke_engine', '')
+  const model = settingsService.get('e2e_smoke_model', '')
+  if (!engine || !model) return { pinned: 0, reason: 'settings_empty' }
+
+  const result = getDb().prepare(
+    `UPDATE tasks
+        SET engine_override = ?,
+            model_override = ?
+      WHERE project_id = ?
+        AND engine_override IS NULL`,
+  ).run(engine, model, projectId)
+
+  return { pinned: result.changes, engine, model }
 }
 
 // ─── State machine ────────────────────────────────────────────────────────
@@ -205,6 +245,12 @@ async function driveStateMachine({ runId, projectId, runStart }) {
         current_phase: phase,
       })
     }
+
+    // Step 0 — pin newly-created tasks to the smoke engine/model. Mid-flight
+    // task creation (TASK_PLAN_PARSED after spec, replanRemaining after each
+    // gate) produces rows with engine_override=NULL; the pin catches them
+    // before the scheduler dispatches. Idempotent on already-pinned rows.
+    applySmokePins(projectId)
 
     // Step 1 — drain deliverable-review events. Approving a deliverable
     // marks the task done and (via orchestratorService) parses the
@@ -542,4 +588,4 @@ function writeReport({ runId, projectId, runStart, outcome, totalCost, extra }) 
 function escapeCell(s) { return String(s ?? '').replace(/\|/g, '\\|') }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)) }
 
-export const __test__ = { activeRuns, driveStateMachine, seedSmokeProject, sumProjectCost, recentEvents }
+export const __test__ = { activeRuns, driveStateMachine, seedSmokeProject, sumProjectCost, recentEvents, applySmokePins }

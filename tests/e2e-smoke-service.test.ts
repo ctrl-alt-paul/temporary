@@ -27,6 +27,7 @@ let sqlite: any
 let e2eSmoke: any
 let intentParser: any
 let toolRegistry: any
+let settingsService: any
 let tmpDir: string
 
 beforeAll(async () => {
@@ -37,6 +38,7 @@ beforeAll(async () => {
   e2eSmoke = await import('../server/services/dex/e2eSmokeService.js')
   intentParser = await import('../server/services/dex/intentParser.js')
   toolRegistry = await import('../server/services/dex/toolRegistry/index.js')
+  settingsService = await import('../server/services/dex/settingsService.js')
 })
 
 afterAll(() => {
@@ -230,6 +232,81 @@ describe('recentEvents — datetime comparison (regression)', () => {
 function e2eSmokeService_seedHelper() {
   return e2eSmoke.seedSmokeProject()
 }
+
+describe('applySmokePins — engine/model pin on all smoke tasks', () => {
+  it('pins engine + model on every task of the smoke project when settings are set', () => {
+    settingsService.set('e2e_smoke_engine', 'codex')
+    settingsService.set('e2e_smoke_model', 'gpt-5.4')
+    const seeded = e2eSmoke.seedSmokeProject()
+
+    // seedSmokeProject calls applySmokePins internally; the spec task should
+    // already carry the pin.
+    const specTask = sqlite.getDb().prepare(
+      "SELECT engine_override, model_override FROM tasks WHERE project_id = ? AND stage = 'spec'",
+    ).get(seeded.projectId)
+    expect(specTask.engine_override).toBe('codex')
+    expect(specTask.model_override).toBe('gpt-5.4')
+  })
+
+  it('picks up newly-created mid-flight tasks (idempotent re-run)', () => {
+    settingsService.set('e2e_smoke_engine', 'codex')
+    settingsService.set('e2e_smoke_model', 'gpt-5.4')
+    const seeded = e2eSmoke.seedSmokeProject()
+
+    // Simulate TASK_PLAN_PARSED creating a design task after the spec finishes
+    const db = sqlite.getDb()
+    db.prepare(
+      `INSERT INTO tasks (id, project_id, department_id, title, stage, status, priority, task_type)
+       VALUES (?, ?, 'design', 'Design wireframes', 'design', 'queued', 'medium', 'feature')`,
+    ).run(randomUUID(), seeded.projectId)
+
+    const result = e2eSmoke.__test__.applySmokePins(seeded.projectId)
+    expect(result.pinned).toBe(1)
+
+    const designTask = db.prepare(
+      "SELECT engine_override, model_override FROM tasks WHERE project_id = ? AND stage = 'design'",
+    ).get(seeded.projectId)
+    expect(designTask.engine_override).toBe('codex')
+    expect(designTask.model_override).toBe('gpt-5.4')
+  })
+
+  it('skips tasks with a pre-existing engine_override (preserves manual pins)', () => {
+    settingsService.set('e2e_smoke_engine', 'codex')
+    settingsService.set('e2e_smoke_model', 'gpt-5.4')
+    const seeded = e2eSmoke.seedSmokeProject()
+
+    // Manually override one task to a different engine
+    const db = sqlite.getDb()
+    const specTask = db.prepare(
+      "SELECT id FROM tasks WHERE project_id = ? AND stage = 'spec'",
+    ).get(seeded.projectId)
+    db.prepare('UPDATE tasks SET engine_override = ?, model_override = ? WHERE id = ?')
+      .run('claude-code', 'sonnet', specTask.id)
+
+    // Add a new unpinned task
+    db.prepare(
+      `INSERT INTO tasks (id, project_id, department_id, title, stage, status, priority, task_type)
+       VALUES (?, ?, 'design', 'Design', 'design', 'queued', 'medium', 'feature')`,
+    ).run(randomUUID(), seeded.projectId)
+
+    const result = e2eSmoke.__test__.applySmokePins(seeded.projectId)
+    expect(result.pinned).toBe(1) // only the new unpinned task
+
+    const preserved = db.prepare('SELECT engine_override, model_override FROM tasks WHERE id = ?').get(specTask.id)
+    expect(preserved.engine_override).toBe('claude-code')
+    expect(preserved.model_override).toBe('sonnet')
+  })
+
+  it('is a no-op when either setting is empty', () => {
+    settingsService.set('e2e_smoke_engine', '')
+    settingsService.set('e2e_smoke_model', 'gpt-5.4')
+    const seeded = e2eSmoke.seedSmokeProject()
+
+    const result = e2eSmoke.__test__.applySmokePins(seeded.projectId)
+    expect(result.pinned).toBe(0)
+    expect(result.reason).toBe('settings_empty')
+  })
+})
 
 describe('toolbelt registration', () => {
   it('registers run_e2e_smoke with danger_zone=true + diagnostics group', () => {
