@@ -142,12 +142,13 @@ describe('Task Reset Service', () => {
   it('captureDeliverable transitions task to blocked on failure', async () => {
     const fs = require('fs')
     const path = require('path')
-    const service = fs.readFileSync(
-      path.join(__dirname, '../server/services/taskRunnerService.js'),
-      'utf8'
-    )
-    // Both capture blocks should transition to blocked
-    const matches = service.match(/transitionTask\(taskId, 'blocked'\)/g)
+    // M1 refactor (2026-04-20) moved the capture-blocks out of taskRunnerService
+    // into taskRunner/{helpers,standardTask,engineeringTask,qaTask}.js.
+    // Scan the full taskRunner/ folder for the block transitions.
+    const runnerDir = path.join(__dirname, '../server/services/taskRunner')
+    const files = fs.readdirSync(runnerDir).filter((f: string) => f.endsWith('.js'))
+    const combined = files.map((f: string) => fs.readFileSync(path.join(runnerDir, f), 'utf8')).join('\n')
+    const matches = combined.match(/transitionTask\(taskId, 'blocked'\)/g)
     expect(matches).not.toBeNull()
     expect(matches!.length).toBeGreaterThanOrEqual(2)
   })
