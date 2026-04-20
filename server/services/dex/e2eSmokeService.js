@@ -273,6 +273,14 @@ async function driveStateMachine({ runId, projectId, runStart }) {
             if (result?.ok) {
               gatesAdvanced.add(currentStage)
               lastProgressAt = Date.now()
+              // After gate advance, the new stage has tasks in `tasks`
+              // (created by TASKS_CREATED_FROM_PLAN when spec parsed) but
+              // ZERO corresponding work_queue rows — materialisePlan only
+              // ran once for the initial spec plan. Without new plan
+              // rows, the scheduler idles and the smoke times out.
+              // Re-propose a completion plan for the remaining tasks,
+              // approve it, let the scheduler dispatch the new stage.
+              await replanRemaining(projectId)
             } else {
               console.warn(`[e2e-smoke] directAdvance not ok:`, result?.reason)
               // Don't add to gatesAdvanced — next loop retries.
@@ -285,6 +293,44 @@ async function driveStateMachine({ runId, projectId, runStart }) {
     }
 
     await sleep(pollSec * 1000)
+  }
+}
+
+/**
+ * Propose + approve a completion plan for the project's remaining queued
+ * tasks. No-op when there's nothing left (maintain, nothing queued).
+ * Called after each gate advance so the new stage's tasks actually get
+ * materialised into work_queue.
+ */
+async function replanRemaining(projectId) {
+  try {
+    const proposal = await toolbelt.invoke('propose_plan', {
+      kind: 'completion',
+      project_id: projectId,
+      intent: { intent: 'complete_project', params: { project_id: projectId } },
+    }, { actor: 'e2e-smoke', mode: 'autonomous', projectId })
+
+    if (!proposal?.ok) {
+      console.warn(`[e2e-smoke] replan propose_plan not ok:`, proposal?.error)
+      return
+    }
+    const planId = proposal.output?.id
+    const taskCount = proposal.output?.tasks?.length ?? 0
+    if (!planId || taskCount === 0) {
+      // Nothing left to plan — project is either already done or the next
+      // stage has no queued tasks. Either way, no harm.
+      return
+    }
+
+    const approval = await toolbelt.invoke('decide_plan', {
+      plan_id: planId, action: 'approve_execute',
+    }, { actor: 'e2e-smoke', mode: 'autonomous', projectId })
+
+    if (!approval?.ok) {
+      console.warn(`[e2e-smoke] replan decide_plan not ok:`, approval?.error)
+    }
+  } catch (err) {
+    console.warn(`[e2e-smoke] replan threw:`, err.message)
   }
 }
 
