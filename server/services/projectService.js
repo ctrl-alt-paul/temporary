@@ -600,23 +600,56 @@ function deleteProjectRecords(db, projectId, ideaId, options = {}) {
   const { unlinkIdea = true } = options
 
   db.transaction(() => {
-    // Delete task deliverables
+    // Delete task deliverables (CASCADE would handle this but we keep it
+    // explicit for clarity + to survive future schema churn).
     deliverableRepo.deleteByProjectId(projectId, db)
-    // Delete tasks
+    // Delete tasks (CASCADEs task_run_attempts, impact_assessment_items)
     taskRepo.deleteByProjectId(projectId, db)
-    // Delete stage settings
+    // Delete stage settings (CASCADE)
     stageSettingsRepo.deleteByProjectId(projectId, db)
+
+    // ── NO ACTION FK cleanup — must delete explicitly before the project ──
+    // These tables have FK → projects with ON DELETE NO ACTION, so they
+    // block project deletion unless cleared first. Missing ones caused
+    // the "500 FOREIGN KEY constraint failed" error on delete.
+    db.prepare('DELETE FROM authority_rules WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM dex_budget_gates WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM dex_monitors WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM dex_project_notes WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM notification_preferences WHERE project_id = ?').run(projectId)
+    db.prepare('DELETE FROM notifications WHERE project_id = ?').run(projectId)
+
+    // dex_sessions has NO ACTION FK → projects, and its children
+    // (dex_messages, audit_log rows scoped to a session) also have NO
+    // ACTION FK → dex_sessions. Clean grandchildren → children → sessions.
+    db.prepare(
+      `DELETE FROM dex_messages WHERE session_id IN (
+         SELECT id FROM dex_sessions WHERE project_id = ?
+       )`,
+    ).run(projectId)
+    db.prepare(
+      `DELETE FROM audit_log WHERE session_id IN (
+         SELECT id FROM dex_sessions WHERE project_id = ?
+       )`,
+    ).run(projectId)
+    db.prepare('DELETE FROM dex_sessions WHERE project_id = ?').run(projectId)
+
     // Delete briefs linked to the idea (no repo function for deleteByIdeaId)
     if (ideaId) {
       db.prepare('DELETE FROM briefs WHERE idea_id = ?').run(ideaId)
     }
-    // Clean up audit log
+    // Clean up project-scoped audit_log rows (separate from session-scoped above)
     auditRepo.deleteByProjectId(projectId, db)
     // Unlink idea and set back to exploring
     if (unlinkIdea && ideaId) {
       ideaRepo.updateFields(ideaId, { project_id: null, status: 'exploring' }, db)
     }
-    // Delete the project
+    // Delete the project (CASCADE fires for remaining CASCADE children:
+    // tasks, task_deliverables, impact_assessments, pipeline_runs,
+    // project_analysis_cache, project_chat_canvas, project_chat_messages,
+    // project_chat_sessions, project_reviews, project_stage_settings,
+    // work_queue. SET NULL fires for: briefs, ideas, proposals,
+    // validation_reports.)
     projectRepo.deleteById(projectId, db)
   })()
 }
@@ -690,29 +723,40 @@ export function unarchiveProject(projectId) {
 }
 
 /**
- * Permanently delete a project — removes DB records, project directory, and service config.
- * This is destructive and irreversible.
+ * Permanently delete a project — removes DB records and (optionally) the
+ * project directory. Destructive and irreversible.
+ *
+ * @param {string} projectId
+ * @param {object} [options]
+ * @param {boolean} [options.keepFolder=false] - skip `rm -rf <project.path>`; DB-only delete.
+ * @param {boolean} [options.force=false] - bypass the running-task block (extra CEO confirmation required in UI).
+ * @returns {{ ok: boolean, projectName?: string, reason?: string, runningTasks?: number }}
  */
-export function deleteProject(projectId) {
+export function deleteProject(projectId, options = {}) {
+  const { keepFolder = false, force = false } = options
   const db = getDb()
   const project = projectRepo.findById(projectId)
   if (!project) return { ok: false, reason: 'Project not found' }
 
-  // Block if tasks are running (complex status IN, no exact repo match)
+  // Block if tasks are running, unless caller forces through. The UI uses
+  // the runningTasks field to offer a "force delete anyway" second step.
   const running = db.prepare(
     "SELECT COUNT(*) as count FROM tasks WHERE project_id = ? AND status IN ('in_progress', 'validating')"
   ).get(projectId)
-  if (running.count > 0) {
-    return { ok: false, reason: `Cannot delete: ${running.count} task(s) still running.` }
+  if (running.count > 0 && !force) {
+    return {
+      ok: false,
+      reason: `Cannot delete: ${running.count} task(s) still running.`,
+      runningTasks: running.count,
+    }
   }
 
-  // Find linked idea
   const idea = ideaRepo.findByProjectId(projectId)
 
-  cleanupProject(project, { removeDir: true })
+  cleanupProject(project, { removeDir: !keepFolder })
   deleteProjectRecords(db, projectId, idea?.id, { unlinkIdea: true })
 
-  return { ok: true, projectName: project.name }
+  return { ok: true, projectName: project.name, folderRemoved: !keepFolder, forced: force }
 }
 
 // ─── Dex Reviews ───────────────────────────────────────────────────────

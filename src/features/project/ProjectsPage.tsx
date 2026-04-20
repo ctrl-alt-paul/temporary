@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { FolderKanban, Lightbulb, Download } from 'lucide-react'
 import { ImportProjectModal } from '@/features/project/ImportProjectModal'
+import { ProjectActionsMenu } from '@/features/project/ProjectActionsMenu'
 import { listPipelineProjects } from '@/services/ProjectService'
 import type { PipelineProject, StageDefinition } from '@/services/ProjectService'
 import { cn } from '@/lib/utils'
@@ -89,44 +90,55 @@ function ProjectCard({ project, stages }: { project: PipelineProject; stages: St
   const updatedLabel = updatedDays === 0 ? 'Today' : updatedDays === 1 ? 'Yesterday' : `${updatedDays}d ago`
 
   return (
-    <button
-      type="button"
-      onClick={() => navigate(`/projects/${project.id}`)}
-      className="w-full text-left rounded-xl border border-border bg-bg-secondary p-4 transition-all hover:border-accent-cyan/30 hover:shadow-lg hover:scale-[1.01] active:scale-[0.99]"
-    >
-      {/* Top row: emoji + name + status */}
-      <div className="flex items-center gap-3 mb-3">
-        <div className="p-2 bg-bg-tertiary rounded-lg shrink-0">
-          <span className="text-lg leading-none">{stageInfo?.emoji ?? '📁'}</span>
+    <div className="relative rounded-xl border border-border bg-bg-secondary transition-all hover:border-accent-cyan/30 hover:shadow-lg">
+      <button
+        type="button"
+        onClick={() => navigate(`/projects/${project.id}`)}
+        className="w-full text-left p-4 rounded-xl transition-transform hover:scale-[1.01] active:scale-[0.99]"
+      >
+        {/* Top row: emoji + name + status. Right padding reserves space for the absolutely-positioned kebab. */}
+        <div className="flex items-center gap-3 mb-3 pr-8">
+          <div className="p-2 bg-bg-tertiary rounded-lg shrink-0">
+            <span className="text-lg leading-none">{stageInfo?.emoji ?? '📁'}</span>
+          </div>
+          <div className="flex-1 min-w-0">
+            <h3 className="text-sm font-semibold text-text-primary truncate">{project.name}</h3>
+            <p className="text-[11px] text-text-tertiary mt-0.5">
+              {stageInfo?.label ?? project.stage} · Updated {updatedLabel}
+            </p>
+          </div>
+          <Badge variant={statusConfig.variant} className="shrink-0 text-[10px]">{statusConfig.label}</Badge>
         </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="text-sm font-semibold text-text-primary truncate">{project.name}</h3>
-          <p className="text-[11px] text-text-tertiary mt-0.5">
-            {stageInfo?.label ?? project.stage} · Updated {updatedLabel}
-          </p>
-        </div>
-        <Badge variant={statusConfig.variant} className="shrink-0 text-[10px]">{statusConfig.label}</Badge>
+
+        {/* Stage pipeline */}
+        <StagePipeline currentStage={project.stage} stages={stages} />
+
+        {/* Token stats */}
+        {(project.token_budget || project.token_spent > 0) && (
+          <div className="mt-3 pt-2 border-t border-border/50 flex items-center gap-3 text-[11px] text-text-tertiary">
+            {project.token_spent > 0 && <span>{project.token_spent.toLocaleString()} tokens</span>}
+            {project.token_budget && project.token_spent > 0 && (
+              <div className="flex-1 h-1 bg-bg-tertiary rounded-full overflow-hidden max-w-[120px]">
+                <div
+                  className="h-full bg-accent-cyan/50 rounded-full"
+                  style={{ width: `${Math.min(100, (project.token_spent / project.token_budget) * 100)}%` }}
+                />
+              </div>
+            )}
+            {project.token_budget && <span className="ml-auto">Budget: {project.token_budget.toLocaleString()}</span>}
+          </div>
+        )}
+      </button>
+
+      {/* Kebab menu — sibling of the nav button so clicks don't bubble into navigation. */}
+      <div className="absolute top-2 right-2 z-10">
+        <ProjectActionsMenu
+          projectId={project.id}
+          projectName={project.name}
+          status={project.status}
+        />
       </div>
-
-      {/* Stage pipeline */}
-      <StagePipeline currentStage={project.stage} stages={stages} />
-
-      {/* Token stats */}
-      {(project.token_budget || project.token_spent > 0) && (
-        <div className="mt-3 pt-2 border-t border-border/50 flex items-center gap-3 text-[11px] text-text-tertiary">
-          {project.token_spent > 0 && <span>{project.token_spent.toLocaleString()} tokens</span>}
-          {project.token_budget && project.token_spent > 0 && (
-            <div className="flex-1 h-1 bg-bg-tertiary rounded-full overflow-hidden max-w-[120px]">
-              <div
-                className="h-full bg-accent-cyan/50 rounded-full"
-                style={{ width: `${Math.min(100, (project.token_spent / project.token_budget) * 100)}%` }}
-              />
-            </div>
-          )}
-          {project.token_budget && <span className="ml-auto">Budget: {project.token_budget.toLocaleString()}</span>}
-        </div>
-      )}
-    </button>
+    </div>
   )
 }
 
