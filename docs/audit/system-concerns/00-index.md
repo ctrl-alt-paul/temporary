@@ -1,8 +1,15 @@
 # System-concerns audit — index
 
 **Date:** 2026-04-20
-**Branch:** `system-audit`
+**Branch:** `system-audit` (local-only; not shipped to remote yet)
 **Status:** pivoted from deep-dive docs to a modularity-driven refactor plan.
+
+## For a new session — start here
+
+1. [`modularity-map.md`](./modularity-map.md) — the refactor work queue, with shipped slices + remaining ordered list. Pick the next open 🔴 backend slice.
+2. [`../open-issues.md`](../open-issues.md) — centralised issue tracker. Every known bug with root cause + recommended fix + blast radius. Check before starting any slice; log anything new you surface.
+3. This index — the 15-concern summary for context.
+4. Latest committed state: `git log --oneline system-audit` — should show `a455d12` (L3 QA routing) as the tip.
 
 ## Why this exists
 

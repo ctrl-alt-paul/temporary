@@ -1,169 +1,153 @@
 # Modularity map — files to split
 
-**Date:** 2026-04-20
 **Source of truth:** this file. One short doc, not a series of deep dives.
-**Purpose:** drive refactor slices. Each row here = one slice that splits a file into smaller, focused modules.
+**Purpose:** drive refactor slices. Each row here = one slice that splits a file into smaller, focused modules (and fixes any correctness bug surfaced by the split in the same commit).
 
 ## Rules
 
 - Hard cap: 700 lines per file (from CLAUDE.md). Target: <400.
 - Every split keeps tests green. No functional regressions.
-- Correctness bugs found during a split (e.g. dead imports, unreachable code paths) get fixed in the same slice — the split surfaces them naturally.
+- Correctness bugs found during a split (e.g. dead imports, unreachable code paths) get fixed in the same slice — the split surfaces them naturally. Log them in `../open-issues.md` BEFORE the fix.
+- Pure behaviour changes that don't come from a split (e.g. wiring a dead import, changing auto-advance rules) are their own slice, named `slice-LN`, not `slice-MN`.
 
-## Current state — files over the cap
+## For a new session — start here
 
-### Server (`server/services/`)
+1. Read this file + [`open-issues.md`](../open-issues.md) + [`00-index.md`](./00-index.md) in that order. Under 250 lines total.
+2. The next slice to pick up is the first 🔴 **open** row in the "Backend refactors" table below.
+3. Branch: `system-audit`. Commits that land the refactors stay local until CEO says ship.
+4. Before any code change, follow the "Review the full flow" rule in `docs/agent-references/coding-standards.md`.
 
-| # | File | Lines | Over by | Priority |
+## Shipped so far (local commits on branch `system-audit`)
+
+| Slice | Commit | Result |
+|---|---|---|
+| **M1** — taskRunnerService.js | `e1bc2c8` | 1052 → 456 + 5 sub-modules under `taskRunner/` |
+| **M2** — orchestratorService.js | `cc36764` | 916 → 68 barrel + 7 sub-modules under `orchestrator/` |
+| **L3** — QA routing fires on scheduler path (concern #001) | `a455d12` | `routeQaRecommendation` wired in `taskRunner/qaTask.js`; ship/pause paths work |
+| (audit scaffolding) | `4ae82a7`, `3dbf891`, `8e7d59a` | index + modularity-map + open-issues.md + coding-standards update |
+
+Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completion-hook fix, smoke engine/model pin, and delete/archive UI.
+
+## Backend refactors — next up (CEO priority: backend first)
+
+| # | Slice | File | Lines | Bundles bug | Status | Est. effort |
+|---|---|---|---|---|---|---|
+| L1 | schedulerService split + #002 retry-drift fix | `schedulerService.js` | 696 | 🔴 #002 | open | medium |
+| L2 | heartbeatService split + #005 chat-duplication fix | `dex/heartbeatService.js` | 698 | 🟡 #005 | open | medium |
+| M5 | projectService.js split | `projectService.js` | 875 | — | open | small-medium |
+| M6 | workQueueService split | `workQueueService.js` | 675 | — | open | small |
+| M7 | cliTaskRunner split | `cliTaskRunner.js` | 753 | — | open | medium |
+| M8 | cliEngineService split | `cliEngineService.js` | 656 | — | open | small-medium |
+| M9 | costService split | `costService.js` | 646 | — | open | small |
+| M10 | dex/e2eSmokeService split | `dex/e2eSmokeService.js` | 591 | tracked in open-issues | open | small |
+
+## Frontend refactors — after backend is clean
+
+| # | Slice | File | Lines | Status |
 |---|---|---|---|---|
-| 1 | `taskRunnerService.js` | 1052 | 50% | 🔴 split first |
-| 2 | `orchestratorService.js` | 916 | 31% | 🔴 second |
-| 3 | `projectService.js` | 875 | 25% | 🟡 |
-| 4 | `cliTaskRunner.js` | 753 | 8% | 🔵 |
+| F1 | ChatPage split | `features/chat/ChatPage.tsx` | 1725 | open |
+| F2 | ProjectChatPage split | `features/project/ProjectChatPage.tsx` | 1128 | open |
+| F3 | GitOperationsDialog split | `features/status-bar/GitOperationsDialog.tsx` | 864 | open |
+| F4 | IdeasLabPage split | `features/ideas/IdeasLabPage.tsx` | 862 | open |
+| F5 | StageSettingsDialog split | `features/project/StageSettingsDialog.tsx` | 858 | open |
+| F6 | StageContent split | `features/project/StageContent.tsx` | 850 | open |
+| F7 | ScheduleDialog split | `components/ui/ScheduleDialog.tsx` | 711 | open |
 
-Approaching the cap (>600, likely to blow it soon):
-
-| # | File | Lines | Headroom |
-|---|---|---|---|
-| 5 | `dex/heartbeatService.js` | 698 | 2 lines |
-| 6 | `schedulerService.js` | 696 | 4 lines |
-| 7 | `workQueueService.js` | 675 | 25 lines |
-| 8 | `cliEngineService.js` | 656 | 44 lines |
-| 9 | `costService.js` | 646 | 54 lines |
-| 10 | `dex/e2eSmokeService.js` | 591 | 109 lines |
-
-### Frontend (`src/`)
-
-| # | File | Lines | Over by | Priority |
-|---|---|---|---|---|
-| A | `features/chat/ChatPage.tsx` | 1725 | 146% | 🔴 wildly over |
-| B | `features/project/ProjectChatPage.tsx` | 1128 | 61% | 🔴 |
-| C | `features/status-bar/GitOperationsDialog.tsx` | 864 | 23% | 🟡 |
-| D | `features/ideas/IdeasLabPage.tsx` | 862 | 23% | 🟡 |
-| E | `features/project/StageSettingsDialog.tsx` | 858 | 23% | 🟡 |
-| F | `features/project/StageContent.tsx` | 850 | 21% | 🟡 |
-| G | `components/ui/ScheduleDialog.tsx` | 711 | 2% | 🔵 |
-
-Approaching cap:
-- `features/proposals/ProposalDetail.tsx` (667), `features/dex/components/DexGuidePanel.tsx` (658), `features/calendar/JobDetailPanel.tsx` (642), `features/project/ProjectDetailPage.tsx` (621), `features/workspace/WorkspaceBrowserPage.tsx` (608), `features/project/ProjectChatCanvas.tsx` (600).
+Approaching cap (watch list): `features/proposals/ProposalDetail.tsx` (667), `features/dex/components/DexGuidePanel.tsx` (658), `features/calendar/JobDetailPanel.tsx` (642), `features/project/ProjectDetailPage.tsx` (621), `features/workspace/WorkspaceBrowserPage.tsx` (608), `features/project/ProjectChatCanvas.tsx` (600).
 
 ---
 
-## Split plans — the top 5
+# Split plans — remaining backend slices
 
-### Slice M1 — `taskRunnerService.js` (1052 lines → ~5 files, each <300)
+## L1 — `schedulerService.js` (696 lines → ~4 files) + fix concern #002
 
-**What's inside today** (from `grep -n "^// ─── X ───"`):
-- Constants + module state (L1-77)
-- SSE progress emitter (L78-106)
-- File path extraction (L116-146)
-- Veto short-circuit (L147-184)
-- Attempt tracking helpers (L185-212)
-- `sendWithStallDetection` core (L213-279)
-- `runTask` / `executeTask` / `executeTaskInner` (L280-484) — the dispatch heart
-- `runStandardTask` (L485-586) — OC gateway path
-- `runEngineeringTaskWithValidation` (L587-725) — engineering path
-- `runQaTaskWithValidation` (L726-842) — QA path (**dead `processQaCompletion` import at L35 — the load-bearing bug**)
-- `captureDeliverable` (L843-877)
-- `runPipeline` / abort / cancel (L878-981)
+**Why now.** `checkPlanGate` at `schedulerService.js:346` reads `prev.wq_status` (stale `work_queue.status`). When a task's first attempt fails then a retry succeeds, the work_queue row stays `failed` forever and every downstream plan row is silently blocked. Concern #002 in open-issues.md.
+
+**What's inside today** (from `grep -n "^// ─── X ───" schedulerService.js`):
+- Constants + module state
+- `getStatus` (dashboard metrics)
+- `runJobNow` (manual job kickoff)
+- `tick` (the 60s scheduler loop)
+- `checkPlanGate` (predecessor + stage + plan sequence validation — the bug lives here)
+- Plan-row reschedule/pause logic
+- Dispatch (`taskRunner.runTask` vs `runPipeline`)
 
 **Proposed split:**
-- `taskRunnerService.js` (orchestrator only — `runTask`, `executeTask`, `executeTaskInner`) — target ~250 lines.
-- `taskRunner/standardTask.js` — `runStandardTask` + helpers, ~150 lines.
-- `taskRunner/engineeringTask.js` — `runEngineeringTaskWithValidation`, ~200 lines.
-- `taskRunner/qaTask.js` — `runQaTaskWithValidation` + **correctly wires `processQaCompletion`** (fixes concern #04 as a side-effect), ~180 lines.
-- `taskRunner/deliverableCapture.js` — `captureDeliverable` + validation helpers, ~100 lines.
-- `taskRunner/pipelineEntry.js` — `runPipeline` / abort / status re-exports, ~80 lines.
-- `taskRunner/sseProgress.js` — `emitProgress`, SSE client management, ~50 lines.
+- `schedulerService.js` — barrel + init + tick entry point (~120 lines)
+- `scheduler/tick.js` — the 60s loop body (~150 lines)
+- `scheduler/planGate.js` — `checkPlanGate` with the FIX (~120 lines)
+- `scheduler/reschedule.js` — reschedule + pause logic (~150 lines)
+- `scheduler/dispatch.js` — map work_queue row to runTask/runPipeline (~150 lines)
 
-**Correctness fixes landed in this slice** (because the split makes them obvious):
-- Wire `processQaCompletion` from dead import at L35 into `runQaTaskWithValidation`.
-- (Likely) surface any other dead imports or unused code paths.
+**Correctness fix to land in same slice** (#002):
+- `planGate.js`: drop the `prev.wq_status !== 'completed'` check at the equivalent of line 346. Trust `prev.t_status !== 'done'` at line 352 only — `tasks.status` is the source of truth; `work_queue.status` is operational.
+- Add retry logic to flip `work_queue.status` from `failed` → `completed` when a later attempt on the same task succeeds. Likely the post-run update path in the scheduler dispatch.
 
-### Slice M2 — `orchestratorService.js` (916 lines → ~4 files)
+**Tests:** new `tests/scheduler-plan-gate.test.ts`:
+- Retry scenario: task attempt 1 fails (wq=failed), attempt 2 succeeds (tasks.status=done). Dependent task must dispatch.
+- Legitimate failure: task fails all retries (tasks.status=blocked). Dependent task must NOT dispatch.
+- Normal sequence: no retry. Downstream dispatches cleanly.
 
-**What's inside today:**
-- Re-exports from prior extractions (L28-69) — partial split already done.
-- Playbook reading (L75-165)
-- Prompt construction (L167-249)
-- Task generation (L252-349)
-- **Deliverables: create, get, review, updateValidation** (L350-722) — 373 lines — biggest cluster. `reviewDeliverable` (L510) alone is ~200 lines and contains the auto-advance-gate logic that's entangled with concern #02.
-- Engineering completion / approve / reject (L726-907)
+**Risk / blast radius:**
+- Every scheduled task run goes through `checkPlanGate`. The fix is a tightening (less restrictive), not a broadening. Low regression risk.
+- `workQueueService` may need a `markCompletedAfterRetry` method or equivalent — check before adding.
 
-**Proposed split:**
-- `orchestratorService.js` — re-export surface, ~100 lines.
-- `orchestrator/playbook.js` — playbook reading, ~80 lines.
-- `orchestrator/prompt.js` — `buildTaskPrompt` + helpers, ~100 lines.
-- `orchestrator/taskGeneration.js` — `buildTaskGenerationPrompt`, ~100 lines.
-- `orchestrator/deliverables.js` — `createDeliverable`, `getDeliverable`, `updateDeliverableValidation`, ~150 lines.
-- `orchestrator/deliverableReview.js` — `reviewDeliverable` — the auto-advance logic — ~200 lines. Isolated so concerns #02 and #03 can be consolidated in a follow-up slice.
-- `orchestrator/engineeringCompletion.js` — `processEngineeringCompletion`, `approveEngineeringTask`, `reject*` — ~180 lines.
+## L2 — `dex/heartbeatService.js` (698 lines → ~4 files) + fix concern #005
 
-### Slice M3 — `ChatPage.tsx` (1725 lines → ~6 files)
+**Why now.** `emitHeartbeatNote` posts raw audit strings to Dex HQ chat ("Deliverable ready for review: Deliverable created for task: <uuid>"). Independent of `notificationDispatcher` which already templates the same events. User sees duplicates, bare UUIDs, "Task completed: Task completed" doubled text.
 
-**What's inside today:**
-- Allowed attachment types / constants (L26-47)
-- Session + model selection helpers (L48-80)
-- Draft + queue persistence (L76-117)
-- `Chat` component (L117+)
+**What's inside today:** fast tick (audit polling), reconcile tick (5-min system monitors), slow tick (30-min summarisation), event handlers for TASK_FAILED / TASK_COMPLETED / DELIVERABLE_CREATED / GATE_ADVANCE_REQUESTED, `emitHeartbeatNote` (the duplicate chat path).
 
 **Proposed split:**
-- `ChatPage.tsx` — composition layer, <300 lines.
-- `chat/ChatMessageList.tsx` — message rendering, ~200 lines.
-- `chat/ChatInput.tsx` — composer + send/enqueue logic, ~200 lines.
-- `chat/ChatAttachments.tsx` — file/image handling, ~150 lines.
-- `chat/useChatDraft.ts` — draft persistence hook, ~100 lines.
-- `chat/useChatQueue.ts` — queue persistence hook, ~100 lines.
+- `dex/heartbeatService.js` — barrel + boot + tick scheduling (~80 lines)
+- `dex/heartbeat/fastTick.js` — 5s audit polling loop (~120 lines)
+- `dex/heartbeat/reconcileTick.js` — 5-min system-monitor tick (~150 lines)
+- `dex/heartbeat/slowTick.js` — 30-min summarisation (~100 lines)
+- `dex/heartbeat/eventHandlers.js` — TASK_FAILED/COMPLETED/DELIVERABLE_CREATED/GATE_ADVANCE_REQUESTED handlers (~150 lines)
 
-### Slice M4 — `ProjectChatPage.tsx` (1128 lines → ~4 files)
+**Correctness fix to land in same slice** (#005):
+- Delete `emitHeartbeatNote`. Every chat post routes through `notificationDispatcher.process` with proper templates. Duplicate chat messages stop.
+- Also fix concern #006 (one char): `standupService.js:~103` `status='completed'` → `status='done'`. Landed as a drive-by since the heartbeat eventHandlers touch standup triggers.
 
-Similar pattern to M3 but project-scoped. Extract per-project chat helpers, task-context injection, proposal-context panel.
+**Tests:** extend `tests/heartbeat-service.test.ts` (if it exists) or create — verify chat posts go through dispatcher, no duplicate messages within a 10s window for the same (project_id, event_type, entity_id).
 
-### Slice M5 — `projectService.js` (875 lines → ~3 files)
+**Risk / blast radius:** touches every chat message in Dex HQ. Verify by triggering the smoke post-slice and reading the chat log — should be cleaner than before, no missing messages.
 
-**What's inside today** (from earlier read):
-- Re-exports (L26-30)
-- `cleanupProject` (L555-590)
-- `deleteProjectRecords` (L592-674) — expanded this session
-- `returnToIdeas`, `archiveProject`, `unarchiveProject`, `deleteProject` (L625-730)
-- Dex reviews (L723-?)
-- Plus many smaller utilities earlier in the file.
+## M5 — `projectService.js` (875 lines → ~3 files)
 
-**Proposed split:**
-- `projectService.js` — CRUD + re-exports, ~250 lines.
-- `project/lifecycle.js` — `cleanupProject`, `deleteProjectRecords`, `deleteProject`, `archiveProject`, `unarchiveProject`, `returnToIdeas`, ~300 lines.
-- `project/reviews.js` — Dex review helpers, ~150 lines.
+Pure modularity, no correctness fix bundled. Proposed:
+- `projectService.js` — CRUD + re-exports (~250)
+- `project/lifecycle.js` — cleanupProject, deleteProjectRecords, deleteProject, archiveProject, unarchiveProject, returnToIdeas (~300)
+- `project/reviews.js` — Dex review helpers (~150)
+
+(Earlier slice `0321f57` already expanded the FK cleanup in `deleteProjectRecords` — pick up from there.)
+
+## M6 — `workQueueService.js` (675 lines)
+
+Inspect current sections first (the split shape depends on what's inside). Likely pairs with L1 because L1's retry fix will add a method here.
+
+## M7–M10 — follow the same pattern as M1/M2
+
+Read sections, group by concern, extract into subfolder, preserve public API via barrel re-export.
 
 ---
 
-## Execution order
+# Execution order if picking up cold
 
-**Start with M1 + M2 together** — they're paired, both touch the dispatch concern, M1's QA wiring depends on the shape M2 settles on for `reviewDeliverable`.
-
-After M1 + M2:
-- **M5** (projectService) — low-risk win, removes a 875-line file.
-- **M3 + M4** (chat pages) — frontend win, biggest line reduction in the codebase.
-- **Then the others** (heartbeat, scheduler, etc.) in priority order as they each approach the cap.
-
-## What we're NOT doing in a refactor slice
-
-- Adding new features.
-- Changing DB schemas.
-- Adding new settings.
-- Changing the public API surface of any module (keep existing imports working — use barrel re-exports if needed).
-
-Refactor slices are **size reduction + concern isolation only**. Any correctness fix that falls out is a bonus and lives in the same commit.
-
-## Naming convention
-
-- Original file keeps its name + becomes the composition layer.
-- Extracted modules live in a same-name subfolder (e.g. `taskRunner/` next to `taskRunnerService.js`).
-- Each extracted module has one clear concern. If a split produces another >400-line file, split again.
+1. **L1** (scheduler + retry fix) — highest correctness value, touches concern #002.
+2. **L2** (heartbeat + chat fix) — hygiene win, touches concern #005.
+3. **M5** (projectService) — low-risk modularity.
+4. **M6** (workQueueService) — pair with L1 if the retry fix needs a new repo method.
+5. **M7–M10** — roll through.
+6. **F1** (ChatPage) — biggest frontend offender. Fresh session recommended.
+7. **F2–F7** — in line-count order.
 
 ---
 
-## Status — tracked in git, not in this doc
+# How new sessions verify my work
 
-This file doesn't track "slice M1 done" etc. The git log is the source of truth. Search for `refactor(slice-m1)` etc. commit prefixes to see what's shipped.
+Every slice commit lists: files touched, line-count delta, tests run (at minimum the critical suites: `gate-completion-hook`, `e2e-smoke-service`, `project-delete`, `completion-review-hook`, `qa-bug-routing`, `qa-routing-scheduler`, `dex-plan-service`, `dex-plan-materialiser`, `scheduler`), and service-restart outcome. Copy that format.
+
+If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
 _Last updated: 2026-04-20._
