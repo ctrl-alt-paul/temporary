@@ -140,3 +140,27 @@ This is tightly coupled to open question #2 — solve both together.
 - Sibling spec + slice.
 
 **Owner:** CEO (Paul)
+
+---
+
+## 4. Codex CLI not wired for project tasks
+
+**Surfaced by:** smoke harness migration 091 (2026-04-20) — initial attempt to pin smoke tasks to Codex CLI + gpt-5.4 revealed the CLI path isn't executing tasks correctly in this workspace.
+**Raised:** 2026-04-20
+**Status:** open — needs investigation before codex can be used as an engine for project tasks
+
+**The symptom:**
+When `tasks.engine_override='codex'` is set, the dispatch routes to `runCliGenericTask` / `runCliEngineeringTask` which spawns `codex exec --json --full-auto --model <model> …`. CEO observed this doesn't work end-to-end for project tasks — specific failure mode TBD (transcript? sandbox? auth? prompt shape?). Openclaw + gpt-5.4 works via the gateway path, so the LLM/model is fine; the gap is CLI plumbing.
+
+**Why it matters:**
+- Codex is one of four engines advertised in the tier ladder (tiers_json for knox/nova/stitch/stride all have `{engine:'codex'}` at tier-2).
+- Any project Dex routes to tier-2 on those specialists silently falls to something else (or fails) until this is fixed.
+- Blocked the smoke-harness codex pin; flipped to openclaw in migration 092 as a workaround.
+
+**Needs:**
+- Reproduce: create a one-off project with `engine_override='codex'` on a spec task; watch the transcript + exit code.
+- Check `cliEngineService.spawnTask` auth + sandbox + system-prompt-file path for codex specifically (the claude-code path is more exercised).
+- Check `codexEngine.parseStreamResult` vs actual codex 0.118.0 JSONL output — schema may have drifted.
+- Check whether `OPENAI_API_KEY` or `~/.codex/config.toml` is present and valid.
+
+**Owner:** CEO (Paul) — surface to next slice after 06.5, before any slice assumes codex as a routing target.
