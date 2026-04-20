@@ -108,7 +108,7 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 
 ### #002 — work_queue.status stuck at `failed` after successful retry (🔴)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-20 — Slice L1 commit `d674e86`. `checkPlanGate` now trusts `tasks.status` (not `work_queue.status`) for task-linked predecessors; `workQueueService.syncFailedRowsForTask` added + called from `executeJob` on task success to keep `work_queue` data honest. Covered by `tests/scheduler-plan-gate.test.ts`.
 **Surfaced by:** Smoke project `6dddf864...` 2026-04-20. README task permanently blocked because predecessor Publish work_queue row stayed `failed` even though the task completed on attempt 2.
 **Date:** 2026-04-20
 
