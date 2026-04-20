@@ -297,13 +297,25 @@ async function driveStateMachine({ runId, projectId, runStart }) {
 }
 
 /**
- * Propose + approve a completion plan for the project's remaining queued
- * tasks. No-op when there's nothing left (maintain, nothing queued).
- * Called after each gate advance so the new stage's tasks actually get
- * materialised into work_queue.
+ * Propose + approve a completion plan for the project's UNPLANNED queued
+ * tasks. Skipped when every queued task is already referenced by a
+ * work_queue row — otherwise subsequent gate advances would create
+ * duplicate work_queue entries for the same task (one per plan_id),
+ * and the scheduler dispatches each duplicate separately: you'd see the
+ * same build task run twice, once fails, calendar shows a ghost.
+ *
+ * Real-world sequence where this matters:
+ *   spec completes → TASK_PLAN_PARSED creates 6 new task rows →
+ *   gate advance → replanRemaining MUST plan (none in work_queue yet) →
+ *   plan includes design+build+test+launch tasks →
+ *   design tasks complete → gate advance → replanRemaining MUST SKIP
+ *   (build/test/launch are already materialised in work_queue from
+ *   the previous plan).
  */
 async function replanRemaining(projectId) {
   try {
+    if (!hasUnplannedTasks(projectId)) return // idempotent — nothing new to plan
+
     const proposal = await toolbelt.invoke('propose_plan', {
       kind: 'completion',
       project_id: projectId,
@@ -332,6 +344,25 @@ async function replanRemaining(projectId) {
   } catch (err) {
     console.warn(`[e2e-smoke] replan threw:`, err.message)
   }
+}
+
+/**
+ * True when the project has at least one queued task that has NO
+ * corresponding work_queue row. Answer "yes" means replanRemaining
+ * should fire — there are tasks the scheduler can't see yet.
+ */
+function hasUnplannedTasks(projectId) {
+  const row = getDb().prepare(
+    `SELECT COUNT(*) AS n FROM tasks t
+      WHERE t.project_id = ?
+        AND t.status IN ('queued', 'blocked')
+        AND NOT EXISTS (
+          SELECT 1 FROM work_queue wq
+           WHERE wq.task_id = t.id
+             AND wq.status NOT IN ('cancelled', 'failed')
+        )`,
+  ).get(projectId)
+  return (row?.n || 0) > 0
 }
 
 /** True when every task at the given stage for the project is done/skipped. */
