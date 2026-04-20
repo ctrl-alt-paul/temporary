@@ -27,6 +27,7 @@ import * as projectService from '../projectService.js'
 import * as projectRepo from '../../repos/projectRepo.js'
 import * as ideasService from '../ideasService.js'
 import * as toolbelt from './toolbelt.js'
+import * as gateService from '../gateService.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = join(__dirname, '..', '..', '..', 'tests', 'fixtures')
@@ -252,22 +253,33 @@ async function driveStateMachine({ runId, projectId, runStart }) {
 
     // Step 2 — if we're still executing, check whether the current stage
     // has all its tasks done. If yes and we haven't advanced this gate,
-    // fire approve_gate with _bypass_gates (the tool is danger-zone and
-    // would otherwise queue for CEO approval in supervised mode — but the
-    // harness IS the CEO).
+    // call gateService.directAdvance() — this does validation + branch
+    // merge + stage advance + GATE_APPROVED audit in one shot.
+    //
+    // We call the service directly, NOT through the toolbelt, because:
+    // - `approve_gate` requires a pending gate request (fired by
+    //   requestAdvancement) to resolve; nothing auto-fires that.
+    // - A two-step request_advancement → approve_gate would work but
+    //   means dealing with danger-zone-queue approval in supervised mode.
+    // - `directAdvance` skips both layers — it's the "I AM the CEO,
+    //   advance now" primitive. Exactly what the harness is.
     if (phase === 'executing') {
       const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
       const currentStage = project?.stage
       if (currentStage && currentStage !== 'maintain' && !gatesAdvanced.has(currentStage)) {
         if (allStageTasksDone(projectId, currentStage)) {
-          gatesAdvanced.add(currentStage)
-          await invokeSafe(
-            'approve_gate',
-            { project_id: projectId, notes: 'E2E smoke auto-advance' },
-            projectId,
-            { _bypass_gates: true },
-          )
-          lastProgressAt = Date.now()
+          try {
+            const result = await gateService.directAdvance(projectId, 'E2E smoke auto-advance')
+            if (result?.ok) {
+              gatesAdvanced.add(currentStage)
+              lastProgressAt = Date.now()
+            } else {
+              console.warn(`[e2e-smoke] directAdvance not ok:`, result?.reason)
+              // Don't add to gatesAdvanced — next loop retries.
+            }
+          } catch (err) {
+            console.warn(`[e2e-smoke] directAdvance threw:`, err.message)
+          }
         }
       }
     }
