@@ -82,6 +82,68 @@ async function mergeAndAdvanceStage({ projectId, fromStage }) {
   return { mergeResult, pushResult }
 }
 
+/**
+ * Post-advance hooks shared by approveAdvancement and directAdvance.
+ * Runs after the project stage has been updated and GATE_APPROVED logged.
+ *
+ * Bundles three stage-transition side-effects so every gate-advance path
+ * fires them identically — the smoke harness, the orchestrator auto-advance
+ * (orchestratorService.js), the pipeline after QA ship (pipelineExecutor.js),
+ * the project-detail "Advance" button (StageContent.tsx → directAdvance) and
+ * the CEO approve-gate tool all now get the same post-advance behaviour.
+ *
+ * Each hook is independently idempotent so a re-run cannot duplicate work:
+ *   - README task creation: existing-row guard on (project_id, stage=launch, task_type=readme)
+ *   - standupService.postStageStandup: hasStandupBeenPosted(projectId, toStage)
+ *   - completionReportService.generateCompletionReport: hasReportBeenPosted(projectId)
+ *
+ * @param {object} params
+ * @param {string} params.projectId
+ * @param {string} params.fromStage
+ * @param {string} params.toStage
+ */
+function afterStageAdvance({ projectId, fromStage, toStage }) {
+  // Phase E §08 §3 — README task lives at launch, created once per project.
+  if (fromStage === 'test' && toStage === 'launch') {
+    try {
+      const existing = getDb().prepare(
+        "SELECT id FROM tasks WHERE project_id = ? AND stage = 'launch' AND task_type = 'readme'"
+      ).get(projectId)
+      if (!existing) {
+        createTaskViaService({
+          project_id: projectId,
+          department_id: 'engineering',
+          title: 'Update README',
+          description: 'Regenerate README.md to reflect the shipped project.',
+          stage: 'launch',
+          priority: 'low',
+          task_type: 'readme',
+          sort_order: 999,
+        })
+        console.log(`[Gate] Auto-created README task at launch`)
+      }
+    } catch (e) {
+      console.warn('[Gate] README task creation failed:', e.message)
+    }
+  }
+
+  // Phase E §04 §6 — stage-boundary standup on every gate advance.
+  try {
+    standupService.postStageStandup(projectId, fromStage, toStage)
+  } catch (e) {
+    console.warn('[Gate] stage standup failed:', e.message)
+  }
+
+  // Phase E §04 §7 — completion report at launch → maintain.
+  if (fromStage === 'launch' && toStage === 'maintain') {
+    try {
+      completionReportService.generateCompletionReport(projectId)
+    } catch (e) {
+      console.warn('[Gate] completion report failed:', e.message)
+    }
+  }
+}
+
 // Gate definitions per stage transition (matching gates.md)
 const GATE_DEFINITIONS = {
   // Gate 1 (Brief Approval) is handled by the Ideas Lab → Dashboard approval flow
@@ -298,35 +360,6 @@ export async function approveAdvancement(projectId, notes = '') {
   // Advance project stage
   updateProjectStage(projectId, toStage)
 
-  // Phase E §08 §3 — README belongs at launch, once per project.
-  // Gloworm 2.0 bug: old rule fired at build→test AND launch→maintain,
-  // creating duplicates. Fix: fire only at test→launch, and idempotency
-  // check so repeated approveAdvancement calls never produce a second row.
-  if (fromStage === 'test' && toStage === 'launch') {
-    try {
-      const existing = getDb().prepare(
-        "SELECT id FROM tasks WHERE project_id = ? AND stage = 'launch' AND task_type = 'readme'"
-      ).get(projectId)
-      if (!existing) {
-        createTaskViaService({
-          project_id: projectId,
-          department_id: 'engineering',
-          title: 'Update README',
-          description: 'Regenerate README.md to reflect the shipped project.',
-          stage: 'launch',
-          priority: 'low',
-          task_type: 'readme',
-          sort_order: 999,
-        })
-        console.log(`[Gate] Auto-created README task at launch`)
-      } else {
-        console.log(`[Gate] README task already exists at launch — skipping duplicate create`)
-      }
-    } catch (e) {
-      console.warn('[Gate] README task creation failed:', e.message)
-    }
-  }
-
   logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced: ${fromStage} → ${toStage}`,
     {
@@ -336,22 +369,7 @@ export async function approveAdvancement(projectId, notes = '') {
     }
   )
 
-  // Phase E §04 §6 — post a stage-boundary standup on every gate approval.
-  // Non-fatal: a standup failure must never block the gate advance.
-  try {
-    standupService.postStageStandup(projectId, fromStage, toStage)
-  } catch (e) {
-    console.warn('[Gate] stage standup failed:', e.message)
-  }
-
-  // Phase E §04 §7 — completion report at launch → maintain.
-  if (toStage === 'maintain' && fromStage === 'launch') {
-    try {
-      completionReportService.generateCompletionReport(projectId)
-    } catch (e) {
-      console.warn('[Gate] completion report failed:', e.message)
-    }
-  }
+  afterStageAdvance({ projectId, fromStage, toStage })
 
   return { ok: true, fromStage, toStage, project: findProjectById(projectId) }
 }
@@ -541,6 +559,8 @@ export async function directAdvance(projectId, notes = '') {
       pushResult: pushResult ? { ok: pushResult.ok } : undefined,
     }
   )
+
+  afterStageAdvance({ projectId, fromStage, toStage })
 
   return { ok: true, fromStage, toStage }
 }
