@@ -658,6 +658,24 @@ export function markFailed(id, error) {
   db.prepare("UPDATE work_queue SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?").run(error, id)
 }
 
+/**
+ * On task success, flip any prior work_queue rows for the same task_id from
+ * 'failed' to 'completed' (concern #002 — retry hygiene). Returns rows updated.
+ */
+export function syncFailedRowsForTask(taskId, excludeJobId) {
+  if (!taskId) return 0
+  const db = getDb()
+  const res = db.prepare(
+    `UPDATE work_queue
+        SET status = 'completed',
+            updated_at = datetime('now')
+      WHERE task_id = ?
+        AND status = 'failed'
+        AND id != ?`,
+  ).run(taskId, excludeJobId || '')
+  return res.changes
+}
+
 export function incrementRetry(id) {
   const db = getDb()
   db.prepare("UPDATE work_queue SET retry_count = retry_count + 1, updated_at = datetime('now') WHERE id = ?").run(id)
