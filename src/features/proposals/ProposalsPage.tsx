@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { AnimatePresence } from 'framer-motion'
 import { Inbox, Radar } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/layout'
@@ -10,6 +11,7 @@ import { cn } from '@/lib/utils'
 import * as ProposalService from '@/services/ProposalService'
 import * as ScanService from '@/services/ScanService'
 import type { Proposal } from '@/services/ProposalService'
+import { SOURCE_LABELS } from '@/services/ProposalService'
 import type { ScanMode, ScanDepth } from '@/services/ScanService'
 import { MetricsBar } from './MetricsBar'
 import { ProposalCard } from './ProposalCard'
@@ -17,6 +19,7 @@ import { ProposalDetail } from './ProposalDetail'
 import { ScanActivityBar } from './ScanActivityBar'
 import { RunScanModal } from './RunScanModal'
 import { ScanProgress } from './ScanProgress'
+import { ProposalCompareView } from './ProposalCompareView'
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
 
@@ -28,15 +31,29 @@ function isThisWeek(dateStr: string): boolean {
 }
 
 type TabFilter = 'pending' | 'approved' | 'shelved' | 'all'
+type SourceFilter = 'all' | 'open_scan' | 'dex_project_review' | 'dex_ps_audit' | 'dex_research' | 'ceo_request' | 'specialist_surfaced'
+
+const SOURCE_CHIPS: { value: SourceFilter; label: string }[] = [
+  { value: 'all',                 label: 'All' },
+  { value: 'open_scan',           label: SOURCE_LABELS.open_scan },
+  { value: 'dex_project_review',  label: SOURCE_LABELS.dex_project_review },
+  { value: 'dex_ps_audit',        label: SOURCE_LABELS.dex_ps_audit },
+  { value: 'dex_research',        label: SOURCE_LABELS.dex_research },
+  { value: 'ceo_request',         label: SOURCE_LABELS.ceo_request },
+  { value: 'specialist_surfaced', label: SOURCE_LABELS.specialist_surfaced },
+]
 
 // ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function ProposalsPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<TabFilter>('pending')
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [selectedProposal, setSelectedProposal] = useState<Proposal | null>(null)
   const [showScanModal, setShowScanModal] = useState(false)
   const [activeScanId, setActiveScanId] = useState<string | null>(null)
+  const [compare, setCompare] = useState<{ primary: { id: string; title: string }; other: { id: string; title: string } } | null>(null)
 
   // ── Data fetching ──────────────────────────────────────────────────────
 
@@ -67,9 +84,24 @@ export default function ProposalsPage() {
   const approveMut = useMutation({
     mutationFn: ({ id, route, notes }: { id: string; route: 'ideas_lab' | 'project_chat'; notes?: string }) =>
       ProposalService.approveProposal(id, route, notes),
-    onSuccess: () => {
+    onSuccess: (approvedProposal, variables) => {
       invalidate()
       setSelectedProposal(null)
+      // Destination-aware navigation — approval posts a welcome message in
+      // the target chat / idea, so take CEO there so the round-trip is
+      // visible. Without this, the CEO just sees the card vanish from the
+      // Pending tab with no indication that anything happened on the other
+      // side (§10 §7 round-trip linkage).
+      if (variables.route === 'project_chat' && approvedProposal?.target_project_id) {
+        const sessionQs = approvedProposal.chat_session_id
+          ? `?session=${approvedProposal.chat_session_id}`
+          : ''
+        navigate(`/projects/${approvedProposal.target_project_id}/chat${sessionQs}`)
+      } else if (variables.route === 'ideas_lab' && approvedProposal?.target_idea_id) {
+        navigate(`/ideas?idea=${approvedProposal.target_idea_id}`)
+      } else if (variables.route === 'ideas_lab') {
+        navigate('/ideas')
+      }
     },
   })
 
@@ -89,6 +121,14 @@ export default function ProposalsPage() {
     },
   })
 
+  const reopenMut = useMutation({
+    mutationFn: (id: string) => ProposalService.reopenProposal(id),
+    onSuccess: () => {
+      invalidate()
+      setSelectedProposal(null)
+    },
+  })
+
   const runScanMut = useMutation({
     mutationFn: ({ mode, depth, config, model }: { mode: ScanMode; depth: ScanDepth; config: Record<string, unknown>; model?: string | null }) =>
       ScanService.runScan(mode, depth, config, model),
@@ -99,15 +139,25 @@ export default function ProposalsPage() {
     },
   })
 
-  const isActioning = approveMut.isPending || rejectMut.isPending || shelveMut.isPending
+  const isActioning = approveMut.isPending || rejectMut.isPending || shelveMut.isPending || reopenMut.isPending
 
   // ── Derived data ───────────────────────────────────────────────────────
 
   const filtered = useMemo(() => {
     if (!proposals) return []
-    if (activeTab === 'all') return proposals
-    return proposals.filter((p) => p.status === activeTab)
-  }, [proposals, activeTab])
+    let rows = activeTab === 'all' ? proposals : proposals.filter((p) => p.status === activeTab)
+    if (sourceFilter !== 'all') rows = rows.filter((p) => p.source === sourceFilter)
+    return rows
+  }, [proposals, activeTab, sourceFilter])
+
+  const sourceCounts = useMemo(() => {
+    const counts: Record<string, number> = {}
+    for (const p of proposals ?? []) {
+      if (!p.source) continue
+      counts[p.source] = (counts[p.source] || 0) + 1
+    }
+    return counts
+  }, [proposals])
 
   const weekCount = useMemo(
     () => (proposals ?? []).filter((p) => isThisWeek(p.created_at)).length,
@@ -127,6 +177,7 @@ export default function ProposalsPage() {
 
   const handleReject = (id: string) => rejectMut.mutate(id)
   const handleShelve = (id: string) => shelveMut.mutate(id)
+  const handleReopen = (id: string) => reopenMut.mutate(id)
 
   // ── Render ─────────────────────────────────────────────────────────────
 
@@ -157,6 +208,39 @@ export default function ProposalsPage() {
 
       <MetricsBar stats={stats} weekCount={weekCount} totalSpend={totalSpend} />
 
+      {/* Source filter chip row (§10 §6.1) */}
+      <div className="flex flex-wrap items-center gap-1.5 mb-4" role="tablist" aria-label="Filter by source">
+        {SOURCE_CHIPS.map(chip => {
+          const count = chip.value === 'all'
+            ? (proposals?.length ?? 0)
+            : (sourceCounts[chip.value] ?? 0)
+          const active = sourceFilter === chip.value
+          const disabled = chip.value !== 'all' && count === 0
+          return (
+            <button
+              key={chip.value}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              disabled={disabled}
+              onClick={() => setSourceFilter(chip.value)}
+              className={cn(
+                'px-3 py-1 rounded-full text-xs font-medium transition-colors',
+                'border',
+                active
+                  ? 'bg-accent-cyan/15 text-accent-cyan border-accent-cyan/40'
+                  : disabled
+                    ? 'bg-transparent text-text-tertiary border-border/40 cursor-not-allowed opacity-50'
+                    : 'bg-bg-tertiary text-text-secondary border-border hover:text-text-primary hover:border-border-hover',
+              )}
+            >
+              {chip.label}
+              {count > 0 && <span className="ml-1.5 text-[10px] opacity-70">{count}</span>}
+            </button>
+          )
+        })}
+      </div>
+
       <Tabs defaultValue="pending" onChange={(v) => setActiveTab(v as TabFilter)}>
         <TabsList className="mb-4">
           <TabsTrigger value="pending">
@@ -185,6 +269,8 @@ export default function ProposalsPage() {
               onReject={handleReject}
               onShelve={handleShelve}
               onSelect={setSelectedProposal}
+              onCompareMerge={(primary, other) => setCompare({ primary, other })}
+              onReopen={handleReopen}
               isActioning={isActioning}
             />
           </TabsContent>
@@ -213,6 +299,16 @@ export default function ProposalsPage() {
         onSubmit={(mode, depth, config, model) => runScanMut.mutate({ mode, depth, config, model })}
         isSubmitting={runScanMut.isPending}
       />
+
+      <AnimatePresence>
+        {compare && (
+          <ProposalCompareView
+            primary={compare.primary}
+            other={compare.other}
+            onClose={() => setCompare(null)}
+          />
+        )}
+      </AnimatePresence>
     </PageContainer>
   )
 }
@@ -227,6 +323,8 @@ function ProposalList({
   onReject,
   onShelve,
   onSelect,
+  onCompareMerge,
+  onReopen,
   isActioning,
 }: {
   proposals: Proposal[]
@@ -236,6 +334,8 @@ function ProposalList({
   onReject: (id: string) => void
   onShelve: (id: string) => void
   onSelect: (p: Proposal) => void
+  onCompareMerge: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
+  onReopen: (id: string) => void
   isActioning: boolean
 }) {
   if (isLoading) {
@@ -268,6 +368,8 @@ function ProposalList({
           onReject={onReject}
           onShelve={onShelve}
           onSelect={onSelect}
+          onCompareMerge={onCompareMerge}
+          onReopen={onReopen}
           isActioning={isActioning}
         />
       ))}

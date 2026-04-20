@@ -9,7 +9,9 @@ import { CronExpressionParser } from 'cron-parser'
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system']
+// 'block' is the Phase E §09 §6.6 calendar-exclusion type — never dispatched
+// by the scheduler, read-only for planner conflict checks.
+const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system', 'block']
 const VALID_SCHEDULE_TYPES = ['immediate', 'once', 'recurring']
 const VALID_PRIORITIES = ['critical', 'high', 'medium', 'low']
 const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused']
@@ -23,6 +25,7 @@ const DEFAULT_DURATIONS = {
   general: 15,
   generate_tasks: 20,
   system: 30,
+  block: 60,
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -406,11 +409,18 @@ export function getRunning() {
 
 export function getDueJobs(nowIso) {
   const db = getDb()
+  // scheduled_at is a HARD floor when set — a row is never dispatched before
+  // it, even if next_run_at is earlier. Fallback to scheduled_at when
+  // next_run_at is null so overdue materialised rows still get picked up.
+  // (Overnight Gloworm 2.0 test 2026-04-17 — §04/§09 scheduler-floor fix.)
   const jobs = db.prepare(
     `SELECT * FROM work_queue
-     WHERE next_run_at <= ? AND status IN ('queued', 'scheduled')
-     ORDER BY next_run_at ASC`
-  ).all(nowIso)
+     WHERE (scheduled_at IS NULL OR scheduled_at <= ?)
+       AND COALESCE(next_run_at, scheduled_at) <= ?
+       AND status IN ('queued', 'scheduled')
+       AND type != 'block'
+     ORDER BY COALESCE(next_run_at, scheduled_at) ASC`
+  ).all(nowIso, nowIso)
 
   // Sort by priority then next_run_at
   return jobs.sort((a, b) => {
@@ -634,6 +644,13 @@ export function markCompleted(id, resultJson) {
   const db = getDb()
   const result = resultJson ? (typeof resultJson === 'string' ? resultJson : JSON.stringify(resultJson)) : null
   db.prepare("UPDATE work_queue SET status = 'completed', completed_at = datetime('now'), result_json = ?, updated_at = datetime('now') WHERE id = ?").run(result, id)
+
+  // Phase E §09 §8 — cascade shift the rest of the plan if this row
+  // drifted from its planned block_end. Non-fatal: a cascade failure
+  // must never break the completion.
+  import('./dex/planCascadeService.js')
+    .then(m => { try { m.handleJobCompletion(id) } catch (e) { console.warn('[WQ] cascade shift failed:', e.message) } })
+    .catch(() => { /* module not loaded during early startup */ })
 }
 
 export function markFailed(id, error) {

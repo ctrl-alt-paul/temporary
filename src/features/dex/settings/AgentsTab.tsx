@@ -23,14 +23,18 @@ interface Props {
 
 const ENGINES = ['openclaw', 'claude-code', 'codex', 'cursor'] as const
 
+// Roster per docs/dex/phase-e/01-authority-model.md §1 + slice-02 §6 —
+// every non-Nova label was wrong (Knox/Stride/Rift/Echo were fully swapped,
+// Stitch was mislabelled as QA). Correcting so the Settings UI matches the
+// resolver's DEPARTMENT_ROLE_MAP and the spec roster.
 const AGENT_LABELS: Record<string, { name: string; role: string }> = {
-  dex: { name: 'Dex', role: 'Orchestrator — coordinates all sub-agents' },
-  rift: { name: 'Rift', role: 'Planning — specs, task sizing, assessments' },
+  dex: { name: 'Dex', role: 'Orchestrator / Chief of Staff' },
+  knox: { name: 'Knox', role: 'Architect — scaffolding, structural work' },
   nova: { name: 'Nova', role: 'Design — visual system, wireframes' },
-  knox: { name: 'Knox', role: 'Engineering — scaffolding, features, integration' },
-  stitch: { name: 'Stitch', role: 'QA — test reports, testing' },
-  stride: { name: 'Stride', role: 'Ops — deploy, launch, readme' },
-  echo: { name: 'Echo', role: 'Discovery — market, competitive, feature scans' },
+  stitch: { name: 'Stitch', role: 'Wireframe / quick UI' },
+  stride: { name: 'Stride', role: 'Engineering — build + integration' },
+  rift: { name: 'Rift', role: 'QA / test' },
+  echo: { name: 'Echo', role: 'Publish / ops / deploy' },
 }
 
 export function AgentsTab({ settings }: Props) {

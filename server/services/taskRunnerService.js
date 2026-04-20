@@ -21,12 +21,14 @@ import { existsSync } from 'node:fs'
 import * as taskRepo from '../repos/taskRepo.js'
 import * as pipelineRepo from '../repos/pipelineRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
+import { recordAttemptStart, recordAttemptEnd, clearPendingDecision } from './attemptLifecycle.js'
+import { stashForRun as stashDecisionForRun } from './dex/runDecision.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import { join } from 'node:path'
 import { randomUUID } from 'crypto'
 import { sendAndStream, getGatewayConfig } from './gatewayHttpClient.js'
 import { setSessionLabel, getChatHistory, abortChat } from './gatewayWsUtil.js'
-import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, calculateCost, processEngineeringCompletion } from './orchestratorService.js'
+import { buildTaskPrompt, buildCliTaskPrompt, createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
 import { validateDeliverable } from './validationService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
 import { isAutoApproval, getWireframeMode, isWireframeTask, getBuildEngine, resolveStageEngine, resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
@@ -34,7 +36,6 @@ import { processQaCompletion, validateQaReport } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 import { discardChanges, getGitDiffSummary, getHeadHash, findBaselineHash, ensureCursorGitignore } from '../utils/git.js'
-import { recordOpenClawAttemptEvidence } from './osEvidenceWriter.js'
 import { captureTaskAttemptEvidence } from './osTaskEvidenceCapture.js'
 import { runProjectTests } from '../utils/testRunner.js'
 import { getTranscriptPath, readTranscript } from './transcriptService.js'
@@ -143,32 +144,45 @@ function extractFilePaths(text, projectPath = null) {
   })
 }
 
+// ─── Phase E veto short-circuit ─────────────────────────────────────────────
+
+/**
+ * Specialist veto fired — pause the task, emit a receipt-producing audit row,
+ * and push a warn-severity notification with three inline resolution actions.
+ * No attempt row is created; the decision record was already stashed and will
+ * persist when the CEO resumes (via resolve-veto API) or when the next
+ * attempt starts after upgrade.
+ *
+ * Spec: docs/dex/phase-e/01-authority-model.md §3.3–3.4
+ */
+async function pauseTaskForVeto(taskId, task, veto) {
+  try {
+    transitionTask(taskId, 'paused_quality_floor')
+    setTaskStatusReason(taskId, veto.details || 'Quality-floor veto')
+    emitProgress(task.project_id, 'task_paused_quality_floor', {
+      taskId, title: task.title, veto,
+    })
+    const dispatcher = await import('./notificationDispatcher.js')
+    dispatcher.process({
+      event_type: 'TASK_QUALITY_FLOOR_VETO',
+      project_id: task.project_id,
+      entity_type: 'task',
+      entity_id: taskId,
+      title: 'Quality-floor veto fired',
+      body: `Task "${task.title}" — ${veto.details || 'specialist vetoed the proposed tier'}`,
+      actions: [
+        { type: 'approve_higher_tier', label: 'Approve tier upgrade', task_id: taskId },
+        { type: 'wait_credits', label: 'Wait for credits reset', task_id: taskId },
+        { type: 'force_run', label: 'Force-run (rationale required)', task_id: taskId },
+      ],
+      deep_link: `/projects/${task.project_id}?task=${taskId}`,
+    })
+  } catch (err) {
+    console.error(`[TaskRunner] pauseTaskForVeto failed for task ${taskId}: ${err.message}`)
+  }
+}
+
 // ─── Attempt Tracking ───────────────────────────────────────────────────────
-
-function recordAttemptStart(taskId, attempt, sessionKey, model) {
-  const id = randomUUID()
-  attemptRepo.create({
-    id, task_id: taskId, attempt, session_key: sessionKey,
-    model_used: model, status: 'running',
-  })
-  return id
-}
-
-function recordAttemptEnd(attemptId, usage, model, status = 'completed') {
-  const cost = calculateCost(model, usage.prompt_tokens, usage.completion_tokens)
-  attemptRepo.updateCompletion(attemptId, {
-    tokens_input: usage.prompt_tokens,
-    tokens_output: usage.completion_tokens,
-    cost_usd: cost,
-    status,
-  })
-  // Phase 5 — write the skeleton evidence row (cost_record + session_transcript).
-  // Full artifact enrichment (final_message, file_manifest, validation_result)
-  // happens later via captureAttemptEvidencePostDeliverable, once the deliverable
-  // exists. For aborted/failed attempts that never produce a deliverable, this
-  // skeleton row is still the canonical evidence we have.
-  recordOpenClawAttemptEvidence(attemptId)
-}
 
 /**
  * Post-deliverable evidence capture for OC-gateway attempts. Delegates
@@ -265,6 +279,18 @@ async function sendWithStallDetection(sessionKey, prompt, model, abortController
 
 // ─── Core: Run Single Task ──────────────────────────────────────────────────
 
+/**
+ * Run a task. Phase E §02 extends options with `mode` and `caller` so Dex-
+ * orchestrated calls can be distinguished from CEO button presses; existing
+ * callers that pass `{}` keep the legacy manual behaviour (CEO intent).
+ *
+ * @param {string} taskId
+ * @param {Object} [options]
+ * @param {'manual'|'orchestrated'} [options.mode]         default 'manual'
+ * @param {'ceo'|'dex'|string} [options.caller]            default 'ceo'
+ * @param {Object|null} [options.pinned_override]          { engine, model } for orchestrated pin
+ * @param {boolean} [options._isRetry]                     internal
+ */
 export async function runTask(taskId, options = {}) {
   const db = getDb()
   const task = getTask(taskId)
@@ -273,6 +299,10 @@ export async function runTask(taskId, options = {}) {
   const projectId = task.project_id
   const runningPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (runningPipeline) throw new PipelineRunningError(projectId)
+
+  const mode = options.mode || 'manual'
+  const caller = options.caller || 'ceo'
+  const pinnedOverride = options.pinned_override || null
 
   startTask(taskId)
   clearTaskStatusReason(taskId)
@@ -283,9 +313,10 @@ export async function runTask(taskId, options = {}) {
   activeAbortControllers.set(taskId, abortController)
 
   try {
-    await executeTask(taskId, projectId, abortController)
+    await executeTask(taskId, projectId, abortController, { mode, caller, pinnedOverride })
   } finally {
     activeAbortControllers.delete(taskId)
+    clearPendingDecision(taskId)
   }
 
   // Auto-Retry
@@ -314,7 +345,7 @@ export async function runTask(taskId, options = {}) {
           }
 
           try {
-            await runTask(taskId, { _isRetry: true })
+            await runTask(taskId, { ...options, _isRetry: true })
           } catch (err) {
             console.error(`[TaskRunner] Auto-retry re-run failed: ${err.message}`)
           }
@@ -332,8 +363,9 @@ export async function runTask(taskId, options = {}) {
 
 /**
  * Internal task execution — separated from runTask so pipeline can also call it.
+ * @param {Object} [runCtx]       Phase E run context ({ mode, caller, pinnedOverride })
  */
-function executeTask(taskId, projectId, abortController) {
+function executeTask(taskId, projectId, abortController, runCtx = { mode: 'manual', caller: 'ceo', pinnedOverride: null }) {
   const db = getDb()
   const task = getTask(taskId)
 
@@ -357,7 +389,7 @@ function executeTask(taskId, projectId, abortController) {
 
   return (async () => {
     try {
-      await executeTaskInner(taskId, projectId, abortController)
+      await executeTaskInner(taskId, projectId, abortController, runCtx)
     } finally {
       if (hardTimeoutHandle) clearTimeout(hardTimeoutHandle)
     }
@@ -366,13 +398,24 @@ function executeTask(taskId, projectId, abortController) {
 
 /**
  * Inner task execution — contains the actual routing logic.
+ * Phase E: builds + stashes the §01 §4 decision record once per task run so
+ * attemptLifecycle stamps every attempt row.
  */
-async function executeTaskInner(taskId, projectId, abortController) {
+async function executeTaskInner(taskId, projectId, abortController, runCtx = { mode: 'manual', caller: 'ceo', pinnedOverride: null }) {
   const task = getTask(taskId)
 
   const project = projectRepo.findById(projectId)
   const stageEngineOverride = resolveStageEngine(projectId, task.stage, task.engine_override)
   const engine = getEffectiveEngine(project, task, stageEngineOverride !== task.engine_override ? stageEngineOverride : null)
+
+  // Phase E — compute once, stamp every attempt for this run. Returns
+  // { veto } when the specialist vetoes the tier pick; we short-circuit and
+  // pause the task before dispatch.
+  const { veto } = stashDecisionForRun(task, project, engine, runCtx) || {}
+  if (veto) {
+    await pauseTaskForVeto(taskId, task, veto)
+    return
+  }
 
   const isEngineeringBuild = task.department_id === 'engineering' && task.stage === 'build'
   const isQaTask = task.department_id === 'qa'
@@ -834,6 +877,18 @@ async function captureDeliverable(taskId, projectId, text, sessionKey, model, va
 
 // ─── Core: Run Pipeline ─────────────────────────────────────────────────────
 
+/**
+ * Run a pipeline. Phase E §02 §4.6 surfaces mode/caller so Dex-initiated
+ * pipeline starts (dex.start_pipeline) run orchestrated, while CEO-initiated
+ * starts (POST /api/projects/:id/pipeline/start) default to manual.
+ *
+ * @param {string} projectId
+ * @param {string} fromStage
+ * @param {Object} [options]
+ * @param {'manual'|'orchestrated'} [options.mode]
+ * @param {'ceo'|'dex'|string} [options.caller]
+ * @param {Object|null} [options.pinned_override]
+ */
 export async function runPipeline(projectId, fromStage, options = {}) {
   const existingPipeline = pipelineRepo.findRunningByProjectId(projectId)
   if (existingPipeline) throw new PipelineRunningError(projectId)
@@ -856,8 +911,14 @@ export async function runPipeline(projectId, fromStage, options = {}) {
   const abortController = new AbortController()
   activeAbortControllers.set(`pipeline:${projectId}`, abortController)
 
+  const runCtx = {
+    mode: options.mode || 'manual',
+    caller: options.caller || 'ceo',
+    pinnedOverride: options.pinned_override || null,
+  }
+
   try {
-    await executePipeline(pipelineId, projectId, startIdx, abortController)
+    await executePipeline(pipelineId, projectId, startIdx, abortController, runCtx)
   } finally {
     activeAbortControllers.delete(`pipeline:${projectId}`)
   }

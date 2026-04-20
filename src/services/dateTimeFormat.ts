@@ -8,10 +8,27 @@ export type DateTimeInput = string | number | Date | null | undefined
 /** Locale that gives DD/MM/YYYY and 12-hour time (Australia). */
 const APP_LOCALE = 'en-AU'
 
+// SQLite's datetime('now') produces 'YYYY-MM-DD HH:MM:SS' (space separator,
+// no timezone suffix). JavaScript's Date parser treats that as LOCAL time —
+// but our backend always stores UTC. Result: on AEST, a task that ran at
+// 11:15 UTC shows as 11:15 local, visually a 10-hour offset. Gloworm 2.1
+// calendar detail panel: "not showing the correct time things happened".
+// Detect that specific format and force UTC by appending Z.
+const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d+)?$/
+
+function normaliseInput(input: string | number): string | number {
+  if (typeof input !== 'string') return input
+  if (SQLITE_DATETIME.test(input)) {
+    // Replace space separator with T and append Z so JS parses as UTC.
+    return input.replace(' ', 'T') + 'Z'
+  }
+  return input
+}
+
 function toDate(input: DateTimeInput): Date | null {
   if (input == null) return null
   if (input instanceof Date) return isNaN(input.getTime()) ? null : input
-  const d = new Date(input as string | number)
+  const d = new Date(normaliseInput(input as string | number))
   return isNaN(d.getTime()) ? null : d
 }
 

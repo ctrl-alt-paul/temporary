@@ -6,6 +6,7 @@
  *
  * @module server/routes/dexSettings
  */
+import { randomUUID } from 'node:crypto'
 import * as settingsService from '../services/dex/settingsService.js'
 import { getDb } from '../db/sqlite.js'
 
@@ -172,7 +173,7 @@ export default function register(router) {
         "UPDATE notification_preferences SET channels_json = ?, muted = ?, updated_at = datetime('now') WHERE id = ?"
       ).run(JSON.stringify(channels_json), muted ? 1 : 0, existing.id)
     } else {
-      const id = require('node:crypto').randomUUID()
+      const id = randomUUID()
       getDb().prepare(
         "INSERT INTO notification_preferences (id, scope, event_type, channels_json, muted, updated_at) VALUES (?, 'event_type', ?, ?, ?, datetime('now'))"
       ).run(id, eventType, JSON.stringify(channels_json), muted ? 1 : 0)

@@ -14,10 +14,13 @@ describe('Repository layer', () => {
   it('has the expected set of repo modules', () => {
     const names = repoFiles.map(f => f.replace('.js', '')).sort()
     expect(names).toEqual([
+      'agentConfigRepo',
       'attemptRepo',
       'auditRepo',
+      'authorityRulesRepo',
       'briefRepo',
       'canvasRepo',
+      'chatSettingsRepo',
       'deliverableRepo',
       'ideaRepo',
       'impactRepo',
@@ -27,6 +30,7 @@ describe('Repository layer', () => {
       'osContractRepo',
       'osDefinitionRepo',
       'osValidationResultRepo',
+      'osWorkflowReviewRepo',
       'pipelineRepo',
       'projectRepo',
       'proposalRepo',

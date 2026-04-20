@@ -369,6 +369,41 @@ describe('workQueueService.getDueJobs()', () => {
 
     expect(wq.getDueJobs(new Date().toISOString())).toHaveLength(0)
   })
+
+  it('scheduled_at is a HARD floor — does not dispatch before it even if next_run_at is past', () => {
+    // Manually insert a row where next_run_at was overwritten to a past time
+    // (simulates the Gloworm 2.0 early-fire regression) but scheduled_at is
+    // still in the future.
+    db.prepare(`
+      INSERT INTO work_queue (
+        id, type, project_id, task_id, title,
+        priority, status, schedule_type, scheduled_at, next_run_at,
+        estimated_duration_min, created_at, updated_at
+      ) VALUES (
+        'floor-1', 'task', 'proj-1', 'task-1', 'Early-fire guard',
+        'medium', 'scheduled', 'once', '2099-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z',
+        30, datetime('now'), datetime('now')
+      )
+    `).run()
+    const due = wq.getDueJobs(new Date().toISOString())
+    expect(due.find(j => j.id === 'floor-1')).toBeUndefined()
+  })
+
+  it('dispatches overdue rows whose next_run_at is null (pipeline recovery)', () => {
+    db.prepare(`
+      INSERT INTO work_queue (
+        id, type, project_id, task_id, title,
+        priority, status, schedule_type, scheduled_at, next_run_at,
+        estimated_duration_min, created_at, updated_at
+      ) VALUES (
+        'overdue-1', 'task', 'proj-1', 'task-1', 'Overdue',
+        'medium', 'scheduled', 'once', '2020-01-01T00:00:00.000Z', NULL,
+        30, datetime('now'), datetime('now')
+      )
+    `).run()
+    const due = wq.getDueJobs(new Date().toISOString())
+    expect(due.find(j => j.id === 'overdue-1')).toBeDefined()
+  })
 })
 
 // ─── getConflicts() ─────────────────────────────────────────────────────────

@@ -199,11 +199,166 @@ async function tick() {
         continue
       }
 
+      // Stage-gate check for plan-materialised rows (Gloworm 2.3 safety fix).
+      // If the row's predecessor isn't done OR the project stage hasn't
+      // advanced, we defer. Per Paul's rule (Gloworm 2.3 retro):
+      //   - push scheduled_at + next_run_at forward by the project's
+      //     reschedule_buffer_min (default 30 min)
+      //   - increment reschedule_attempts
+      //   - on the 3rd block (attempts >= max_reschedule_attempts), PAUSE
+      //     this row + all remaining plan siblings so they stop firing;
+      //     CEO can resume manually once the root cause is handled.
+      if (job.type === 'task' && job.task_id && job.plan_id) {
+        const block = checkPlanGate(job)
+        if (block) {
+          const firstBlock = job.error !== block.reason
+          console.log(`[Scheduler] Gate-deferring "${job.title}" (attempt ${(job.reschedule_attempts || 0) + 1}): ${block.reason}`)
+          if (!block.deferable) {
+            workQueueService.cancel(job.id)
+            jobRunLogService.create({ job_id: job.id, status: 'cancelled', started_at: new Date().toISOString() })
+            continue
+          }
+          const { getDb: _getDb } = await import('../db/sqlite.js')
+          const db = _getDb()
+          const proj = db.prepare(
+            'SELECT reschedule_buffer_min, max_reschedule_attempts FROM projects WHERE id = ?',
+          ).get(job.project_id) || {}
+          const bufferMin = proj.reschedule_buffer_min ?? 30
+          const maxAttempts = proj.max_reschedule_attempts ?? 2
+          const attempts = (job.reschedule_attempts || 0) + 1
+
+          if (attempts > maxAttempts) {
+            // Pause this row + all later plan siblings. Scheduler skips
+            // paused rows naturally (status IN queued|scheduled in getDueJobs).
+            const paused = db.prepare(
+              `UPDATE work_queue
+               SET status = 'paused',
+                   error = ?,
+                   updated_at = datetime('now')
+               WHERE plan_id = ?
+                 AND status IN ('queued', 'scheduled')
+                 AND (id = ? OR plan_sequence >= ?)`,
+            ).run(
+              `paused: ${block.reason} (after ${maxAttempts} reschedules)`,
+              job.plan_id, job.id, job.plan_sequence ?? -1,
+            )
+            emitNotification({
+              type: 'plan.paused_reschedule_exhausted',
+              severity: 'warn',
+              title: 'Plan paused — reschedule attempts exhausted',
+              message: `"${job.title}" was deferred ${maxAttempts} times because ${block.reason.replace(/_/g, ' ')}. Paused this row + ${paused.changes - 1} downstream rows. Resume when the upstream gate opens.`,
+              project_id: job.project_id,
+            })
+            continue
+          }
+
+          // Shift scheduled_at + next_run_at forward by the buffer, bump
+          // attempts, record the reason.
+          const now = Date.now()
+          const originalScheduled = job.scheduled_at ? new Date(job.scheduled_at).getTime() : now
+          const nextSlot = Math.max(originalScheduled, now) + bufferMin * 60 * 1000
+          const nextIso = new Date(nextSlot).toISOString()
+          db.prepare(
+            `UPDATE work_queue
+               SET scheduled_at = ?,
+                   next_run_at = ?,
+                   reschedule_attempts = ?,
+                   error = ?,
+                   updated_at = datetime('now')
+             WHERE id = ?`,
+          ).run(nextIso, nextIso, attempts, block.reason, job.id)
+          if (firstBlock) {
+            emitNotification({
+              type: 'task.gate_waiting',
+              severity: 'warn',
+              title: `Task rescheduled waiting on stage gate`,
+              message: `"${job.title}" deferred by ${bufferMin} min (${block.reason.replace(/_/g, ' ')}). Attempt ${attempts}/${maxAttempts}.`,
+              project_id: job.project_id,
+            })
+          }
+          continue
+        }
+      }
+
       await executeJob(job)
     }
   } catch (err) {
     console.error('[Scheduler] Tick error:', err.message)
   }
+}
+
+// ─── Plan-row gating ────────────────────────────────────────────────────────
+
+/**
+ * Safety gate for plan-materialised work_queue rows (type=task + plan_id).
+ * Returns null to allow dispatch, or {reason} to defer. Three guards:
+ *
+ *  1. Task stage must match project.stage. If project is BEHIND the task's
+ *     stage, the gate hasn't opened yet — defer. If project is AHEAD, the
+ *     row is stale (e.g. CEO sent the stage back); skip.
+ *  2. The predecessor plan row (by plan_sequence - 1) must be completed.
+ *  3. The predecessor's TASK must be status='done' — meaning its deliverable
+ *     was approved. A completed work_queue row whose task sits at 'review'
+ *     still has an unapproved deliverable; the next row waits.
+ *
+ * Gloworm 2.3 exposed the consequence of running without these guards: the
+ * scheduler dispatched design→build→test tasks in 15-min increments while
+ * none of the deliverables were approved and the stage was still 'build'.
+ *
+ * @param {Object} job work_queue row
+ * @returns {null | {reason: string, deferable: boolean}}
+ */
+function checkPlanGate(job) {
+  const db = getDb()
+
+  const project = db.prepare('SELECT stage FROM projects WHERE id = ?').get(job.project_id)
+  const task = db.prepare('SELECT stage, status FROM tasks WHERE id = ?').get(job.task_id)
+  if (!project || !task) return null
+
+  const stageOrder = ['spec', 'design', 'build', 'test', 'launch', 'maintain', 'grow']
+  const projectIdx = stageOrder.indexOf(project.stage)
+  const taskIdx = stageOrder.indexOf(task.stage)
+
+  if (taskIdx === -1 || projectIdx === -1) return null
+
+  if (projectIdx < taskIdx) {
+    return {
+      reason: `stage_gate_not_open: project at "${project.stage}", task needs "${task.stage}"`,
+      deferable: true,
+    }
+  }
+  if (projectIdx > taskIdx) {
+    return {
+      reason: `stage_already_past: project at "${project.stage}", task was for "${task.stage}"`,
+      deferable: false,
+    }
+  }
+
+  // Predecessor checks — only if this row has a plan_sequence > 0.
+  if (job.plan_sequence != null && job.plan_sequence > 0 && job.plan_id) {
+    const prev = db.prepare(
+      `SELECT wq.status as wq_status, t.status as t_status, wq.title
+       FROM work_queue wq
+       LEFT JOIN tasks t ON t.id = wq.task_id
+       WHERE wq.plan_id = ? AND wq.plan_sequence = ?`,
+    ).get(job.plan_id, job.plan_sequence - 1)
+    if (prev) {
+      if (prev.wq_status !== 'completed') {
+        return {
+          reason: `predecessor_not_completed: prior row "${prev.title}" is "${prev.wq_status}"`,
+          deferable: true,
+        }
+      }
+      if (prev.t_status && prev.t_status !== 'done') {
+        return {
+          reason: `predecessor_deliverable_not_approved: prior task "${prev.title}" is "${prev.t_status}"`,
+          deferable: true,
+        }
+      }
+    }
+  }
+
+  return null
 }
 
 // ─── Job Execution ──────────────────────────────────────────────────────────
@@ -269,15 +424,33 @@ async function executeJob(job) {
 
 // ─── Dispatch by Type ───────────────────────────────────────────────────────
 
+/**
+ * §02 §4.6 — map a work_queue row to a runTask runCtx.
+ * Dex- or sub-agent-created jobs run orchestrated; anything else (CEO or
+ * legacy unset) runs manual to preserve CEO intent.
+ */
+function deriveRunCtxFromJob(job) {
+  const createdBy = job?.created_by || 'ceo'
+  if (createdBy === 'dex' || createdBy.startsWith('sub-agent:')) {
+    return { mode: 'orchestrated', caller: 'scheduler' }
+  }
+  return { mode: 'manual', caller: 'scheduler' }
+}
+
 async function dispatch(job) {
+  // §02 §4.6 — derive execution mode from who created the job:
+  //   created_by='dex' or any sub-agent → orchestrated (Dex judgment active)
+  //   created_by='ceo' or missing       → manual (CEO intent preserved)
+  const runCtx = deriveRunCtxFromJob(job)
+
   switch (job.type) {
     case 'task':
-      await taskRunner.runTask(job.task_id, { model: job.model_override })
+      await taskRunner.runTask(job.task_id, { model: job.model_override, ...runCtx })
       return { summary: `Task ${job.task_id} completed` }
 
     case 'pipeline':
       const pConfig = job.config_json ? (typeof job.config_json === 'string' ? JSON.parse(job.config_json) : job.config_json) : {}
-      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override })
+      await taskRunner.runPipeline(job.project_id, pConfig.fromStage || 'build', { model: job.model_override, ...runCtx })
       return { summary: `Pipeline for project ${job.project_id} completed` }
 
     case 'scan': {
@@ -518,3 +691,6 @@ function scheduleToCron(schedule) {
     }
   }
 }
+
+// Exposed for unit testing — not part of the public API.
+export const __test__ = { checkPlanGate }

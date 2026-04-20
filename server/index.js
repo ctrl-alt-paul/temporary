@@ -70,14 +70,18 @@ import registerDexMonitors from './routes/dexMonitors.js'
 import registerDexInvoke from './routes/dexInvoke.js'
 import registerDexHeartbeat from './routes/dexHeartbeat.js'
 import registerDexSettings from './routes/dexSettings.js'
+import registerDexAuthority from './routes/dexAuthority.js'
+import registerProjectScheduling from './routes/projectScheduling.js'
 import registerDexSessions from './routes/dexSessions.js'
 import registerDexChat from './routes/dexChat.js'
 import registerDexChatContext from './routes/dexChatContext.js'
+import registerDexPlans from './routes/dexPlans.js'
 import registerNotificationsV2 from './routes/notificationsV2.js'
 import * as heartbeatService from './services/dex/heartbeatService.js'
 import * as monitorService from './services/dex/monitorService.js'
 import * as ledgerPruner from './services/dex/ledgerPruner.js'
 import * as creditsSnapshotWriter from './services/creditsSnapshotWriter.js'
+import * as creditsDailyRollupJob from './services/creditsDailyRollupJob.js'
 
 // ─── Database ────────────────────────────────────────────────────────────────
 initDb(DB_PATH, MIGRATIONS_DIR)
@@ -155,9 +159,12 @@ registerDexMonitors(router)
 registerDexInvoke(router)
 registerDexHeartbeat(router)
 registerDexSettings(router)
+registerDexAuthority(router)
+registerProjectScheduling(router)
 registerDexSessions(router)
 registerDexChat(router)
 registerDexChatContext(router)
+registerDexPlans(router)
 registerNotificationsV2(router)
 
 // Auto-start the unified scheduler
@@ -168,6 +175,11 @@ ledgerPruner.start()
 
 // Phase B — 5-minute credits snapshot writer feeding budget gate forecast
 creditsSnapshotWriter.start()
+
+// Phase E §11 — hourly tick that runs the credits_daily summariser once
+// per day (watermark in dex_settings.credits_daily_last_run_at). Also
+// prunes raw snapshots past credits_snapshot_retention_days.
+creditsDailyRollupJob.start()
 
 // Phase B.3 — 30-second monitor runner (time budgets, credits thresholds,
 // project completion, task failures → fires ledgered tool calls)

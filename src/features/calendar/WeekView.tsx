@@ -13,7 +13,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type WorkQueueJob, updateJob } from '@/services/WorkQueueService'
 import { JobBlock } from './JobBlock'
 import { formatHour, getWeekDays, isSameDay, isToday, jobTimeToPixels, jobDurationToHeight, getJobTime, getJobKey } from './calendarUtils'
-import { layoutOverlaps } from './overlapLayout'
+import { layoutOverlaps, pushDownForInflated } from './overlapLayout'
 
 // Full 24-hour grid. The hour-row height is computed dynamically so 12 hours
 // (the daytime band 6am-6pm) fit exactly in the available viewport — see the
@@ -244,44 +244,51 @@ export function WeekView({ dateAnchor, jobs, onSelectJob, onScheduleAt, availabl
                     </div>
                   )}
 
-                  {/* Job blocks — laid out into lanes so overlapping jobs render side-by-side */}
-                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
-                    const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
-                    const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
-                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
-                    // Running blocks get a min-render height so they always show meta + progress
-                    // even for short-duration tasks; z-index lifts them above non-running peers.
-                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
-                    if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
-                    const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
-                    // Width / left as percentages within the day column for lane layout.
-                    // 2px gap between lanes; first lane gets 4px left edge inset for readability.
-                    const widthPct = 100 / totalLanes
-                    const leftPct = lane * widthPct
-                    return (
-                      <div
-                        key={getJobKey(job)}
-                        draggable={isDraggable}
-                        onDragStart={(e) => handleDragStart(e, job)}
-                        onDragEnd={handleDragEnd}
-                        style={{
-                          position: 'absolute',
-                          top,
-                          height,
-                          left: `calc(${leftPct}% + 2px)`,
-                          width: `calc(${widthPct}% - 4px)`,
-                          zIndex: job.status === 'running' ? 5 : 1,
-                        }}
-                        className={isDraggable ? 'cursor-grab active:cursor-grabbing' : undefined}
-                      >
-                        <JobBlock
-                          job={job}
-                          style={{ height: '100%' }}
-                          onClick={() => onSelectJob(job)}
-                        />
-                      </div>
-                    )
-                  })}
+                  {/* Job blocks — laid out into lanes so overlapping jobs render side-by-side.
+                      Running blocks inflate to min-height 56px and pushDownForInflated
+                      shifts any subsequent block in the same lane down so they never
+                      overlap (Gloworm 2.1 CEO feedback). */}
+                  {(() => {
+                    const laid = layoutOverlaps(dayJobs)
+                    const measured = laid.map(({ job, lane, totalLanes }) => {
+                      const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
+                      const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
+                      const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                      const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
+                      return { job, lane, totalLanes, top, height, id: getJobKey(job) }
+                    })
+                    const shifted = pushDownForInflated(measured)
+                    return measured.map(({ job, lane, totalLanes, top, height, id }) => {
+                      const actualTop = shifted.get(id) ?? top
+                      if (actualTop < 0 || actualTop > TOTAL_HOURS * hourHeight) return null
+                      const isDraggable = canDrag && !job._virtual && DRAGGABLE_STATUSES.has(job.status)
+                      const widthPct = 100 / totalLanes
+                      const leftPct = lane * widthPct
+                      return (
+                        <div
+                          key={id}
+                          draggable={isDraggable}
+                          onDragStart={(e) => handleDragStart(e, job)}
+                          onDragEnd={handleDragEnd}
+                          style={{
+                            position: 'absolute',
+                            top: actualTop,
+                            height,
+                            left: `calc(${leftPct}% + 2px)`,
+                            width: `calc(${widthPct}% - 4px)`,
+                            zIndex: job.status === 'running' ? 5 : 1,
+                          }}
+                          className={isDraggable ? 'cursor-grab active:cursor-grabbing' : undefined}
+                        >
+                          <JobBlock
+                            job={job}
+                            style={{ height: '100%' }}
+                            onClick={() => onSelectJob(job)}
+                          />
+                        </div>
+                      )
+                    })
+                  })()}
                 </div>
               )
             })}

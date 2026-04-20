@@ -8,8 +8,9 @@
  *
  * @module features/dex/hooks/useDexSessions
  */
-import { useState, useCallback, useMemo } from 'react'
+import { useState, useCallback, useMemo, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import * as dexHq from '@/services/DexHqService'
 import type { DexSession } from '@/types/dex'
 
@@ -17,6 +18,7 @@ export function useDexSessions() {
   const queryClient = useQueryClient()
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const { data } = useQuery({
     queryKey: ['dex-sessions'],
@@ -26,6 +28,24 @@ export function useDexSessions() {
 
   const allSessions = data?.sessions ?? []
   const activeSession = allSessions.find(s => s.id === activeSessionId) ?? null
+
+  // Deep-link support (§10 §6.3 Ask-Dex): /dex?session=<id> preselects the
+  // session once the list has loaded. Consumed-once: param is dropped after
+  // apply so it doesn't "stick" across user-driven switches.
+  useEffect(() => {
+    const requested = searchParams.get('session')
+    if (!requested) return
+    if (!data) return
+    const match = allSessions.find(s => s.id === requested)
+    if (match) {
+      setActiveSessionId(match.id)
+      if (match.type === 'project' && match.project_id) {
+        setSelectedProjectId(match.project_id)
+      }
+    }
+    searchParams.delete('session')
+    setSearchParams(searchParams, { replace: true })
+  }, [data, searchParams, setSearchParams, allSessions])
 
   /** Sessions filtered by current project context. */
   const filteredSessions = useMemo((): DexSession[] => {

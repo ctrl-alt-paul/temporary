@@ -90,8 +90,11 @@ export default function ProjectChat() {
   const analysisAbortRef = useRef<AbortController | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
-  // Session state
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
+  // Session state. Initialise from ?session= synchronously so that the
+  // chatQuery-sync effect below doesn't race and overwrite the deep-link
+  // with the backend's "last active chat" session (§10 §7 round-trip).
+  const initialSessionFromUrl = searchParams.get('session')
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(initialSessionFromUrl)
   const [viewingSessionId, setViewingSessionId] = useState<string | null>(null)
   const [showHistoryDropdown, setShowHistoryDropdown] = useState(false)
   const [showOverflowMenu, setShowOverflowMenu] = useState(false)
@@ -161,13 +164,19 @@ export default function ProjectChat() {
   useEffect(() => {
     if (!projectId || sessionInitRef.current) return
     sessionInitRef.current = true
+    // Deep-link: when ?session= is in the URL, activeSessionId was already
+    // set from it synchronously at useState init (above). Nothing else to
+    // do here — skip ensureSession so we don't clobber the deep-linked
+    // session. Otherwise ensure the project has an active session and
+    // select it.
+    if (initialSessionFromUrl) return
     const sessionOpts = isReviewMode
       ? { sessionType: reviewMode!, taskId: reviewTaskId, title: reviewMode === 'review_task' ? 'Task Review' : 'Project Review', reviewType }
       : {}
     ensureSession(projectId, sessionOpts).then(session => {
       setActiveSessionId(session.id)
     }).catch(err => console.error('[ProjectChat] Failed to ensure session:', err))
-  }, [projectId, isReviewMode, reviewMode, reviewTaskId])
+  }, [projectId, isReviewMode, reviewMode, reviewTaskId, initialSessionFromUrl])
 
   // Sync activeSessionId from server response when it arrives
   useEffect(() => {
@@ -451,10 +460,21 @@ export default function ProjectChat() {
     queryClient.invalidateQueries({ queryKey: ['session-history', projectId, sessionId] })
   }
 
-  /** View a past session's transcript (read-only) */
+  /**
+   * Clicking a session row in the dropdown:
+   * - Active session → switch to it (setActiveSessionId).
+   * - Archived session → open the read-only transcript viewer.
+   * - Current session → no-op.
+   */
   const handleViewSession = (sessionId: string) => {
-    setViewingSessionId(sessionId)
     setShowHistoryDropdown(false)
+    if (sessionId === activeSessionId) return
+    const target = sessions.find(s => s.id === sessionId)
+    if (target?.status === 'active') {
+      setActiveSessionId(sessionId)
+      return
+    }
+    setViewingSessionId(sessionId)
   }
 
   // ─── Canvas operations ──────────────────────────────────────────────────

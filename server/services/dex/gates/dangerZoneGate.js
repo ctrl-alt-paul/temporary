@@ -11,6 +11,12 @@
  */
 import * as settingsService from '../settingsService.js'
 
+// `approve_gate` and `send_back_stage` are never-allowlistable per spec
+// 05 §9 and 08h §3.1 — gate advancement and stage-back both always require
+// CEO approval regardless of autonomy. Deliverable auto-approval is
+// governed by stage `approval_mode='auto'`, NOT by a danger-zone grant
+// (spec 08 §6.2). A short-lived Gloworm 2.1 attempt to make approve_gate
+// allowlistable was reverted in migration 083 after re-reading the specs.
 const DEFAULT_ALLOWLIST = {
   global: {},
   projects: {},

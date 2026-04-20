@@ -7,7 +7,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowLeft, Settings, Users, ShieldAlert, Wallet,
+  ArrowLeft, Settings, Users, FolderOpen, ShieldAlert, Wallet,
   Bell, Route, Activity, Brain, Smile, FileText,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -15,6 +15,7 @@ import { useIsDesktop } from '@/hooks/useMediaQuery'
 import { useDexSettings } from '@/features/dex/hooks/useDexSettings'
 import { GeneralTab } from '@/features/dex/settings/GeneralTab'
 import { AgentsTab } from '@/features/dex/settings/AgentsTab'
+import { ProjectsTab } from '@/features/dex/settings/ProjectsTab'
 import { DangerZoneTab } from '@/features/dex/settings/DangerZoneTab'
 import { BudgetTab } from '@/features/dex/settings/BudgetTab'
 import { NotificationsTab } from '@/features/dex/settings/NotificationsTab'
@@ -22,11 +23,12 @@ import { EscalationTab } from '@/features/dex/settings/EscalationTab'
 import { HeartbeatTab } from '@/features/dex/settings/HeartbeatTab'
 import { MemoryTab } from '@/features/dex/settings/MemoryTab'
 import { PersonalityTab } from '@/features/dex/settings/PersonalityTab'
-import { PersonaPromptTab } from '@/features/dex/settings/PersonaPromptTab'
+import { PersonasAndPromptsTab } from '@/features/dex/settings/PersonasAndPromptsTab'
 
 const TABS = [
   { id: 'general', label: 'General', icon: Settings, description: 'Defaults, timezone, concurrency' },
   { id: 'agents', label: 'Agents', icon: Users, description: 'Tier ladders, models, concurrency' },
+  { id: 'projects', label: 'Projects', icon: FolderOpen, description: 'Per-project autonomy, authority, scheduling' },
   { id: 'danger-zone', label: 'Danger Zone', icon: ShieldAlert, description: 'Autonomous action permissions' },
   { id: 'budget', label: 'Budget', icon: Wallet, description: 'Spend caps, thresholds, gates' },
   { id: 'notifications', label: 'Notifications', icon: Bell, description: 'Telegram, digest, channels' },
@@ -34,7 +36,7 @@ const TABS = [
   { id: 'heartbeat', label: 'Heartbeat', icon: Activity, description: 'Monitoring intervals' },
   { id: 'memory', label: 'Memory', icon: Brain, description: 'Retention, compaction, summarisation' },
   { id: 'personality', label: 'Personality', icon: Smile, description: 'Tone, verbosity, proactiveness' },
-  { id: 'persona', label: 'Persona Prompt', icon: FileText, description: 'Dex system prompt editor' },
+  { id: 'persona', label: 'Personas & Prompts', icon: FileText, description: 'Dex + specialist personas and task-type prompts' },
 ] as const
 
 export default function DexSettingsPage() {
@@ -140,6 +142,7 @@ function TabContent({ tab, settings }: { tab: string; settings: ReturnType<typeo
   switch (tab) {
     case 'general': return <GeneralTab settings={settings} />
     case 'agents': return <AgentsTab settings={settings} />
+    case 'projects': return <ProjectsTab settings={settings} />
     case 'danger-zone': return <DangerZoneTab settings={settings} />
     case 'budget': return <BudgetTab settings={settings} />
     case 'notifications': return <NotificationsTab settings={settings} />
@@ -147,7 +150,7 @@ function TabContent({ tab, settings }: { tab: string; settings: ReturnType<typeo
     case 'heartbeat': return <HeartbeatTab settings={settings} />
     case 'memory': return <MemoryTab settings={settings} />
     case 'personality': return <PersonalityTab settings={settings} />
-    case 'persona': return <PersonaPromptTab settings={settings} />
+    case 'persona': return <PersonasAndPromptsTab settings={settings} />
     default: return null
   }
 }

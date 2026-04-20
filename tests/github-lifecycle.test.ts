@@ -195,11 +195,12 @@ describe('Task Status Transitions', () => {
   })
 
   it('should include manual_in_progress in valid transitions from queued', () => {
-    // Read the source to verify the transition map
+    // Read the source to verify the transition map. Phase E extended the
+    // `queued:` array with paused_quality_floor / paused_credits, so we
+    // match the common prefix instead of the whole literal line.
     const source = readFileSync(join(SERVICES_DIR, 'taskService.js'), 'utf-8')
     expect(source).toContain("'manual_in_progress'")
-    // queued should be able to transition to manual_in_progress
-    expect(source).toContain("queued:       ['in_progress', 'manual_in_progress']")
+    expect(source).toMatch(/queued:\s*\[\s*'in_progress',\s*'manual_in_progress'/)
   })
 
   it('should allow manual_in_progress to transition to done or queued', () => {

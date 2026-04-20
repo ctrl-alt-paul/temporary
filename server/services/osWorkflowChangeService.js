@@ -14,6 +14,7 @@ import * as gatewayClient from './gatewayHttpClient.js'
 import { NotFoundError } from '../utils/errors.js'
 import { findWorkflowById } from './osWorkflowRegistry.js'
 import { _expandWorkflow } from './osWorkflowQueryService.js'
+import { loadPrompt } from './promptLoader.js'
 import {
   VERIFY_CHANGES_KEY,
   VERIFY_CHANGES_PROMPT_DEFAULT,
@@ -24,16 +25,6 @@ import {
 } from './osImportAiPrompts.js'
 
 const MAX_TOKENS = 16384
-
-/** Load a managed prompt with fallback. */
-function loadPrompt(key, fallback) {
-  try {
-    const def = defRepo.findByKey(key)
-    if (!def?.current_version_id) return fallback
-    const v = defRepo.findVersionById(def.current_version_id)
-    return v?.content_body || fallback
-  } catch { return fallback }
-}
 
 /**
  * Load all workflow member files with their current published content.

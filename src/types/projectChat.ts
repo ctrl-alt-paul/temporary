@@ -39,6 +39,9 @@ export interface ProjectChatSession {
   status: 'active' | 'archived'
   model_used: string | null
   cli_session_id: string | null
+  session_type: string
+  task_id: string | null
+  review_type: string | null
   created_at: string
   updated_at: string
 }

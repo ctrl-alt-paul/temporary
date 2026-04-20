@@ -226,6 +226,31 @@ On ProposalCard, subtle badge if Dex detected semantic similarity to another pen
 
 Detection: semantic similarity computed on proposal creation; cached on `proposals.similar_to_json` (new column, migration 075). Similarity job runs async after creation.
 
+### 6.5 Target-project badge on ProposalCard
+
+Added 2026-04-19 after slice-05 live smoke caught the gap — review proposals had no visible project link.
+
+On ProposalCard, when `target_project_id` is set, render a small badge showing the project name. Click → opens Project Detail for that project. Behaviour on the detail page:
+
+- Badge only renders when `target_project_id` is non-null.
+- Badge uses the same pill style as source chips (rounded, muted, small).
+- Badge text = project name (resolved via a lookup; falls back to "Project" when the project row was deleted).
+- Placement: top row of ProposalCard, after the source chip, before the signal_strength badge.
+- Same badge visible on ProposalDetail header for continuity.
+
+This pairs with the slice-05 tool-level fix (`create_proposal` requires `target_project_id` when source is project-scoped) so the field is reliably populated for every review / PS-audit proposal.
+
+### 6.6 Evidence rendering by source
+
+Added 2026-04-19. Evidence shape differs by source; a single generic renderer loses detail:
+
+- `open_scan` (market scan) — `evidence_json` entries are URLs + notes. Render as a list of clickable links with optional note text.
+- `dex_project_review` — entries are file:line refs from the specialist (e.g. `{kind:'note', value:'HomePage.tsx:812'}`). Render as a monospace list; when the path matches a file in the target project, deep-link it to the project file browser (a future enhancement; initial slice can leave it as plain text).
+- `dex_ps_audit` — entries reference audit_log rows (`{kind:'audit_ref', value:'<audit_id>'}`). Render as clickable rows that open the Activity tab filtered to that audit id.
+- `dex_research` / other — fallback generic renderer (same as today).
+
+ProposalDetail's existing `EvidenceSection` component gets a source-aware switch to pick the right renderer. Spec agent must populate `evidence_json` entries with a `kind` field so the renderer can route.
+
 ## 7. Round-trip: proposal → project chat → proposal
 
 When a proposal is approved with `destination='project_chat'`, current behaviour opens Project Chat for the target project. Phase E adds:

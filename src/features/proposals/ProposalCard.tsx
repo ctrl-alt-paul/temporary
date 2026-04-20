@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   BarChart3,
@@ -10,10 +11,15 @@ import {
   Archive,
   X,
   ChevronDown,
+  MessageSquare,
+  RotateCcw,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
+import { TargetProjectBadge } from './TargetProjectBadge'
+import { ValidationChip } from './ValidationChip'
+import { MergeDetectorBadge } from './MergeDetectorBadge'
 import type {
   Proposal,
   ProposalType,
@@ -48,11 +54,16 @@ const signalBadgeVariant: Record<SignalStrength, 'green' | 'amber' | 'default'> 
   weak: 'default',
 }
 
-const typeBadgeVariant: Record<ProposalType, 'cyan' | 'magenta' | 'purple' | 'green'> = {
+const typeBadgeVariant: Record<ProposalType, 'cyan' | 'magenta' | 'purple' | 'green' | 'amber' | 'default'> = {
   new_product: 'cyan',
   market_gap: 'magenta',
   feature: 'purple',
   improvement: 'green',
+  project_enhancement: 'purple',
+  project_issue: 'amber',
+  ps_improvement: 'amber',
+  research: 'cyan',
+  refactor: 'default',
 }
 
 const recStyle: Record<Recommendation, { variant: string; className: string }> = {
@@ -79,6 +90,8 @@ interface ProposalCardProps {
   onReject: (id: string) => void
   onShelve: (id: string) => void
   onSelect: (proposal: Proposal) => void
+  onCompareMerge?: (primary: { id: string; title: string }, other: { id: string; title: string }) => void
+  onReopen?: (id: string) => void
   isActioning?: boolean
 }
 
@@ -88,8 +101,11 @@ export function ProposalCard({
   onReject,
   onShelve,
   onSelect,
+  onCompareMerge,
+  onReopen,
   isActioning,
 }: ProposalCardProps) {
+  const navigate = useNavigate()
   const [approveOpen, setApproveOpen] = useState(false)
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
@@ -109,13 +125,27 @@ export function ProposalCard({
     >
       {/* Header row */}
       <div className="flex items-start justify-between gap-3 mb-2">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <Badge variant={signalBadgeVariant[proposal.signal_strength]} dot>
             {SIGNAL_LABELS[proposal.signal_strength]}
           </Badge>
           <h3 className="text-base font-semibold text-text-primary truncate">
             {proposal.title}
           </h3>
+          {proposal.target_project_id && (
+            <TargetProjectBadge targetProjectId={proposal.target_project_id} />
+          )}
+          {onCompareMerge && (
+            <MergeDetectorBadge
+              proposal={proposal}
+              onOpenCompare={(otherId, otherTitle) =>
+                onCompareMerge(
+                  { id: proposal.id, title: proposal.title },
+                  { id: otherId, title: otherTitle },
+                )
+              }
+            />
+          )}
         </div>
         <Badge variant={typeBadgeVariant[proposal.type]}>
           {TYPE_LABELS[proposal.type]}
@@ -224,16 +254,10 @@ export function ProposalCard({
               )}
             </div>
 
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={isActioning}
-              onClick={() => onSelect(proposal)}
-              className="gap-1"
-            >
-              <Search size={14} />
-              Validate
-            </Button>
+            <ValidationChip
+              validationId={proposal.validation_id}
+              onValidate={() => onSelect(proposal)}
+            />
 
             <Button
               size="sm"
@@ -255,9 +279,42 @@ export function ProposalCard({
             </Button>
           </div>
         ) : (
-          <Badge variant={proposal.status === 'approved' ? 'green' : proposal.status === 'shelved' ? 'amber' : 'default'}>
-            {proposal.status}
-          </Badge>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge variant={proposal.status === 'approved' ? 'green' : proposal.status === 'shelved' ? 'amber' : 'default'}>
+              {proposal.status}
+            </Badge>
+            {/* Approved to project_chat → deep-link back to the dedicated
+                session that received the welcome message. Only render when
+                the chat_session_id was captured (approvals shipped after
+                slice 5.6). */}
+            {proposal.status === 'approved' && proposal.chat_session_id && proposal.target_project_id && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isActioning}
+                onClick={() => navigate(`/projects/${proposal.target_project_id}/chat?session=${proposal.chat_session_id}`)}
+                className="gap-1"
+              >
+                <MessageSquare size={14} />
+                Open chat
+              </Button>
+            )}
+            {/* Revert non-pending back to pending. Used when CEO decides the
+                approve / reject / shelve was premature. */}
+            {onReopen && proposal.status !== 'pending' && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={isActioning}
+                onClick={() => onReopen(proposal.id)}
+                className="gap-1"
+                title="Move back to pending"
+              >
+                <RotateCcw size={14} />
+                Reopen
+              </Button>
+            )}
+          </div>
         )}
 
         <span className="text-xs text-text-tertiary ml-auto">

@@ -143,9 +143,14 @@ export default function register(router) {
     res.json(result.ok ? 200 : 400, result)
   })
 
-  // Delete project permanently
+  // Delete project permanently. Accepts options via query string so the
+  // request stays a plain DELETE (simpler for clients that can't send a body):
+  //   ?keep_folder=true  — DB-only delete, preserve on-disk project directory
+  //   ?force=true        — bypass running-task block (UI does a two-step confirm)
   router.delete('/api/pipeline/projects/:id/delete', (req, res) => {
-    const result = projects.deleteProject(req.params.id)
+    const keepFolder = req.query?.keep_folder === 'true'
+    const force = req.query?.force === 'true'
+    const result = projects.deleteProject(req.params.id, { keepFolder, force })
     res.json(result.ok ? 200 : 400, result)
   })
 

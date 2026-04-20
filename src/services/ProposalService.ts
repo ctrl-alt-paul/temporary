@@ -6,8 +6,19 @@ import { fetchJson } from './apiClient'
 
 // ─── Types ─────────────────────────────────────────────────────────────────
 
-export type ProposalType = 'new_product' | 'market_gap' | 'feature' | 'improvement'
-export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'shelved' | 'merged'
+export type ProposalType =
+  | 'new_product' | 'market_gap' | 'feature' | 'improvement'
+  | 'ps_improvement' | 'project_issue' | 'project_enhancement'
+  | 'research' | 'refactor'
+export type ProposalStatus =
+  | 'pending' | 'approved' | 'rejected' | 'shelved'
+  | 'merged' | 'split' | 'closed_after_chat'
+/** Source is convention in the DB (no enum), but these are the known values. */
+export type ProposalSource =
+  | 'open_scan'
+  | 'dex_project_review' | 'dex_ps_audit' | 'dex_research'
+  | 'ceo_request' | 'specialist_surfaced'
+  | (string & {}) // tolerate unknown sources without breaking the type
 export type SignalStrength = 'weak' | 'moderate' | 'strong'
 export type Recommendation = 'explore' | 'build' | 'watch' | 'skip'
 export type EffortSize = 'small' | 'medium' | 'large'
@@ -34,8 +45,25 @@ export interface Proposal {
   ceo_notes: string | null
   validation_id: string | null
   model_used: string | null
+  similar_to_json: string | null
+  chat_session_id: string | null
   created_at: string
   reviewed_at: string | null
+}
+
+/** One entry in proposals.similar_to_json — populated by proposalSimilarityService. */
+export interface SimilarityMatch {
+  id: string
+  title: string
+  score: number
+}
+
+export function parseSimilarity(json: string | null): SimilarityMatch[] {
+  if (!json) return []
+  try {
+    const v = JSON.parse(json)
+    return Array.isArray(v) ? v : []
+  } catch { return [] }
 }
 
 export interface ProposalStats {
@@ -47,11 +75,20 @@ export interface ProposalStats {
 }
 
 export interface EvidenceItem {
+  // Scan-style fields (open_scan proposals)
   url?: string
   title?: string
   source?: string
   relevance?: string
   date?: string
+  // Dex-style fields (review / audit / research proposals). Spec §10 §6.6.
+  // kind='note' → free-text evidence (value is usually file:line or a sentence)
+  // kind='url'  → URL (same as classic url field)
+  // kind='file' → file path
+  // kind='audit_ref' → audit_log row id (clickable navigation TODO)
+  kind?: 'note' | 'url' | 'file' | 'audit_ref'
+  value?: string
+  note?: string
 }
 
 export interface AnalysisData {
@@ -68,6 +105,38 @@ export interface AnalysisData {
 export function parseEvidence(json: string | null): EvidenceItem[] {
   if (!json) return []
   try { return JSON.parse(json) } catch { return [] }
+}
+
+/**
+ * Pick which evidence renderer ProposalDetail should use for a given source.
+ * Dex-filed project-review proposals carry {kind, value, note?} items;
+ * PS-audit proposals carry audit refs; everything else uses the legacy
+ * scan renderer. Spec §10 §6.6.
+ */
+export function pickEvidenceRenderer(source: string | null | undefined): 'review' | 'audit' | 'generic' {
+  if (source === 'dex_project_review') return 'review'
+  if (source === 'dex_ps_audit') return 'audit'
+  return 'generic'
+}
+
+const MERGE_BADGE_SCORE_FLOOR = 0.5
+
+/**
+ * Given a proposal's similar_to_json and a lookup of other proposals' status,
+ * return the top match that is still "open" (pending or approved) above the
+ * merge-badge threshold. Returns null when no actionable dupe exists.
+ * Spec §10 §6.4.
+ */
+export function pickMergeBadgeMatch(
+  similarJson: string | null,
+  statusById: (id: string) => string | undefined,
+): SimilarityMatch | null {
+  const matches = parseSimilarity(similarJson).filter(m => m.score >= MERGE_BADGE_SCORE_FLOOR)
+  for (const m of matches) {
+    const status = statusById(m.id)
+    if (status === 'pending' || status === 'approved') return m
+  }
+  return null
 }
 
 export function parseAnalysis(json: string | null): AnalysisData | null {
@@ -98,6 +167,20 @@ export const TYPE_LABELS: Record<ProposalType, string> = {
   market_gap: 'Market Gap',
   feature: 'Feature',
   improvement: 'Improvement',
+  ps_improvement: 'PS Improvement',
+  project_issue: 'Project Issue',
+  project_enhancement: 'Project Enhancement',
+  research: 'Research',
+  refactor: 'Refactor',
+}
+
+export const SOURCE_LABELS: Record<string, string> = {
+  open_scan: 'Market scan',
+  dex_project_review: 'Project review',
+  dex_ps_audit: 'PS audit',
+  dex_research: 'Research',
+  ceo_request: 'CEO request',
+  specialist_surfaced: 'Specialist',
 }
 
 export const SIGNAL_LABELS: Record<SignalStrength, string> = {
@@ -176,6 +259,15 @@ export async function rejectProposal(id: string, reason?: string): Promise<Propo
 export async function shelveProposal(id: string): Promise<Proposal> {
   const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}/shelve`, {
     method: 'POST',
+  })
+  return data.proposal
+}
+
+/** Revert an approved/rejected/shelved proposal back to pending. */
+export async function reopenProposal(id: string): Promise<Proposal> {
+  const data = await fetchJson<{ proposal: Proposal }>(`/proposals/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status: 'pending' }),
   })
   return data.proposal
 }

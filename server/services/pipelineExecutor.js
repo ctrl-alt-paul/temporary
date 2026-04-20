@@ -53,8 +53,12 @@ export function initPipelineExecutor({ executeTask, activeAbortControllers, emit
 /**
  * Internal pipeline execution loop.
  * Iterates stages from startIdx, runs tasks sequentially, handles QA routing.
+ * Phase E: `runCtx` propagates mode/caller/pinnedOverride to _executeTask so
+ * every task in the pipeline writes the correct decision record.
+ *
+ * @param {Object} [runCtx]
  */
-export async function executePipeline(pipelineId, projectId, startIdx, abortController) {
+export async function executePipeline(pipelineId, projectId, startIdx, abortController, runCtx = { mode: 'manual', caller: 'ceo', pinnedOverride: null }) {
   const emitProgress = _emitProgress
   const db = getDb()
   let tasksCompleted = 0
@@ -169,7 +173,7 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
       _activeAbortControllers.set(task.id, abortController)
 
       try {
-        await _executeTask(task.id, projectId, abortController)
+        await _executeTask(task.id, projectId, abortController, runCtx)
       } catch (err) {
         console.error(`[TaskRunner] Task ${task.id} failed: ${err.message}`)
         _activeAbortControllers.delete(task.id)
@@ -221,7 +225,7 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
               // Clear status_reason
               taskRepo.updateFields(task.id, { status_reason: null })
               _activeAbortControllers.set(task.id, abortController)
-              await _executeTask(task.id, projectId, abortController)
+              await _executeTask(task.id, projectId, abortController, runCtx)
               const retried = getTask(task.id)
               retrySucceeded = retried?.status === 'done' || retried?.status === 'review' || retried?.status === 'pending_review'
             } catch (retryErr) {

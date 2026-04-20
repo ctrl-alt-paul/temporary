@@ -8,7 +8,6 @@
  */
 
 import { getDb } from '../db/sqlite.js'
-import { randomUUID } from 'crypto'
 import { buildCliTaskPrompt } from '../prompts/taskPromptBuilder.js'
 import { calculateCost } from './costCalcService.js'
 import { createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
@@ -19,6 +18,7 @@ import { discardChanges, getGitDiffSummary, getHeadHash, ensureCursorGitignore }
 import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
 import { recordCliAttemptEvidence } from './osEvidenceWriter.js'
 import { captureTaskAttemptEvidence } from './osTaskEvidenceCapture.js'
+import { recordAttemptStart } from './attemptLifecycle.js'
 
 // ─── Shared Helpers (from taskRunnerService) ───────────────────────────────
 
@@ -36,16 +36,6 @@ function extractFilePaths(text) {
     if (!paths.includes(match[0])) paths.push(match[0])
   }
   return paths
-}
-
-function recordAttemptStart(taskId, attempt, sessionKey, model) {
-  const db = getDb()
-  const id = randomUUID()
-  db.prepare(`
-    INSERT INTO task_run_attempts (id, task_id, attempt, session_key, model_used, status)
-    VALUES (?, ?, ?, ?, ?, 'running')
-  `).run(id, taskId, attempt, sessionKey, model)
-  return id
 }
 
 function getCumulativeUsage(taskId) {

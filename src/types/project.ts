@@ -145,7 +145,7 @@ export interface FileContent {
 
 export interface StageSetting {
   model_override: string | null
-  approval_mode: 'manual' | 'auto'
+  approval_mode: 'manual' | 'auto' | 'force_manual'
   qa_bug_routing?: 'pause' | 'auto'
   wireframe_mode?: 'off' | 'manual' | 'auto'
   engine_override?: string | null

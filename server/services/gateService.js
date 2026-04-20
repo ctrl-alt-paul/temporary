@@ -26,6 +26,8 @@ import { promisify } from 'node:util'
 const execAsync = promisify(execChild)
 import { mergeStageBranch, deleteStageBranch, findActiveStageBranch, pushToGithub, pushTag } from './githubService.js'
 import { deleteTaskTranscripts } from './transcriptService.js'
+import * as standupService from './dex/standupService.js'
+import * as completionReportService from './dex/completionReportService.js'
 
 /**
  * Merge a stage branch into main, commit gate tag, and push.
@@ -78,6 +80,68 @@ async function mergeAndAdvanceStage({ projectId, fromStage }) {
   }
 
   return { mergeResult, pushResult }
+}
+
+/**
+ * Post-advance hooks shared by approveAdvancement and directAdvance.
+ * Runs after the project stage has been updated and GATE_APPROVED logged.
+ *
+ * Bundles three stage-transition side-effects so every gate-advance path
+ * fires them identically — the smoke harness, the orchestrator auto-advance
+ * (orchestratorService.js), the pipeline after QA ship (pipelineExecutor.js),
+ * the project-detail "Advance" button (StageContent.tsx → directAdvance) and
+ * the CEO approve-gate tool all now get the same post-advance behaviour.
+ *
+ * Each hook is independently idempotent so a re-run cannot duplicate work:
+ *   - README task creation: existing-row guard on (project_id, stage=launch, task_type=readme)
+ *   - standupService.postStageStandup: hasStandupBeenPosted(projectId, toStage)
+ *   - completionReportService.generateCompletionReport: hasReportBeenPosted(projectId)
+ *
+ * @param {object} params
+ * @param {string} params.projectId
+ * @param {string} params.fromStage
+ * @param {string} params.toStage
+ */
+function afterStageAdvance({ projectId, fromStage, toStage }) {
+  // Phase E §08 §3 — README task lives at launch, created once per project.
+  if (fromStage === 'test' && toStage === 'launch') {
+    try {
+      const existing = getDb().prepare(
+        "SELECT id FROM tasks WHERE project_id = ? AND stage = 'launch' AND task_type = 'readme'"
+      ).get(projectId)
+      if (!existing) {
+        createTaskViaService({
+          project_id: projectId,
+          department_id: 'engineering',
+          title: 'Update README',
+          description: 'Regenerate README.md to reflect the shipped project.',
+          stage: 'launch',
+          priority: 'low',
+          task_type: 'readme',
+          sort_order: 999,
+        })
+        console.log(`[Gate] Auto-created README task at launch`)
+      }
+    } catch (e) {
+      console.warn('[Gate] README task creation failed:', e.message)
+    }
+  }
+
+  // Phase E §04 §6 — stage-boundary standup on every gate advance.
+  try {
+    standupService.postStageStandup(projectId, fromStage, toStage)
+  } catch (e) {
+    console.warn('[Gate] stage standup failed:', e.message)
+  }
+
+  // Phase E §04 §7 — completion report at launch → maintain.
+  if (fromStage === 'launch' && toStage === 'maintain') {
+    try {
+      completionReportService.generateCompletionReport(projectId)
+    } catch (e) {
+      console.warn('[Gate] completion report failed:', e.message)
+    }
+  }
 }
 
 // Gate definitions per stage transition (matching gates.md)
@@ -159,6 +223,49 @@ export function validateAdvancement(projectId) {
       requirementText = ''
   }
 
+  // Phase E §08 §4 — additional checks across every stage:
+  //   (a) current-stage tasks must all be done AND have approved deliverables
+  //   (b) target stage must not have any queued/in-progress tasks
+  //       (Gloworm 2.0: test→launch approved while a test-stage README task
+  //        was still queued in the target stage)
+  if (requirementMet) {
+    const undoneOrUnapproved = findUndoneOrUnapprovedTasks(tasks)
+    if (undoneOrUnapproved.length > 0) {
+      const first = undoneOrUnapproved[0]
+      return {
+        ok: false,
+        reason: `${undoneOrUnapproved.length} task(s) not done or deliverable not approved — first: "${first.title}" (${first.status}).`,
+        nextStage,
+        currentStage: project.stage,
+        gateName: gateDef?.name ?? 'Stage Transition',
+        gateNumber: gateDef?.gate,
+        requirementText,
+        taskCount: tasks.length,
+        doneCount: tasks.filter(t => t.status === 'done').length,
+      }
+    }
+
+    // Skip the target-stage check for final stages where the next stage
+    // (maintain, grow) legitimately stays empty.
+    if (nextStage && nextStage !== 'maintain' && nextStage !== 'grow') {
+      const targetQueued = taskRepo.findStageTasksAll(projectId, nextStage)
+        .filter(t => ['queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review', 'review', 'paused_quality_floor', 'paused_credits'].includes(t.status))
+      if (targetQueued.length > 0) {
+        return {
+          ok: false,
+          reason: `Target stage "${nextStage}" has ${targetQueued.length} un-completed task(s). Complete them before advancing.`,
+          nextStage,
+          currentStage: project.stage,
+          gateName: gateDef?.name ?? 'Stage Transition',
+          gateNumber: gateDef?.gate,
+          requirementText,
+          taskCount: tasks.length,
+          doneCount: tasks.filter(t => t.status === 'done').length,
+        }
+      }
+    }
+  }
+
   return {
     ok: requirementMet,
     nextStage,
@@ -169,6 +276,27 @@ export function validateAdvancement(projectId) {
     taskCount: tasks.length,
     doneCount: tasks.filter(t => t.status === 'done').length,
   }
+}
+
+/**
+ * Phase E §08 §4.2 — return tasks in the current stage that are NOT fully
+ * signed off: either their status is anything but 'done' or their active
+ * deliverable is still pending_review / rejected.
+ */
+function findUndoneOrUnapprovedTasks(stageTasks) {
+  const db = getDb()
+  const offenders = []
+  for (const t of stageTasks) {
+    if (t.status !== 'done') {
+      offenders.push(t)
+      continue
+    }
+    const del = db.prepare(
+      "SELECT status FROM task_deliverables WHERE task_id = ? AND archived_at IS NULL"
+    ).get(t.id)
+    if (del && del.status !== 'approved') offenders.push(t)
+  }
+  return offenders
 }
 
 // ─── Request Advancement ─────────────────────────────────────────────────
@@ -232,25 +360,6 @@ export async function approveAdvancement(projectId, notes = '') {
   // Advance project stage
   updateProjectStage(projectId, toStage)
 
-  // Auto-create README update task at build→test and launch→maintain gates
-  if (fromStage === 'build' || fromStage === 'launch') {
-    try {
-      createTaskViaService({
-        project_id: projectId,
-        department_id: 'engineering',
-        title: 'Update README',
-        description: `Regenerate README.md to reflect current project state after ${fromStage} stage completion.`,
-        stage: toStage,
-        priority: 'low',
-        task_type: 'readme',
-        sort_order: 999,
-      })
-      console.log(`[Gate] Auto-created README task for ${toStage} stage`)
-    } catch (e) {
-      console.warn('[Gate] README task creation failed:', e.message)
-    }
-  }
-
   logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced: ${fromStage} → ${toStage}`,
     {
@@ -259,6 +368,8 @@ export async function approveAdvancement(projectId, notes = '') {
       pushResult: pushResult ? { ok: pushResult.ok, pending: pushResult.pending } : undefined,
     }
   )
+
+  afterStageAdvance({ projectId, fromStage, toStage })
 
   return { ok: true, fromStage, toStage, project: findProjectById(projectId) }
 }
@@ -448,6 +559,8 @@ export async function directAdvance(projectId, notes = '') {
       pushResult: pushResult ? { ok: pushResult.ok } : undefined,
     }
   )
+
+  afterStageAdvance({ projectId, fromStage, toStage })
 
   return { ok: true, fromStage, toStage }
 }

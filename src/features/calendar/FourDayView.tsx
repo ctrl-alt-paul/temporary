@@ -27,7 +27,7 @@ import {
   jobDurationToHeight,
   cronToHuman,
 } from './calendarUtils'
-import { layoutOverlaps } from './overlapLayout'
+import { layoutOverlaps, pushDownForInflated } from './overlapLayout'
 
 // Full 24-hour grid, 12 hours visible by default (6am-6pm). Hour-row height
 // computed dynamically from availableHeight so the daytime band fills the viewport.
@@ -208,39 +208,50 @@ export function FourDayView({ dateAnchor, jobs, onSelectJob, onScheduleAt, avail
                     </div>
                   )}
 
-                  {/* Job blocks — laid out into lanes for overlap, with running min-height */}
-                  {layoutOverlaps(dayJobs).map(({ job, lane, totalLanes }) => {
-                    const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
-                    const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
-                    const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
-                    const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
-                    if (top < 0 || top > TOTAL_HOURS * hourHeight) return null
-                    const selected = trayJob && getJobKey(trayJob) === getJobKey(job)
-                    const widthPct = 100 / totalLanes
-                    const leftPct = lane * widthPct
-                    return (
-                      <div
-                        key={getJobKey(job)}
-                        style={{
-                          position: 'absolute',
-                          top,
-                          height,
-                          left: `calc(${leftPct}% + 2px)`,
-                          width: `calc(${widthPct}% - 4px)`,
-                          zIndex: selected ? 20 : (job.status === 'running' ? 5 : 1),
-                        }}
-                        className={cn(selected && 'scale-[1.02]')}
-                      >
-                        <JobBlock
-                          job={job}
-                          compact={totalLanes > 1}
-                          style={{ height: '100%' }}
-                          className={cn(selected && 'ring-1 ring-accent-cyan/40')}
-                          onClick={() => handleJobClick(job)}
-                        />
-                      </div>
-                    )
-                  })}
+                  {/* Job blocks — laid out into lanes for overlap, with running
+                      min-height. pushDownForInflated shifts each subsequent
+                      block in a lane down when a prior block's rendered
+                      height overflows its time-based slot (Gloworm 2.1 fix). */}
+                  {(() => {
+                    const laid = layoutOverlaps(dayJobs)
+                    const measured = laid.map(({ job, lane, totalLanes }) => {
+                      const scheduledAt = job.scheduled_at ?? job.next_run_at ?? job.created_at
+                      const top = jobTimeToPixels(scheduledAt, START_HOUR, hourHeight)
+                      const rawHeight = jobDurationToHeight(job.estimated_duration_min, hourHeight)
+                      const height = job.status === 'running' ? Math.max(rawHeight, 56) : rawHeight
+                      return { job, lane, totalLanes, top, height, id: getJobKey(job) }
+                    })
+                    const shifted = pushDownForInflated(measured)
+                    return measured.map(({ job, lane, totalLanes, top, height, id }) => {
+                      const actualTop = shifted.get(id) ?? top
+                      if (actualTop < 0 || actualTop > TOTAL_HOURS * hourHeight) return null
+                      const selected = trayJob && getJobKey(trayJob) === getJobKey(job)
+                      const widthPct = 100 / totalLanes
+                      const leftPct = lane * widthPct
+                      return (
+                        <div
+                          key={id}
+                          style={{
+                            position: 'absolute',
+                            top: actualTop,
+                            height,
+                            left: `calc(${leftPct}% + 2px)`,
+                            width: `calc(${widthPct}% - 4px)`,
+                            zIndex: selected ? 20 : (job.status === 'running' ? 5 : 1),
+                          }}
+                          className={cn(selected && 'scale-[1.02]')}
+                        >
+                          <JobBlock
+                            job={job}
+                            compact={totalLanes > 1}
+                            style={{ height: '100%' }}
+                            className={cn(selected && 'ring-1 ring-accent-cyan/40')}
+                            onClick={() => handleJobClick(job)}
+                          />
+                        </div>
+                      )
+                    })
+                  })()}
                 </div>
               )
             })}

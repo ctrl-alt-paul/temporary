@@ -150,8 +150,36 @@ export async function unarchiveProject(projectId: string): Promise<{ ok: boolean
   return fetchJson(`/pipeline/projects/${projectId}/unarchive`, { method: 'POST' })
 }
 
-export async function deleteProject(projectId: string): Promise<{ ok: boolean; projectName?: string; reason?: string }> {
-  return fetchJson(`/pipeline/projects/${projectId}/delete`, { method: 'DELETE' })
+export type DeleteProjectResult = {
+  ok: boolean
+  projectName?: string
+  reason?: string
+  runningTasks?: number
+  folderRemoved?: boolean
+  forced?: boolean
+}
+
+/**
+ * Delete a project. On a tasks-running block the server returns 400 with
+ * `{ ok:false, reason, runningTasks }` — we read the body and return it
+ * (rather than throwing) so the UI can offer a "force delete anyway"
+ * second-step confirmation without losing the error details.
+ */
+export async function deleteProject(
+  projectId: string,
+  options: { keepFolder?: boolean; force?: boolean } = {},
+): Promise<DeleteProjectResult> {
+  const params = new URLSearchParams()
+  if (options.keepFolder) params.set('keep_folder', 'true')
+  if (options.force) params.set('force', 'true')
+  const qs = params.toString() ? `?${params.toString()}` : ''
+
+  const res = await fetch(`/api/pipeline/projects/${projectId}/delete${qs}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+  })
+  const body = await res.json().catch(() => ({ ok: false, reason: `HTTP ${res.status}` }))
+  return body as DeleteProjectResult
 }
 
 export async function updateTask(taskId: string, updates: Record<string, unknown>) {

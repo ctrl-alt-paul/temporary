@@ -19,8 +19,9 @@ import { dirname } from 'path'
 import { homedir } from 'os'
 import { validateTaskCompletion, getFileManifest, formatValidationFeedback } from './validationService.js'
 import { gitCommitTask, gitTagTask, gitRevertLast, gitInit, createProjectDirectory, resolveProjectPath, saveDeliverableAsDoc, saveDesignDoc, updateProjectIndex } from './projectService.js'
-import { resolveStageModel, isAutoApproval, getWireframeMode } from './stageSettingsService.js'
+import { resolveStageModel, isAutoApproval, getWireframeMode, resolveStageApproval } from './stageSettingsService.js'
 import { directAdvance } from './gateService.js'
+import * as authorityService from './dex/authorityService.js'
 import { configureProjectServices, buildTestingInstructions } from './serviceConfigService.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 
@@ -379,7 +380,7 @@ export function createDeliverable(params) {
 
   logAudit(db, 'DELIVERABLE_CREATED', 'task_deliverable', id, project_id,
     `Deliverable created for task: ${params.title || task_id}`,
-    { task_id, department_id, model_used, tokens_input, tokens_output, cost_usd }
+    { task_id, task_title: params.title || null, stage: taskFull?.stage || null, department_id, model_used, tokens_input, tokens_output, cost_usd }
   )
 
   // Extract published URL from launch-stage deliverables
@@ -397,19 +398,30 @@ export function createDeliverable(params) {
   }
 
 
-  // TODO: R39 — auto-advance side effect should be event-driven, not inline
-  // Auto-approve: wireframe tasks use wireframe_mode (authoritative), all others use stage approval
+  // Auto-approve decision (phase-e/01 §2 + spec 08 §6.2):
+  //   wireframe tasks: wireframe_mode ('auto' = auto-approve)
+  //   all others: resolveStageApproval consults authority_rules first —
+  //     if CEO has granted Dex `approve_deliverable_when_stage_manual`
+  //     for this project, stage=manual is overridden. Otherwise stage
+  //     setting wins (auto → auto-approve, manual → queue CEO).
+  const stageApproval = taskFull
+    ? resolveStageApproval({
+        projectId: project_id,
+        stage: taskFull.stage,
+        action: 'approve_deliverable_when_stage_manual',
+      })
+    : null
   const shouldAutoApprove = taskFull && (
     taskFull.task_type === 'wireframe'
       ? getWireframeMode(project_id) === 'auto'
-      : isAutoApproval(project_id, taskFull.stage)
+      : stageApproval?.decision === 'auto'
   )
   if (shouldAutoApprove) {
     logAudit(db, 'AUTO_APPROVED', 'task_deliverable', id, project_id,
       `Deliverable auto-approved for task: ${params.title || task_id}`,
-      { task_id, stage: taskFull.stage }
+      { task_id, task_title: params.title || null, stage: taskFull.stage, approved_by: 'dex', auto_approved: true }
     )
-    reviewDeliverable(id, 'approved', 'Auto-approved per stage settings')
+    reviewDeliverable(id, 'approved', `Auto-approved (stage: ${taskFull.stage})`, { approvedBy: 'dex', autoApproved: true, stage: taskFull.stage, taskTitle: params.title || null })
 
     // Check if all tasks in this stage are now done — if so, auto-advance the gate.
     // EXCEPTION: QA (test stage) tasks must NOT auto-advance here.
@@ -418,22 +430,41 @@ export function createDeliverable(params) {
     // If we advance here, the gate fires before bugs are routed — critical race condition.
     const isQaTask = taskFull.department_id === 'qa'
     if (!isQaTask) {
-      const stageTasks = db.prepare(
-        'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
-      ).all(project_id, taskFull.stage)
-      const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
-      if (allDone) {
-        directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
-          .then(advResult => {
-            if (advResult.ok) {
-              updateProjectIndex(project_id)
-              logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
-                `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
-                { fromStage: advResult.fromStage, toStage: advResult.toStage }
-              )
-            }
+      // Only advance when the task's stage matches the project's current
+      // stage — guards against late/duplicate approvals triggering a
+      // second stage jump (Gloworm 2.3 safety fix).
+      const project = db.prepare('SELECT stage FROM projects WHERE id = ?').get(project_id)
+      if (project?.stage === taskFull.stage) {
+        const stageTasks = db.prepare(
+          'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+        ).all(project_id, taskFull.stage)
+        const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+        if (allDone) {
+          // Gate advance is a separate authority from deliverable approve.
+          // Stage-auto implicitly allows advance (coupled by convention).
+          // Stage-manual requires `approve_gate` authority for the project.
+          const gateAuth = authorityService.resolve({
+            action: 'approve_gate', projectId: project_id, role: 'dex',
           })
-          .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+          const gateAllowed = isAutoApproval(project_id, taskFull.stage) || gateAuth.resolution === 'auto'
+          if (!gateAllowed) {
+            console.log(`[Orchestrator] All stage tasks done, but approve_gate authority=${gateAuth.resolution} — queueing CEO instead of auto-advance`)
+          } else {
+            directAdvance(project_id, 'Auto-advanced: all stage tasks complete')
+              .then(advResult => {
+                if (advResult.ok) {
+                  updateProjectIndex(project_id)
+                  logAudit(db, 'AUTO_ADVANCED', 'project', project_id, project_id,
+                    `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                    { fromStage: advResult.fromStage, toStage: advResult.toStage, authority: gateAuth.matched_via }
+                  )
+                }
+              })
+              .catch(e => console.error('[Orchestrator] Auto-advance failed:', e.message))
+          }
+        }
+      } else {
+        console.log(`[Orchestrator] captureDeliverable auto-advance skipped: task stage "${taskFull.stage}" ≠ project stage "${project?.stage}"`)
       }
     }
     return getDeliverable(id)
@@ -476,10 +507,25 @@ export function getProjectDeliverables(projectId) {
   `).all(projectId)
 }
 
-export function reviewDeliverable(id, decision, notes = '') {
+export function reviewDeliverable(id, decision, notes = '', opts = {}) {
   const db = getDb()
   const valid = ['approved', 'rejected', 'revision_requested']
   if (!valid.includes(decision)) throw new ValidationError(`Invalid decision: ${decision}`)
+
+  // Idempotency guard: if the deliverable already has the target decision,
+  // short-circuit before doing ANY of the heavy side effects (task-plan
+  // parse, task status flip, TASK_COMPLETED audit, gate advance). Gloworm
+  // 2.3: CEO clicked approve AND the heartbeat auto-approved the same
+  // deliverable 10s later. The duplicate call re-parsed the spec, cleared
+  // + recreated all 7 downstream tasks, and advanced the gate a SECOND
+  // step (spec→design→build) on a single spec approval. The second advance
+  // was driven by project.stage being already 'design' at the moment the
+  // second call ran. Make the whole function a no-op on repeat.
+  const existing = db.prepare('SELECT status, task_id, project_id FROM task_deliverables WHERE id = ?').get(id)
+  if (existing?.status === decision) {
+    console.log(`[Orchestrator] reviewDeliverable: deliverable ${id} already ${decision} — no-op`)
+    return getDeliverable(id)
+  }
 
   db.prepare(`
     UPDATE task_deliverables SET status = ?, ceo_notes = ?, reviewed_at = datetime('now')
@@ -487,6 +533,10 @@ export function reviewDeliverable(id, decision, notes = '') {
   `).run(decision, notes || null, id)
 
   const del = db.prepare('SELECT task_id, project_id FROM task_deliverables WHERE id = ?').get(id)
+  // Pull task title + stage once so every audit in this function can include
+  // them in metadata. Notification templates use these to render real
+  // labels instead of the UUID/empty-title fallback from the Gloworm test.
+  const taskMeta = del ? (db.prepare('SELECT title, stage FROM tasks WHERE id = ?').get(del.task_id) || {}) : {}
   if (del) {
     if (decision === 'approved') {
       db.prepare("UPDATE tasks SET status = 'done', completed_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(del.task_id)
@@ -494,7 +544,12 @@ export function reviewDeliverable(id, decision, notes = '') {
       // Log task completion so heartbeat detects it and can resume pipeline
       logAudit(db, 'TASK_COMPLETED', 'task', del.task_id, del.project_id,
         `Task completed (deliverable approved)`,
-        { deliverable_id: id, approved_by: 'ceo' }
+        {
+          deliverable_id: id,
+          approved_by: opts.approvedBy ?? 'ceo',
+          task_title: opts.taskTitle ?? taskMeta.title ?? null,
+          stage: opts.stage ?? taskMeta.stage ?? null,
+        }
       )
 
       // TODO: R39 — extract to dedicated handler
@@ -583,8 +638,69 @@ export function reviewDeliverable(id, decision, notes = '') {
 
     logAudit(db, `DELIVERABLE_${decision.toUpperCase()}`, 'task_deliverable', id, del.project_id,
       `Deliverable ${decision}: ${notes || 'no notes'}`,
-      { task_id: del.task_id, decision, notes }
+      {
+        task_id: del.task_id,
+        task_title: opts.taskTitle ?? taskMeta.title ?? null,
+        stage: opts.stage ?? taskMeta.stage ?? null,
+        decision,
+        notes,
+        approved_by: opts.approvedBy ?? 'ceo',
+        auto_approved: opts.autoApproved === true,
+      },
     )
+
+    // Auto-advance the project stage when CEO (or Dex) approves the final
+    // task in a stage. Previously this only ran inside the pipeline's
+    // captureDeliverable path (i.e. when stage approval_mode='auto'), so a
+    // CEO manually approving the last task of a spec stage left the project
+    // stuck in spec — Gloworm 2.1 retest hit exactly that. QA stage is
+    // excluded because processQaCompletion owns that transition.
+    //
+    // Guard (Gloworm 2.3): we ONLY advance when the task's stage matches the
+    // project's current stage. Otherwise a late approval of a spec task
+    // after the project had already progressed would re-trigger
+    // directAdvance, which reads project.stage and moves to the NEXT stage —
+    // not correct. The symptom on Gloworm 2.3 was spec→design→build in two
+    // steps from a single spec approval (coupled with the idempotency bug
+    // now also fixed above).
+    if (decision === 'approved' && taskMeta.stage && taskMeta.stage !== 'test') {
+      try {
+        const project = db.prepare('SELECT stage FROM projects WHERE id = ?').get(del.project_id)
+        if (project?.stage !== taskMeta.stage) {
+          console.log(`[Orchestrator] Auto-advance skipped: task stage "${taskMeta.stage}" ≠ project stage "${project?.stage}" — not advancing.`)
+        } else {
+          const stageTasks = db.prepare(
+            'SELECT status FROM tasks WHERE project_id = ? AND stage = ?'
+          ).all(del.project_id, taskMeta.stage)
+          const allDone = stageTasks.length > 0 && stageTasks.every(t => t.status === 'done')
+          if (allDone) {
+            // Gate advance authority — CEO-approved deliverable → advance
+            // only when stage is auto OR authority grants approve_gate.
+            const gateAuth = authorityService.resolve({
+              action: 'approve_gate', projectId: del.project_id, role: 'dex',
+            })
+            const gateAllowed = isAutoApproval(del.project_id, taskMeta.stage) || gateAuth.resolution === 'auto'
+            if (!gateAllowed) {
+              console.log(`[Orchestrator] Review-path auto-advance skipped: approve_gate authority=${gateAuth.resolution}`)
+            } else {
+              directAdvance(del.project_id, `Auto-advanced: all ${taskMeta.stage} tasks complete`)
+                .then(advResult => {
+                  if (advResult?.ok) {
+                    updateProjectIndex(del.project_id)
+                    logAudit(db, 'AUTO_ADVANCED', 'project', del.project_id, del.project_id,
+                      `Stage auto-advanced: ${advResult.fromStage} -> ${advResult.toStage}`,
+                      { fromStage: advResult.fromStage, toStage: advResult.toStage, trigger: 'deliverable_approved', authority: gateAuth.matched_via }
+                    )
+                  }
+                })
+                .catch(e => console.error('[Orchestrator] Auto-advance on review failed:', e.message))
+            }
+          }
+        }
+      } catch (e) {
+        console.error('[Orchestrator] Auto-advance check failed:', e.message)
+      }
+    }
   }
 
   return decision === 'rejected' || decision === 'revision_requested' ? null : getDeliverable(id)

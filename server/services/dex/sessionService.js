@@ -169,24 +169,24 @@ export function listMessages(sessionId, opts = {}) {
 /**
  * Add a message to a session. Updates session last_active_at.
  * @param {string} sessionId
- * @param {{ role: string, body: string, plan_json?: string, operation_json?: string, meta_json?: string }} msg
+ * @param {{ role: string, body: string, plan_json?: string, operation_json?: string, meta_json?: string, plan_id?: string }} msg
  */
 export function addMessage(sessionId, msg) {
-  const { role, body, plan_json = null, operation_json = null, meta_json = null } = msg
+  const { role, body, plan_json = null, operation_json = null, meta_json = null, plan_id = null } = msg
   if (!VALID_ROLES.includes(role)) throw new Error(`invalid role: ${role}`)
   if (!body) throw new Error('body is required')
 
   const id = randomUUID()
   const now = new Date().toISOString()
   getDb().prepare(`
-    INSERT INTO dex_messages (id, session_id, role, body, plan_json, operation_json, meta_json, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(id, sessionId, role, body, plan_json, operation_json, meta_json, now)
+    INSERT INTO dex_messages (id, session_id, role, body, plan_json, operation_json, meta_json, plan_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, sessionId, role, body, plan_json, operation_json, meta_json, plan_id, now)
 
   // Touch session last_active_at
   getDb().prepare('UPDATE dex_sessions SET last_active_at = ? WHERE id = ?').run(now, sessionId)
 
-  return { id, session_id: sessionId, role, body, plan_json, operation_json, meta_json, created_at: now }
+  return { id, session_id: sessionId, role, body, plan_json, operation_json, meta_json, plan_id, created_at: now }
 }
 
 /** Count messages in a session. */

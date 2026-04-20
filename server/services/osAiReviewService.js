@@ -29,6 +29,7 @@
  */
 import * as defService from './osDefinitionService.js'
 import * as defRepo from '../repos/osDefinitionRepo.js'
+import { loadPrompt } from './promptLoader.js'
 import * as versionService from './osVersionService.js'
 import * as gatewayClient from './gatewayHttpClient.js'
 import * as evidenceQuery from './osEvidenceQueryService.js'
@@ -323,30 +324,18 @@ function persistAppliedDraft(definitionId, input, result) {
 // them through the standard Playbooks UI; the next AI Review run picks up
 // the new published version automatically.
 //
-// loadManagedPrompt looks up a prompt definition by key and returns the
-// content_body of its current published version. Any failure (missing
+// The shared loadPrompt helper (server/services/promptLoader.js) handles
+// the managed-definition lookup + fallback. Any failure (missing
 // definition, missing version, repo lookup error) falls back to the
 // hardcoded default constant from osImportAiPrompts so the system stays
 // usable on a fresh DB or before the importer has been run.
 
-function loadManagedPrompt(key, fallback) {
-  try {
-    const def = defRepo.findByKey(key)
-    if (!def?.current_version_id) return fallback
-    const v = defRepo.findVersionById(def.current_version_id)
-    if (!v?.content_body) return fallback
-    return v.content_body
-  } catch {
-    return fallback
-  }
-}
-
 function getReviewSystemPrompt() {
-  return loadManagedPrompt(AI_REVIEW_SYSTEM_KEY, AI_REVIEW_SYSTEM_PROMPT_DEFAULT)
+  return loadPrompt(AI_REVIEW_SYSTEM_KEY, AI_REVIEW_SYSTEM_PROMPT_DEFAULT)
 }
 
 function getApplySystemPrompt() {
-  return loadManagedPrompt(AI_APPLY_SYSTEM_KEY, AI_APPLY_SYSTEM_PROMPT_DEFAULT)
+  return loadPrompt(AI_APPLY_SYSTEM_KEY, AI_APPLY_SYSTEM_PROMPT_DEFAULT)
 }
 
 function buildReviewPrompt(definition, version, mode, evidence) {

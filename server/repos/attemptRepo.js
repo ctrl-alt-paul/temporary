@@ -5,6 +5,10 @@
  */
 import { getDb } from '../db/sqlite.js'
 
+export function findById(id, db = getDb()) {
+  return db.prepare('SELECT * FROM task_run_attempts WHERE id = ?').get(id)
+}
+
 export function findByTaskId(taskId, db = getDb()) {
   return db.prepare(
     `SELECT id, attempt, session_key, tokens_input, tokens_output, cost_usd, model_used,
@@ -49,6 +53,16 @@ export function updateCompletion(id, updates, db = getDb()) {
 
 export function updateResultText(id, resultText, db = getDb()) {
   db.prepare('UPDATE task_run_attempts SET result_text = ? WHERE id = ?').run(resultText, id)
+}
+
+/**
+ * Persist the §01 §4 decision record + the concrete engine used.
+ * Phase E column adds — both nullable until dispatch writes them.
+ */
+export function updateDecisionRecord(id, decisionJson, engineUsed, db = getDb()) {
+  db.prepare(
+    'UPDATE task_run_attempts SET decision_json = ?, engine_used = ? WHERE id = ?'
+  ).run(decisionJson, engineUsed, id)
 }
 
 export function deleteByTaskId(taskId, db = getDb()) {

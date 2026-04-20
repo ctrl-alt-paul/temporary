@@ -100,6 +100,35 @@ export async function getTaskAttempts(taskId: string): Promise<{ attempts: Array
   return fetchJson(`/tasks/${taskId}/attempts`)
 }
 
+/**
+ * Compact meta for the latest task run attempt. When has_attempt is false,
+ * the task hasn't run yet — `planned.specialist` tells you who's on deck.
+ */
+export interface TaskLatestDecision {
+  has_attempt: boolean
+  // Populated only when has_attempt is true
+  attempt_number?: number
+  status?: string
+  specialist?: string
+  specialist_label?: string
+  tier?: number | null
+  engine?: string | null
+  model?: string | null
+  duration_min?: number | null
+  cost_usd?: number
+  tokens_input?: number
+  tokens_output?: number
+  session_id?: string | null
+  fallback_used?: boolean
+  // Populated only when has_attempt is false
+  planned?: { specialist: string; specialist_label: string }
+}
+
+/** Compact run metadata for the task card meta line. */
+export async function getTaskLatestDecision(taskId: string): Promise<TaskLatestDecision> {
+  return fetchJson(`/tasks/${taskId}/latest-decision`)
+}
+
 // ─── Gate operations ────────────────────────────────────────────────────
 
 export async function validateGate(projectId: string): Promise<GateValidation> {

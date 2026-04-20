@@ -30,6 +30,7 @@ import {
   buildCliSystemPrompt,
   buildReviewSystemPrompt,
   buildTaskReviewContext,
+  buildProposalContextSection,
 } from '../prompts/projectChatPromptBuilder.js'
 
 export { getNextRecommendedSortOrder, normalizeSortOrderForNewTask }
@@ -126,16 +127,18 @@ export function getSessionHistory(projectId, sessionId) {
   return sessionRepo.findMessagesBySession(projectId, sessionId)
 }
 
-export function addMessage(projectId, role, content, metaJson = null, sessionId = null) {
+export function addMessage(projectId, role, content, metaJson = null, sessionId = null, sourceProposalId = null) {
   const project = getProject(projectId)
   if (!project) throw new NotFoundError('Project', projectId)
 
   const id = randomUUID()
   const now = new Date().toISOString()
-  sessionRepo.addMessage({
+  const fields = {
     id, project_id: projectId, session_id: sessionId, role, content,
     created_at: now, meta_json: metaJson ? JSON.stringify(metaJson) : null,
-  })
+  }
+  if (sourceProposalId) fields.source_proposal_id = sourceProposalId
+  sessionRepo.addMessage(fields)
 
   // Auto-set session title from first user message
   if (role === 'user' && sessionId) {
@@ -199,7 +202,7 @@ export function deleteCanvasItem(id) {
 // ─── Prompt State ───────────────────────────────────────────────────────────
 
 /** Get full prompt state — builds system prompt for Claude CLI (written to temp file) */
-export function getPromptState(projectId) {
+export function getPromptState(projectId, sessionId = null) {
   const project = getProject(projectId)
   if (!project) throw new NotFoundError('Project', projectId)
 
@@ -207,8 +210,13 @@ export function getPromptState(projectId) {
   const tasksText = buildTasksTextForPrompt(projectId)
   const canvasText = buildCanvasTextForPrompt(projectId, getCanvasState)
   const validationSummary = buildValidationSummary(projectId)
+  // Slice 05.6 follow-up: when the session was opened from an approved
+  // proposal, inject proposal context into the system prompt so Dex
+  // responds in the context of that proposal specifically. Empty string
+  // for normal chat sessions.
+  const proposalContext = sessionId ? buildProposalContextSection(sessionId) : ''
 
-  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary)
+  const systemPrompt = buildCliSystemPrompt(project, briefContent, briefVersion, tasksText, canvasText, validationSummary, proposalContext)
   return { systemPrompt, canvasText }
 }
 
@@ -414,7 +422,11 @@ export function setNeedsAssessment(projectId) {
 export function getProjectChatData(projectId, sessionId = null, sessionType = 'chat') {
   const messages = getMessages(projectId, sessionId)
   const canvas = getCanvasState(projectId)
-  const sessions = listSessions(projectId, sessionType)
+  // Return ALL sessions regardless of type so the history dropdown can
+  // surface proposal-approval + review sessions alongside normal chats.
+  // Messages are still scoped to `sessionId`; the "active" fallback
+  // (used when no sessionId is passed) remains type-scoped.
+  const sessions = listSessions(projectId, null)
   const activeSession = getActiveSession(projectId, sessionType)
   return { messages, canvas, sessions, activeSessionId: activeSession?.id || null }
 }

@@ -10,19 +10,27 @@ import * as attemptRepo from '../repos/attemptRepo.js'
 import { NotFoundError, ValidationError, ConflictError } from '../utils/errors.js'
 import { findPendingGateAdvance } from '../repos/auditRepo.js'
 
-// Valid status transitions
+// Valid status transitions.
+// Phase E adds paused_quality_floor (§01 §3) and paused_credits (§03 §7.2) — a
+// specialist veto (quality-floor) or exhausted credits halts dispatch and
+// hands off to a 3-option CEO resolution in chat.
 const VALID_TRANSITIONS = {
-  queued:       ['in_progress', 'manual_in_progress'],
-  in_progress:  ['validating', 'review', 'blocked', 'queued', 'done'],
+  queued:       ['in_progress', 'manual_in_progress', 'paused_quality_floor', 'paused_credits'],
+  in_progress:  ['validating', 'review', 'blocked', 'queued', 'done', 'paused_quality_floor', 'paused_credits'],
   validating:   ['in_progress', 'pending_review', 'blocked', 'queued'],
   pending_review: ['done', 'in_progress', 'queued'],
   review:       ['done', 'in_progress', 'queued'],
   blocked:      ['queued', 'in_progress'],
   manual_in_progress: ['done', 'queued'],
   done:         ['queued'],
+  paused_quality_floor: ['queued', 'in_progress', 'blocked', 'paused_credits'],
+  paused_credits: ['queued', 'in_progress', 'blocked', 'paused_quality_floor'],
 }
 
-const VALID_STATUSES = ['queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review', 'review', 'blocked', 'done']
+const VALID_STATUSES = [
+  'queued', 'in_progress', 'manual_in_progress', 'validating', 'pending_review',
+  'review', 'blocked', 'done', 'paused_quality_floor', 'paused_credits',
+]
 const VALID_PRIORITIES = ['low', 'medium', 'high', 'critical']
 const VALID_TASK_TYPES = ['scaffolding', 'feature', 'integration', 'assessment', 'readme']
 
@@ -205,10 +213,13 @@ export function transitionTask(id, newStatus) {
     queued: 'Queued', in_progress: 'In Progress', validating: 'Validating',
     pending_review: 'Pending Review', review: 'In Review',
     blocked: 'Blocked', done: 'Done',
+    paused_quality_floor: 'Paused (quality floor)',
+    paused_credits: 'Paused (credits)',
+    manual_in_progress: 'In Progress (manual)',
   }
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', id, task.project_id,
     `${task.title}: ${statusLabels[task.status]} → ${statusLabels[newStatus]}`,
-    { from: task.status, to: newStatus }
+    { from: task.status, to: newStatus, task_title: task.title, stage: task.stage }
   )
 
   return getTask(id)
@@ -315,7 +326,7 @@ export function resetTaskStatus(taskId) {
 
   logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
     `${task.title}: Reset to Queued`,
-    { from: task.status, to: 'queued' }
+    { from: task.status, to: 'queued', task_title: task.title, stage: task.stage }
   )
 
   return getTask(taskId)
@@ -336,7 +347,7 @@ export function sendBackTasks(taskIds) {
 
     logAudit(db, 'TASK_STATUS_CHANGED', 'task', taskId, task.project_id,
       `${task.title}: ${task.status} → Queued (send-back)`,
-      { from: task.status, to: 'queued' }
+      { from: task.status, to: 'queued', task_title: task.title, stage: task.stage }
     )
   }
 }

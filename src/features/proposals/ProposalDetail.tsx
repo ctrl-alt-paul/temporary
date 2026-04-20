@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   X,
@@ -14,12 +15,16 @@ import {
   Calendar,
   Ruler,
   Loader2,
+  MessageSquare,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ModelSelector } from '@/components/ui/ModelSelector'
 import { cn } from '@/lib/utils'
 import type { Proposal, EvidenceItem, AnalysisData } from '@/services/ProposalService'
+import { pickEvidenceRenderer } from '@/services/ProposalService'
+import * as dexHq from '@/services/DexHqService'
+import { TargetProjectBadge } from './TargetProjectBadge'
 import {
   TYPE_LABELS,
   SIGNAL_LABELS,
@@ -78,39 +83,32 @@ function Accordion({
   )
 }
 
-function EvidenceSection({ evidence, signalStrength }: { evidence: EvidenceItem[]; signalStrength?: string }) {
+function EvidenceSection({
+  evidence, signalStrength, source,
+}: {
+  evidence: EvidenceItem[]
+  signalStrength?: string
+  source?: string
+}) {
   const [showAll, setShowAll] = useState(false)
   const visible = showAll ? evidence : evidence.slice(0, 3)
   const remaining = evidence.length - 3
   const isStrong = signalStrength === 'strong'
 
+  // Source-aware renderer dispatch — see pickEvidenceRenderer in
+  // ProposalService (shared helper, unit tested).
+  const renderer = pickEvidenceRenderer(source)
+
   return (
     <div className={cn(
       'space-y-2 rounded-lg p-3',
-      isStrong && 'border border-accent-green/20 bg-accent-green/[0.03] shadow-[inset_0_1px_20px_rgba(0,255,136,0.04)]'
+      isStrong && 'border border-accent-green/20 bg-accent-green/[0.03] shadow-[inset_0_1px_20px_rgba(0,255,136,0.04)]',
     )}>
-      {visible.map((item, i) => (
-        <div key={i} className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
-            {item.url && (
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-accent-cyan hover:underline flex items-center gap-1.5 text-xs"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <ExternalLink size={11} />
-                {item.url}
-              </a>
-            )}
-          </div>
-          {item.source && <div className="text-xs text-text-tertiary mt-1.5">Source: {item.source}</div>}
-          {item.relevance && <div className="text-xs text-text-secondary mt-1">{item.relevance}</div>}
-          {item.date && <div className="text-xs text-text-tertiary mt-1">{item.date}</div>}
-        </div>
-      ))}
+      {visible.map((item, i) => {
+        if (renderer === 'review') return <ReviewEvidenceRow key={i} item={item} />
+        if (renderer === 'audit') return <AuditEvidenceRow key={i} item={item} />
+        return <GenericEvidenceRow key={i} item={item} />
+      })}
       {!showAll && remaining > 0 && (
         <button
           className="text-xs text-accent-cyan hover:underline"
@@ -119,6 +117,68 @@ function EvidenceSection({ evidence, signalStrength }: { evidence: EvidenceItem[
           +{remaining} more
         </button>
       )}
+    </div>
+  )
+}
+
+/** Scan-style evidence — URLs + titles + relevance. */
+function GenericEvidenceRow({ item }: { item: EvidenceItem }) {
+  // Tolerate dex-style items mistakenly routed here — show whatever's present.
+  const fallbackText = item.value ?? item.note
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      <div className="flex flex-col gap-1">
+        <span className="text-sm font-medium text-text-primary">{item.title || 'Evidence'}</span>
+        {item.url && (
+          <a
+            href={item.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-accent-cyan hover:underline flex items-center gap-1.5 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <ExternalLink size={11} />
+            {item.url}
+          </a>
+        )}
+        {!item.url && fallbackText && (
+          <span className="text-xs text-text-secondary break-words">{fallbackText}</span>
+        )}
+      </div>
+      {item.source && <div className="text-xs text-text-tertiary mt-1.5">Source: {item.source}</div>}
+      {item.relevance && <div className="text-xs text-text-secondary mt-1">{item.relevance}</div>}
+      {item.date && <div className="text-xs text-text-tertiary mt-1">{item.date}</div>}
+    </div>
+  )
+}
+
+/** Review-style evidence — monospace file:line list with optional note. */
+function ReviewEvidenceRow({ item }: { item: EvidenceItem }) {
+  const value = item.value ?? item.url ?? ''
+  if (!value && !item.note) return null
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      {value && (
+        <code className="block text-xs text-accent-cyan font-mono break-all">{value}</code>
+      )}
+      {item.note && (
+        <p className="text-xs text-text-secondary mt-1.5 leading-relaxed">{item.note}</p>
+      )}
+    </div>
+  )
+}
+
+/** Audit-style evidence — references an audit_log row (clickable navigation is a future enhancement). */
+function AuditEvidenceRow({ item }: { item: EvidenceItem }) {
+  const ref = item.value ?? ''
+  if (!ref) return null
+  return (
+    <div className="rounded-lg bg-bg-primary/40 border border-border/40 p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-[10px] uppercase tracking-wider text-text-tertiary">Audit</span>
+        <code className="text-xs text-text-secondary font-mono">{ref}</code>
+      </div>
+      {item.note && <p className="text-xs text-text-secondary mt-1.5">{item.note}</p>}
     </div>
   )
 }
@@ -200,10 +260,54 @@ export function ProposalDetail({
   onShelve,
   isActioning,
 }: ProposalDetailProps) {
+  const navigate = useNavigate()
   const evidence = parseEvidence(proposal.evidence_json)
   const analysis = parseAnalysis(proposal.analysis_json)
   const isPending = proposal.status === 'pending'
   const isNewOrGap = proposal.type === 'new_product' || proposal.type === 'market_gap'
+  const [askingDex, setAskingDex] = useState(false)
+  const [askDexError, setAskDexError] = useState<string | null>(null)
+
+  const handleAskDex = async () => {
+    setAskingDex(true)
+    setAskDexError(null)
+    try {
+      // Ensure a project session when the proposal is project-scoped, else
+      // the global session. Re-uses an existing session rather than creating
+      // a new one per spec §11 "Ask-Dex is chat injection, not a separate
+      // thread type."
+      const { session } = proposal.target_project_id
+        ? await dexHq.ensureProjectSession(proposal.target_project_id)
+        : await dexHq.ensureGlobalSession()
+
+      const firstEvidence = evidence.slice(0, 2).map(e => {
+        const label = e.value ?? e.url ?? e.title ?? ''
+        return e.note ? `- ${label} — ${e.note}` : `- ${label}`
+      }).filter(line => line.trim() !== '- ').join('\n')
+
+      const body = [
+        `**Proposal context — "${proposal.title}"**`,
+        ``,
+        proposal.summary,
+        proposal.recommendation_rationale ? `\n_Dex's take: ${proposal.recommendation_rationale}_` : null,
+        firstEvidence ? `\n**Top evidence:**\n${firstEvidence}` : null,
+        `\n[Full proposal](/proposals) (status: \`${proposal.status}\`)`,
+        ``,
+        `You can now ask follow-up questions about this proposal.`,
+      ].filter(Boolean).join('\n')
+
+      await dexHq.addMessage(session.id, {
+        role: 'system',
+        body,
+        meta_json: JSON.stringify({ kind: 'ask_dex_context', proposal_id: proposal.id }),
+      })
+      navigate(`/dex?session=${session.id}`)
+    } catch (err) {
+      setAskDexError((err as Error)?.message ?? 'Failed to open Dex chat')
+    } finally {
+      setAskingDex(false)
+    }
+  }
 
   // ─── Validation State ──────────────────────────────────────────────────
   const [validationReports, setValidationReports] = useState<ValidationReportType[]>([])
@@ -269,7 +373,12 @@ export function ProposalDetail({
   const typeVariant = proposal.type === 'new_product' ? 'cyan' as const
     : proposal.type === 'market_gap' ? 'magenta' as const
     : proposal.type === 'feature' ? 'purple' as const
-    : 'green' as const
+    : proposal.type === 'improvement' ? 'green' as const
+    : proposal.type === 'project_enhancement' ? 'purple' as const
+    : proposal.type === 'project_issue' ? 'amber' as const
+    : proposal.type === 'ps_improvement' ? 'amber' as const
+    : proposal.type === 'research' ? 'cyan' as const
+    : 'default' as const
 
   return (
     <>
@@ -294,13 +403,16 @@ export function ProposalDetail({
         <div className="flex-shrink-0 px-6 py-4 border-b border-border">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 mb-2">
+              <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <Badge variant={signalVariant} dot>
                   {SIGNAL_LABELS[proposal.signal_strength]}
                 </Badge>
                 <Badge variant={typeVariant}>
                   {TYPE_LABELS[proposal.type]}
                 </Badge>
+                {proposal.target_project_id && (
+                  <TargetProjectBadge targetProjectId={proposal.target_project_id} />
+                )}
               </div>
               <h2 className="text-lg font-semibold text-text-primary">{proposal.title}</h2>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-text-tertiary">
@@ -324,13 +436,28 @@ export function ProposalDetail({
                 )}
               </div>
             </div>
-            <button
-              onClick={onClose}
-              className="p-2 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
-            >
-              <X size={20} />
-            </button>
+            <div className="flex items-start gap-1">
+              <button
+                type="button"
+                onClick={handleAskDex}
+                disabled={askingDex}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-accent-cyan/40 bg-accent-cyan/[0.08] text-xs font-medium text-accent-cyan hover:bg-accent-cyan/[0.18] transition-colors disabled:opacity-50"
+                title="Open Dex HQ chat with this proposal pre-seeded as context"
+              >
+                {askingDex ? <Loader2 size={12} className="animate-spin" /> : <MessageSquare size={12} />}
+                Ask Dex
+              </button>
+              <button
+                onClick={onClose}
+                className="p-2 rounded-lg text-text-tertiary hover:text-text-primary hover:bg-bg-tertiary transition-colors"
+              >
+                <X size={20} />
+              </button>
+            </div>
           </div>
+          {askDexError && (
+            <p className="text-xs text-accent-red mt-2">Ask Dex failed: {askDexError}</p>
+          )}
         </div>
 
         {/* Scrollable body */}
@@ -349,7 +476,11 @@ export function ProposalDetail({
               <h3 className="text-xs font-semibold text-text-tertiary uppercase tracking-wider mb-2">
                 Evidence ({evidence.length} signal{evidence.length !== 1 ? 's' : ''})
               </h3>
-              <EvidenceSection evidence={evidence} signalStrength={proposal.signal_strength} />
+              <EvidenceSection
+                evidence={evidence}
+                signalStrength={proposal.signal_strength}
+                source={proposal.source}
+              />
             </section>
           )}
 

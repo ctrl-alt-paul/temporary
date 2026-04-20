@@ -14,11 +14,12 @@ import { Modal } from '@/components/ui/Modal'
 import {
   ArrowLeft, AlertCircle, RefreshCw,
   Play, Loader2, CheckCircle2,
-  FolderOpen, ChevronDown, Pencil, Check, X, Settings, Square, MoreVertical, Archive, ArchiveRestore, ScrollText, Trash2, RotateCcw,
+  FolderOpen, ChevronDown, Pencil, Check, X, Settings, Square, ScrollText, RotateCcw,
   MessageSquare, BarChart3, Calendar, ClipboardCheck,
 } from 'lucide-react'
 import { formatDate } from '@/services/dateTimeFormat'
-import { getProjectDetail, updatePipelineProject, archiveProject, unarchiveProject, deleteProject } from '@/services/ProjectService'
+import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
+import { ProjectActionsMenu } from '@/features/project/ProjectActionsMenu'
 import { createTask, resetTask } from '@/services/TaskService'
 import { checkBriefStaleness, getActiveAssessment } from '@/services/ImpactService'
 import { cn } from '@/lib/utils'
@@ -107,10 +108,6 @@ export default function ProjectDetail() {
     },
   })
 
-  const [projectMenuOpen, setProjectMenuOpen] = useState(false)
-  const [archiveConfirm, setArchiveConfirm] = useState(false)
-  const [deleteConfirmProject, setDeleteConfirmProject] = useState(false)
-
   const resetTaskMut = useMutation({
     mutationFn: (taskId: string) => resetTask(taskId),
     onSuccess: (result) => {
@@ -123,34 +120,6 @@ export default function ProjectDetail() {
       }
     },
     onError: () => setResetTaskConfirm(null),
-  })
-
-  const archiveMut = useMutation({
-    mutationFn: () => archiveProject(id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
-      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
-      setArchiveConfirm(false)
-    },
-  })
-
-  const unarchiveMut = useMutation({
-    mutationFn: () => unarchiveProject(id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['project-detail', id] })
-      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
-    },
-  })
-
-  const deleteProjectMut = useMutation({
-    mutationFn: () => deleteProject(id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['pipeline-projects'] })
-      queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
-      navigate('/')
-    },
   })
 
   const handleStartRename = () => {
@@ -265,33 +234,13 @@ export default function ProjectDetail() {
                 ⚡ {project.build_engine === 'claude-code' ? 'Claude Code' : project.build_engine === 'cursor' ? 'Cursor' : 'Auto'}
               </span>
             )}
-            {/* Project actions menu */}
-            <div className="relative">
-              <button type="button" onClick={() => setProjectMenuOpen(!projectMenuOpen)}
-                className="p-1 rounded text-text-tertiary hover:bg-bg-tertiary transition-colors" title="Project actions">
-                <MoreVertical className="w-4 h-4" />
-              </button>
-              {projectMenuOpen && (
-                <div className="absolute right-0 top-full mt-1 z-50 min-w-[160px] bg-bg-secondary border border-border rounded-lg shadow-xl py-1"
-                  onMouseLeave={() => setProjectMenuOpen(false)}>
-                  {project.status === 'archived' ? (
-                    <button type="button" onClick={() => { unarchiveMut.mutate(); setProjectMenuOpen(false) }}
-                      className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
-                      <ArchiveRestore className="w-3.5 h-3.5" /> Unarchive
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => { setArchiveConfirm(true); setProjectMenuOpen(false) }}
-                      className="w-full px-3 py-2 text-left text-xs text-text-secondary hover:bg-bg-tertiary flex items-center gap-2">
-                      <Archive className="w-3.5 h-3.5" /> Archive Project
-                    </button>
-                  )}
-                  <button type="button" onClick={() => { setDeleteConfirmProject(true); setProjectMenuOpen(false) }}
-                    className="w-full px-3 py-2 text-left text-xs text-accent-red hover:bg-bg-tertiary flex items-center gap-2">
-                    <Trash2 className="w-3.5 h-3.5" /> Delete Project
-                  </button>
-                </div>
-              )}
-            </div>
+            {/* Project actions menu — archive / unarchive / delete */}
+            <ProjectActionsMenu
+              projectId={project.id}
+              projectName={project.name}
+              status={project.status}
+              onDeleted={() => navigate('/')}
+            />
           </div>
           <p className="text-xs text-text-tertiary mt-1">
             {currentStageInfo?.emoji} {currentStageInfo?.label ?? project.stage} · Created {formatDate(project.created_at)}
@@ -627,52 +576,6 @@ export default function ProjectDetail() {
           projectName={project.name}
         />
       )}
-
-      {/* Archive confirmation */}
-      <Modal open={archiveConfirm} onClose={() => setArchiveConfirm(false)} title="Archive Project">
-        <div className="space-y-4">
-          <div className="rounded-lg bg-accent-yellow/5 border border-accent-yellow/20 p-3">
-            <p className="text-sm text-text-primary font-medium">Archive this project?</p>
-            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
-              <li>Project will be hidden from the active list</li>
-              <li>All data, files, and history are preserved</li>
-              <li>Running services will be stopped</li>
-              <li className="text-accent-green font-medium">You can unarchive at any time ✓</li>
-            </ul>
-          </div>
-          {archiveMut.error && <p className="text-xs text-accent-red">{(archiveMut.error as Error).message}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setArchiveConfirm(false)}>Cancel</Button>
-            <Button variant="primary" size="sm" onClick={() => archiveMut.mutate()} disabled={archiveMut.isPending}>
-              {archiveMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Archive className="w-3.5 h-3.5 mr-1.5" />}
-              Archive
-            </Button>
-          </div>
-        </div>
-      </Modal>
-
-      {/* Delete project confirmation */}
-      <Modal open={deleteConfirmProject} onClose={() => setDeleteConfirmProject(false)} title="Delete Project Permanently">
-        <div className="space-y-4">
-          <div className="rounded-lg bg-accent-red/5 border border-accent-red/20 p-3">
-            <p className="text-sm text-text-primary font-medium">⚠️ This cannot be undone</p>
-            <ul className="mt-2 text-xs text-text-secondary space-y-1 list-disc list-inside">
-              <li>All tasks, deliverables, and history will be deleted</li>
-              <li>The project folder will be removed from disk</li>
-              <li>Any systemd services will be removed</li>
-              <li>The linked idea will return to Exploring status</li>
-            </ul>
-          </div>
-          {deleteProjectMut.error && <p className="text-xs text-accent-red">{(deleteProjectMut.error as Error).message}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" size="sm" onClick={() => setDeleteConfirmProject(false)}>Cancel</Button>
-            <Button variant="danger" size="sm" onClick={() => deleteProjectMut.mutate()} disabled={deleteProjectMut.isPending}>
-              {deleteProjectMut.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : <Trash2 className="w-3.5 h-3.5 mr-1.5" />}
-              Delete Forever
-            </Button>
-          </div>
-        </div>
-      </Modal>
 
       {/* Pipeline schedule dialog */}
       <ScheduleDialog

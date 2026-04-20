@@ -5,13 +5,14 @@
  * Spec: docs/dex/02-dex-hq-ui-spec.md §2.3, docs/dex/10g-chat-core.md
  * @module features/dex/components/ChatPanel
  */
-import { useState, useRef, useEffect } from 'react'
+import { useRef, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageSquare, Loader2, Send, StopCircle, X } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
+import { useChatDraft } from '@/hooks/useChatDraft'
 import { listMessages, updateSession } from '@/services/DexHqService'
 import { getEngineModels } from '@/services/ProjectService'
 import { listModels } from '@/services/ModelService'
@@ -40,7 +41,11 @@ export function ChatPanel({ session, className, pendingInsert, onInsertConsumed 
   const settings = useDexSettings()
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const [input, setInput] = useState('')
+  // Persist unsent drafts per session so navigating away + back doesn't
+  // lose the CEO's in-progress message (Gloworm bug 16 — project chat
+  // already has this via useChatDraft; Dex HQ was missing it).
+  const draftKey = session?.id ? `dex:${session.id}` : ''
+  const { draft: input, setDraft: setInput, saveDraft: saveDraftNow } = useChatDraft(draftKey)
 
   const chat = useDexChat(session)
 
@@ -119,6 +124,9 @@ export function ChatPanel({ session, className, pendingInsert, onInsertConsumed 
     const text = input.trim()
     if (!text) return
     setInput('')
+    // Flush the empty-string draft immediately so a fast reload doesn't
+    // resurrect what was just sent.
+    saveDraftNow().catch(() => {})
 
     // Client-side command interception
     if (text.startsWith('/approve-all')) { handleCommand('approve-all'); return }

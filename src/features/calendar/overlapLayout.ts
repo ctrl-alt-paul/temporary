@@ -87,3 +87,34 @@ export function layoutOverlaps(jobs: WorkQueueJob[], minRenderMin: number = 15):
   }
   return result
 }
+
+/**
+ * Second-pass layout helper: given each block's natural (time-based) top and
+ * rendered height, push subsequent blocks in the same lane DOWN so they
+ * don't overlap inflated running blocks. Returns per-block {top, height}
+ * overrides keyed by job id.
+ *
+ * Running blocks get a min-height in WeekView/FourDayView so meta + progress
+ * stay readable. That inflation extends a running block below its
+ * time-based end and overlapped the next scheduled block — Gloworm 2.1
+ * CEO report: "when a task starts, it correctly expands to show details,
+ * but it needs to also push any scheduled jobs below it down".
+ *
+ * @param blocks  ordered by top (ascending)
+ * @returns Map<id, adjustedTop>
+ */
+export function pushDownForInflated(
+  blocks: Array<{ id: string; lane: number; top: number; height: number }>,
+): Map<string, number> {
+  const shifted = new Map<string, number>()
+  // Track the bottom edge currently occupied per lane.
+  const laneBottoms = new Map<number, number>()
+  const ordered = [...blocks].sort((a, b) => a.top - b.top)
+  for (const b of ordered) {
+    const priorBottom = laneBottoms.get(b.lane) ?? 0
+    const adjustedTop = Math.max(b.top, priorBottom)
+    shifted.set(b.id, adjustedTop)
+    laneBottoms.set(b.lane, adjustedTop + b.height)
+  }
+  return shifted
+}
