@@ -25,6 +25,7 @@
 | **M2** — orchestratorService.js | `cc36764` | 916 → 68 barrel + 7 sub-modules under `orchestrator/` |
 | **L3** — QA routing fires on scheduler path (concern #001) | `a455d12` | `routeQaRecommendation` wired in `taskRunner/qaTask.js`; ship/pause paths work |
 | **L1** — schedulerService.js split + concern #002 retry-drift fix | `d674e86` | 696 → 32 barrel + 5 sub-modules under `scheduler/`; `checkPlanGate` trusts `tasks.status`; new `workQueueService.syncFailedRowsForTask` |
+| **L2** — dex/heartbeatService.js split + concern #005 stop-gap + concern #006 drive-by | `f986eba` | 698 → 24 barrel + 5 sub-modules under `dex/heartbeat/`; 10s dedup on `emitHeartbeatNote`; `standupService` enum fix (`completed`→`done`) |
 | (audit scaffolding) | `4ae82a7`, `3dbf891`, `8e7d59a` | index + modularity-map + open-issues.md + coding-standards update |
 
 Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completion-hook fix, smoke engine/model pin, and delete/archive UI.
@@ -34,7 +35,7 @@ Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completi
 | # | Slice | File | Lines | Bundles bug | Status | Est. effort |
 |---|---|---|---|---|---|---|
 | L1 | schedulerService split + #002 retry-drift fix | `schedulerService.js` | 696 | 🔴 #002 | ✅ `d674e86` | medium |
-| L2 | heartbeatService split + #005 chat-duplication fix | `dex/heartbeatService.js` | 698 | 🟡 #005 | open | medium |
+| L2 | heartbeatService split + #005 stop-gap + #006 drive-by | `dex/heartbeatService.js` | 698 | 🟡 #005 (stop-gap), 🟡 #006 (resolved) | ✅ `f986eba` | medium |
 | M5 | projectService.js split | `projectService.js` | 875 | — | open | small-medium |
 | M6 | workQueueService split | `workQueueService.js` | 675 | — | open | small |
 | M7 | cliTaskRunner split | `cliTaskRunner.js` | 753 | — | open | medium |
@@ -151,4 +152,4 @@ Every slice commit lists: files touched, line-count delta, tests run (at minimum
 
 If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
-_Last updated: 2026-04-20 (L1 shipped local, `d674e86`)._
+_Last updated: 2026-04-21 (L2 shipped local, `f986eba`; L1 `d674e86`)._

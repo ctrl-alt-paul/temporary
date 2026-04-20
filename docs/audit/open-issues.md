@@ -40,6 +40,36 @@
 
 ---
 
+# Open investigations
+
+Architectural directions surfaced mid-slice that deserve a dedicated session before any code lands. Not bugs — questions that need evidence-based answers first.
+
+### #I01 — Dex HQ project-chat vs Notifications tab scoping
+
+**Status:** open — investigation, no prescription yet.
+**Date:** 2026-04-21
+**Surfaced by:** CEO direction during L2 slice. Concern #005 exploration revealed that 4 of 7 `dex_messages.addMessage()` callers are non-conversational (stage standups, plan proposals, review summaries, completion reports) and a full `NotificationCenterPage` already exists (`src/features/notifications/NotificationCenterPage.tsx`) backed by the `notifications` table + `notificationDispatcher`.
+
+**The question.** Dex HQ chat already has Activity / Approvals / Plan / History tabs. When viewing Dex HQ in a project-scoped context, do these tabs already filter to that project's data, or are they global? Should a per-project **Notifications** tab be added so that plan proposals / stage standups / completion reports / heartbeat event notes surface there instead of inline in chat — leaving chat purely for conversation? And should the same pattern apply to the project detail page's chat tab?
+
+**Why this matters.** Concern #005's "full fix" (delete `emitHeartbeatNote`, route everything through `notificationDispatcher.deliverChat`) ships additional chat duplication unless the architectural question above is answered first. The stop-gap in L2 buys time.
+
+**What to investigate (do NOT prescribe without answering these).**
+1. Do existing Dex HQ tabs (Activity/Approvals/Plan/History) already scope by `project_id` when a project session is active? Read `ChatPanel.tsx` tab bar + the tab query hooks.
+2. What does the CEO currently see on `NotificationCenterPage` vs the inline chat messages? Is the overlap wasteful, or do they serve different workflows (notifications = triage; chat = narrative)?
+3. If we add a per-project Notifications tab, does it replace inline chat injection entirely, or does chat retain a sidecar ("2 new notifications — view on Notifications tab")?
+4. What new event types would `NOTIFICATION_RULES` need to grow to cover the 5 currently missing chat streams (TASK_FAILED, TASK_COMPLETED, TASK_VALIDATION_PASSED, GATE_ADVANCE_REQUESTED, DELIVERABLE_CREATED)? Templates in `server/services/notifications/templates.js` would need to match.
+5. Plan proposals: the Plan tab already reads plan rows independently via `sessionService.listMessages(sessionId, { has_plan: true })`. Stripping plans from chat wouldn't break the Plan tab — does it break anything else?
+
+**Starting points.**
+- UI: `src/features/dex/components/ChatPanel.tsx` (tab bar), `src/features/dex/hooks/useDexChat.ts` (chat data source), `src/features/notifications/NotificationCenterPage.tsx`.
+- Backend: `server/services/dex/sessionService.js` (`addMessage` callers), `server/services/notificationDispatcher.js` (`NOTIFICATION_RULES` + `deliverChat`).
+- Non-conversational writers to `dex_messages`: `standupService`, `planService` (×2 sites), `completionReportService`.
+
+**Resolution slice.** TBD after a dedicated investigation session. Should produce a decision + a separate implementation slice if approved.
+
+---
+
 # Critical — correctness bugs firing in production today
 
 ### #001 — QA "Fix Required" silently treated as Ship (🔴)
@@ -188,7 +218,7 @@ Recommended: (a). Simpler, safer, and matches what the NotificationsTab UI alrea
 
 ### #005 — Dex HQ chat messages duplicated via two independent paths (🟡)
 
-**Status:** open
+**Status:** stop-gapped 2026-04-21 — Slice L2 commit `f986eba` added a 10s in-memory dedup window inside `heartbeat/eventHandlers.js:emitHeartbeatNote` keyed on `(project_id, event_type, entity_id)`. Visible duplicates within 10s are now suppressed. Full consolidation (delete `emitHeartbeatNote`, route chat through `notificationDispatcher` with new `chat:true` rules for 5 event types) is deferred — see investigation #I01 before designing that slice.
 **Surfaced by:** Smoke project chat review 2026-04-20 — "Deliverable ready for review: Deliverable created for task: <uuid>" + "Task completed: Task completed (deliverable approved)" firing side by side.
 **Date:** 2026-04-20
 
@@ -214,7 +244,7 @@ Stop-gap if the full consolidation is too big: add a dedup window in `emitHeartb
 
 ### #006 — `StageStandup` "Shipped: 0 tasks" always zero (🟡)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L2 commit `f986eba`. `standupService.js:103` filter updated `'completed'` → `'done'` to match the canonical `tasks.status` enum. Test seeds in `tests/dex-standup-service.test.ts` flipped to `'done'` (they had masked the bug by using the same wrong enum); two new tests added to pin correct behaviour.
 **Surfaced by:** Smoke stage standups 2026-04-20.
 **Date:** 2026-04-20
 
@@ -325,6 +355,33 @@ Longer-term fix (its own slice): SSE-driven query invalidation on audit events.
 
 ---
 
+### #011 — heartbeat calls `dispatcher.dispatch(...)` which doesn't exist (🔵)
+
+**Status:** open
+**Surfaced by:** Slice L2 exploration 2026-04-21.
+**Date:** 2026-04-21
+
+**Symptom.** Three call sites inside `heartbeat/eventHandlers.js` (the escalation path for repeatedly-failing tasks + two DELIVERABLE_CREATED CEO-notify paths) try to invoke `dispatcher.dispatch('EVENT_TYPE', payload)`. The dispatcher module exports `process(evt)` and `processFromAudit({...})` — not `dispatch`. The call throws `TypeError: dispatcher.dispatch is not a function`, caught by the surrounding `try {} catch {}` and swallowed. The CEO gets no notification for those three paths.
+
+**Root cause.** `dispatcher.dispatch` has never existed; the caller was written against a name that wasn't registered. Current call sites (post-L2 paths):
+- `heartbeat/eventHandlers.js:171` — TASK_FAILED escalation after retries exhausted.
+- `heartbeat/eventHandlers.js:250` — DELIVERABLE_CREATED when stage approval_mode is manual/force_manual.
+- `heartbeat/eventHandlers.js:289` — DELIVERABLE_CREATED in supervised mode.
+
+Behaviour preserved as-is in Slice L2 (see L2 commit body) to avoid surprising the CEO with a sudden flood of Telegram/chat notifications mid-refactor.
+
+**Recommended fix.** Replace the three call sites with the correct `process(payload)` entry point, passing `event_type` inside the payload (`dispatcher.process({ event_type: 'TASK_FAILED', ... })`). Verify NOTIFICATION_RULES has a rule row for the event_type so `process` routes to the expected channels. Add a regression test that calls the real `process` and asserts the `notifications` row lands.
+
+**Why this fix.** Simplest wiring change — no API surface change, no new rules. Uses the dispatcher's canonical entry point.
+
+**Blast radius.**
+- Three notification paths that are currently silent will START firing. Verify CEO actually wants escalation notifications (Telegram + chat per NOTIFICATION_RULES channels) for these cases.
+- Tests: extend `tests/notification-phase-e.test.ts` to cover TASK_FAILED escalation + DELIVERABLE_CREATED (manual approval) + DELIVERABLE_CREATED (supervised).
+
+**Resolution slice.** Bundle with the concern #005 full consolidation slice (makes sense to fix the wiring while reworking chat routing), or ship as a small dedicated slice if that's deferred.
+
+---
+
 # Known gaps from the 15-concern audit
 
 See [system-concerns/00-index.md](./system-concerns/00-index.md) for the architectural concerns list. The issues above are the correctness bugs derived from those concerns. Other concerns (authority cascade composition, maintain-stage behaviour, CEO↔Dex chat wiring) will get their own entries here as they're investigated.
@@ -369,4 +426,4 @@ See [system-concerns/00-index.md](./system-concerns/00-index.md) for the archite
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-20._
+_Last updated: 2026-04-21 (L2 shipped `f986eba`; #005 stop-gapped, #006 resolved, added #011 + #I01)._
