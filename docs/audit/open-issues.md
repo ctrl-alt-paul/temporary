@@ -44,7 +44,7 @@
 
 ### #001 — QA "Fix Required" silently treated as Ship (🔴)
 
-**Status:** open
+**Status:** in progress — ship/pause paths fixed 2026-04-20 (commit pending); auto_resume + smoke-harness update deferred to #001b.
 **Surfaced by:** slice-6.5 smoke harness (2026-04-20) — QA report said Fix Required with a valid BUG_FIXES block; pipeline ignored it, shipped broken code.
 **Date:** 2026-04-20
 
@@ -74,7 +74,35 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 - `pipelineExecutor.js:283` already calls `processQaCompletion` — decide whether to keep the duplicate call (idempotent via the same audit guard as completion reports?) or remove it. Recommended: keep pipeline path as-is for now, add scheduler path, decide in consolidation slice whether the pipeline call becomes redundant.
 - `e2eSmokeService` — tests: verify smoke reports now list `qa_recommendation` and that a fix_required smoke fails clean.
 
-**Resolution slice.** Slice N+1 after M2 refactor (orchestrator split) — isolating `reviewDeliverable` first makes the orchestrator guard cleaner.
+**Resolution slice.** Slice L3 shipped — see commit + test file `tests/qa-routing-scheduler.test.ts` (5 tests cover ship/fix_required/block/missing-report/non-qa paths).
+
+---
+
+### #001b — QA auto_resume + scheduler-path fix-task dispatch (🟡)
+
+**Status:** open — deferred from #001.
+**Surfaced by:** L3 design review 2026-04-20. Wiring QA routing into the scheduler path exposed two scheduler-specific scenarios that the legacy `pipelineExecutor` handled via its stage loop; the scheduler path needs different handling.
+**Date:** 2026-04-20
+
+**Symptom.** Two flows work in pipelineExecutor but not in the scheduler path:
+
+1. **`qa_bug_routing='auto'` + Fix Required → action=auto_resume.** `processQaCompletion` creates bug-fix tasks at `stage='build'` and a re-test QA task at `stage='test'`. In pipelineExecutor, the stage loop rewinds to `build` and runs the new tasks. In the scheduler path today, the fix tasks sit in `tasks` with `status='queued'` but no `work_queue` rows — scheduler never dispatches them. Also: project.stage stays at `'test'` so `checkPlanGate` would refuse `stage='build'` tasks anyway (`stage_already_past` guard).
+
+2. **Smoke-harness auto-approve races the routing.** When QA returns `pause`, the smoke harness (`e2eSmokeService.js:272`) still calls `directAdvance(test → launch)` because `allStageTasksDone('test')` returns true before the new re-test QA task is created. This would skip the pause despite bugs. Currently mitigated because L3 creates the re-test task synchronously inside `routeQaRecommendation`, but the race is still fragile.
+
+**Recommended fix.** Two-part slice:
+
+1. **Scheduler path for auto_resume.** When `action='auto_resume'`, qaTask.js should either:
+   - Call `send_back_stage(projectId)` to drop project.stage from `test` → `build` (so `checkPlanGate` permits the new fix tasks). Caveat: `sendBack` currently deletes tasks in the current stage and forward, which would nuke the just-created re-test QA task. Need a `sendBack({preserveTaskIds: [...]})` variant, OR call `sendBack` FIRST then have `processQaCompletion` create the tasks (requires a refactor of processQaCompletion).
+   - AND materialise the new fix tasks into `work_queue`. Simplest: wrap in `propose_plan({kind:'completion'}) + decide_plan(approve_execute)` — same pattern as smoke's `replanRemaining`.
+
+2. **Smoke-harness QA-aware state.** Before firing `directAdvance` on test stage, query `QA_RECOMMENDATION_PARSED` audit. If action=pause, log the bug count in the smoke report, mark the run as `qa_pause_observed`, and exit clean — this is a fidelity check that QA routing works end-to-end.
+
+**Why this fix.** Without #001b, `qa_bug_routing='auto'` stays non-functional on the scheduler path (the primary path). CEO has to fall back to manual routing (which works fine today — the pause case is sufficient for most uses).
+
+**Blast radius.** Scheduler dispatch rules + smoke harness. Medium — involves coordinating `sendBack` + `processQaCompletion` task creation, plus work_queue materialisation.
+
+**Resolution slice.** Dedicated slice after the L3 commit; bundle with Slice B (retry drift + `here.now` → tool) if the scheduler surgery overlaps.
 
 ---
 

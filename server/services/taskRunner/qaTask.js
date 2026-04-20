@@ -12,9 +12,12 @@
  */
 import * as taskRepo from '../../repos/taskRepo.js'
 import * as projectRepo from '../../repos/projectRepo.js'
+import { getDb } from '../../db/sqlite.js'
+import { logAudit } from '../../utils/audit.js'
 import { recordAttemptStart, recordAttemptEnd } from '../attemptLifecycle.js'
 import { transitionTask } from '../taskService.js'
-import { validateQaReport } from '../qaBugRoutingService.js'
+import { validateQaReport, processQaCompletion } from '../qaBugRoutingService.js'
+import { directAdvance } from '../gateService.js'
 import { runProjectTests } from '../../utils/testRunner.js'
 import { getEffectiveEngine } from '../cliEngineService.js'
 import { MAX_VALIDATION_ATTEMPTS } from '../../config.js'
@@ -138,6 +141,106 @@ export async function runQaTaskWithValidation(taskId, projectId, sessionKey, mod
     }
     await captureDeliverable(taskId, projectId, responseText, sessionKey, model, qaValidationJson)
     captureAttemptEvidencePostDeliverable(attemptId, taskId)
+
+    // Route the QA recommendation. Until this was wired into the scheduler
+    // path, QA "Fix Required" / "Block" outcomes were silently treated as
+    // Ship — `processQaCompletion` only fired from `pipelineExecutor` (the
+    // legacy path), so every autonomous/supervised real project skipped the
+    // quality gate. See open-issues.md #001.
+    await routeQaRecommendation(projectId, taskId, projectPath)
     return
   }
 }
+
+/**
+ * Act on the QA report's recommendation after the deliverable has been
+ * captured. Three outcomes:
+ *   - `continue` + recommendation `ship` → advance the gate test → launch.
+ *   - `pause` → fix tasks + re-test task are already created by
+ *     processQaCompletion; emit a `qa_bugs_found` event so the CEO sees
+ *     them and log a QA_RECOMMENDATION_PARSED audit. Gate does NOT advance.
+ *   - `auto_resume` → fix tasks + re-test created; log the intent. Full
+ *     scheduler-path auto-resume (send project back to build, materialise
+ *     fix tasks into work_queue) is tracked in open-issues.md #001b.
+ *
+ * Wrapped in try/catch so a routing failure never kills the calling task
+ * run — the deliverable is already captured; worst-case the CEO reviews
+ * manually.
+ */
+async function routeQaRecommendation(projectId, taskId, projectPath) {
+  const db = getDb()
+  try {
+    const qaResult = await processQaCompletion(projectId, taskId, projectPath)
+
+    logAudit(
+      db,
+      'QA_RECOMMENDATION_PARSED',
+      'task',
+      taskId,
+      projectId,
+      `QA recommendation: ${qaResult.recommendation ?? 'unknown'} (action: ${qaResult.action})`,
+      {
+        action: qaResult.action,
+        recommendation: qaResult.recommendation,
+        bugCount: qaResult.bugCount ?? 0,
+        round: qaResult.round,
+        fixTaskIds: qaResult.fixTaskIds,
+        qaTaskId: qaResult.qaTaskId,
+        reason: qaResult.reason,
+      },
+    )
+
+    if (qaResult.action === 'continue' && qaResult.recommendation === 'ship') {
+      emitProgress(projectId, 'task_progress', { taskId, message: 'QA: Ship ✅ — advancing to launch' })
+      try {
+        await directAdvance(projectId, 'QA passed — auto-advancing stage')
+      } catch (e) {
+        console.error('[TaskRunner] directAdvance after QA ship failed:', e.message)
+      }
+      return
+    }
+
+    if (qaResult.action === 'pause') {
+      emitProgress(projectId, 'qa_bugs_found', {
+        taskId,
+        recommendation: qaResult.recommendation,
+        bugCount: qaResult.bugCount,
+        round: qaResult.round,
+        fixTaskIds: qaResult.fixTaskIds || [],
+        qaTaskId: qaResult.qaTaskId || null,
+        reason: qaResult.reason,
+      })
+      return
+    }
+
+    if (qaResult.action === 'auto_resume') {
+      emitProgress(projectId, 'qa_bugs_found', {
+        taskId,
+        recommendation: qaResult.recommendation,
+        bugCount: qaResult.bugCount,
+        round: qaResult.round,
+        fixTaskIds: qaResult.fixTaskIds,
+        qaTaskId: qaResult.qaTaskId,
+        autoResume: true,
+        reason: 'auto_resume deferred — scheduler-path materialisation tracked in open-issues.md #001b',
+      })
+      console.warn(`[TaskRunner] QA auto_resume returned for task ${taskId} — scheduler path does not yet materialise fix tasks. See open-issues.md #001b.`)
+      return
+    }
+  } catch (err) {
+    console.error(`[TaskRunner] routeQaRecommendation failed for task ${taskId}: ${err.message}`)
+    try {
+      logAudit(
+        db,
+        'QA_RECOMMENDATION_PARSED',
+        'task',
+        taskId,
+        projectId,
+        `QA recommendation routing errored: ${err.message}`,
+        { error: err.message },
+      )
+    } catch { /* best effort */ }
+  }
+}
+
+export const __test__ = { routeQaRecommendation }
