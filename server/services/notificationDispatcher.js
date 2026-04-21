@@ -234,7 +234,7 @@ export function process(evt) {
 
   // Chat channel — post into relevant Dex/project session
   if (channels.chat) {
-    deliverChat(evt).catch(() => {})
+    deliverChat(id, evt).catch(() => {})
   }
 
   return id
@@ -358,16 +358,35 @@ async function deliverTelegram(notifId, evt, rule, severity, deepLink) {
   getDb().prepare(`UPDATE notifications SET channels_json = json_set(channels_json, '$.telegram', ?) WHERE id = ?`).run(status, notifId)
 }
 
-async function deliverChat(evt) {
+/**
+ * Deliver a chat-channel notification via the toolbelt post_message tool and
+ * persist the delivery status back onto the notifications row. Mirrors
+ * deliverTelegram's pattern so audit can see which chat messages went out.
+ *
+ * @param {string|null} notifId   notifications.id; null for chat-only rules
+ *                                 (e.g. STAGE_STANDUP) that have no row.
+ * @param {object} evt            Dispatcher event (title, body, project_id).
+ * @param {Function} [invokeFn]   Test seam; defaults to the real toolbelt
+ *                                 invoke. Production call site omits this.
+ */
+export async function deliverChat(notifId, evt, invokeFn = null) {
+  let status = 'failed'
   try {
-    const { invoke } = await import('./dex/toolbelt.js')
-    await invoke('post_message', {
+    const invoke = invokeFn || (await import('./dex/toolbelt.js')).invoke
+    const result = await invoke('post_message', {
       project_id: evt.project_id || null,
       role: 'assistant',
       content: `${evt.title}\n\n${evt.body || ''}`.trim(),
     }, { actor: 'dex', mode: 'manual', _bypass_gates: true })
+    status = result.ok ? 'delivered' : 'failed'
+    if (!result.ok) console.warn('[Dispatcher] chat delivery failed:', result.reason, result.error)
   } catch (err) {
-    console.warn('[Dispatcher] chat delivery failed:', err.message)
+    console.warn('[Dispatcher] chat delivery threw:', err.message)
+  }
+  if (notifId) {
+    getDb()
+      .prepare(`UPDATE notifications SET channels_json = json_set(channels_json, '$.chat', ?) WHERE id = ?`)
+      .run(status, notifId)
   }
 }
 

@@ -328,3 +328,53 @@ describe('heartbeat dispatcher paths — #011 fix (L5)', () => {
     expect(row.event_type).toBe('deliverable.pending_review')
   })
 })
+
+// ─── L8 #013: deliverChat persists chat delivery status ─────────────────
+
+describe('chat delivery status persistence — #013 (L8)', () => {
+  const seedNotificationRow = (id: string) => {
+    sqlite.getDb().prepare(`
+      INSERT INTO notifications (id, event_type, severity, title, body, project_id, channels_json, created_at, bundle_count)
+      VALUES (?, 'plan.approved', 'info', 'x', 'y', 'p-sp', '{"app":"delivered","chat":"pending"}', datetime('now'), 1)
+    `).run(id)
+  }
+
+  const readChatStatus = (id: string) => {
+    const row = sqlite.getDb()
+      .prepare(`SELECT json_extract(channels_json, '$.chat') AS c FROM notifications WHERE id = ?`)
+      .get(id) as any
+    return row?.c
+  }
+
+  it('flips channels_json.chat to "delivered" when invoke returns ok:true', async () => {
+    const id = 'n-l8-ok'
+    seedNotificationRow(id)
+    const mockInvoke = async () => ({ ok: true, actionId: 'a1', output: { id: 'm1' } })
+    await dispatcher.deliverChat(id, { project_id: 'p-sp', title: 'x', body: 'y' }, mockInvoke)
+    expect(readChatStatus(id)).toBe('delivered')
+  })
+
+  it('flips channels_json.chat to "failed" when invoke returns ok:false', async () => {
+    const id = 'n-l8-fail'
+    seedNotificationRow(id)
+    const mockInvoke = async () => ({ ok: false, reason: 'dispatch', error: 'mock failure' })
+    await dispatcher.deliverChat(id, { project_id: 'p-sp', title: 'x', body: 'y' }, mockInvoke)
+    expect(readChatStatus(id)).toBe('failed')
+  })
+
+  it('flips channels_json.chat to "failed" when invoke unexpectedly throws', async () => {
+    const id = 'n-l8-throw'
+    seedNotificationRow(id)
+    const mockInvoke = async () => { throw new Error('boom') }
+    await dispatcher.deliverChat(id, { project_id: 'p-sp', title: 'x', body: 'y' }, mockInvoke)
+    expect(readChatStatus(id)).toBe('failed')
+  })
+
+  it('safely no-ops when notifId is null (chat-only rules like STAGE_STANDUP)', async () => {
+    const before = sqlite.getDb().prepare('SELECT COUNT(*) AS c FROM notifications').get() as any
+    const mockInvoke = async () => ({ ok: true, actionId: 'a1', output: { id: 'm1' } })
+    await dispatcher.deliverChat(null, { project_id: 'p-sp', title: 'x', body: 'y' }, mockInvoke)
+    const after = sqlite.getDb().prepare('SELECT COUNT(*) AS c FROM notifications').get() as any
+    expect(after.c).toBe(before.c)
+  })
+})
