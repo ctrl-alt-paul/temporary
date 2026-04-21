@@ -409,7 +409,7 @@ The setting goes in the Reports pill of the new ProjectSettingsPanel (Phase 2). 
 
 ### #013 — `deliverChat` never persists chat delivery status (🔵)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L8 commit `2be8430`. `deliverChat` now mirrors `deliverTelegram`'s pattern (`notificationDispatcher.js:358`): awaits `invoke('post_message', …)`, inspects `result.ok`, writes `UPDATE notifications SET channels_json = json_set(channels_json, '$.chat', ?) WHERE id = ?` with `'delivered'` or `'failed'`. Signature changed to `deliverChat(notifId, evt, invokeFn = null)` — the `invokeFn` third parameter is a test-only DI seam (production omits it, defaults to real toolbelt). Call site at line 237 passes `id` generated at line 190. Four regression cases added to `tests/notification-phase-e.test.ts` covering delivered / failed / throw / null-notifId (chat-only STAGE_STANDUP) paths. Known limitation: chat-only rules like STAGE_STANDUP (`channels: {chat:true}, no app`) still have no `notifications` row, so UPDATE matches 0 rows (benign no-op) — pre-existing architectural gap, not L8's scope.
 **Surfaced by:** Smoke run `d0cd4cb3` 2026-04-21 — every `notifications` row shows `channels_json.chat = "pending"`, never `"delivered"` or `"failed"`.
 **Date:** 2026-04-21
 
@@ -513,4 +513,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (L6 shipped `d5a8360`; #010 ✅ resolved, #016 opened. L5 `c4f9047` + L5a `bac81da` earlier this session)._
+_Last updated: 2026-04-21 (L8 shipped `2be8430`; #013 ✅ resolved. L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da` shipped earlier)._
