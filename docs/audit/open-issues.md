@@ -264,7 +264,7 @@ Stop-gap if the full consolidation is too big: add a dedup window in `emitHeartb
 
 ### #007 — Report tab timestamps use `toLocaleString()` instead of shared helper (🔵)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L7 commit `b673fbd`. `ProjectReport.tsx:303` switched from `new Date(review.created_at).toLocaleString()` to `formatDateTime(review.created_at)`. Import added at the top of the file. Bundled as a drive-by since L7 modified the same file heavily.
 **Surfaced by:** CEO screenshot 2026-04-20.
 **Date:** 2026-04-20
 
@@ -311,7 +311,7 @@ Longer-term fix (its own slice): SSE-driven query invalidation on audit events.
 
 ### #009 — Reports not surfaced on project detail page (🔵)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L7 commit `b673fbd`. New `ReportFilesSection` component mounted on the Report tab; lists markdown files from `docs/reports/` (mtime DESC), `docs/qa/round-*.md` (round number DESC), and `docs/smoke-reports/` (mtime DESC) via a new `GET /api/pipeline/projects/:id/docs/list?folder=…` endpoint. Clicking a row expands inline and renders via `AssistantMarkdown`. Empty subsections hide entirely. Critical coupled fix: `e2eSmokeService.writeReport` was writing to `<MC>/docs/smoke-reports/` (process.cwd), so the per-project lookup would have always returned empty; it now writes to `<project.path>/docs/smoke-reports/`. Legacy smoke reports in MC root are NOT migrated — each embeds `Project id: <uuid>` so manual relocation is mechanically possible. Path-traversal mitigated by folder allowlist + existing `startsWith(root)` guard. 12 regression cases across `tests/project-docs-list.test.ts` (9) + `tests/e2e-smoke-write-location.test.ts` (3). Known limitations: unformatted markdown first pass (Phase 3 visual polish pending), no pagination, pre-existing XSS risk pattern from `renderAssistantMarkdown` untouched.
 **Surfaced by:** CEO ask 2026-04-20 — "reports should be accessible on the project details page - report button."
 **Date:** 2026-04-20
 
@@ -513,4 +513,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (L8 shipped `2be8430`; #013 ✅ resolved. L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da` shipped earlier)._
+_Last updated: 2026-04-21 (L7 shipped `b673fbd`; #009 + #007 ✅ resolved. L8 `2be8430`; #013 ✅ resolved. L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da` shipped earlier)._

@@ -30,6 +30,7 @@
 | **L5** — non-destructive QA block/fix flow + #011 dispatcher wiring | `c4f9047` | `tasks.qa_fix_of` marker + `materialiseQaFixes` helper + `checkPlanGate` qa_fix override + reviewDeliverable approval hook + rejection cascade; closes #001b + #011 |
 | **L6** — plan display respects stage-pin + smoke pin fidelity | `d5a8360` | `tierResolverPhaseE.resolvePin` extended with stage_pin branch; `e2eSmokeService` second `applySmokePins` call post-directAdvance; closes #010 (residual chat-intent wiring opened as #016) |
 | **L8** — `deliverChat` persists chat delivery status (closes #013) | `2be8430` | `deliverChat(notifId, evt, invokeFn=null)` in `notificationDispatcher.js` now mirrors `deliverTelegram`'s UPDATE pattern; DI seam for tests; 4 regression cases covering delivered/failed/throw/null-notifId |
+| **L7** — Report tab surfaces `docs/` markdown reports (closes #009, #007) | `b673fbd` | New `ReportFilesSection` + `GET /api/pipeline/projects/:id/docs/list` endpoint + `listProjectDocsFolder` service; smoke reports re-pointed from `<cwd>/docs/smoke-reports/` to `<project.path>/docs/smoke-reports/`; drive-by #007 `toLocaleString → formatDateTime`; 12 regression cases |
 | (audit scaffolding) | `4ae82a7`, `3dbf891`, `8e7d59a` | index + modularity-map + open-issues.md + coding-standards update |
 
 Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completion-hook fix, smoke engine/model pin, and delete/archive UI.
@@ -156,4 +157,4 @@ Every slice commit lists: files touched, line-count delta, tests run (at minimum
 
 If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
-_Last updated: 2026-04-21 (L8 shipped `2be8430`; L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da`, L2 `f986eba`, L1 `d674e86`)._
+_Last updated: 2026-04-21 (L7 shipped `b673fbd`; L8 `2be8430`; L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da`, L2 `f986eba`, L1 `d674e86`)._
