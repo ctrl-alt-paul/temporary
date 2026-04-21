@@ -23,7 +23,7 @@ import { NotFoundError, ValidationError } from '../utils/errors.js'
 
 // ─── Re-exports from extracted modules (backward compat) ───────────────
 
-export { resolveProjectPath, getProjectFileTree, getProjectFileContent, BINARY_EXTENSIONS, SKIP_DIRS } from './fileBrowserService.js'
+export { resolveProjectPath, getProjectFileTree, getProjectFileContent, listProjectDocsFolder, BINARY_EXTENSIONS, SKIP_DIRS } from './fileBrowserService.js'
 export { gitInit, gitCommitTask, gitTagTask, gitRevertLast, gitRevertTaskCommit, gitCommitGate, gitResetToGate } from '../utils/git.js'
 export { updateProjectIndex, SKIP_DIRS_INDEX } from './indexService.js'
 export { getProjectAnalytics } from './analyticsService.js'

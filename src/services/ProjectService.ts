@@ -97,6 +97,26 @@ export async function getProjectFileContent(projectId: string, filePath: string)
   return data ?? null
 }
 
+// ─── Docs Folder Listing ────────────────────────────────────────────────
+
+export type ProjectDocEntry = {
+  name: string
+  path: string
+  mtime: string
+  size: number
+}
+export type DocsFolder = 'reports' | 'qa' | 'smoke-reports'
+
+export async function listProjectDocsFolder(
+  projectId: string,
+  folder: DocsFolder,
+): Promise<ProjectDocEntry[]> {
+  const data = await fetchJson(
+    `/pipeline/projects/${projectId}/docs/list?folder=${folder}`,
+  )
+  return data.files ?? []
+}
+
 // ─── Stage Settings ─────────────────────────────────────────────────────
 
 export async function getStageSettings(projectId: string): Promise<StageSettingsMap> {

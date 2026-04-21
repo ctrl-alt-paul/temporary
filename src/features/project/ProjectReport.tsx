@@ -17,6 +17,8 @@ import { ScoreBar } from '@/features/project/report/ScoreBar'
 import { TaskTimeline } from '@/features/project/report/TaskTimeline'
 import { AttemptRows } from '@/features/project/report/AttemptRows'
 import { MetricCard } from '@/features/project/report/MetricCard'
+import { ReportFilesSection } from '@/features/project/ReportFilesSection'
+import { formatDateTime } from '@/services/dateTimeFormat'
 
 const STAGE_EMOJIS: Record<string, string> = {
   spec: '📐', design: '🎨', build: '🔨', test: '🧪', launch: '🚀', maintain: '🔧', grow: '📈',
@@ -300,10 +302,11 @@ export function ProjectReport({ projectId }: { projectId: string }) {
                 )}
               </div>
             )}
-            <p className="text-[10px] text-text-quaternary">Reviewed by Dex on {new Date(review.created_at).toLocaleString()}</p>
+            <p className="text-[10px] text-text-quaternary">Reviewed by Dex on {formatDateTime(review.created_at)}</p>
           </motion.div>
         )}
       </div>
+      <ReportFilesSection projectId={projectId} />
     </div>
   )
 }

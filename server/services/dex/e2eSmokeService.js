@@ -535,10 +535,16 @@ function finalise({ runId, projectId, runStart, outcome, extra = {} }) {
   activeRuns.delete(runId)
 }
 
-function writeReport({ runId, projectId, runStart, outcome, totalCost, extra }) {
+export function writeReport({ runId, projectId, runStart, outcome, totalCost, extra }) {
   try {
+    // Resolve the smoke project's own directory so the report lives next to
+    // the project it describes, not in whichever cwd PS happened to boot from.
+    const project = getDb().prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+    if (!project?.path) return null
+    const projectRoot = projectService.resolveProjectPath(project.path)
+    if (!projectRoot) return null
     const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-    const reportsDir = join(process.cwd(), 'docs', 'smoke-reports')
+    const reportsDir = join(projectRoot, 'docs', 'smoke-reports')
     if (!existsSync(reportsDir)) mkdirSync(reportsDir, { recursive: true })
     const path = join(reportsDir, `e2e-smoke-${ts}.md`)
 

@@ -169,7 +169,7 @@ function DiagnosticsSection({ settings }: { settings: DexSettingsState }) {
   const [lastRun, setLastRun] = useState<{ runId: string; projectId?: string; ok: boolean; error?: string } | null>(null)
 
   const handleRunSmoke = async () => {
-    if (!confirm('Run the end-to-end smoke harness? This creates a throwaway project, makes real LLM calls (~20–60 min, up to ~$10), and writes a report to docs/smoke-reports/.')) {
+    if (!confirm('Run the end-to-end smoke harness? This creates a throwaway project, makes real LLM calls (~20–60 min, up to ~$10), and writes a report to the smoke project\'s docs/smoke-reports/.')) {
       return
     }
     setRunning(true)
@@ -195,7 +195,7 @@ function DiagnosticsSection({ settings }: { settings: DexSettingsState }) {
         <div className="py-3 space-y-3">
           <p className="text-xs text-text-tertiary leading-relaxed">
             The smoke harness creates a throwaway Weather Widget project and drives it through the full pipeline with real LLM calls.
-            Keeps the project + folder after the run so you can inspect the outcome. Report lands in <code className="text-[10px]">docs/smoke-reports/</code>.
+            Keeps the project + folder after the run so you can inspect the outcome. Report lands in the smoke project's <code className="text-[10px]">docs/smoke-reports/</code>.
           </p>
           <div className="flex items-center gap-3">
             <Button

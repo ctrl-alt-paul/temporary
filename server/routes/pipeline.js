@@ -50,6 +50,15 @@ export default function register(router) {
     res.json(200, result)
   })
 
+  // Docs folder listing (reports / qa / smoke-reports)
+  router.get('/api/pipeline/projects/:id/docs/list', (req, res) => {
+    const folder = req.query.folder
+    if (!folder) return res.json(400, { error: 'Missing folder parameter' })
+    const files = projects.listProjectDocsFolder(req.params.id, folder)
+    if (files === null) return res.json(400, { error: 'Invalid folder or project not found' })
+    res.json(200, { files })
+  })
+
   // Update project
   router.patch('/api/pipeline/projects/:id', (req, res) => {
     const project = projects.updateProject(req.params.id, req.body)

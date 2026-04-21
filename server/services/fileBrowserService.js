@@ -128,3 +128,62 @@ export function getProjectFileContent(projectId, filePath) {
     return null
   }
 }
+
+// ─── Docs Folder Listing ───────────────────────────────────────────────
+
+const DOCS_FOLDER_ALLOWLIST = new Set(['reports', 'qa', 'smoke-reports'])
+
+/**
+ * List markdown reports under a project's docs/<folder>/ directory.
+ * Folder is allowlist-checked to prevent path injection via the parameter.
+ * Returns [] when the folder doesn't exist; null when project/folder invalid.
+ *
+ * @param {string} projectId
+ * @param {string} folder  one of 'reports' | 'qa' | 'smoke-reports'
+ * @returns {Array<{name: string, path: string, mtime: string, size: number}> | null}
+ */
+export function listProjectDocsFolder(projectId, folder) {
+  if (!DOCS_FOLDER_ALLOWLIST.has(folder)) return null
+
+  const db = getDb()
+  const project = db.prepare('SELECT path FROM projects WHERE id = ?').get(projectId)
+  if (!project?.path) return null
+
+  const root = resolveProjectPath(project.path)
+  if (!root || !existsSync(root)) return null
+
+  const docsDir = resolvePath(root, 'docs', folder)
+  // Defensive: allowlist already prevents injection, but double-check.
+  if (!docsDir.startsWith(root)) return null
+  if (!existsSync(docsDir)) return []
+
+  let items
+  try { items = readdirSync(docsDir, { withFileTypes: true }) } catch { return [] }
+
+  const files = []
+  for (const item of items) {
+    if (!item.isFile()) continue
+    if (!item.name.toLowerCase().endsWith('.md')) continue
+    const abs = join(docsDir, item.name)
+    let stat
+    try { stat = statSync(abs) } catch { continue }
+    files.push({
+      name: item.name,
+      path: `docs/${folder}/${item.name}`,
+      mtime: stat.mtime.toISOString(),
+      size: stat.size,
+    })
+  }
+
+  if (folder === 'qa') {
+    files.sort((a, b) => parseRoundNumber(b.name) - parseRoundNumber(a.name))
+  } else {
+    files.sort((a, b) => (a.mtime < b.mtime ? 1 : a.mtime > b.mtime ? -1 : 0))
+  }
+  return files
+}
+
+function parseRoundNumber(name) {
+  const m = name.match(/^round-(\d+)\.md$/i)
+  return m ? parseInt(m[1], 10) : 0
+}

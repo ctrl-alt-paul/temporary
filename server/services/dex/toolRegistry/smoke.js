@@ -22,7 +22,7 @@ export const SMOKE_TOOLS = [
     danger_zone: true,
     requires_approval_in: ['supervised', 'autonomous', 'continuous'],
     severity: 'warn',
-    description: 'Run the end-to-end smoke harness: seeds a weather-widget dummy project, drives the full pipeline through to maintain + review using real LLM calls, writes a report to docs/smoke-reports/. Fire-and-forget; returns a run handle immediately.',
+    description: 'Run the end-to-end smoke harness: seeds a weather-widget dummy project, drives the full pipeline through to maintain + review using real LLM calls, writes a report to the smoke project\'s docs/smoke-reports/. Fire-and-forget; returns a run handle immediately.',
     validateInput: () => ({ ok: true, errors: [] }),
     captureBefore: () => null,
     dispatch: async () => e2eSmokeService.runSmokeTest(),
