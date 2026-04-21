@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ProjectSettingsPanel — Phase 2 wireframe</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="context-selector">
+    <label>Wireframe context</label>
+    <select id="context-select">
+      <option value="detail">Project detail page (modal)</option>
+      <option value="chat">Dex HQ chat header (gear icon → modal)</option>
+    </select>
+  </div>
+
+  <aside class="page-caption">
+    <strong>Phase 2 — ProjectSettingsPanel.</strong> Shared panel mounted from both the project detail page (breadcrumb Settings button) and Dex HQ project-chat header (new gear icon). Seven pills; four whole-panel presets; engine pins deliberately excluded from presets.
+    <br><br>
+    Click tabs to explore each pill. Preset buttons trigger the preview-diff modal (not wired in this wireframe).
+  </aside>
+
+  <div class="modal-backdrop"></div>
+
+  <section class="panel" role="dialog" aria-label="Project settings">
+    <header class="panel-header">
+      <h1>
+        Project settings
+        <small id="panel-subtitle">Weather Widget · project detail page · breadcrumb mount</small>
+      </h1>
+      <button class="close-btn" aria-label="Close">✕</button>
+    </header>
+
+    <div class="preset-bar">
+      <span class="label">Presets</span>
+      <button class="preset-btn">Production</button>
+      <button class="preset-btn">Smoke</button>
+      <button class="preset-btn">Background</button>
+      <button class="preset-btn">Off-hours</button>
+    </div>
+
+    <div class="tab-list" role="tablist">
+      <button class="tab active" data-pill="general">General</button>
+      <button class="tab" data-pill="engine">Engine pins</button>
+      <button class="tab" data-pill="qa">QA</button>
+      <button class="tab" data-pill="notif">Notifications</button>
+      <button class="tab" data-pill="reports">Reports</button>
+      <button class="tab" data-pill="integrations">Integrations</button>
+      <button class="tab" data-pill="danger">Danger zone</button>
+    </div>
+
+    <!-- GENERAL PILL -->
+    <div class="pill-content" data-pane="general">
+      <h2>Identity</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Project name</div>
+          <div class="hint">Rename; propagates to chat + reports.</div>
+        </div>
+        <div class="control"><input class="input" type="text" value="Weather Widget" style="width:200px"></div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Current stage</div>
+          <div class="hint">Read-only. Progresses via pipeline gates.</div>
+        </div>
+        <div class="control" style="color:var(--neon-cyan);font-size:12px">build</div>
+      </div>
+
+      <h2>Autonomy &amp; execution</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Dex autonomy mode</div>
+          <div class="hint">Manual = CEO drives. Continuous = Dex drives end-to-end.</div>
+        </div>
+        <div class="control">
+          <select class="select">
+            <option>manual</option>
+            <option selected>supervised</option>
+            <option>autonomous</option>
+            <option>continuous</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Task timeout</div>
+          <div class="hint">Hard limit per task. Presets: 30m / 1h / 2h / 4h / 8h.</div>
+        </div>
+        <div class="control" style="display:flex;gap:6px;align-items:center">
+          <button class="toggle on" aria-label="Toggle timeout"></button>
+          <input class="input" type="number" value="60">
+          <span style="font-size:11px;color:var(--text-tertiary)">min</span>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Auto-retry</div>
+          <div class="hint">Retry blocked tasks (timeout, validation, CLI error). Each retry is a fresh cycle.</div>
+        </div>
+        <div class="control" style="display:flex;gap:6px;align-items:center">
+          <button class="toggle on" aria-label="Toggle auto-retry"></button>
+          <input class="input" type="number" value="2" style="width:50px">
+          <span style="font-size:11px;color:var(--text-tertiary)">retries</span>
+        </div>
+      </div>
+
+      <h2>Scheduling</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Reschedule buffer</div>
+          <div class="hint">Wait this long before retrying a task whose scheduled slot is in the past.</div>
+        </div>
+        <div class="control" style="display:flex;gap:6px;align-items:center">
+          <input class="input" type="number" value="30" style="width:60px">
+          <span style="font-size:11px;color:var(--text-tertiary)">min</span>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Max reschedule attempts</div>
+          <div class="hint">Before pausing the task + escalating.</div>
+        </div>
+        <div class="control"><input class="input" type="number" value="2" style="width:50px"></div>
+      </div>
+
+      <h2>Authority overrides <span style="font-weight:400;color:var(--text-tertiary);text-transform:none;letter-spacing:normal;font-size:11px">— the six CEO-governable Dex actions</span></h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Advance stage gates</div>
+          <div class="hint">When a stage finishes, Dex advances to the next.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button class="warn active">escalate</button>
+            <button>auto</button>
+            <button class="danger">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Send a stage back</div>
+          <div class="hint">Dex moves the project back a stage when new scope or bugs emerge.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button class="warn active">escalate</button>
+            <button>auto</button>
+            <button class="danger">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Skip ahead to a queued stage</div>
+          <div class="hint">If the next stage has queued tasks, Dex advances without waiting.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button>escalate</button>
+            <button>auto</button>
+            <button class="danger active">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Auto-approve deliverables on manual stages</div>
+          <div class="hint">On a stage set to manual approval, Dex still auto-approves deliverables that pass validation.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button>escalate</button>
+            <button>auto</button>
+            <button class="danger active">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Downgrade to cheaper tiers</div>
+          <div class="hint">Dex picks a cheaper tier within the same provider.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button>escalate</button>
+            <button class="active">auto</button>
+            <button class="danger">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Override a quality-floor veto</div>
+          <div class="hint">When a specialist vetoes a task below its minimum tier, Dex overrides and runs anyway.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button class="warn active">escalate</button>
+            <button>auto</button>
+            <button class="danger">block</button>
+          </div>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>Not shown here:</strong> <code>retry_task_*</code>, <code>tier_upgrade</code>, <code>switch_provider</code>, <code>pause_task</code>, <code>budget_*</code>, <code>file_proposal</code>, <code>veto_quality_floor</code>. Per <code>authorityActions.ts:22-25</code>, these are operational decisions, not governance — they stay on their global seed.
+      </div>
+    </div>
+
+    <!-- ENGINE PINS PILL -->
+    <div class="pill-content" data-pane="engine" hidden>
+      <h2>Project defaults</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Default engine</div>
+          <div class="hint">Used when no per-stage override is set.</div>
+        </div>
+        <div class="control">
+          <select class="select">
+            <option selected>openclaw</option>
+            <option>claude-code</option>
+            <option>cursor</option>
+            <option>auto</option>
+          </select>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Default model</div>
+          <div class="hint">Applies when a stage has no model override.</div>
+        </div>
+        <div class="control"><select class="select"><option>claude-sonnet-4-6</option><option>gpt-5.4</option><option selected>(engine default)</option></select></div>
+      </div>
+
+      <h2>Per-stage overrides</h2>
+      <table class="stage-table">
+        <thead>
+          <tr>
+            <th>Stage</th>
+            <th>Engine</th>
+            <th>Model</th>
+            <th>Approval</th>
+            <th>Wireframe</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td class="stage-label">spec</td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>manual</option></select></td><td>—</td></tr>
+          <tr>
+            <td class="stage-label">design</td>
+            <td><select class="select"><option>(default)</option></select></td>
+            <td><select class="select"><option>(default)</option></select></td>
+            <td><select class="select"><option>manual</option></select></td>
+            <td><select class="select"><option>off</option><option selected>manual</option><option>auto</option></select></td>
+          </tr>
+          <tr><td class="stage-label">build</td><td><select class="select"><option selected>openclaw</option><option>claude-code</option></select></td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option selected>manual</option><option>auto</option><option>force_manual</option></select></td><td>—</td></tr>
+          <tr><td class="stage-label">test</td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>manual</option></select></td><td>—</td></tr>
+          <tr>
+            <td class="stage-label">launch <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></td>
+            <td><select class="select"><option>(default)</option></select></td>
+            <td><select class="select"><option>(default)</option></select></td>
+            <td><select class="select"><option>manual</option><option>auto</option><option selected>force_manual</option></select></td>
+            <td>—</td>
+          </tr>
+          <tr><td class="stage-label">maintain</td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>auto</option></select></td><td>—</td></tr>
+          <tr><td class="stage-label">grow</td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>(default)</option></select></td><td><select class="select"><option>auto</option></select></td><td>—</td></tr>
+        </tbody>
+      </table>
+      <div class="callout">
+        <strong>Engine pins are NOT touched by presets.</strong> Clicking Production / Smoke / Background / Off-hours at the top will not change any field on this pill — engine choice is an orthogonal per-project decision.
+      </div>
+    </div>
+
+    <!-- QA PILL -->
+    <div class="pill-content" data-pane="qa" hidden>
+      <h2>Per-stage QA routing</h2>
+      <table class="stage-table">
+        <thead><tr><th>Stage</th><th>QA bug routing</th></tr></thead>
+        <tbody>
+          <tr><td class="stage-label">test</td><td><select class="select"><option selected>pause</option><option>auto</option></select></td></tr>
+          <tr style="opacity:0.5"><td class="stage-label">build</td><td><select class="select" disabled><option>—</option></select></td></tr>
+          <tr style="opacity:0.5"><td class="stage-label">design</td><td><select class="select" disabled><option>—</option></select></td></tr>
+          <tr style="opacity:0.5"><td class="stage-label">other</td><td><select class="select" disabled><option>—</option></select></td></tr>
+        </tbody>
+      </table>
+
+      <h2>Per-project policy</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">QA block mode</div>
+          <div class="hint">When a QA task recommends Fix Required, pause for CEO authority or auto-run fixes and re-test.</div>
+        </div>
+        <div class="control">
+          <select class="select">
+            <option selected>pause_until_authority</option>
+            <option>auto_fix</option>
+          </select>
+        </div>
+      </div>
+      <div class="callout phase3">
+        <strong>Phase 3 pending.</strong> QA block mode is stored today but not yet consulted by <code>routeQaRecommendation</code>. Phase 3 sub-slice (#001b residual) wires the resolver. Current L5 behaviour (pause-until-authority) preserved until then.
+      </div>
+
+      <h2>Authority grant</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Auto-run QA fixes <svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg></div>
+          <div class="hint">Dex can auto-materialise fix + re-test tasks when QA recommends Fix Required. Locked while any stage is <code>force_manual</code>.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button class="warn active">escalate</button>
+            <button>auto</button>
+          </div>
+        </div>
+      </div>
+      <div class="callout">
+        <strong>New CEO surface.</strong> <code>auto_run_qa_fixes</code> is an existing backend authority action (consulted by <code>qaRouting.js</code>) but was not previously editable from the UI. Phase 2 promotes it.
+      </div>
+    </div>
+
+    <!-- NOTIFICATIONS PILL -->
+    <div class="pill-content" data-pane="notif" hidden>
+      <h2>Per-project mode</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Notification mode</div>
+          <div class="hint">Controls how events for this project are routed. Overrides global defaults.</div>
+        </div>
+        <div class="control">
+          <select class="select">
+            <option>pause_on_issue</option>
+            <option selected>notify_auto_proceed</option>
+            <option>silent_auto_proceed</option>
+          </select>
+        </div>
+      </div>
+      <div class="callout phase3">
+        <strong>Open Decision A — storage strategy.</strong> Two options under consideration:
+        <br>• <strong>A2 (recommended):</strong> writes to <code>notification_preferences</code> rows with <code>scope='project'</code>. Dispatcher already consults. <em>Phase 2 ships fully wired.</em>
+        <br>• A1: new <code>projects.notification_mode</code> column; Phase 3 wires the dispatcher.
+      </div>
+      <div class="callout">
+        <strong>Global settings:</strong> channel routing, quiet hours, digest timing live in <a href="#" style="color:var(--neon-cyan)">Dex HQ Settings → Notifications</a>. Per-project mode above is the override.
+      </div>
+    </div>
+
+    <!-- REPORTS PILL -->
+    <div class="pill-content" data-pane="reports" hidden>
+      <h2>Per-project mode</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Reports mode</div>
+          <div class="hint">When to fire completion reports (markdown files in the project's <code>docs/reports/</code>).</div>
+        </div>
+        <div class="control">
+          <select class="select">
+            <option selected>final_only</option>
+            <option>every_stage</option>
+            <option>off</option>
+          </select>
+        </div>
+      </div>
+      <div class="callout phase3">
+        <strong>Phase 3 pending.</strong> Mode is stored today; <code>gateService.js:138</code> currently hardcodes <code>launch → maintain</code>. Phase 3 sub-slice (#012) consults the column. Until then, <code>final_only</code> semantics remain.
+      </div>
+      <div class="callout">
+        <strong>Today's behaviour:</strong> completion report fires on launch→maintain gate transition. QA round reports written on each QA task. Smoke reports land in the smoke project's <code>docs/smoke-reports/</code> (per L7). <a href="#" style="color:var(--neon-cyan)">Open Report tab →</a>
+      </div>
+    </div>
+
+    <!-- INTEGRATIONS PILL -->
+    <div class="pill-content" data-pane="integrations" hidden>
+      <h2>GitHub</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Repository</div>
+          <div class="hint">owner/repo slug. Blank = no push.</div>
+        </div>
+        <div class="control"><input class="input" type="text" placeholder="owner/repo" style="width:200px"></div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Auto-push on commit</div>
+          <div class="hint">Push to GitHub after each task commits.</div>
+        </div>
+        <div class="control"><button class="toggle" aria-label="Toggle push"></button></div>
+      </div>
+
+      <h2>Docs</h2>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">Regenerate README</div>
+          <div class="hint">Creates a task to rebuild <code>README.md</code> from architecture + brief + deliverables.</div>
+        </div>
+        <div class="control"><button class="preset-btn">Create task</button></div>
+      </div>
+
+      <h2>Publishing</h2>
+      <div class="setting-row" style="opacity:0.5">
+        <div class="label-block">
+          <div class="label">here.now site publishing</div>
+          <div class="hint">Publish static wireframes/docs to a here.now preview URL.</div>
+        </div>
+        <div class="control" style="font-size:11px;color:var(--neon-amber)">Phase 3 (#003)</div>
+      </div>
+    </div>
+
+    <!-- DANGER ZONE PILL -->
+    <div class="pill-content" data-pane="danger" hidden>
+      <h2>Per-project tool allowlist</h2>
+      <p style="font-size:11px;color:var(--text-tertiary);line-height:1.5;margin-bottom:12px">
+        Override the global danger-zone allowlist for this project. <code>default</code> = inherit from global.
+      </p>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">git_push_force</div>
+          <div class="hint">Force-push to remote. Rewrites shared history.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button>block</button>
+            <button class="active">default</button>
+            <button class="danger">allow</button>
+          </div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">delete_project</div>
+          <div class="hint">Remove project + all artefacts from disk.</div>
+        </div>
+        <div class="control" style="font-size:11px;color:var(--text-tertiary)">never allowlistable</div>
+      </div>
+      <div class="setting-row">
+        <div class="label-block">
+          <div class="label">execute_shell_command</div>
+          <div class="hint">Run arbitrary shell commands without danger-zone gate.</div>
+        </div>
+        <div class="control">
+          <div class="three-state">
+            <button>block</button>
+            <button class="active">default</button>
+            <button class="danger">allow</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer class="panel-footer">
+      <div class="save-status">
+        <div class="save-dot"></div>
+        <span>Auto-saved · 2 seconds ago</span>
+      </div>
+      <a class="legacy-link" href="#">Open legacy dialog (removed at P2e)</a>
+    </footer>
+  </section>
+
+  <script>
+    const tabs = document.querySelectorAll('.tab')
+    const panes = document.querySelectorAll('.pill-content')
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        tabs.forEach(t => t.classList.remove('active'))
+        tab.classList.add('active')
+        const pill = tab.dataset.pill
+        panes.forEach(pane => {
+          if (pane.dataset.pane === pill) pane.removeAttribute('hidden')
+          else pane.setAttribute('hidden', '')
+        })
+      })
+    })
+    document.querySelectorAll('.toggle').forEach(t => {
+      t.addEventListener('click', () => t.classList.toggle('on'))
+    })
+    document.querySelectorAll('.three-state button').forEach(b => {
+      b.addEventListener('click', e => {
+        const group = e.target.parentElement
+        group.querySelectorAll('button').forEach(x => x.classList.remove('active'))
+        e.target.classList.add('active')
+      })
+    })
+    const contextSelect = document.getElementById('context-select')
+    const subtitle = document.getElementById('panel-subtitle')
+    contextSelect.addEventListener('change', e => {
+      if (e.target.value === 'detail') {
+        subtitle.textContent = 'Weather Widget · project detail page · breadcrumb mount'
+      } else {
+        subtitle.textContent = 'Weather Widget · Dex HQ chat header · gear icon mount'
+      }
+    })
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const name = btn.textContent
+        alert(`Preset "${name}" would open a preview-diff modal here (wireframe does not implement preset application).`)
+      })
+    })
+  </script>
+</body>
+</html>
