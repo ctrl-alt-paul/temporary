@@ -110,9 +110,9 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 
 ### #001b — QA auto_resume + scheduler-path fix-task dispatch (🟡)
 
-**Status:** open — deferred from #001.
+**Status:** open — deferred from #001. **Observed live 2026-04-21** on smoke `b205cf3d` (project `d0cd4cb3`): QA recommended Block, fix task + re-test task created, but neither got `work_queue` rows so scheduler never dispatched them. Project stuck at `test` until 10-min `per_event_timeout`. Pivoting the recommended fix — see below.
 **Surfaced by:** L3 design review 2026-04-20. Wiring QA routing into the scheduler path exposed two scheduler-specific scenarios that the legacy `pipelineExecutor` handled via its stage loop; the scheduler path needs different handling.
-**Date:** 2026-04-20
+**Date:** 2026-04-20 (updated 2026-04-21)
 
 **Symptom.** Two flows work in pipelineExecutor but not in the scheduler path:
 
@@ -120,19 +120,19 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 
 2. **Smoke-harness auto-approve races the routing.** When QA returns `pause`, the smoke harness (`e2eSmokeService.js:272`) still calls `directAdvance(test → launch)` because `allStageTasksDone('test')` returns true before the new re-test QA task is created. This would skip the pause despite bugs. Currently mitigated because L3 creates the re-test task synchronously inside `routeQaRecommendation`, but the race is still fragile.
 
-**Recommended fix.** Two-part slice:
+**Recommended fix — revised 2026-04-21** (original `send_back_stage`-based fix abandoned because that tool hard-deletes all tasks in the current + downstream stages; it would destroy the new re-test task, QA deliverable row, and launch task row):
 
-1. **Scheduler path for auto_resume.** When `action='auto_resume'`, qaTask.js should either:
-   - Call `send_back_stage(projectId)` to drop project.stage from `test` → `build` (so `checkPlanGate` permits the new fix tasks). Caveat: `sendBack` currently deletes tasks in the current stage and forward, which would nuke the just-created re-test QA task. Need a `sendBack({preserveTaskIds: [...]})` variant, OR call `sendBack` FIRST then have `processQaCompletion` create the tasks (requires a refactor of processQaCompletion).
-   - AND materialise the new fix tasks into `work_queue`. Simplest: wrap in `propose_plan({kind:'completion'}) + decide_plan(approve_execute)` — same pattern as smoke's `replanRemaining`.
+1. **Do NOT roll `project.stage` back.** Keep it at `test`. No destructive operation.
+2. **Materialise the new tasks into `work_queue`.** On deliverable approval after a `QA_RECOMMENDATION_PARSED` event with action ∈ {`auto_resume`, `pause`}, run the same propose_plan / decide_plan(approve_execute) pair that smoke's `replanRemaining` uses. Creates queued work_queue rows for fix task (stage=build) + re-test task (stage=test).
+3. **Extend `checkPlanGate`** so that a QA-fix task at an *earlier* stage than `project.stage` is permitted. Today it returns `stage_already_past` (deferable=false) which cancels the row. Add a `task.qa_fix_of` column (or equivalent marker) that lets the gate recognise the row as a legitimate backwards-step, not a stale dispatch.
+4. **Authority-first routing.** The `block` vs `auto_resume` decision consults `authority_rules` first per the L5a resolver — if CEO has granted `auto_run_qa_fixes`, Dex proceeds regardless of stage approval_mode. Otherwise pause + escalate to CEO.
+5. **UI signal.** Project detail header gets a "Round 2 — addressing QA bugs" badge while the fix task is running so CEO can see what's happening without needing to scan audit log.
 
-2. **Smoke-harness QA-aware state.** Before firing `directAdvance` on test stage, query `QA_RECOMMENDATION_PARSED` audit. If action=pause, log the bug count in the smoke report, mark the run as `qa_pause_observed`, and exit clean — this is a fidelity check that QA routing works end-to-end.
+**Why this fix.** The destructive rollback was the wrong mental model. What CEO wants is "do the fix, then proceed" — `project.stage` doesn't need to go backwards for that to happen. Bonus: no risk of losing the QA report (already on disk) or the deliverable row (already in DB).
 
-**Why this fix.** Without #001b, `qa_bug_routing='auto'` stays non-functional on the scheduler path (the primary path). CEO has to fall back to manual routing (which works fine today — the pause case is sufficient for most uses).
+**Blast radius.** Scheduler dispatch rules + checkPlanGate + deliverable-approval post-hook. Medium — ships with L5. Tests: authority granted → auto-proceeds; authority not granted → pauses + emits `DEX_ESCALATION_HARD`; both paths end with the new tasks in work_queue.
 
-**Blast radius.** Scheduler dispatch rules + smoke harness. Medium — involves coordinating `sendBack` + `processQaCompletion` task creation, plus work_queue materialisation.
-
-**Resolution slice.** Dedicated slice after the L3 commit; bundle with Slice B (retry drift + `here.now` → tool) if the scheduler surgery overlaps.
+**Resolution slice.** **Slice L5** — bundled with the new resolver (L5a) so authority-first routing works from day one.
 
 ---
 
@@ -378,7 +378,99 @@ Behaviour preserved as-is in Slice L2 (see L2 commit body) to avoid surprising t
 - Three notification paths that are currently silent will START firing. Verify CEO actually wants escalation notifications (Telegram + chat per NOTIFICATION_RULES channels) for these cases.
 - Tests: extend `tests/notification-phase-e.test.ts` to cover TASK_FAILED escalation + DELIVERABLE_CREATED (manual approval) + DELIVERABLE_CREATED (supervised).
 
-**Resolution slice.** Bundle with the concern #005 full consolidation slice (makes sense to fix the wiring while reworking chat routing), or ship as a small dedicated slice if that's deferred.
+**Resolution slice.** Bundle as drive-by with Slice L5 (QA block flow).
+
+---
+
+### #012 — Completion reports only fire on launch → maintain (🟡)
+
+**Status:** open — investigation complete 2026-04-21; feature awaits per-project settings (Phase 3).
+**Surfaced by:** Smoke run `d0cd4cb3` 2026-04-21 — CEO opened Report tab, saw nothing for any stage.
+**Date:** 2026-04-21
+
+**Symptom.** Zero completion reports on disk for any project across the workspace. CEO expected per-stage reports visible on the Report tab.
+
+**Root cause.** `completionReportService.generateCompletionReport()` is fully implemented — it writes `<project>/docs/reports/completion-<timestamp>.md`, posts to chat with `meta_json.kind='completion_report'`, fires `PROJECT_COMPLETED` audit. But the trigger at `gateService.js:138` is hardcoded `if (fromStage === 'launch' && toStage === 'maintain')`. No project in the workspace has reached maintain in this wiring's lifetime → zero reports have ever been written.
+
+**Recommended fix.** Replace the hardcoded gate with a per-project `reports_mode` setting:
+- `final_only` (default, matches current behaviour) — fire only on launch → maintain.
+- `every_stage` — fire on every gate advance.
+- `off` — never fire.
+
+The setting goes in the Reports pill of the new ProjectSettingsPanel (Phase 2). Until that ships, the hardcode stays and reports don't surface.
+
+**Why this fix.** Per-project setting matches CEO's stated intent ("project level report settings"). Keeps the default behaviour unchanged for existing projects. Lets the smoke preset (Phase 3) turn on `every_stage` reports automatically.
+
+**Blast radius.** Every stage advance. Verify: the existing idempotency guard (`hasReportBeenPosted` at completionReportService.js:36) uses `PROJECT_COMPLETED` audit as the key — if we fire on every stage, the guard needs a (projectId, stage) composite key, not a single flag.
+
+**Resolution slice.** Phase 3 — after ProjectSettingsPanel ships.
+
+---
+
+### #013 — `deliverChat` never persists chat delivery status (🔵)
+
+**Status:** open
+**Surfaced by:** Smoke run `d0cd4cb3` 2026-04-21 — every `notifications` row shows `channels_json.chat = "pending"`, never `"delivered"` or `"failed"`.
+**Date:** 2026-04-21
+
+**Symptom.** 100% of chat-channel notifications stay at status `pending` in the DB, regardless of whether `deliverChat` actually succeeded or failed. Makes it impossible to tell from audit what went out.
+
+**Root cause.** `notificationDispatcher.deliverChat` at line 361-372 calls `toolbelt.post_message` and awaits it, but — unlike `deliverTelegram` at line 358 which does `UPDATE notifications SET channels_json = json_set(channels_json, '$.telegram', ?)` — there's **no equivalent update for the chat key**. On error, the function logs a warning but never persists a `failed` state either.
+
+**Recommended fix.** Add a DB update after `await invoke('post_message', ...)` that sets `channels_json.chat` to either `'delivered'` or `'failed'` based on the invoke result. Pattern already proven by `deliverTelegram`. Needs the `notifId` passed through to `deliverChat` (currently only receives `evt`).
+
+**Why this fix.** One-function fix that brings chat delivery on par with Telegram for observability. Does NOT touch the architectural question of WHICH chat surface (`dex_messages` vs `project_chat_messages`) receives the message — that stays in open investigation #I01.
+
+**Blast radius.** `deliverChat` callers + the one function signature change (adds `notifId` parameter). Tests: extend `tests/notification-phase-e.test.ts` with a case that checks `channels_json.chat` flips to `'delivered'` on success.
+
+**Resolution slice.** Slice L8.
+
+---
+
+### #014 — Execution paths read different subsets of stage settings (🟡)
+
+**Status:** open
+**Surfaced by:** Settings-architecture investigation 2026-04-21.
+**Date:** 2026-04-21
+
+**Symptom.** Same user action (e.g., "run this task") behaves differently depending on which path fires it:
+
+- **pipelineExecutor** — reads `approval_mode`, `qa_bug_routing`, `wireframe_mode`, `auto_retry_*`, and resolves engine/model via `stageSettingsService`.
+- **scheduler dispatch** — reads budget gates + plan-row gate only. **Does NOT read stage approval_mode, qa_bug_routing, wireframe_mode, or retry policy at dispatch time.** Approval is deferred to post-execution deliverable review; QA routing is only partial.
+- **heartbeat** — reads `dex_autonomy_mode` + `resolveTaskStageApproval` for auto-approve decisions.
+- **runJobNow (manual)** — same as scheduler; skips most stage settings.
+
+So setting `approval_mode='manual'` on the design stage + triggering a design task via Dex HQ chat (scheduler path) vs via "Run pipeline" on the project detail page (pipeline path) produces different behaviour.
+
+**Root cause.** Each path was built independently and touches settings directly. No single resolver that all paths call. `stageSettingsService.resolveStageApproval` and `resolveStageEngine` exist but aren't consulted uniformly.
+
+**Recommended fix.** **Slice L5a** introduces `stageSettingsService.resolveExecutionContext(projectId, taskId)` returning a single typed object (`approvalMode`, `qaBugRouting`, `wireframeMode`, `retryPolicy`, `engineOverride`, `modelOverride`, `autonomyMode`, `dangerZonePolicy`). All four execution paths are refactored to call it at dispatch time. Authority-first override chain is baked into the resolver (CEO-granted capabilities override stage manuals; `force_manual` is the escape hatch that overrides even authority). Tests lock behaviour across the four paths.
+
+**Why this fix.** Eliminates the "where I triggered from changes what happens" confusion. Single source of decision logic = single source of bugs = single source of tests. Unblocks Phase 3 per-project settings work because every new setting is added to the resolver once, not to four paths.
+
+**Blast radius.** Big-scope refactor across pipelineExecutor, scheduler/dispatch, heartbeat/eventHandlers, scheduler/lifecycle (runJobNow), taskRunner. Medium risk if the resolver has bugs; low regression risk because we're consolidating existing logic, not introducing new defaults. Tests: matrix of (path × setting × outcome) covering at least approval_mode, qa_bug_routing, retry policy.
+
+**Resolution slice.** Slice L5a — ships before L5.
+
+---
+
+### #015 — `force_manual` escape hatch not consistently honoured (🔵)
+
+**Status:** open
+**Surfaced by:** Settings-architecture investigation 2026-04-21.
+**Date:** 2026-04-21
+
+**Symptom.** `project_stage_settings.approval_mode` can be set to `'force_manual'` to lock a stage as CEO-approval-only, overriding even Dex authority grants. But only the pipeline path honours it today; scheduler/heartbeat/manual paths don't consistently check for it.
+
+**Root cause.** `stageSettingsService.resolveStageApproval` accepts `force_manual` as input but lines 232-248 treat it identically to `manual` when an authority grant overrides. So an authority rule with `resolution='auto'` for `approve_deliverable_when_stage_manual` will override `force_manual` too, defeating the escape hatch.
+
+**Recommended fix.** In the new `resolveExecutionContext` (L5a), treat `force_manual` as a strict short-circuit: if stage is `force_manual`, skip authority lookup entirely and return `manual`. CEO retains a hard lock regardless of granted authorities.
+
+**Why this fix.** Preserves CEO emergency control. Without it, "dangerous: approve tasks automatically" globally nukes any attempt to say "but not for this one specific stage".
+
+**Blast radius.** The resolver's approval-decision branch. Tests: authority granted + stage `auto` → auto; authority granted + stage `manual` → auto; authority granted + stage `force_manual` → **manual** (new correct behaviour); authority ungranted + stage anything → stage default.
+
+**Resolution slice.** Slice L5a — same service change as #014.
 
 ---
 
@@ -401,4 +493,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (L2 shipped `f986eba`; #005 stop-gapped, #006 resolved, added #011 + #I01; #T01 moved to `test-suite-health.md` — 0 real bugs, all drift)._
+_Last updated: 2026-04-21 (added #012-#015 from settings-architecture investigation; #001b revised — pivoting from destructive rollback to non-destructive materialise-only flow)._
