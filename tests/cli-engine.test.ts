@@ -377,9 +377,9 @@ describe('stageSettingsService — build engine', () => {
     expect(engine.build_engine).toBe('claude-code')
   })
 
-  it('resolveTaskModel prefers task model_override', () => {
-    // This tests the concept; actual function needs DB mock
-    // Verified via the migration test that columns exist and can be set
+  it('resolveModel prefers task model_override', () => {
+    // Tests the column contract; the L5a resolver lives in stageSettings/model.js
+    // and is covered end-to-end in tests/stage-settings-resolver.test.ts.
     db.prepare("INSERT INTO tasks (id, project_id, title, status, stage, priority, department_id, model_override) VALUES ('be-t1', 'be-p1', 'Task', 'queued', 'build', 'medium', 'engineering', 'custom-model')").run()
     const task = db.prepare("SELECT model_override FROM tasks WHERE id = 'be-t1'").get() as any
     expect(task.model_override).toBe('custom-model')

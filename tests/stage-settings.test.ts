@@ -187,7 +187,7 @@ describe('stageSettingsService', () => {
     })
   })
 
-  describe('resolveTaskModel equivalent', () => {
+  describe('resolveModel equivalent', () => {
     it('returns department model when no override exists', () => {
       const row = db.prepare(
         "SELECT model_override FROM project_stage_settings WHERE project_id = 'proj1' AND stage = 'build'"
@@ -228,7 +228,7 @@ describe('stageSettingsService', () => {
     })
   })
 
-  describe('isAutoApproval equivalent', () => {
+  describe('resolveApproval decision equivalent', () => {
     it('returns false (manual) when no setting exists', () => {
       const row = db.prepare(
         "SELECT approval_mode FROM project_stage_settings WHERE project_id = 'proj1' AND stage = 'build'"

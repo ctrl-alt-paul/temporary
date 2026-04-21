@@ -14,7 +14,7 @@ import { randomUUID } from 'crypto'
 import { readFileSync, existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { homedir } from 'os'
-import { resolveStageModel } from '../services/stageSettingsService.js'
+import { resolveModel } from '../services/stageSettingsService.js'
 import { createProjectDirectory, resolveProjectPath } from '../services/projectService.js'
 import { buildTestingInstructions } from '../services/serviceConfigService.js'
 import { assemblePlaybook } from '../services/orchestratorService.js'
@@ -177,7 +177,7 @@ export function buildEngineeringPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveStageModel(task.project_id, task.stage, task.model_override),
+    model: resolveModel({ projectId: task.project_id, stage: task.stage, taskOverride: task.model_override }),
     isEngineering: true,
     taskType,
     projectPath: resolvedPath || task.project_path,
@@ -306,7 +306,7 @@ export function buildStandardPrompt(task, dept, sessionKey) {
     sessionKey,
     task,
     department: dept,
-    model: resolveStageModel(task.project_id, task.stage, task.model_override),
+    model: resolveModel({ projectId: task.project_id, stage: task.stage, taskOverride: task.model_override }),
     isEngineering: false,
   }
 }

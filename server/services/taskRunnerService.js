@@ -36,7 +36,7 @@ import { randomUUID } from 'crypto'
 import { setSessionLabel, abortChat } from './gatewayWsUtil.js'
 import { buildTaskPrompt } from './orchestratorService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { resolveStageEngine, getExecutionSettings } from './stageSettingsService.js'
+import { resolveEngine, getExecutionSettings } from './stageSettingsService.js'
 import { getEffectiveEngine } from './cliEngineService.js'
 import { discardChanges, findBaselineHash } from '../utils/git.js'
 import { runCliEngineeringTask, runCliGenericTask } from './cliTaskRunner.js'
@@ -241,7 +241,7 @@ async function executeTaskInner(taskId, projectId, abortController, runCtx = { m
   const task = getTask(taskId)
 
   const project = projectRepo.findById(projectId)
-  const stageEngineOverride = resolveStageEngine(projectId, task.stage, task.engine_override)
+  const stageEngineOverride = resolveEngine({ projectId, stage: task.stage, taskOverride: task.engine_override })
   const engine = getEffectiveEngine(project, task, stageEngineOverride !== task.engine_override ? stageEngineOverride : null)
 
   // Phase E — compute once, stamp every attempt for this run. Returns

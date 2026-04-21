@@ -14,7 +14,7 @@ import * as taskRepo from '../repos/taskRepo.js'
 import * as attemptRepo from '../repos/attemptRepo.js'
 import * as projectRepo from '../repos/projectRepo.js'
 import { getTask, startTask, transitionTask } from './taskService.js'
-import { isAutoApproval, getWireframeMode, isWireframeTask, getExecutionSettings } from './stageSettingsService.js'
+import { resolveApproval, resolveWireframeMode, isWireframeTask, getExecutionSettings } from './stageSettingsService.js'
 import { processQaCompletion } from './qaBugRoutingService.js'
 import { directAdvance } from './gateService.js'
 import { createStageBranch, findActiveStageBranch } from './githubService.js'
@@ -74,7 +74,7 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
 
     // Check auto-approve for stages beyond the starting stage
     if (si > startIdx && !qaAutoResume) {
-      if (!isAutoApproval(projectId, stage)) {
+      if (resolveApproval({ projectId, stage }).decision !== 'auto') {
         pipelineRepo.pause(pipelineId)
         emitProgress(projectId, 'pipeline_paused', { stage, reason: 'Manual review required' })
         return
@@ -146,7 +146,7 @@ export async function executePipeline(pipelineId, projectId, startIdx, abortCont
 
       // Wireframe mode check
       if (isWireframeTask(task)) {
-        const wireMode = getWireframeMode(projectId)
+        const wireMode = resolveWireframeMode({ projectId })
         if (wireMode === 'off') {
           taskRepo.updateStatus(task.id, 'done')
           emitProgress(projectId, 'task_skipped', { taskId: task.id, title: task.title, reason: 'Wireframe disabled in project settings' })

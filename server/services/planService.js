@@ -14,7 +14,7 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
-import { getWireframeMode } from './stageSettingsService.js'
+import { resolveWireframeMode } from './stageSettingsService.js'
 import { configureProjectServices } from './serviceConfigService.js'
 
 // Every task_type that the workflow registry knows about. Kept in sync with
@@ -325,7 +325,7 @@ export function createTasksFromPlan(projectId, taskPlan) {
   const hasDesignTasks = created.some(t => t.stage === 'design')
   const hasWireframeTask = created.some(t => t.task_type === 'wireframe')
   if (hasDesignTasks && !hasWireframeTask) {
-    const wireframeMode = getWireframeMode(projectId)
+    const wireframeMode = resolveWireframeMode({ projectId })
     if (wireframeMode !== 'off') {
       // Find the visual system task to set sort_order after it
       const designTasks = created.filter(t => t.stage === 'design')

@@ -30,7 +30,7 @@ import { randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createTask as createTaskViaService } from './taskService.js'
-import { getStageSetting, updateStageSettings } from './stageSettingsService.js'
+import { getStageSetting, updateStageSettings, resolveQaRouting } from './stageSettingsService.js'
 import { homedir } from 'node:os'
 
 const MAX_QA_ROUNDS = 3
@@ -491,8 +491,10 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
     db, projectId, consolidatedFixes, currentRound, task.title
   )
 
-  // Check routing setting
-  const routing = getQaBugRouting(projectId)
+  // Resolve routing decision — consults authority_rules first (authority-first
+  // per L5a); falls back to the stage setting. A CEO-granted auto_run_qa_fixes
+  // authority rule overrides stage='pause'.
+  const routing = resolveQaRouting({ projectId, stage: 'test' }).decision
 
   // Block + manual routing → pause for CEO review
   // Block + auto routing → auto-resume (same as fix_required)

@@ -16,7 +16,7 @@ import { getDb } from '../../db/sqlite.js'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import { logAudit } from '../../utils/audit.js'
-import { isAutoApproval } from '../stageSettingsService.js'
+import { resolveApproval } from '../stageSettingsService.js'
 import { directAdvance } from '../gateService.js'
 import * as authorityService from '../dex/authorityService.js'
 import { resolveProjectPath, saveDeliverableAsDoc, updateProjectIndex } from '../projectService.js'
@@ -194,7 +194,7 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
             const gateAuth = authorityService.resolve({
               action: 'approve_gate', projectId: del.project_id, role: 'dex',
             })
-            const gateAllowed = isAutoApproval(del.project_id, taskMeta.stage) || gateAuth.resolution === 'auto'
+            const gateAllowed = resolveApproval({ projectId: del.project_id, stage: taskMeta.stage }).decision === 'auto' || gateAuth.resolution === 'auto'
             if (!gateAllowed) {
               console.log(`[Orchestrator] Review-path auto-advance skipped: approve_gate authority=${gateAuth.resolution}`)
             } else {

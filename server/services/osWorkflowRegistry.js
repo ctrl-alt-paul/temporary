@@ -462,7 +462,7 @@ export const OPERATIONAL_WORKFLOWS = [
       'directAdvance bypasses request/approve (used by pipeline after QA ship recommendation). ' +
       'Auto-creates README tasks (task_type:readme, sort_order:999) at build→test and launch→maintain gates. ' +
       'sendBack: cancels pipelines, deletes deliverables/attempts/transcripts, resets tasks to queued, deletes stage branch, moves project stage backward. ' +
-      'isAutoApproval (from stageSettingsService) controls whether gates advance automatically or need CEO approval.',
+      'resolveApproval (from stageSettingsService, authority-first + force_manual strict) controls whether gates advance automatically or need CEO approval.',
     connections: ['pipeline-execution', 'engineering-readme'],
   },
   {
@@ -503,8 +503,8 @@ export const OPERATIONAL_WORKFLOWS = [
     execution_flow:
       'Entry point: taskRunnerService.runPipeline → pipelineExecutor.executePipeline. ' +
       'Iterates STAGE_ORDER [spec, design, build, test, launch, maintain, grow] from startIdx. ' +
-      'Per stage: checks isAutoApproval (pauses if false for stages beyond start); calls ingestManualWorkFile (pre-flight); creates/finds stage branch via githubService.createStageBranch/findActiveStageBranch. ' +
-      'Per task: checks manual_in_progress (pause); checks isWireframeTask + getWireframeMode; calls startTask then executeTask. ' +
+      'Per stage: checks resolveApproval (pauses if decision !== auto for stages beyond start); calls ingestManualWorkFile (pre-flight); creates/finds stage branch via githubService.createStageBranch/findActiveStageBranch. ' +
+      'Per task: checks manual_in_progress (pause); checks isWireframeTask + resolveWireframeMode; calls startTask then executeTask. ' +
       'Post-task: handles blocked (auto-retry up to auto_retry_max with fresh cycles), review/pending_review (pause), unexpected statuses (error). ' +
       'QA auto-resume: if test/qa task processQaCompletion returns auto_resume, pipeline re-enters build stage (si = STAGE_ORDER.indexOf("build") - 1). ' +
       'Persists pipeline run state + log to pipeline_runs table. Emits SSE events: pipeline_started, pipeline_paused, stage_advanced, task_progress, qa_bugs_found, pipeline_complete. ' +

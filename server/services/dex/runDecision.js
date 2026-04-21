@@ -15,7 +15,7 @@ import { setPendingDecision } from '../attemptLifecycle.js'
 import { buildManualRecord, buildOrchestratedRecord } from './decisionRecordWriter.js'
 import { resolve as resolvePhaseETier } from './tierResolverPhaseE.js'
 import { isEnabled as isFlagEnabled, FLAGS } from './phaseEFlags.js'
-import { resolveStageModel } from '../stageSettingsService.js'
+import { resolveModel } from '../stageSettingsService.js'
 import { checkVeto } from './qualityFloorVeto.js'
 
 /**
@@ -69,7 +69,7 @@ export function stashForRun(task, project, engine, runCtx) {
     }
 
     // Manual mode (or orchestrated with flag off) — minimal record preserving CEO intent.
-    const model = resolveStageModel(task.project_id, task.stage, task.model_override)
+    const model = resolveModel({ projectId: task.project_id, stage: task.stage, taskOverride: task.model_override })
       ?? project?.build_model
       ?? null
     const record = buildManualRecord({

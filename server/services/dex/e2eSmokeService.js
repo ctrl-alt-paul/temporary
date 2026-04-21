@@ -132,8 +132,8 @@ export function seedSmokeProject() {
  * rows mid-flight).
  *
  * Task-level pins are chosen deliberately over project/stage-level or
- * plan-time decisions: `taskRunnerService` calls `resolveStageEngine` with
- * `task.engine_override` at priority #1 (stageSettingsService.js:141-146),
+ * plan-time decisions: `taskRunnerService` calls `resolveEngine` with
+ * `task.engine_override` at priority #1 (stageSettings/engine.js task override branch),
  * which means the dispatch honours the pin regardless of what the tier
  * resolver, scheduler, or plan materialiser decided. This bypasses the
  * open engine-drift bug where plan-time decisions get dropped at dispatch.

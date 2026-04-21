@@ -12,7 +12,7 @@ import { buildCliTaskPrompt } from '../prompts/taskPromptBuilder.js'
 import { calculateCost } from './costCalcService.js'
 import { createDeliverable, processEngineeringCompletion } from './orchestratorService.js'
 import { transitionTask, getTask, startTask } from './taskService.js'
-import { resolveStageModel, getExecutionSettings } from './stageSettingsService.js'
+import { resolveModel, getExecutionSettings } from './stageSettingsService.js'
 import { getEffectiveEngine, getEffectiveModel, spawnCliEngine, writeCliSystemPrompt, writeCursorTaskRules, cleanupCliFiles, checkEngineAvailability, checkEngineAuth } from './cliEngineService.js'
 import { discardChanges, getGitDiffSummary, getHeadHash, ensureCursorGitignore } from '../utils/git.js'
 import { MAX_VALIDATION_ATTEMPTS } from '../config.js'
@@ -147,7 +147,7 @@ export async function runCliEngineeringTask(engine, taskId, projectId, abortCont
 
   const task = getTask(taskId)
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
-  const stageModel = resolveStageModel(projectId, task.stage, task.model_override)
+  const stageModel = resolveModel({ projectId, stage: task.stage, taskOverride: task.model_override })
   const model = getEffectiveModel(engine, task, stageModel)
 
   const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'
@@ -614,7 +614,7 @@ export async function runCliGenericTask(engine, taskId, projectId, abortControll
 
   const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId)
   const task = getTask(taskId)
-  const stageModel = resolveStageModel(projectId, task.stage, task.model_override)
+  const stageModel = resolveModel({ projectId, stage: task.stage, taskOverride: task.model_override })
   const model = getEffectiveModel(engine, task, stageModel)
 
   const engineLabel = engine === 'claude-code' ? 'Claude Code' : 'Cursor'

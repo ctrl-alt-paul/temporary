@@ -10,7 +10,7 @@
 //   - project / task query helpers used by the handlers.
 
 import { getDb } from '../../../db/sqlite.js'
-import * as stageSettings from '../../stageSettingsService.js'
+import { resolveExecutionContext } from '../../stageSettingsService.js'
 
 // ─── #005 stop-gap: dedup window ───────────────────────────────────────────
 
@@ -135,23 +135,6 @@ function getRetryCount(taskId) {
   } catch { return 0 }
 }
 
-/**
- * Phase E §08 §6 (Gloworm update) — look up the effective approval decision
- * for a task's stage. `force_manual` always blocks auto-approval.
- */
-function resolveTaskStageApproval(projectId, taskId) {
-  try {
-    const db = getDb()
-    const task = db.prepare('SELECT stage FROM tasks WHERE id = ?').get(taskId)
-    const stage = task?.stage || null
-    if (!stage) return { decision: 'auto', reason: 'no_task_stage' }
-    return stageSettings.resolveStageApproval({ projectId, stage })
-  } catch (err) {
-    console.warn('[Heartbeat] resolveTaskStageApproval failed:', err.message)
-    return { decision: 'auto', reason: 'resolver_error' }
-  }
-}
-
 function safeJson(s) { if (!s) return null; try { return JSON.parse(s) } catch { return null } }
 
 // ─── Event router ──────────────────────────────────────────────────────────
@@ -266,7 +249,7 @@ export async function handleEvent(evt) {
         //   manual       → queue CEO approval
         //   force_manual → always queue CEO
         const stageApproval = taskId
-          ? resolveTaskStageApproval(projectId, taskId)
+          ? resolveExecutionContext(projectId, taskId).approval
           : { decision: 'auto', reason: 'no_task' }
         if (stageApproval.decision !== 'auto') {
           console.log(`[Heartbeat] Stage approval_mode blocks auto-approve (${stageApproval.reason}) — queueing CEO approval for deliverable ${deliverableId}`)

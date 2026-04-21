@@ -14,7 +14,7 @@
 import { getDb } from '../../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../../utils/audit.js'
-import { resolveStageApproval, isAutoApproval, getWireframeMode } from '../stageSettingsService.js'
+import { resolveApproval, resolveWireframeMode } from '../stageSettingsService.js'
 import { directAdvance } from '../gateService.js'
 import * as authorityService from '../dex/authorityService.js'
 import { updateProjectIndex } from '../projectService.js'
@@ -72,20 +72,17 @@ export function createDeliverable(params) {
 
   // Auto-approve decision (phase-e/01 §2 + spec 08 §6.2):
   //   wireframe tasks: wireframe_mode ('auto' = auto-approve)
-  //   all others: resolveStageApproval consults authority_rules first —
+  //   all others: resolveApproval consults authority_rules first —
   //     if CEO has granted Dex `approve_deliverable_when_stage_manual`
-  //     for this project, stage=manual is overridden. Otherwise stage
+  //     for this project, stage=manual is overridden. force_manual is a
+  //     strict hard-lock that cannot be overridden. Otherwise stage
   //     setting wins (auto → auto-approve, manual → queue CEO).
   const stageApproval = taskFull
-    ? resolveStageApproval({
-        projectId: project_id,
-        stage: taskFull.stage,
-        action: 'approve_deliverable_when_stage_manual',
-      })
+    ? resolveApproval({ projectId: project_id, stage: taskFull.stage })
     : null
   const shouldAutoApprove = taskFull && (
     taskFull.task_type === 'wireframe'
-      ? getWireframeMode(project_id) === 'auto'
+      ? resolveWireframeMode({ projectId: project_id }) === 'auto'
       : stageApproval?.decision === 'auto'
   )
   if (shouldAutoApprove) {
@@ -118,7 +115,7 @@ export function createDeliverable(params) {
           const gateAuth = authorityService.resolve({
             action: 'approve_gate', projectId: project_id, role: 'dex',
           })
-          const gateAllowed = isAutoApproval(project_id, taskFull.stage) || gateAuth.resolution === 'auto'
+          const gateAllowed = resolveApproval({ projectId: project_id, stage: taskFull.stage }).decision === 'auto' || gateAuth.resolution === 'auto'
           if (!gateAllowed) {
             console.log(`[Orchestrator] All stage tasks done, but approve_gate authority=${gateAuth.resolution} — queueing CEO instead of auto-advance`)
           } else {

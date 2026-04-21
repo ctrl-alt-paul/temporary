@@ -623,11 +623,10 @@ export function StageSettingsDialog({ open, onClose, projectId }: {
                 <div className="space-y-1">
                   {SETTABLE_STAGES.map((stage, i) => {
                     const setting = localSettings[stage.key] ?? {}
-                    // Per spec 08 §6.2, stage approval is two-state: auto or
-                    // manual. A brief three-state detour (force_manual) was
-                    // reverted after re-reading the spec; force_manual rows
-                    // still present in legacy DBs are treated as manual by
-                    // the backend resolveStageApproval helper.
+                    // Per spec 08 §6.2 + L5a #015, stage approval is three-state:
+                    // 'auto', 'manual', or 'force_manual'. The UI here collapses
+                    // force_manual → manual for display; backend resolveApproval
+                    // treats force_manual strictly (authority rules cannot override).
                     const rawMode = (setting.approval_mode ?? 'manual') as 'auto' | 'manual' | 'force_manual'
                     const mode: 'auto' | 'manual' = rawMode === 'auto' ? 'auto' : 'manual'
                     const showBugRouting = stage.key === 'test'

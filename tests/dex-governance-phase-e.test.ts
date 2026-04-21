@@ -95,13 +95,13 @@ function insertStageSetting(projectId: string, stage: string, mode: 'auto' | 'ma
 
 beforeEach(() => resetWorld())
 
-// ─── resolveStageApproval (three-state) ──────────────────────────────────
+// ─── resolveApproval (three-state) ──────────────────────────────────
 
-describe('stageSettingsService.resolveStageApproval (spec 08 §6.2)', () => {
+describe('stageSettingsService.resolveApproval (spec 08 §6.2)', () => {
   it("auto → decision='auto'", () => {
     insertProject('pA')
     insertStageSetting('pA', 'build', 'auto')
-    const r = stageSettings.resolveStageApproval({ projectId: 'pA', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pA', stage: 'build' })
     expect(r.decision).toBe('auto')
     expect(r.reason).toBe('stage_auto')
   })
@@ -113,16 +113,17 @@ describe('stageSettingsService.resolveStageApproval (spec 08 §6.2)', () => {
     // 08 §6.2 says stage=manual always queues CEO — the allowlist does NOT
     // override stage approval_mode (reverted from earlier Slice 3 drift).
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: true })
-    const r = stageSettings.resolveStageApproval({ projectId: 'pM', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pM', stage: 'build' })
     expect(r.decision).toBe('manual')
     dangerZoneGate.setFlag({ scope: 'global', toolName: 'approve_deliverable', enabled: false })
   })
 
-  it("force_manual is treated as manual (legacy alias, same behaviour)", () => {
+  it("force_manual short-circuits to manual with reason 'force_manual_locked' (L5a #015)", () => {
     insertProject('pFM')
     insertStageSetting('pFM', 'build', 'force_manual')
-    const r = stageSettings.resolveStageApproval({ projectId: 'pFM', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pFM', stage: 'build' })
     expect(r.decision).toBe('manual')
+    expect(r.reason).toBe('force_manual_locked')
   })
 })
 
@@ -225,7 +226,7 @@ describe('planService.decidePlan — auto-creates project_completion monitor', (
 // End-to-end integration for slice 2: CEO writes a per-project authority
 // rule via the Projects tab (route → authorityService.upsertByCompositeKey
 // → authority_rules row). The next time a deliverable on a manual stage is
-// reviewed, stageSettingsService.resolveStageApproval — which is the same
+// reviewed, stageSettingsService.resolveApproval — which is the same
 // code path orchestratorService.reviewDeliverable + captureDeliverable use
 // to decide auto-vs-queue — consults authority_rules and flips the
 // decision from 'manual' to 'auto'. Proves the full wire is live without
@@ -235,7 +236,7 @@ describe('authority_rules — CEO grant flips manual stage to auto (slice 2)', (
   it('no project rule → resolver says manual (baseline)', () => {
     insertProject('pAuthA')
     insertStageSetting('pAuthA', 'build', 'manual')
-    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthA', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pAuthA', stage: 'build' })
     expect(r.decision).toBe('manual')
     expect(r.reason).toBe('stage_manual')
   })
@@ -254,7 +255,7 @@ describe('authority_rules — CEO grant flips manual stage to auto (slice 2)', (
       created_by: 'ceo',
     })
 
-    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthB', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pAuthB', stage: 'build' })
     expect(r.decision).toBe('auto')
     expect(r.reason).toBe('authority_grant:approve_deliverable_when_stage_manual')
   })
@@ -273,7 +274,7 @@ describe('authority_rules — CEO grant flips manual stage to auto (slice 2)', (
       created_by: 'ceo',
     })
 
-    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthC', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pAuthC', stage: 'build' })
     expect(r.decision).toBe('manual')
   })
 
@@ -318,13 +319,13 @@ describe('authority_rules — CEO grant flips manual stage to auto (slice 2)', (
       resolution: 'auto', created_by: 'ceo',
     })
     // sanity: grant is in effect
-    expect(stageSettings.resolveStageApproval({ projectId: 'pAuthE', stage: 'build' }).decision).toBe('auto')
+    expect(stageSettings.resolveApproval({ projectId: 'pAuthE', stage: 'build' }).decision).toBe('auto')
 
     // CEO clicks 'Inherit' — route DELETEs the per-project row.
     authSvc.remove(rule.id)
 
     // Resolver now falls through to global seed (approve_deliverable_when_stage_manual = block).
-    const r = stageSettings.resolveStageApproval({ projectId: 'pAuthE', stage: 'build' })
+    const r = stageSettings.resolveApproval({ projectId: 'pAuthE', stage: 'build' })
     expect(r.decision).toBe('manual')
     expect(r.reason).toBe('stage_manual')
   })
