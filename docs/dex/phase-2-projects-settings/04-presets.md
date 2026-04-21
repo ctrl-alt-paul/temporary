@@ -2,6 +2,19 @@
 
 Four whole-panel bundles that CEO applies with one click. A preset sets **workflow** knobs across multiple pills + tables in a single action. Engine pins are **deliberately excluded** (see "Why engine pins are excluded" below).
 
+## What presets are — plain English
+
+A preset is a **saved combination of settings** designed for a specific way of working. Instead of flipping 10+ knobs individually every time you start a new project, click one preset and the panel sets them all at once.
+
+The four presets cover the four most common modes CEO works in:
+
+- **Production** — real work, CEO stays in the loop, nothing auto-ships.
+- **Smoke** — throwaway runs (e2e harness, experiments), maximum automation, detailed trace.
+- **Background** — long-running projects that CEO doesn't want to babysit; only interrupt when something breaks.
+- **Off-hours** — overnight / weekend batches; don't wake CEO up; quiet hours honoured.
+
+CEO can apply a preset, then fine-tune individual settings afterwards. Presets are starting points, not locks.
+
 ## What a preset sets
 
 | Field | Source pill | Table.column |

@@ -10,6 +10,35 @@ Each pill uses `SettingRow` + `SettingSection` from `src/features/dex/settings/S
 
 **Purpose.** Identity + autonomy + execution policy + authority overrides.
 
+### What this pill controls — plain English
+
+- **Who drives the project** (CEO hand-on vs Dex auto-pilot)
+- **When tasks time out + get retried** (if a task hangs or fails, how long to wait + how hard to retry)
+- **How tasks get rescheduled** (when a scheduled slot is missed, how long to wait before the next try)
+- **What Dex is allowed to do without asking CEO** (the 6 authority overrides — each one is a specific "can Dex do X by itself?" toggle)
+
+### Plain-English glossary for each setting
+
+- **Dex autonomy mode** — how much CEO oversight Dex needs:
+  - `manual` = Dex asks CEO for every decision.
+  - `supervised` = Dex proposes; CEO confirms major steps.
+  - `autonomous` = Dex decides most things; CEO only sees exceptions.
+  - `continuous` = Dex runs end-to-end; CEO sees summaries only.
+- **Task timeout** — kill a task if it runs this long without finishing. Prevents a hung task from burning budget forever. Preset buttons (30m/1h/2h/4h/8h) are quick-sets; the number field is for custom values.
+- **Auto-retry** — if a task fails (timeout, validation error, CLI error), try again this many times before giving up. Each retry is a full fresh attempt.
+- **Reschedule buffer** — when a task's scheduled slot is in the past (missed a deadline), wait this many minutes before auto-retrying.
+- **Max reschedule attempts** — after this many missed slots, pause the task and alert CEO (don't keep trying forever).
+- **Scheduling slot** — how often (in minutes) the scheduler checks for work to dispatch. Smaller = more responsive, larger = less DB load.
+
+### Authority overrides — what `auto` / `escalate` / `block` mean
+
+Each of the six toggles controls whether Dex can take that action **for this project specifically**:
+- **auto** = Dex does it without asking.
+- **escalate** = Dex asks CEO before doing it (default for most).
+- **block** = Dex is never allowed to do this action, even if authority is granted elsewhere.
+
+The seed defaults come from the global authority rules; setting a project-scoped override replaces the global default for this project only.
+
 ### Fields → write target
 
 | Field | Target | Endpoint | Ledgered? |
@@ -53,6 +82,26 @@ Every downstream consumer (scheduler, heartbeat, pipelineExecutor, taskRunner, m
 
 **Purpose.** Per-project + per-stage engine and model overrides. **Deliberately excluded from preset bundles** (orthogonal per-project CEO choice).
 
+### What this pill controls — plain English
+
+"Which AI runs my tasks, and how each stage approves its output." A project usually uses one default engine (like openclaw + Claude Sonnet), but CEO can override per stage — e.g. "use Opus for spec stage, Sonnet for build, cheaper Haiku for maintain."
+
+### Plain-English glossary
+
+- **Default engine** — which AI provider runs tasks when no per-stage override is set. `openclaw` (the gateway layer) is typical; `claude-code` / `cursor` are CLI-engine alternatives; `auto` lets the system pick.
+- **Default model** — which specific model within the engine. Blank = use the engine's own default.
+- **Per-stage engine override** — use a different engine for this specific stage only. Useful when one stage needs extra horsepower or cost control.
+- **Per-stage model override** — same as above but for the model, not the engine.
+- **Per-stage approval mode** — when a task in this stage finishes, who approves its deliverable?
+  - `manual` = CEO reviews + approves.
+  - `auto` = Dex auto-approves if validation passes.
+  - `force_manual` = hard lock — even if Dex has authority grants to auto-approve, THIS stage requires CEO approval no matter what. Emergency escape hatch.
+- **Wireframe mode** (design stage only) — should wireframe generation tasks run?
+  - `off` = skip wireframes entirely.
+  - `manual` = generate wireframes, then pause for CEO review.
+  - `auto` = generate + auto-approve.
+- **Per-stage min-tier override** — set a minimum quality tier for tasks in this stage. Prevents accidentally running an important stage on a cheap model.
+
 ### Fields
 
 | Field | Target | Endpoint |
@@ -79,6 +128,29 @@ Per L5a (#015), when a stage's `approval_mode = 'force_manual'`, authority grant
 
 **Purpose.** Per-stage QA routing + per-project block mode + `auto_run_qa_fixes` grant.
 
+### What this pill controls — plain English
+
+**When a QA task finds bugs, what happens next?** That's the whole question this pill answers.
+
+Every project has a `test` stage where QA tasks run. A QA task reads the built artefact, runs tests, and writes a QA report with one of three recommendations:
+- **Ship** — looks good, pipeline advances to launch.
+- **Fix Required** — bugs found; here are the fix tasks needed.
+- **Block** — critical problems; pause pipeline.
+
+This pill controls what the pipeline does in response to **Fix Required**: does it PAUSE and wait for CEO to review the bugs + approve the fix plan, OR does it AUTO-create the fix tasks + a re-test task and keep rolling?
+
+### Plain-English glossary
+
+- **Per-stage QA bug routing** — when a QA task at this stage says "Fix Required", how does the pipeline respond?
+  - `pause` = stop the pipeline; CEO reviews the bug list and decides what to do.
+  - `auto` = automatically materialise fix tasks + a re-test QA task, keep the pipeline running.
+  - **Why per-stage?** The schema stores this per-stage so future stages can have their own QA cycles. Today QA only runs at the `test` stage in practice — so only the test row is editable; the others are greyed out. Think of this as "test stage controls" with room to grow.
+- **QA block mode** — the project-wide fallback when a stage doesn't have its own setting:
+  - `pause_until_authority` (current default) = always pause; require explicit CEO authority grant to proceed with auto-fix.
+  - `auto_fix` = skip the pause; materialise fix tasks immediately.
+  - *(Phase 3 pending — stored today, resolver wires later. See "Phase split" below.)*
+- **Authority grant: auto-run QA fixes** — a specific authority rule that says "Dex can materialise + dispatch QA fix tasks without CEO approval **for this project**". If set to `auto`, the QA pipeline advances through Fix Required without pausing. If `escalate`, CEO approval is required on each QA Fix Required event. *(This is a NEW CEO surface — the authority action existed in the backend but wasn't editable from the UI until Phase 2.)*
+
 ### Fields
 
 | Field | Target | Endpoint |
@@ -104,6 +176,19 @@ When the current stage `approval_mode = 'force_manual'`, the `auto_run_qa_fixes`
 ## 4. Notifications
 
 **Purpose.** Per-project notification mode. Part of preset bundles.
+
+### What this pill controls — plain English
+
+**How loud are notifications for THIS project?** Global notification settings (which channel, quiet hours, digest timing) live in Dex HQ Settings — those apply to everything. This pill sets the per-project override: does CEO want to see every ping for this project, only see it when something breaks, or stay silent until a summary at the end?
+
+### Plain-English glossary
+
+- **Notification mode**:
+  - `notify_auto_proceed` = every significant event pings CEO (all channels: app + telegram + chat). Good for high-stakes production work.
+  - `pause_on_issue` = only ping when something goes wrong (errors, blocks, critical events). Good for long-running background work.
+  - `silent_auto_proceed` = no pings during the run; CEO reads the summary at the end. Good for throwaway or smoke runs.
+
+Any stage-level routing (QA pause, approval gate queued, etc.) still creates audit events as usual. "Notification mode" just controls whether CEO's phone buzzes / chat pings on each of those events.
 
 ### ⚠️ Open Decision A — storage strategy (LOCK IN DOC REVIEW)
 
@@ -156,6 +241,19 @@ ALTER TABLE projects ADD COLUMN notification_mode TEXT NULL;
 
 **Purpose.** Per-project reports generation policy. Part of preset bundles.
 
+### What this pill controls — plain English
+
+**How often does the pipeline write a completion report?** Today, a `completion-<timestamp>.md` file is written to the project's `docs/reports/` folder only when the project finishes (launch → maintain gate). CEO wants flexibility: for smoke runs, get a report per stage; for production, one final report; for some projects, no reports at all.
+
+### Plain-English glossary
+
+- **Reports mode**:
+  - `final_only` (today's default) = write one completion report at the end (launch → maintain transition).
+  - `every_stage` = write a completion report at every gate advance. Useful for smoke runs where CEO wants a per-stage trace.
+  - `off` = never write completion reports. Useful for experimental / throwaway projects.
+
+QA round reports (`docs/qa/round-N.md`) are written per QA task regardless of this setting. Smoke reports land in the smoke project's `docs/smoke-reports/` regardless (per L7 fix). This setting only controls the completion reports.
+
 ### Fields
 
 | Field | Target | Endpoint |
@@ -185,6 +283,17 @@ Phase 2: stores the mode on `projects.reports_mode`. Column is nullable; NULL or
 
 **Purpose.** Per-project external-system setup. Ports the current `GitHub & Docs` tab content (`src/features/project/settings/GitHubDocsTab.tsx`) into a dedicated pill.
 
+### What this pill controls — plain English
+
+**How this project connects to the outside world** — GitHub for code, here.now for static previews, one-off doc actions. These are setup knobs (flip once per project), not daily tuning — hence their own pill, not bundled into General.
+
+### Plain-English glossary
+
+- **GitHub repository** — `owner/repo` slug. When set, task commits get mirrored to this GitHub repo.
+- **Auto-push on commit** — toggle; when a task completes + commits locally, push immediately to the remote.
+- **Create README Update Task** — one-click button that files a task in the engineering queue to rebuild `README.md` from the current architecture + brief + deliverables. Useful when docs drift.
+- **here.now publishing** — Phase 3 placeholder; will wire to the `publish_static_site` toolbelt tool (see #003) for publishing wireframes/docs to a here.now preview URL.
+
 ### Fields
 
 | Field | Target | Mechanism |
@@ -206,6 +315,18 @@ Future external-system integrations (here.now publishing per #003, Slack webhook
 ## 7. Danger zone
 
 **Purpose.** Per-project tool allowlist overrides for tools classified `danger_zone: true`.
+
+### What this pill controls — plain English
+
+**Which risky actions is Dex allowed to take for THIS project?** Every tool in the toolbelt that's marked "danger_zone" (like `git_push_force`, `delete_project`, `execute_shell_command`) goes through a permission gate. This pill lets CEO override the global permission per project — e.g. "globally block force-push, but for this specific demo project, allow it."
+
+### Plain-English glossary
+
+- **Per-tool allow / default / block** three-state control:
+  - `allow` = this project can run this tool without any extra confirmation.
+  - `default` = inherit whatever the global setting is (most settings sit here).
+  - `block` = this project can NEVER run this tool, regardless of global.
+- **Never-allowlistable tools** — some tools are so destructive they can never be blanket-allowed (e.g. `delete_project`). They're shown read-only; CEO always has to confirm each invocation. This is a safety rail that Phase 2 preserves.
 
 ### Fields
 
