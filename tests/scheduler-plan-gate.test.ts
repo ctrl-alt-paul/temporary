@@ -144,6 +144,43 @@ describe('checkPlanGate — concern #002 retry-drift fix', () => {
   })
 })
 
+// ─── L5: qa_fix_of allows dispatch past project.stage ────────────────────
+
+describe('checkPlanGate — L5 QA-fix task override', () => {
+  const getCheck = () => schedulerModule.__test__?.checkPlanGate
+
+  it("task with qa_fix_of at earlier stage than project.stage → allowed (returns null)", () => {
+    const checkPlanGate = getCheck()
+    insertProject('p-qafix', 'test')
+    // QA task at test stage (parent)
+    insertTask('qa-orig', 'p-qafix', 'test', 'done')
+    // Fix task at build stage — earlier than project.stage='test'
+    sqlite.getDb().prepare(
+      `INSERT INTO tasks (id, project_id, department_id, title, stage, status, priority, task_type, qa_fix_of)
+       VALUES ('fix1', 'p-qafix', 'engineering', 'Fix task', 'build', 'queued', 'medium', 'feature', 'qa-orig')`,
+    ).run()
+    const fixRow = {
+      id: 'wq-fix1', type: 'task', project_id: 'p-qafix', task_id: 'fix1',
+      title: 'Fix', plan_id: 'pl-qa', plan_sequence: 0, error: null,
+    }
+    expect(checkPlanGate(fixRow)).toBeNull()
+  })
+
+  it("task WITHOUT qa_fix_of at earlier stage → still blocked with stage_already_past", () => {
+    const checkPlanGate = getCheck()
+    insertProject('p-normal', 'test')
+    insertTask('stale-build', 'p-normal', 'build', 'queued')
+    const row = {
+      id: 'wq-stale', type: 'task', project_id: 'p-normal', task_id: 'stale-build',
+      title: 'Stale', plan_id: 'pl-normal', plan_sequence: 0, error: null,
+    }
+    const res = checkPlanGate(row)
+    expect(res).not.toBeNull()
+    expect(res.reason).toMatch(/stage_already_past/)
+    expect(res.deferable).toBe(false)
+  })
+})
+
 // ─── workQueueService.syncFailedRowsForTask ──────────────────────────────
 
 describe('workQueueService.syncFailedRowsForTask', () => {

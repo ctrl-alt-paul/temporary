@@ -55,6 +55,16 @@ export function checkPlanGate(job) {
     }
   }
   if (projectIdx > taskIdx) {
+    // L5 — QA-generated fix tasks (qa_fix_of set) are allowed to dispatch
+    // even when project.stage has advanced past task.stage. processQaCompletion
+    // creates these at stage='build' while the project stays at stage='test',
+    // and checkPlanGate would otherwise cancel them as stage_already_past.
+    // The marker column is the explicit signal that the backwards-step is
+    // legitimate (concern #001b non-destructive rollback).
+    if (job.task_id) {
+      const taskRow = db.prepare('SELECT qa_fix_of FROM tasks WHERE id = ?').get(job.task_id)
+      if (taskRow?.qa_fix_of) return null
+    }
     return {
       reason: `stage_already_past: project at "${project.stage}", task was for "${task.stage}"`,
       deferable: false,

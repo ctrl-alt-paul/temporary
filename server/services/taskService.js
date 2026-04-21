@@ -44,6 +44,10 @@ export function createTask(params) {
     stage, priority, token_estimate, task_type, depends_on, sort_order,
     // Optional overrides for special cases (retroactive tasks, QA rounds)
     status: statusOverride, engine_override, completed_at, qa_round,
+    // L5: QA-generated fix task marker — points to the QA task whose report
+    // produced this fix. Used by scheduler/checkPlanGate to permit an
+    // earlier-stage dispatch when project.stage has moved past task.stage.
+    qa_fix_of,
   } = params
 
   if (!project_id || !title || !stage) {
@@ -55,13 +59,14 @@ export function createTask(params) {
   const status = statusOverride && VALID_STATUSES.includes(statusOverride) ? statusOverride : 'queued'
 
   db.prepare(`
-    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, sort_order, engine_override, completed_at, qa_round, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
+    INSERT INTO tasks (id, project_id, department_id, title, description, stage, status, priority, token_estimate, task_type, depends_on, sort_order, engine_override, completed_at, qa_round, qa_fix_of, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
   `).run(
     id, project_id, department_id || null, title,
     description || null, stage, status, priority || 'medium',
     token_estimate || null, type, depsJson, sort_order ?? null,
     engine_override || null, completed_at || null, qa_round ?? 1,
+    qa_fix_of || null,
   )
 
   logAudit(db, 'TASK_CREATED', 'task', id, project_id, `Task created: ${title}`, { department_id, stage, task_type: type })

@@ -31,6 +31,8 @@ import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { createTask as createTaskViaService } from './taskService.js'
 import { getStageSetting, updateStageSettings, resolveQaRouting } from './stageSettingsService.js'
+import { REMAINING_STATUSES } from './dex/draftPlanBuilder.js'
+import { logAudit } from '../utils/audit.js'
 import { homedir } from 'node:os'
 
 const MAX_QA_ROUNDS = 3
@@ -316,8 +318,13 @@ function consolidateBugFixes(fixes) {
 /**
  * Create bug fix tasks and a QA re-test task in the DB.
  * Returns { fixTaskIds, qaTaskId, round }.
+ *
+ * @param qaTaskIdForFixLink  the original QA task's id — stored on each fix
+ *   task as `qa_fix_of` so scheduler/checkPlanGate can recognise these as
+ *   QA-generated rollbacks that are allowed to dispatch even when
+ *   project.stage has advanced past task.stage (L5 / concern #001b).
  */
-function createBugFixTasksAndRetest(db, projectId, bugFixes, currentRound, qaTaskTitle) {
+function createBugFixTasksAndRetest(db, projectId, bugFixes, currentRound, qaTaskTitle, qaTaskIdForFixLink) {
   const nextRound = currentRound + 1
 
   // Find max sort_order across all tasks for this project (to append after)
@@ -328,7 +335,9 @@ function createBugFixTasksAndRetest(db, projectId, bugFixes, currentRound, qaTas
 
   const fixTaskIds = []
 
-  // Create one fix task per bug
+  // Create one fix task per bug. qa_fix_of marks these as QA-generated so
+  // scheduler/checkPlanGate allows them to dispatch even when project.stage
+  // has advanced past their task.stage (L5, concern #001b).
   for (const fix of bugFixes) {
     const created = createTaskViaService({
       project_id: projectId,
@@ -340,6 +349,7 @@ function createBugFixTasksAndRetest(db, projectId, bugFixes, currentRound, qaTas
       task_type: fix.task_type,
       sort_order: sortOrder,
       qa_round: currentRound,
+      qa_fix_of: qaTaskIdForFixLink,
     })
     fixTaskIds.push(created.id)
     sortOrder++
@@ -486,9 +496,11 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
   // Consolidate fixes into efficient grouped tasks (max ~3 per round)
   const consolidatedFixes = consolidateBugFixes(cleanFixes)
 
-  // Create fix tasks + re-test task in DB
+  // Create fix tasks + re-test task in DB. Pass taskId so fix tasks get
+  // qa_fix_of set — scheduler/checkPlanGate uses this to allow the fix
+  // task to dispatch even when project.stage has advanced past its stage.
   const { fixTaskIds, qaTaskId, round: nextRound } = createBugFixTasksAndRetest(
-    db, projectId, consolidatedFixes, currentRound, task.title
+    db, projectId, consolidatedFixes, currentRound, task.title, taskId
   )
 
   // Resolve routing decision — consults authority_rules first (authority-first
@@ -530,5 +542,92 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
     qaTaskId,
     bugCount: cleanFixes.length,
     round: nextRound,
+  }
+}
+
+/**
+ * Materialise QA-generated fix tasks + the new re-test task into work_queue
+ * so the scheduler can dispatch them. Wraps propose_plan + decide_plan
+ * (approve_execute) — same pattern as the e2e smoke harness's replanRemaining.
+ *
+ * Preamble (L5): cancels every non-terminal wq row for tasks about to be
+ * re-planned — the exact overlap set with draftPlanBuilder.listRemainingTasks.
+ * planMaterialiser's idempotency is keyed by plan_id, not task_id, so without
+ * this cancel step a second plan creates duplicate wq rows for tasks that
+ * already have scheduled/queued/paused rows from the previous plan. CEO-manual
+ * pauses on unrelated tasks are untouched because they don't intersect the
+ * overlap set (task must still be in REMAINING_STATUSES to match).
+ *
+ * Idempotent: if no pending tasks exist AND no overlap rows need cancelling,
+ * returns { materialised: false } without calling propose_plan.
+ *
+ * @param {string} projectId
+ * @param {string} qaTaskId  the original QA task that failed; audit marker
+ * @returns {Promise<{ok: boolean, materialised: boolean, reason?: string, cleaned?: number}>}
+ */
+export async function materialiseQaFixes(projectId, qaTaskId) {
+  const db = getDb()
+  const statusPlaceholders = REMAINING_STATUSES.map(() => '?').join(',')
+
+  const cancelResult = db.prepare(
+    `UPDATE work_queue
+        SET status = 'cancelled',
+            error = COALESCE(error, '') || ' | L5: replaced by QA-fix replan',
+            updated_at = datetime('now')
+      WHERE project_id = ?
+        AND status IN (${statusPlaceholders})
+        AND task_id IN (
+          SELECT id FROM tasks
+           WHERE project_id = ?
+             AND status IN (${statusPlaceholders})
+        )`,
+  ).run(projectId, ...REMAINING_STATUSES, projectId, ...REMAINING_STATUSES)
+  const cleaned = cancelResult.changes
+
+  const pending = db.prepare(
+    `SELECT COUNT(*) AS n FROM tasks t
+      WHERE t.project_id = ?
+        AND t.status IN (${statusPlaceholders})
+        AND NOT EXISTS (
+          SELECT 1 FROM work_queue wq
+           WHERE wq.task_id = t.id
+             AND wq.status NOT IN ('cancelled', 'failed')
+        )`,
+  ).get(projectId, ...REMAINING_STATUSES)?.n || 0
+  if (pending === 0 && cleaned === 0) {
+    return { ok: true, materialised: false, reason: 'no_pending_tasks', cleaned: 0 }
+  }
+
+  try {
+    const { invoke } = await import('./dex/toolbelt.js')
+    const proposal = await invoke('propose_plan', {
+      kind: 'completion',
+      project_id: projectId,
+      intent: { intent: 'complete_project', params: { project_id: projectId } },
+    }, { actor: 'qa-routing', mode: 'autonomous', projectId })
+
+    if (!proposal?.ok) {
+      console.warn(`[QA] materialiseQaFixes propose_plan not ok:`, proposal?.error)
+      return { ok: false, materialised: false, reason: proposal?.error || 'propose_failed', cleaned }
+    }
+    const planId = proposal.output?.id
+    if (!planId) return { ok: true, materialised: false, reason: 'no_plan_id', cleaned }
+
+    const approval = await invoke('decide_plan', {
+      plan_id: planId, action: 'approve_execute',
+    }, { actor: 'qa-routing', mode: 'autonomous', projectId })
+
+    if (!approval?.ok) {
+      console.warn(`[QA] materialiseQaFixes decide_plan not ok:`, approval?.error)
+      return { ok: false, materialised: false, reason: approval?.error || 'decide_failed', cleaned }
+    }
+
+    logAudit(db, 'QA_FIX_TASKS_MATERIALISED', 'task', qaTaskId, projectId,
+      `Materialised QA fix tasks + re-test task into work_queue (cancelled ${cleaned} pre-existing wq rows)`,
+      { plan_id: planId, trigger: 'qa_routing', cancelled_wq_rows: cleaned })
+    return { ok: true, materialised: true, cleaned }
+  } catch (err) {
+    console.error(`[QA] materialiseQaFixes threw:`, err.message)
+    return { ok: false, materialised: false, reason: err.message, cleaned }
   }
 }

@@ -16,7 +16,7 @@ import { getDb } from '../../db/sqlite.js'
 import { logAudit } from '../../utils/audit.js'
 import { recordAttemptStart, recordAttemptEnd } from '../attemptLifecycle.js'
 import { transitionTask } from '../taskService.js'
-import { validateQaReport, processQaCompletion } from '../qaBugRoutingService.js'
+import { validateQaReport, processQaCompletion, materialiseQaFixes } from '../qaBugRoutingService.js'
 import { directAdvance } from '../gateService.js'
 import { runProjectTests } from '../../utils/testRunner.js'
 import { getEffectiveEngine } from '../cliEngineService.js'
@@ -214,6 +214,12 @@ async function routeQaRecommendation(projectId, taskId, projectPath) {
     }
 
     if (qaResult.action === 'auto_resume') {
+      // L5 — Dex has authority to auto-run QA fixes (stage qa_bug_routing='auto'
+      // OR authority grants auto_run_qa_fixes). Materialise the fix + re-test
+      // tasks now so the scheduler can pick them up; checkPlanGate's qa_fix_of
+      // branch then allows the fix task to dispatch despite project.stage being
+      // ahead of task.stage.
+      const mat = await materialiseQaFixes(projectId, taskId)
       emitProgress(projectId, 'qa_bugs_found', {
         taskId,
         recommendation: qaResult.recommendation,
@@ -222,9 +228,22 @@ async function routeQaRecommendation(projectId, taskId, projectPath) {
         fixTaskIds: qaResult.fixTaskIds,
         qaTaskId: qaResult.qaTaskId,
         autoResume: true,
-        reason: 'auto_resume deferred — scheduler-path materialisation tracked in open-issues.md #001b',
+        materialised: mat.materialised,
       })
-      console.warn(`[TaskRunner] QA auto_resume returned for task ${taskId} — scheduler path does not yet materialise fix tasks. See open-issues.md #001b.`)
+      logAudit(
+        db,
+        'QA_AUTO_RESUME_TRIGGERED',
+        'task',
+        taskId,
+        projectId,
+        `QA auto-resume: ${mat.materialised ? 'fix tasks materialised' : 'skipped (no pending tasks)'}`,
+        {
+          materialised: mat.materialised,
+          reason: mat.reason,
+          cancelled_wq_rows: mat.cleaned,
+          fixTaskIds: qaResult.fixTaskIds,
+        },
+      )
       return
     }
   } catch (err) {

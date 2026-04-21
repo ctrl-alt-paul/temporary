@@ -272,3 +272,59 @@ describe('New Phase E event rules registered (§05 §6)', () => {
     for (const e of expected) expect(types.has(e)).toBe(true)
   })
 })
+
+// ─── L5 #011: heartbeat dispatcher paths produce real notifications ─────
+
+describe('heartbeat dispatcher paths — #011 fix (L5)', () => {
+  beforeEach(() => {
+    sqlite.getDb().prepare("INSERT OR IGNORE INTO projects (id, name, stage, status) VALUES ('p-011', 'p-011', 'build', 'active')").run()
+  })
+
+  it('TASK_FAILED escalation lands in notifications via dispatcher.process', () => {
+    dispatcher.process({
+      event_type: 'TASK_FAILED',
+      project_id: 'p-011',
+      entity_type: 'task',
+      entity_id: 't-fail-1',
+      title: 'Task failed 2 times',
+      body: 'Final attempt failed',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT event_type, severity FROM notifications WHERE entity_id = 't-fail-1'",
+    ).get() as any
+    expect(row).toBeDefined()
+    expect(row.event_type).toBe('task.failed')
+  })
+
+  it('DELIVERABLE_CREATED (manual-stage queue path) lands in notifications', () => {
+    dispatcher.process({
+      event_type: 'DELIVERABLE_CREATED',
+      project_id: 'p-011',
+      entity_type: 'task_deliverable',
+      entity_id: 'd-manual-1',
+      title: 'Deliverable needs your review',
+      body: 'Stage set to manual approval — CEO review required',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT event_type FROM notifications WHERE entity_id = 'd-manual-1'",
+    ).get() as any
+    expect(row).toBeDefined()
+    expect(row.event_type).toBe('deliverable.pending_review')
+  })
+
+  it('DELIVERABLE_CREATED (supervised-mode CEO-notify path) lands in notifications', () => {
+    dispatcher.process({
+      event_type: 'DELIVERABLE_CREATED',
+      project_id: 'p-011',
+      entity_type: 'task_deliverable',
+      entity_id: 'd-supervised-1',
+      title: 'Deliverable needs your review',
+      body: 'A task deliverable is ready for approval',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT event_type FROM notifications WHERE entity_id = 'd-supervised-1'",
+    ).get() as any
+    expect(row).toBeDefined()
+    expect(row.event_type).toBe('deliverable.pending_review')
+  })
+})

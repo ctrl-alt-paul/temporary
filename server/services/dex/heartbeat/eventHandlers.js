@@ -172,14 +172,18 @@ export async function handleEvent(evt) {
               `Task ${evt.entity_id} failed ${retryCount + 1} times — escalating`,
               `${projectId}:TASK_FAILED_ESCALATE:${evt.entity_id}`,
             )
-            // NOTE: dispatcher exports `process`, not `dispatch` — this call
-            // silently fails today (caught by try/catch). Preserved as-is to
-            // match pre-slice-L2 behaviour; tracked as open-issues #011.
+            // L5 — #011 fix: use the real dispatcher entry point (process),
+            // not the nonexistent `dispatch`. CEO now actually sees escalation
+            // notifications when a task fails past retry budget.
             try {
               const dispatcher = await import('../../notificationDispatcher.js')
-              dispatcher.dispatch('TASK_FAILED', {
-                project_id: projectId, entity_type: 'task', entity_id: evt.entity_id,
-                title: `Task failed ${retryCount + 1} times`, body: evt.message,
+              dispatcher.process({
+                event_type: 'TASK_FAILED',
+                project_id: projectId,
+                entity_type: 'task',
+                entity_id: evt.entity_id,
+                title: `Task failed ${retryCount + 1} times`,
+                body: evt.message,
               })
             } catch { /* */ }
           }
@@ -253,11 +257,11 @@ export async function handleEvent(evt) {
           : { decision: 'auto', reason: 'no_task' }
         if (stageApproval.decision !== 'auto') {
           console.log(`[Heartbeat] Stage approval_mode blocks auto-approve (${stageApproval.reason}) — queueing CEO approval for deliverable ${deliverableId}`)
-          // NOTE: silent no-op today — dispatcher exports `process`, not `dispatch`.
-          // Preserved as-is to match pre-slice-L2 behaviour; see open-issues #011.
+          // L5 — #011 fix: use dispatcher.process (the real entry point).
           try {
             const dispatcher = await import('../../notificationDispatcher.js')
-            dispatcher.dispatch('DELIVERABLE_CREATED', {
+            dispatcher.process({
+              event_type: 'DELIVERABLE_CREATED',
               project_id: projectId,
               entity_type: 'task_deliverable',
               entity_id: deliverableId,
@@ -290,12 +294,12 @@ export async function handleEvent(evt) {
         }
       } else if (mode === 'supervised') {
         // Supervised: notify CEO that a deliverable needs review.
-        // NOTE: silent no-op today — dispatcher exports `process`, not `dispatch`.
-        // Preserved as-is to match pre-slice-L2 behaviour; see open-issues #011.
+        // L5 — #011 fix: use dispatcher.process (the real entry point).
         console.log(`[Heartbeat] Deliverable ${deliverableId} needs CEO review (supervised)`)
         try {
           const dispatcher = await import('../../notificationDispatcher.js')
-          dispatcher.dispatch('DELIVERABLE_CREATED', {
+          dispatcher.process({
+            event_type: 'DELIVERABLE_CREATED',
             project_id: projectId,
             entity_type: 'task_deliverable',
             entity_id: deliverableId,

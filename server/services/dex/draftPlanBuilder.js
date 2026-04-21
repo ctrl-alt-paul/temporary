@@ -72,7 +72,7 @@ export function resolveSlotMin(projectId) {
 const VALID_KINDS = ['completion', 'stage', 'scheduled', 'review', 'research', 'validation', 'feasibility']
 
 /** Task statuses considered "remaining" for completion / stage kinds. */
-const REMAINING_STATUSES = ['queued', 'scheduled', 'paused', 'paused_quality_floor', 'paused_credits']
+export const REMAINING_STATUSES = ['queued', 'scheduled', 'paused', 'paused_quality_floor', 'paused_credits']
 
 /** Canonical pipeline stage order. Tasks later in the array depend on tasks
  *  earlier in the array, so plans must sequence stages in this order.

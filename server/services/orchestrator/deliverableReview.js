@@ -69,6 +69,36 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
         }
       )
 
+      // L5 — if this task has pending QA-fix children (qa_fix_of = task.id
+      // AND no work_queue row yet), the CEO's approval here is the implicit
+      // "proceed with round 2" signal. Materialise the fix + re-test tasks
+      // so the scheduler can dispatch them. Non-QA approvals yield 0 here
+      // and the block is a no-op.
+      const pendingFixCount = db.prepare(
+        `SELECT COUNT(*) AS n FROM tasks t
+          WHERE t.qa_fix_of = ?
+            AND t.status = 'queued'
+            AND NOT EXISTS (
+              SELECT 1 FROM work_queue wq
+               WHERE wq.task_id = t.id
+                 AND wq.status NOT IN ('cancelled','failed')
+            )`,
+      ).get(del.task_id)?.n || 0
+      if (pendingFixCount > 0) {
+        // reviewDeliverable is sync; fire-and-forget via dynamic import + .then,
+        // matching the directAdvance pattern later in this file. Errors are
+        // logged but never bubble up — the deliverable approval must not fail
+        // on a materialisation error.
+        import('../qaBugRoutingService.js')
+          .then(m => m.materialiseQaFixes(del.project_id, del.task_id))
+          .then(mat => {
+            console.log(`[Orchestrator] QA fix materialisation on approval: materialised=${mat.materialised} cleaned=${mat.cleaned || 0} reason=${mat.reason || 'ok'}`)
+          })
+          .catch(err => {
+            console.error(`[Orchestrator] materialiseQaFixes threw on approval:`, err.message)
+          })
+      }
+
       // If this is a spec-stage deliverable, parse and create tasks from the task plan
       const task = db.prepare('SELECT stage, department_id, task_type FROM tasks WHERE id = ?').get(del.task_id)
       if (task && task.stage === 'spec' && task.department_id === 'product') {
@@ -149,6 +179,41 @@ export function reviewDeliverable(id, decision, notes = '', opts = {}) {
       db.prepare("UPDATE tasks SET status = 'queued', updated_at = datetime('now') WHERE id = ?").run(del.task_id)
       // Delete deliverable so task can be re-run
       db.prepare('DELETE FROM task_deliverables WHERE id = ?').run(id)
+
+      // L5 — cascade-cancel orphan QA-generated tasks when CEO rejects a
+      // QA deliverable. Without this, rejecting a QA deliverable leaves
+      // fix tasks (matched by qa_fix_of) AND the re-test task (matched by
+      // qa_round = parent.qa_round + 1, department_id='qa', same project)
+      // behind, which would mix with a fresh set if QA re-runs and finds
+      // different bugs.
+      const parentTask = db.prepare(
+        "SELECT qa_round, project_id FROM tasks WHERE id = ?",
+      ).get(del.task_id) || {}
+      const nextRound = (parentTask.qa_round || 1) + 1
+
+      const skippedFixes = db.prepare(
+        `UPDATE tasks SET status = 'skipped', updated_at = datetime('now')
+          WHERE qa_fix_of = ? AND status = 'queued'`,
+      ).run(del.task_id)
+      const skippedRetest = db.prepare(
+        `UPDATE tasks SET status = 'skipped', updated_at = datetime('now')
+          WHERE project_id = ?
+            AND department_id = 'qa'
+            AND qa_round = ?
+            AND status = 'queued'`,
+      ).run(parentTask.project_id, nextRound)
+
+      const totalSkipped = skippedFixes.changes + skippedRetest.changes
+      if (totalSkipped > 0) {
+        logAudit(db, 'QA_FIX_TASKS_CANCELLED', 'task', del.task_id, del.project_id,
+          `Cancelled ${skippedFixes.changes} fix task(s) + ${skippedRetest.changes} re-test task(s) after QA deliverable was ${decision}`,
+          {
+            cancelled_fix_count: skippedFixes.changes,
+            cancelled_retest_count: skippedRetest.changes,
+            trigger: 'qa_deliverable_rejected',
+            decision,
+          })
+      }
     }
 
     logAudit(db, `DELIVERABLE_${decision.toUpperCase()}`, 'task_deliverable', id, del.project_id,
