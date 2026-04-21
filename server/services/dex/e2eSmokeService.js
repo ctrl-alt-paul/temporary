@@ -319,6 +319,13 @@ async function driveStateMachine({ runId, projectId, runStart }) {
             if (result?.ok) {
               gatesAdvanced.add(currentStage)
               lastProgressAt = Date.now()
+              // L6 — pin tasks just created by TASKS_CREATED_FROM_PLAN (fires
+              // from gate advance) BEFORE replanRemaining reads them. Without
+              // this, the new plan shows role-ladder defaults (claude-code/
+              // sonnet) while dispatch later runs the pinned engine (concern
+              // #010). Idempotent — applySmokePins only writes rows where
+              // engine_override IS NULL.
+              applySmokePins(projectId)
               // After gate advance, the new stage has tasks in `tasks`
               // (created by TASKS_CREATED_FROM_PLAN when spec parsed) but
               // ZERO corresponding work_queue rows — materialisePlan only

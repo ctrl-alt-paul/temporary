@@ -640,3 +640,72 @@ describe('buildDraftPlan — budget bump risk', () => {
     expect(hasBudgetRisk).toBe(false)
   })
 })
+
+// ─── L6 — pin resolution in plan display (concern #010) ────────────────────
+
+describe('L6 — pin resolution in plan display', () => {
+  beforeAll(() => {
+    resetTasksAndProjects()
+    // Task-pin case: task.engine_override set
+    insertProject('pPin')
+    insertTask('tPin', 'pPin', { engine_override: 'openclaw', model_override: 'gpt-5.4' })
+    // CEO-pin case: no task pin, ctx.pinnedOverride supplied
+    insertProject('pCeo')
+    insertTask('tCeo', 'pCeo')
+    // Stage-pin case: no task/ceo pin, stage.engine_override set
+    insertProject('pStage')
+    insertTask('tStage', 'pStage', { stage: 'build' })
+    sqlite.getDb().prepare(
+      `INSERT INTO project_stage_settings (id, project_id, stage, engine_override, model_engine_override)
+       VALUES (?, 'pStage', 'build', 'openclaw', 'gpt-5.4')`,
+    ).run('pss-pStage-build')
+    // No-pin case: nothing set anywhere — ladder default applies
+    insertProject('pNone')
+    insertTask('tNone', 'pNone')
+  })
+
+  it('task.engine_override → task_pin wins (plan shows pinned engine + source)', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion', projectId: 'pPin', intent: intent('complete_project'),
+    })
+    const t = plan.tasks[0]
+    expect(t.decision.chosen.engine).toBe('openclaw')
+    expect(t.decision.chosen.model).toBe('gpt-5.4')
+    expect(t.decision.signals_considered).toContain('task_pin')
+    expect(t.decision.rationale.some((r: string) => r.includes('Pin applied (task_pin)'))).toBe(true)
+  })
+
+  it('ctx.pinnedOverride → ceo_pin when no task pin', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion', projectId: 'pCeo', intent: intent('complete_project'),
+      ctx: { pinnedOverride: { engine: 'openclaw', model: 'gpt-5.4' } },
+    })
+    const t = plan.tasks[0]
+    expect(t.decision.chosen.engine).toBe('openclaw')
+    expect(t.decision.chosen.model).toBe('gpt-5.4')
+    expect(t.decision.signals_considered).toContain('ceo_pin')
+  })
+
+  it('stage.engine_override → stage_pin when no task/ceo pin (L6 new branch)', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion', projectId: 'pStage', intent: intent('complete_project'),
+    })
+    const t = plan.tasks[0]
+    expect(t.decision.chosen.engine).toBe('openclaw')
+    expect(t.decision.chosen.model).toBe('gpt-5.4')
+    expect(t.decision.signals_considered).toContain('stage_pin')
+    expect(t.decision.rationale.some((r: string) =>
+      r.includes('Pin applied (stage_pin): openclaw/gpt-5.4'),
+    )).toBe(true)
+  })
+
+  it('no pin at any level → falls through to role ladder (no *_pin in signals)', () => {
+    const plan = draftPlanBuilder.buildDraftPlan({
+      kind: 'completion', projectId: 'pNone', intent: intent('complete_project'),
+    })
+    const t = plan.tasks[0]
+    expect(t.decision.signals_considered).not.toContain('task_pin')
+    expect(t.decision.signals_considered).not.toContain('ceo_pin')
+    expect(t.decision.signals_considered).not.toContain('stage_pin')
+  })
+})

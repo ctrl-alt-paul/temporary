@@ -21,6 +21,7 @@
 import { getDb } from '../../db/sqlite.js'
 import * as agentConfigService from '../agentConfigService.js'
 import * as budgetGate from './gates/budgetGate.js'
+import { getStageSetting } from '../stageSettings/read.js'
 
 /** @typedef {1|2|3} Tier */
 
@@ -375,6 +376,21 @@ function resolvePin(task, ceoPinned) {
   }
   if (ceoPinned?.engine) {
     return { engine: ceoPinned.engine, model: ceoPinned.model ?? null, source: 'ceo_pin' }
+  }
+  // L6 — stage-level pin via StageSettingsDialog's Engine tab. Only treated
+  // as a pin when CEO explicitly set engine_override (nullable column; default
+  // unset — unlike project.build_engine which defaults to 'openclaw' and
+  // would be noise on every task). Paired model prefers model_engine_override
+  // (set alongside the engine override), then falls back to model_override.
+  if (task?.project_id && task?.stage) {
+    const stageSetting = getStageSetting(task.project_id, task.stage)
+    if (stageSetting.engine_override) {
+      return {
+        engine: stageSetting.engine_override,
+        model: stageSetting.model_engine_override ?? stageSetting.model_override ?? null,
+        source: 'stage_pin',
+      }
+    }
   }
   return null
 }
