@@ -28,6 +28,7 @@
 | **L2** — dex/heartbeatService.js split + concern #005 stop-gap + concern #006 drive-by | `f986eba` | 698 → 24 barrel + 5 sub-modules under `dex/heartbeat/`; 10s dedup on `emitHeartbeatNote`; `standupService` enum fix (`completed`→`done`) |
 | **L5a** — modular settings resolver + authority-first + force_manual strict | `bac81da` | stageSettingsService 272 → 44 barrel + 12 sub-modules under `stageSettings/`; new `resolveExecutionContext`; closes #014 (execution-path drift) + #015 (force_manual strict) |
 | **L5** — non-destructive QA block/fix flow + #011 dispatcher wiring | `c4f9047` | `tasks.qa_fix_of` marker + `materialiseQaFixes` helper + `checkPlanGate` qa_fix override + reviewDeliverable approval hook + rejection cascade; closes #001b + #011 |
+| **L6** — plan display respects stage-pin + smoke pin fidelity | `d5a8360` | `tierResolverPhaseE.resolvePin` extended with stage_pin branch; `e2eSmokeService` second `applySmokePins` call post-directAdvance; closes #010 (residual chat-intent wiring opened as #016) |
 | (audit scaffolding) | `4ae82a7`, `3dbf891`, `8e7d59a` | index + modularity-map + open-issues.md + coding-standards update |
 
 Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completion-hook fix, smoke engine/model pin, and delete/archive UI.
@@ -154,4 +155,4 @@ Every slice commit lists: files touched, line-count delta, tests run (at minimum
 
 If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
-_Last updated: 2026-04-21 (L5 shipped `c4f9047`, L5a shipped `bac81da`, L2 `f986eba`, L1 `d674e86`)._
+_Last updated: 2026-04-21 (L6 shipped `d5a8360`, L5 `c4f9047`, L5a `bac81da`, L2 `f986eba`, L1 `d674e86`)._

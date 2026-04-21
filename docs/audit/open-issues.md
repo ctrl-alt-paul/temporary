@@ -334,7 +334,7 @@ Longer-term fix (its own slice): SSE-driven query invalidation on audit events.
 
 ### #010 — Plan display shows wrong engines when tasks pinned mid-flight (🟡)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L6 commit `d5a8360`. `tierResolverPhaseE.resolvePin` extended with a `stage_pin` branch so `project_stage_settings.engine_override` (set via StageSettingsDialog's Engine tab) surfaces in the plan display. `e2eSmokeService` gained a second `applySmokePins` call between `directAdvance` success and `replanRemaining`, catching tasks created by gate advance before the replan reads them. Residual chat-intent wiring (pin_engine → propose_plan ctx.pinnedOverride) deferred to new issue #016 — confirmed `parseIntent` has zero production callers, so building the intent-consumer layer is Phase 2+ scope.
 **Surfaced by:** Smoke run 2026-04-20 — plan listed sonnet/opus/codex for 6 tasks; execution correctly used openclaw+gpt-5.4 from task pin.
 **Date:** 2026-04-20
 
@@ -474,6 +474,26 @@ So setting `approval_mode='manual'` on the design stage + triggering a design ta
 
 ---
 
+### #016 — Chat intent-consumer layer unwired (🔵)
+
+**Status:** open
+**Surfaced by:** Slice L6 investigation 2026-04-21 (deferred residual from concern #010).
+**Date:** 2026-04-21
+
+**Symptom.** Every intent parsed by `server/services/dex/intentParser.js` (`pin_engine`, `complete_project`, etc.) goes nowhere. CEO can type "use gpt-5.4 for all tasks in Gloworm" and the parser recognises it, but no downstream tool or service ever calls `parseIntent`, so the intent dies silently.
+
+**Root cause.** Grep confirms `parseIntent` has ZERO production callers across `server/` and `src/`. The only reference outside the module itself is a doc-comment in `completionReportService.js:354-358`. There is no chat-completion middleware that routes parsed intents to toolbelt tools.
+
+**Recommended fix.** Dedicated slice that builds the intent-consumer layer: on each CEO chat message, call `parseIntent(text, ctx)` and route the result to the matching tool (`pin_engine` → `propose_plan` with `ctx.pinnedOverride`, etc.). Needs design input on where the routing lives (chat handler? Dex HQ chat service? per-intent handler map?). Likely pairs with the Phase 2 Projects-tab settings UI since some intents (set autonomy mode, set QA routing) overlap with per-project settings.
+
+**Why this fix.** Without it, the natural-language CEO shortcut "pin this engine" never works. L6's stage_pin branch covers the UI path (StageSettingsDialog → stage.engine_override → plan shows it), so the chat path is the only remaining CEO surface that promises pinning without delivering.
+
+**Blast radius.** New code, no existing behaviour changes. Tests: end-to-end "CEO types X → plan reflects X" coverage per supported intent.
+
+**Resolution slice.** Phase 2+ alongside the Projects-tab / per-project settings work.
+
+---
+
 # Known gaps from the 15-concern audit
 
 See [system-concerns/00-index.md](./system-concerns/00-index.md) for the architectural concerns list. The issues above are the correctness bugs derived from those concerns. Other concerns (authority cascade composition, maintain-stage behaviour, CEO↔Dex chat wiring) will get their own entries here as they're investigated.
@@ -493,4 +513,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (L5 shipped `c4f9047`; #001b + #011 ✅ resolved. L5a shipped `bac81da` earlier this session)._
+_Last updated: 2026-04-21 (L6 shipped `d5a8360`; #010 ✅ resolved, #016 opened. L5 `c4f9047` + L5a `bac81da` earlier this session)._
