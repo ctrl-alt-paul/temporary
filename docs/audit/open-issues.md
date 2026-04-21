@@ -110,7 +110,7 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 
 ### #001b — QA auto_resume + scheduler-path fix-task dispatch (🟡)
 
-**Status:** open — deferred from #001. **Observed live 2026-04-21** on smoke `b205cf3d` (project `d0cd4cb3`): QA recommended Block, fix task + re-test task created, but neither got `work_queue` rows so scheduler never dispatched them. Project stuck at `test` until 10-min `per_event_timeout`. Pivoting the recommended fix — see below.
+**Status:** ✅ resolved 2026-04-21 — Slice L5 commit `c4f9047`. Non-destructive approach: migration 093 adds `tasks.qa_fix_of`; `qaBugRoutingService.materialiseQaFixes` materialises fix + re-test tasks into work_queue via propose_plan + decide_plan, pre-cleans overlap rows to prevent planMaterialiser duplicates; `scheduler/planGate.js:checkPlanGate` allows qa_fix_of tasks past project.stage; fires on auto (via routeQaRecommendation action='auto_resume') or on CEO deliverable approval (via reviewDeliverable approval hook). Rejection cascade skips orphan fix tasks + re-test task. Covered by `tests/qa-block-flow.test.ts` (6 cases) + extended `tests/scheduler-plan-gate.test.ts`.
 **Surfaced by:** L3 design review 2026-04-20. Wiring QA routing into the scheduler path exposed two scheduler-specific scenarios that the legacy `pipelineExecutor` handled via its stage loop; the scheduler path needs different handling.
 **Date:** 2026-04-20 (updated 2026-04-21)
 
@@ -357,7 +357,7 @@ Longer-term fix (its own slice): SSE-driven query invalidation on audit events.
 
 ### #011 — heartbeat calls `dispatcher.dispatch(...)` which doesn't exist (🔵)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L5 commit `c4f9047`. All three call sites in `heartbeat/eventHandlers.js` swapped from `dispatcher.dispatch('EVENT', payload)` to `dispatcher.process({ event_type: 'EVENT', ...payload })`. CEO now receives TASK_FAILED escalation notifications + DELIVERABLE_CREATED queue/supervised notifications that were previously silently swallowed. 3 regression cases added to `tests/notification-phase-e.test.ts` (per this issue's stated resolution path).
 **Surfaced by:** Slice L2 exploration 2026-04-21.
 **Date:** 2026-04-21
 
@@ -493,4 +493,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (added #012-#015 from settings-architecture investigation; #001b revised — pivoting from destructive rollback to non-destructive materialise-only flow)._
+_Last updated: 2026-04-21 (L5 shipped `c4f9047`; #001b + #011 ✅ resolved. L5a shipped `bac81da` earlier this session)._
