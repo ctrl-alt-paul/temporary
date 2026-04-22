@@ -5,7 +5,7 @@
 Per-project controls in Mission Control live in two places today, with partial overlap and awkward navigation:
 
 - **`StageSettingsDialog`** (`src/features/project/StageSettingsDialog.tsx`, 858 lines). Opened from the Settings button on the project detail page breadcrumb. Five tabs: Engine & Model, Approvals, Execution, GitHub & Docs, Dex. Mixes per-stage knobs (engine, approval mode, wireframe mode, QA routing) with project-wide knobs (build_engine, default_model, timeout, auto-retry, autonomy mode, GitHub repo).
-- **Dex HQ Settings → Projects tab** (`src/features/dex/settings/ProjectsTab.tsx` + `ProjectCard.tsx`). Per-project card per row: autonomy mode, six CEO-governable authority overrides, tool-allowlist overrides, scheduling policy (reschedule buffer/max/slot), plus a *second* "Stage Settings" button that opens the same `StageSettingsDialog` inline.
+- **Dex HQ Settings → Projects tab** (`src/features/dex/settings/ProjectsTab.tsx` + `ProjectCard.tsx`). Per-project card per row: autonomy mode, seven CEO-governable authority overrides (the original six plus `auto_run_qa_fixes`, promoted 2026-04-22), tool-allowlist overrides, scheduling policy (reschedule buffer/max/slot), plus a *second* "Stage Settings" button that opens the same `StageSettingsDialog` inline.
 
 CEO has to remember which knob lives where. "Approve deliverable when stage manual" is in the ProjectsTab card. Per-stage approval mode is in the dialog's Approvals tab. Scheduling is in the card. Task timeout is in the dialog's Execution tab. The split is not intuitive.
 

@@ -119,7 +119,7 @@ export function GeneralSection({ projectId }: Props) {
       />
 
       <div>
-        <SettingSection title="Authority overrides — the six CEO-governable Dex actions">
+        <SettingSection title="Authority overrides — the seven CEO-governable Dex actions">
           {AUTHORITY_GROUPS.map(group => {
             const actionsInGroup = AUTHORITY_ACTIONS.filter(a => a.group === group.id)
             return (

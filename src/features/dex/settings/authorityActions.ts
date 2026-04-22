@@ -7,7 +7,7 @@
  */
 
 export type AuthorityResolution = 'auto' | 'escalate' | 'block' | 'log_only'
-export type AuthorityGroupId = 'gate' | 'deliverable' | 'quality'
+export type AuthorityGroupId = 'gate' | 'deliverable' | 'quality' | 'qa'
 
 export interface AuthorityActionMeta {
   action: string
@@ -19,10 +19,14 @@ export interface AuthorityActionMeta {
 }
 
 /**
- * Six Dex actions the CEO governs from Settings. Everything in the
+ * Seven Dex actions the CEO governs from Settings. Everything in the
  * authority_rules seed that isn't CEO-facing (tier_upgrade, switch_provider,
  * pause_task, retry_*, budget_*, file_proposal, veto_quality_floor) stays
  * on its global seed — those are operational decisions, not governance.
+ *
+ * The seventh action, `auto_run_qa_fixes`, is also surfaced contextually on
+ * the QA pill (with a force_manual lock-out callout) — both render the same
+ * authority_rules row, so writes on either surface reflect on both.
  */
 export const AUTHORITY_ACTIONS: readonly AuthorityActionMeta[] = [
   {
@@ -67,6 +71,13 @@ export const AUTHORITY_ACTIONS: readonly AuthorityActionMeta[] = [
     seedDefault: 'escalate',
     group: 'quality',
   },
+  {
+    action: 'auto_run_qa_fixes',
+    label: 'Auto-run QA fixes',
+    description: 'When QA recommends Fix Required, Dex materialises bug-fix + re-test tasks without pausing for CEO approval. Hard-locked when any stage is force_manual (L5a #015) — the QA pill surfaces that nuance.',
+    seedDefault: 'escalate',
+    group: 'qa',
+  },
 ] as const
 
 export interface AuthorityGroupMeta {
@@ -79,6 +90,7 @@ export const AUTHORITY_GROUPS: readonly AuthorityGroupMeta[] = [
   { id: 'gate', label: 'Gate flow', description: 'Moving a project between stages.' },
   { id: 'deliverable', label: 'Deliverables', description: 'Approving task output.' },
   { id: 'quality', label: 'Cost & quality', description: 'Tier and quality decisions.' },
+  { id: 'qa', label: 'QA orchestration', description: 'Auto-materialising fix + re-test tasks on QA Fix Required.' },
 ] as const
 
 /** Human-readable text for a resolution value — used in hints and tooltips. */

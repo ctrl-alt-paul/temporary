@@ -55,7 +55,7 @@ The seed defaults come from the global authority rules; setting a project-scoped
 
 ### Authority overrides subsection
 
-Lives under General per CEO decision 5. The **six CEO-governable Dex actions** are defined at `src/features/dex/settings/authorityActions.ts:27-70`:
+Lives under General per CEO decision 5. The **seven CEO-governable Dex actions** are defined at `src/features/dex/settings/authorityActions.ts:27-78` (extended 2026-04-22 per CEO request — `auto_run_qa_fixes` promoted from QA-pill-only to full authority-overrides citizen):
 
 | Action | Label | Seed default | Group |
 |---|---|---|---|
@@ -65,6 +65,7 @@ Lives under General per CEO decision 5. The **six CEO-governable Dex actions** a
 | `approve_deliverable_when_stage_manual` | Auto-approve deliverables on manual stages | `block` | deliverable |
 | `tier_downgrade` | Downgrade to cheaper tiers | `auto` | quality |
 | `override_quality_floor` | Override a quality-floor veto | `escalate` | quality |
+| `auto_run_qa_fixes` | Auto-run QA fixes | `escalate` | qa |
 
 **Explicitly NOT CEO-surfaced** per `authorityActions.ts:21-26`: `retry_task_*`, `tier_upgrade`, `switch_provider`, `pause_task`, `budget_*`, `file_proposal`, `veto_quality_floor`. Those are "operational decisions, not governance" and stay on their global seed.
 
@@ -159,9 +160,14 @@ This pill controls what the pipeline does in response to **Fix Required**: does 
 | QA block mode — `pause_until_authority` / `auto_fix` | **NEW** `projects.qa_block_mode` (nullable, added P2a migration) | `PATCH /api/pipeline/projects/:id` |
 | Authority grant: auto-run QA fixes (on/off) — **new CEO surface** | `authority_rules` row, `scope='project', project_id, role='dex', action='auto_run_qa_fixes', resolution='auto'|'escalate'` | `PUT /api/dex/authority-rules` (ledgered) |
 
-### `auto_run_qa_fixes` is a new CEO surface
+### `auto_run_qa_fixes` is surfaced on two pills
 
-Today `auto_run_qa_fixes` is a recognised authority action in the backend (`server/services/stageSettings/constants.js:29`) and is consulted by `qaRouting.js`. But it is NOT in the CEO-facing `AUTHORITY_ACTIONS` list in `src/features/dex/settings/authorityActions.ts` — meaning there is no UI for a CEO to grant it today. Phase 2's QA pill promotes it to a first-class CEO toggle. No backend resolver change required; just new UI surface on top of existing plumbing.
+Today `auto_run_qa_fixes` is a recognised authority action in the backend (`server/services/stageSettings/constants.js:29`) and is consulted by `qaRouting.js`. Phase 2 promotes it to a first-class CEO toggle in two places:
+
+1. **QA pill (this section)** — contextual surface with the `force_manual` lock-out callout + "new CEO surface" explainer.
+2. **General pill > Authority overrides** — listed alongside the other six CEO-governable actions as part of the full authority matrix (`qa` group). Added 2026-04-22 per CEO direction: if it's governable by a CEO, it should show in the governance list.
+
+Both surfaces render the same `authority_rules` row (`scope='project', project_id, role='dex', action='auto_run_qa_fixes'`); writing on either updates the other via the shared `['authority-rules-all']` React Query key. The QA pill's contextual lock-out (when any stage is `force_manual`) is not replicated on General — the backend short-circuits at `approval.js:32-34` regardless, but CEO relies on the QA pill surface for the nuance. No backend resolver change required.
 
 ### Phase split — `qa_block_mode`
 
