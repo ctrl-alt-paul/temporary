@@ -89,6 +89,17 @@ export function updateStage(id, stage, db = getDb()) {
   db.prepare("UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ?").run(stage, id)
 }
 
+// Conditional-write variant: only updates when the row's current stage matches
+// `expectedFromStage`. Returns true when a row was updated, false when the
+// WHERE clause matched nothing (someone raced us). Used by gateService to
+// make forward gate advances idempotent under concurrent callers.
+export function updateStageIfMatches(id, expectedFromStage, toStage, db = getDb()) {
+  const result = db.prepare(
+    "UPDATE projects SET stage = ?, status = 'active', updated_at = datetime('now') WHERE id = ? AND stage = ?"
+  ).run(toStage, id, expectedFromStage)
+  return result.changes > 0
+}
+
 export function deleteById(id, db = getDb()) {
   db.prepare('DELETE FROM projects WHERE id = ?').run(id)
 }

@@ -13,7 +13,7 @@
 import { getDb } from '../db/sqlite.js'
 import { randomUUID } from 'crypto'
 import { logAudit } from '../utils/audit.js'
-import { findById as findProjectById, findPathById as findProjectPathById, updateStage as updateProjectStage } from '../repos/projectRepo.js'
+import { findById as findProjectById, findPathById as findProjectPathById, updateStage as updateProjectStage, updateStageIfMatches } from '../repos/projectRepo.js'
 import { countDoneByStage } from '../repos/taskRepo.js'
 import { findPendingGateAdvance, findLatestPendingGateAdvance, updateMetadata as updateAuditMetadata } from '../repos/auditRepo.js'
 import { createTask as createTaskViaService } from './taskService.js'
@@ -368,12 +368,17 @@ export async function approveAdvancement(projectId, notes = '') {
     return { ok: false, reason: `Branch merge failed: ${mergeResult.error}` }
   }
 
+  // Conditional advance: if a concurrent caller already flipped the stage,
+  // UPDATE matches zero rows and we bail before logging GATE_APPROVED or
+  // firing afterStageAdvance. Closes the auto-advance double-fire race
+  // surfaced by the 2026-04-22 smoke run.
+  if (!updateStageIfMatches(projectId, fromStage, toStage)) {
+    return { ok: false, reason: 'Stage changed concurrently — another caller advanced this gate', raced: true }
+  }
+
   // Mark pending as resolved
   const resolvedMeta = { ...meta, pending: false, resolved: 'approved', resolvedAt: new Date().toISOString(), notes }
   updateAuditMetadata(pendingLog.id, JSON.stringify(resolvedMeta))
-
-  // Advance project stage
-  updateProjectStage(projectId, toStage)
 
   logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced: ${fromStage} → ${toStage}`,
@@ -563,8 +568,13 @@ export async function directAdvance(projectId, notes = '') {
     // Non-fatal for direct advance — continue anyway
   }
 
-  // Advance project stage
-  updateProjectStage(projectId, toStage)
+  // Conditional advance: if a concurrent caller already flipped the stage
+  // (e.g., orchestrator auto-advance vs. harness directAdvance racing on the
+  // same deliverable approval), UPDATE matches zero rows and we bail before
+  // logging GATE_APPROVED or firing afterStageAdvance.
+  if (!updateStageIfMatches(projectId, fromStage, toStage)) {
+    return { ok: false, reason: 'Stage changed concurrently — another caller advanced this gate', raced: true }
+  }
 
   logAudit(getDb(), 'GATE_APPROVED', 'project', projectId, projectId,
     `Stage advanced (direct): ${fromStage} -> ${toStage}`,
