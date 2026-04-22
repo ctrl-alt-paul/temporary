@@ -384,9 +384,9 @@ Behaviour preserved as-is in Slice L2 (see L2 commit body) to avoid surprising t
 
 ### #012 — Completion reports only fire on launch → maintain (🟡)
 
-**Status:** open — investigation complete 2026-04-21; feature awaits per-project settings (Phase 3).
+**Status:** ✅ resolved 2026-04-22 — Phase 3a shipped (`077c8f8` → `9f8d2ed`, 6 commits). `gateService.afterStageAdvance` now reads `projects.reports_mode` and branches: `final_only`/null → legacy launch→maintain PROJECT_COMPLETED path; `every_stage` → new STAGE_REPORT_POSTED audit on intermediate gates + canonical PROJECT_COMPLETED at launch→maintain; `off` → no report. `completionReportService.generateCompletionReport(projectId, {fromStage, toStage})` carries the per-stage ctx with a stage-scoped `gatherStats` + `stage-<fromStage>-<ts>.md` artefact + chat `meta_json.kind='stage_report'`; idempotency split into `hasReportBeenPosted` (final path) and `hasStageReportBeenPosted(projectId, toStage)` (stage path). New NOTIFICATION_RULES entry `STAGE_REPORT_POSTED → stage.report_posted` is chat-only so Telegram isn't spammed per-gate; template in `notifications/templates.js` matches `stage.standup` shape. Crucially, `PROJECT_COMPLETED` stays reserved for the actual launch→maintain transition so downstream consumers (`notificationDispatcher.js:63` Telegram/app, `e2eSmokeService.js:293` state-machine, `COMPLETION_REVIEW_OFFERED` + intentParser expiry window) are unaffected. UI: `ReportsSection.tsx` "Phase 3 pending" banner stripped; mode descriptions now reflect live behaviour. 19 new tests (`dex-completion-report-stage.test.ts` × 9; gate-completion-hook extended × 3; plus the gate-hook sweep now guards `STAGE_REPORT_POSTED`/`STAGE_STANDUP` in beforeEach). Full regression sweep green including `e2e-smoke-service` (19) and `notification-phase-e` (24).
 **Surfaced by:** Smoke run `d0cd4cb3` 2026-04-21 — CEO opened Report tab, saw nothing for any stage.
-**Date:** 2026-04-21
+**Date:** 2026-04-21 → resolved 2026-04-22
 
 **Symptom.** Zero completion reports on disk for any project across the workspace. CEO expected per-stage reports visible on the Report tab.
 
