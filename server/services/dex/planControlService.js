@@ -140,7 +140,7 @@ export function cancelPlan(planId, { reason = null, actor = 'ceo' } = {}) {
       SET status = 'cancelled',
           updated_at = datetime('now')
       WHERE plan_id = ?
-        AND status IN ('queued', 'scheduled', 'paused')
+        AND status IN ('queued', 'scheduled', 'paused', 'paused_upstream_failed')
   `).run(planId)
 
   // Look up the project_id so the audit carries it (for notifications).
@@ -183,7 +183,7 @@ export function reschedulePlan(planId, { newStartAt, shiftMinutes, reason = null
   const db = getDb()
   const rows = db.prepare(`
     SELECT id, scheduled_at, plan_sequence FROM work_queue
-    WHERE plan_id = ? AND status IN ('queued', 'scheduled', 'paused')
+    WHERE plan_id = ? AND status IN ('queued', 'scheduled', 'paused', 'paused_upstream_failed')
     ORDER BY plan_sequence ASC
   `).all(planId)
 

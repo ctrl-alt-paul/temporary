@@ -19,6 +19,7 @@ import * as planService from '../planService.js'
 import * as planControl from '../planControlService.js'
 import * as sessionService from '../sessionService.js'
 import * as workQueueService from '../../workQueueService.js'
+import * as chainFailureService from '../chainFailureService.js'
 
 const REQUIRED_STRING = (s) => typeof s === 'string' && s.length > 0
 
@@ -313,12 +314,57 @@ export const PLAN_TOOLS = [
   },
 
   {
+    name: 'retry_failed_task',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Retry a task whose latest work_queue row failed. Omit engine + model to retry as-is; provide both to pick a different (engine, model) combo from the specialist\'s tier ladder. Sets retry_count = max_retries so a re-failure re-pauses immediately (no fresh 3-attempt budget). Resumes any paused_upstream_failed downstream rows.',
+    validateInput: (input) => {
+      const errors = []
+      if (!REQUIRED_STRING(input?.task_id)) errors.push('task_id required')
+      if ((input?.engine != null) !== (input?.model != null)) {
+        errors.push('engine and model must be provided together')
+      }
+      return { ok: errors.length === 0, errors }
+    },
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => chainFailureService.retryFailedTask(input.task_id, {
+      engine: input.engine || null,
+      model: input.model || null,
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({ status: output?.status, new_work_queue_id: output?.new_work_queue_id, resumed_downstream: output?.resumed_downstream }),
+    compensating_action: () => ({ type: 'none', reason: 'retry_is_idempotent_noop_on_reverse' }),
+  },
+
+  {
+    name: 'skip_failed_task',
+    capability_group: 'planning',
+    danger_zone: false,
+    requires_approval_in: [],
+    severity: 'info',
+    description: 'Skip a task whose latest work_queue row failed. Marks tasks.status=done + status_reason=skipped_after_failure so the plan-gate check unblocks downstream. Resumes any paused_upstream_failed rows. No retry queued.',
+    validateInput: (input) => ({
+      ok: REQUIRED_STRING(input?.task_id),
+      errors: REQUIRED_STRING(input?.task_id) ? [] : ['task_id required'],
+    }),
+    captureBefore: () => null,
+    dispatch: async (input, ctx) => chainFailureService.skipFailedTask(input.task_id, {
+      rationale: input.rationale || '',
+      actor: ctx?.actor ?? 'ceo',
+    }),
+    captureAfter: (output) => ({ status: output?.status, resumed_downstream: output?.resumed_downstream }),
+    compensating_action: () => ({ type: 'none', reason: 'skip_is_terminal_for_the_task' }),
+  },
+
+  {
     name: 'cancel_plan',
     capability_group: 'planning',
     danger_zone: true,
     requires_approval_in: ['autonomous', 'continuous'],
     severity: 'warn',
-    description: 'Cancel a live plan: flips all non-terminal (queued/scheduled/paused) work_queue rows for plan_id to cancelled. Terminal — cannot be resumed.',
+    description: 'Cancel a live plan: flips all non-terminal (queued/scheduled/paused/paused_upstream_failed) work_queue rows for plan_id to cancelled. Terminal — cannot be resumed.',
     validateInput: (input) => ({
       ok: REQUIRED_STRING(input?.plan_id),
       errors: REQUIRED_STRING(input?.plan_id) ? [] : ['plan_id required'],

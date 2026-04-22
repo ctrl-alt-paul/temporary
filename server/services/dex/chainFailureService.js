@@ -13,11 +13,13 @@
  *
  * Plan: /home/paul/.claude/plans/purrfect-finding-hinton.md
  */
+import { randomUUID } from 'crypto'
 import { getDb } from '../../db/sqlite.js'
 import { logAudit } from '../../utils/audit.js'
 import { roleForDepartment } from '../../constants/specialistMap.js'
 import * as agentConfigService from '../agentConfigService.js'
 import * as sessionService from './sessionService.js'
+import * as taskRepo from '../../repos/taskRepo.js'
 
 /**
  * Build + deliver the CEO-facing pause brief.
@@ -251,4 +253,194 @@ function deriveCurrentDecision(task, latestAttempt) {
   return { engine, model, tier }
 }
 
-export const __test__ = { buildAlternatives, resumeDownstream, composeChainPausedMessage, deriveCurrentDecision }
+/**
+ * CEO action — retry a failed task.
+ *
+ * Flow:
+ * 1. Validate: task exists, latest work_queue row is 'failed'. If engine/model
+ *    provided, validate the combo is one of agentConfigService.getTiers(role).
+ * 2. Optionally overwrite engine_override + model_override on the task.
+ * 3. Reset tasks.status='queued' (clear status_reason, completed_at,
+ *    validation_attempts) so taskService.startTask's guard accepts the new
+ *    dispatch. Mirrors taskRepo.reopen.
+ * 4. Insert a fresh work_queue row inheriting the failed row's
+ *    plan_id + plan_sequence + depends_on_job_id + task context. retry_count
+ *    is set to max_retries so any subsequent dispatcher failure hits
+ *    markFailed immediately — no fresh 3-attempt budget.
+ * 5. Resume all paused_upstream_failed downstream rows.
+ * 6. Audit TASK_RETRY_REQUESTED.
+ *
+ * @param {string} taskId
+ * @param {{ engine?: string|null, model?: string|null, actor?: string }} opts
+ * @returns {{status: string, new_work_queue_id: string, resumed_downstream: number}}
+ */
+export function retryFailedTask(taskId, opts = {}) {
+  if (!taskId) throw new Error('retryFailedTask: taskId required')
+  const { engine = null, model = null, actor = 'ceo' } = opts
+
+  const db = getDb()
+  const task = db.prepare(
+    'SELECT id, project_id, department_id, role_override, engine_override, model_override, title, description, stage, priority, task_type FROM tasks WHERE id = ?',
+  ).get(taskId)
+  if (!task) throw new Error(`retryFailedTask: task not found: ${taskId}`)
+
+  const failedRow = db.prepare(`
+    SELECT * FROM work_queue
+     WHERE task_id = ? AND status = 'failed'
+     ORDER BY created_at DESC LIMIT 1
+  `).get(taskId)
+  if (!failedRow) throw new Error(`retryFailedTask: no failed work_queue row for task: ${taskId}`)
+
+  // Validate engine/model combo against the specialist's tier ladder.
+  if (engine || model) {
+    if (!engine || !model) throw new Error('retryFailedTask: engine and model must be provided together')
+    const role = task.role_override || roleForDepartment(task.department_id)
+    const ladder = role ? (agentConfigService.getTiers(role) || []) : []
+    const valid = ladder.some(entry => entry.engine === engine && (entry.model ?? null) === (model ?? null))
+    if (!valid) {
+      throw new Error(`retryFailedTask: invalid engine/model combo (${engine}/${model}) for role ${role || '<none>'}`)
+    }
+    taskRepo.updateFields(taskId, { engine_override: engine, model_override: model })
+  }
+
+  // Reset the task itself so startTask accepts the new dispatch (pattern
+  // copied from taskRepo.reopen). Don't use reopen() directly — it also
+  // resets engine_override under certain conditions.
+  taskRepo.updateFields(taskId, {
+    status: 'queued',
+    status_reason: null,
+    completed_at: null,
+    validation_attempts: 0,
+  })
+
+  // Insert the new work_queue row, inheriting the plan chain. max_retries
+  // mirrors the failed row; retry_count starts at max_retries so a
+  // subsequent dispatcher failure is terminal.
+  const newId = randomUUID()
+  const maxRetries = failedRow.max_retries ?? 3
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO work_queue (
+      id, type, project_id, task_id, title, description,
+      priority, status, schedule_type, scheduled_at, timezone,
+      estimated_duration_min, budget_cap_usd, model_override,
+      plan_id, plan_sequence, depends_on_job_id,
+      config_json, next_run_at, max_retries, retry_count,
+      created_at, updated_at, created_by
+    ) VALUES (
+      ?, 'task', ?, ?, ?, NULL,
+      ?, 'queued', 'once', ?, ?,
+      ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?
+    )
+  `).run(
+    newId,
+    failedRow.project_id,
+    taskId,
+    failedRow.title,
+    failedRow.priority || 'medium',
+    failedRow.scheduled_at || null,
+    failedRow.timezone || 'Australia/Brisbane',
+    failedRow.estimated_duration_min ?? 30,
+    failedRow.budget_cap_usd ?? null,
+    engine || failedRow.model_override || null, // model_override on the row carries model only; engine is a task-level pin (see applySmokePins pattern)
+    failedRow.plan_id,
+    failedRow.plan_sequence,
+    failedRow.depends_on_job_id,
+    failedRow.config_json,
+    now,
+    maxRetries,
+    maxRetries, // Critical — retry_count pre-set to max so re-failure is terminal.
+    now,
+    now,
+    actor,
+  )
+
+  const resumedCount = resumeDownstream(failedRow.plan_id, failedRow.plan_sequence ?? -1)
+
+  logAudit(
+    db,
+    'TASK_RETRY_REQUESTED',
+    'task',
+    taskId,
+    failedRow.project_id,
+    `Retry requested${engine ? ` with override ${engine}/${model}` : ' (as-is)'}`,
+    {
+      task_id: taskId,
+      task_title: task.title,
+      prev_work_queue_id: failedRow.id,
+      new_work_queue_id: newId,
+      chose_overrides: engine ? { engine, model } : null,
+      prev_error: failedRow.error || null,
+      resumed_downstream: resumedCount,
+      plan_id: failedRow.plan_id,
+    },
+    actor,
+  )
+
+  return { status: 'retry_requested', new_work_queue_id: newId, resumed_downstream: resumedCount }
+}
+
+/**
+ * CEO action — skip a failed task. The task is marked done-with-reason so
+ * the plan-gate check (predecessor must be tasks.status='done') unblocks
+ * the next row. No retry is queued.
+ *
+ * @param {string} taskId
+ * @param {{ rationale?: string, actor?: string }} opts
+ * @returns {{status: string, resumed_downstream: number}}
+ */
+export function skipFailedTask(taskId, opts = {}) {
+  if (!taskId) throw new Error('skipFailedTask: taskId required')
+  const { rationale = '', actor = 'ceo' } = opts
+
+  const db = getDb()
+  const task = db.prepare('SELECT id, project_id, title FROM tasks WHERE id = ?').get(taskId)
+  if (!task) throw new Error(`skipFailedTask: task not found: ${taskId}`)
+
+  const failedRow = db.prepare(`
+    SELECT * FROM work_queue
+     WHERE task_id = ? AND status = 'failed'
+     ORDER BY created_at DESC LIMIT 1
+  `).get(taskId)
+  if (!failedRow) throw new Error(`skipFailedTask: no failed work_queue row for task: ${taskId}`)
+
+  // Critical: flip tasks.status='done' + status_reason so planGate's
+  // "prev.t_status === 'done'" check unblocks the next row. Don't use
+  // taskRepo.markDone — it NULLs status_reason.
+  const reason = rationale
+    ? `skipped_after_failure: ${rationale}`
+    : 'skipped_after_failure'
+  taskRepo.updateFields(taskId, {
+    status: 'done',
+    status_reason: reason,
+    completed_at: new Date().toISOString(),
+  })
+
+  const resumedCount = resumeDownstream(failedRow.plan_id, failedRow.plan_sequence ?? -1)
+
+  logAudit(
+    db,
+    'TASK_SKIPPED_AFTER_FAILURE',
+    'task',
+    taskId,
+    failedRow.project_id,
+    `Task skipped after failure: ${task.title}`,
+    {
+      task_id: taskId,
+      task_title: task.title,
+      failed_work_queue_id: failedRow.id,
+      rationale: rationale || null,
+      prev_error: failedRow.error || null,
+      resumed_downstream: resumedCount,
+      plan_id: failedRow.plan_id,
+    },
+    actor,
+  )
+
+  return { status: 'skipped', resumed_downstream: resumedCount }
+}
+
+export const __test__ = { buildAlternatives, resumeDownstream, composeChainPausedMessage, deriveCurrentDecision, retryFailedTask, skipFailedTask }
