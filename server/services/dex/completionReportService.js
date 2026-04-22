@@ -27,13 +27,28 @@ import * as settingsService from './settingsService.js'
 /**
  * Generate and deliver the completion report for a project.
  *
+ * Two modes, resolved from `ctx`:
+ *   - Final (`ctx` omitted OR ctx.fromStage='launch' + ctx.toStage='maintain'):
+ *     full project roll-up, logs PROJECT_COMPLETED, fires COMPLETION_REVIEW_OFFERED
+ *     when the review-offer policy allows. Idempotent via PROJECT_COMPLETED audit.
+ *   - Stage (any other transition in `ctx`): stage-scoped checkpoint, logs
+ *     STAGE_REPORT_POSTED, no review offer. Idempotent per (projectId, toStage).
+ *
  * @param {string} projectId
+ * @param {{fromStage: string, toStage: string}} [ctx]
  * @returns {{status: 'posted'|'skipped', reason?: string, report_path?: string, stats?: object}}
  */
-export function generateCompletionReport(projectId) {
+export function generateCompletionReport(projectId, ctx) {
   if (!projectId) throw new Error('generateCompletionReport: projectId required')
 
-  if (hasReportBeenPosted(projectId)) {
+  const isFinalReport = !ctx || (ctx.fromStage === 'launch' && ctx.toStage === 'maintain')
+  const stageCtx = isFinalReport ? null : ctx
+
+  if (stageCtx) {
+    if (hasStageReportBeenPosted(projectId, stageCtx.toStage)) {
+      return { status: 'skipped', reason: 'already_posted' }
+    }
+  } else if (hasReportBeenPosted(projectId)) {
     return { status: 'skipped', reason: 'already_posted' }
   }
 
@@ -43,23 +58,41 @@ export function generateCompletionReport(projectId) {
     return { status: 'skipped', reason: 'project_not_found' }
   }
 
-  const stats = gatherStats(projectId, project)
+  const stats = gatherStats(projectId, project, stageCtx ? { stageFilter: stageCtx.fromStage } : {})
+
   // Slice 06 — decide whether to include the review offer. Skipped when a
   // cadence-driven review ran for this project within the configured
-  // window (hook for slice 8). Default is 0 hours = never skip.
-  const includeOffer = shouldIncludeReviewOffer(projectId)
+  // window (hook for slice 8). Default is 0 hours = never skip. Stage
+  // reports never include the offer — they're checkpoints, not endings.
+  const includeOffer = stageCtx ? false : shouldIncludeReviewOffer(projectId)
   const expiryHours = Number(settingsService.get('completion_review_expiry_hours', 24)) || 24
-  const body = renderReport(project, stats, { includeOffer, expiryHours })
+  const renderOpts = stageCtx
+    ? { kind: 'stage', includeOffer: false, fromStage: stageCtx.fromStage, toStage: stageCtx.toStage }
+    : { includeOffer, expiryHours }
+  const body = renderReport(project, stats, renderOpts)
 
-  // 1. Disk artefact
-  const reportPath = writeDiskArtefact(projectId, body)
-
-  // 2. Chat message
-  const session = sessionService.ensureProjectSession(projectId)
-  sessionService.addMessage(session.id, {
-    role: 'dex',
+  // 1. Disk artefact — stage reports get a stage-scoped filename so the
+  // Report tab can differentiate at a glance.
+  const reportPath = writeDiskArtefact(
+    projectId,
     body,
-    meta_json: JSON.stringify({
+    stageCtx ? { prefix: `stage-${stageCtx.fromStage}-` } : {},
+  )
+
+  // 2. Chat message — kind flips so UI filters can tell stage/final apart.
+  const session = sessionService.ensureProjectSession(projectId)
+  const chatMeta = stageCtx
+    ? {
+      kind: 'stage_report',
+      from_stage: stageCtx.fromStage,
+      to_stage: stageCtx.toStage,
+      report_path: reportPath,
+      stats_summary: {
+        tasks: stats.totalTasks,
+        total_cost_usd: stats.totalCost,
+      },
+    }
+    : {
       kind: 'completion_report',
       report_path: reportPath,
       stats_summary: {
@@ -68,10 +101,44 @@ export function generateCompletionReport(projectId) {
         vetoes: stats.vetoCount,
         overrides: stats.overrideCount,
       },
-    }),
+    }
+  sessionService.addMessage(session.id, {
+    role: 'dex',
+    body,
+    meta_json: JSON.stringify(chatMeta),
   })
 
-  // 3. Audit → notification dispatcher handles Telegram + app.
+  // 3. Audit — diverges by path so downstream consumers (notificationDispatcher,
+  // e2eSmokeService, intentParser) can keep treating PROJECT_COMPLETED as
+  // "project reached maintain" without stage fires polluting the signal.
+  if (stageCtx) {
+    logAudit(
+      db,
+      'STAGE_REPORT_POSTED',
+      'project',
+      projectId,
+      projectId,
+      `Stage report: ${stageCtx.fromStage} → ${stageCtx.toStage} · ${project.name}`,
+      {
+        project_name: project.name,
+        from_stage: stageCtx.fromStage,
+        to_stage: stageCtx.toStage,
+        report_path: reportPath,
+        tasks: stats.totalTasks,
+        total_cost_usd: stats.totalCost,
+      },
+      'dex',
+    )
+    return {
+      status: 'posted',
+      report_path: reportPath,
+      stats,
+      kind: 'stage',
+      from_stage: stageCtx.fromStage,
+      to_stage: stageCtx.toStage,
+    }
+  }
+
   const daysSpan = computeProjectDays(stats.perTask)
   logAudit(
     db,
@@ -155,6 +222,20 @@ function hasReportBeenPosted(projectId) {
     WHERE event_type = 'PROJECT_COMPLETED' AND project_id = ?
     LIMIT 1
   `).get(projectId)
+  return !!row
+}
+
+// Phase 3a §012 — per (projectId, toStage) guard for stage reports. Mirrors
+// standupService.hasStandupBeenPosted so every_stage mode doesn't double-post
+// when a gate advance is replayed.
+function hasStageReportBeenPosted(projectId, toStage) {
+  const row = getDb().prepare(`
+    SELECT id FROM audit_log
+    WHERE event_type = 'STAGE_REPORT_POSTED'
+      AND project_id = ?
+      AND json_extract(metadata_json, '$.to_stage') = ?
+    LIMIT 1
+  `).get(projectId, toStage)
   return !!row
 }
 
@@ -392,4 +473,4 @@ export function getPendingCompletionReview(projectId) {
   }
 }
 
-export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, writeDiskArtefact, shouldIncludeReviewOffer }
+export const __test__ = { gatherStats, renderReport, hasReportBeenPosted, hasStageReportBeenPosted, writeDiskArtefact, shouldIncludeReviewOffer }
