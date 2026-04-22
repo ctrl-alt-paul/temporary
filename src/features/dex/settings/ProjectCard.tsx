@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Check, Sliders } from 'lucide-react'
+import { ExternalLink, Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { invokeTool } from '@/services/DexHqService'
 import {
@@ -25,7 +25,6 @@ import {
 } from '@/services/DexAuthorityService'
 import { getStageSettings } from '@/services/ProjectService'
 import type { DexAutonomyMode } from '@/types/dex'
-import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
 import { autoRunQaFixesLockedByForceManual } from '@/features/project/settings/authorityConstraints'
 import { AUTHORITY_ACTIONS, AUTHORITY_GROUPS } from './authorityActions'
 import { AuthorityRow } from './AuthorityRow'
@@ -34,6 +33,10 @@ import { ToolPermissionsSection, type DangerZoneAllowlist } from './ToolPermissi
 export interface ProjectRow {
   id: string
   name: string
+  /** Phase 2 P2d — surfaced in the new ProjectsTab overview; already on the wire via SELECT * at projectService.listProjects. */
+  stage?: string
+  /** Phase 2 P2d — surfaced in the new ProjectsTab overview as "updated X ago". */
+  updated_at?: string
   dex_autonomy_mode?: DexAutonomyMode
   reschedule_buffer_min?: number | null
   max_reschedule_attempts?: number | null
@@ -83,7 +86,6 @@ export function ProjectCard({
 // ─── Header ────────────────────────────────────────────────────────────────
 
 function CardHeader({ project }: { project: ProjectRow }) {
-  const [showStageDialog, setShowStageDialog] = useState(false)
   return (
     <div className="px-4 py-3 flex flex-wrap items-center gap-3 border-b border-border/60">
       <div className="flex-1 min-w-0">
@@ -91,32 +93,14 @@ function CardHeader({ project }: { project: ProjectRow }) {
         <p className="text-[10px] text-text-tertiary">Project · {project.id}</p>
       </div>
       <AutonomySelect projectId={project.id} currentMode={project.dex_autonomy_mode ?? 'manual'} />
-      <div className="shrink-0 flex items-center gap-2 text-[10px]">
-        <Link
-          to={`/projects/${project.id}`}
-          className="inline-flex items-center gap-1 text-text-tertiary hover:text-accent-cyan"
-          title="Open the project detail page."
-        >
-          <ExternalLink className="w-3 h-3" />
-          Project
-        </Link>
-        <button
-          type="button"
-          onClick={() => setShowStageDialog(true)}
-          className="inline-flex items-center gap-1 text-text-tertiary hover:text-accent-cyan"
-          title="Open the Stage Settings dialog here on Dex HQ — no page navigation. Engine, model, and approval mode per stage."
-        >
-          <Sliders className="w-3 h-3" />
-          Stage Settings
-        </button>
-      </div>
-      {showStageDialog && (
-        <StageSettingsDialog
-          open={showStageDialog}
-          projectId={project.id}
-          onClose={() => setShowStageDialog(false)}
-        />
-      )}
+      <Link
+        to={`/projects/${project.id}`}
+        className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-accent-cyan/30 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10 text-[11px] font-medium"
+        title="Open the project detail page — click the Settings button there to tune per-stage engine, approval mode, and everything else."
+      >
+        <ExternalLink className="w-3 h-3" />
+        Open settings
+      </Link>
     </div>
   )
 }
