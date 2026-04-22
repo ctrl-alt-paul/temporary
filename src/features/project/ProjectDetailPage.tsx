@@ -569,7 +569,7 @@ export default function ProjectDetail() {
         <Modal
           open
           onClose={() => setShowProjectSettings(false)}
-          className="max-w-4xl h-[85dvh] flex flex-col"
+          className="max-w-6xl h-[85dvh] flex flex-col"
         >
           <ProjectSettingsPanel
             projectId={project.id}

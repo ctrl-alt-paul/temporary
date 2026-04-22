@@ -16,7 +16,7 @@ Both sites import `StageSettingsDialog` from `src/features/project/StageSettings
 - New file: `src/features/project/settings/ProjectSettingsPanel.tsx`.
 - New sub-components under `src/features/project/settings/sections/`.
 - DB migration: nullable columns per Open Decision A outcome (2 columns if A2, 3 if A1/A3). See `06-backend-contract.md`.
-- Mount `ProjectSettingsPanel` at project detail page site #1, wrapping in `<Modal className="max-w-4xl h-[85dvh] flex flex-col">` (Modal has no `4xl` size preset; fixed `h-[85dvh]` instead of `max-h` cap to prevent shrinking on tabs with few fields — CEO feedback 2026-04-22).
+- Mount `ProjectSettingsPanel` at project detail page site #1, wrapping in `<Modal className="max-w-6xl h-[85dvh] flex flex-col">` (`max-w-6xl` = 1152px; fixed `h-[85dvh]` instead of `max-h` cap to prevent shrinking on tabs with few fields — CEO feedback 2026-04-22).
 - StageSettingsDialog kept in tree; accessible from the panel footer "Open legacy dialog" link.
 - Pills wired in P2a: General (full), Engine pins (full), Integrations (full, ports `GitHubDocsTab`), Danger zone (full, lifts `ToolPermissionsSection`).
 - Pills with mode-selectors but Phase-3-pending resolver: QA, Notifications (if A1/A3), Reports.
@@ -32,7 +32,7 @@ Both sites import `StageSettingsDialog` from `src/features/project/StageSettings
 
 - Edit `src/features/dex/components/ChatPanel.tsx` — append Settings button to header flex row (line 177-202 area).
 - Guard: `session.type === 'project' && session.project_id`.
-- Mount `ProjectSettingsPanel` in `<Modal className="max-w-4xl h-[85dvh] flex flex-col">` on click (same geometry as site #1).
+- Mount `ProjectSettingsPanel` in `<Modal className="max-w-6xl h-[85dvh] flex flex-col">` on click (same geometry as site #1).
 - No change to chat message query / streaming behaviour.
 
 ### P2d — Soft-deprecate Dex HQ > Projects tab + remove StageSettingsDialog site #2
