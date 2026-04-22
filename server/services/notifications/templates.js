@@ -147,6 +147,13 @@ export const TEMPLATES = {
       body: evt.message || '',
     }
   },
+  'stage.report_posted': (evt) => {
+    const m = evt.metadata || {}
+    return {
+      title: `Stage report — ${fallback(m.from_stage)} → ${fallback(m.to_stage)}`,
+      body: `${fallback(m.project_name)}: ${fallback(m.tasks)} tasks · $${fallback(m.total_cost_usd)}. Report: ${fallback(m.report_path)}.`,
+    }
+  },
   'project.completed': (evt) => {
     const m = evt.metadata || {}
     return {

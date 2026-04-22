@@ -60,6 +60,7 @@ const NOTIFICATION_RULES = {
   'PLAN_PACKED':         { event_type: 'plan.packed',         severity: 'info',     channels: { app: true } },
   'COST_DRIFT':          { event_type: 'cost.drift',          severity: 'warn',     channels: { app: true, chat: true } },
   'STAGE_STANDUP':       { event_type: 'stage.standup',       severity: 'info',     channels: { chat: true } },
+  'STAGE_REPORT_POSTED': { event_type: 'stage.report_posted', severity: 'info',     channels: { chat: true } },
   'PROJECT_COMPLETED':   { event_type: 'project.completed',   severity: 'info',     channels: { app: true, telegram: true, chat: true } },
   // Additional specialist + validation events (§05 §6)
   'TASK_VETOED_SOFT':    { event_type: 'task.vetoed_soft',    severity: 'info',     channels: { app: true } },
