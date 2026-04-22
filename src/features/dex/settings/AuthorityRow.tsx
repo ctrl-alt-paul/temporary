@@ -56,6 +56,17 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
   const effectiveGlobal: AuthorityResolution = globalRule?.resolution ?? meta.seedDefault
   const inheritHint = `Global default: ${effectiveGlobal} — ${resolutionLabel(effectiveGlobal)}.`
 
+  // Global-block lockout — if the effective global resolution is `block`
+  // and the project isn't already overriding it, disable the pill and
+  // redden the hint. Forces CEO to relax globally before granting per-
+  // project autonomy; prevents accidentally bypassing a hard-block
+  // governance decision with a single click.
+  //
+  // Safety valve: if a project rule already exists (projectRule != null),
+  // keep the pill enabled so CEO can REMOVE the override. Otherwise an
+  // existing override would be bricked the first time this UI ships.
+  const globalBlockLockout = effectiveGlobal === 'block' && !projectRule
+
   const upsert = useMutation({
     mutationFn: (resolution: AuthorityResolution) => upsertAuthorityRule({
       scope: 'project', project_id: projectId, role: 'dex', action: meta.action, resolution,
@@ -100,7 +111,17 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
             )}
           </p>
           <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{meta.description}</p>
-          <p className="text-[10px] text-text-quaternary mt-1 italic">{inheritHint}</p>
+          <p
+            className={
+              globalBlockLockout
+                ? 'text-[10px] text-accent-red mt-1 font-medium'
+                : 'text-[10px] text-text-quaternary mt-1 italic'
+            }
+          >
+            {globalBlockLockout
+              ? `${inheritHint} Relax the global rule on the Danger Zone tab before granting per-project autonomy.`
+              : inheritHint}
+          </p>
           {constraint && (
             <p className={`text-[10px] mt-1 leading-relaxed ${constraint.tone === 'lock' ? 'text-accent-amber' : 'text-accent-purple'}`}>
               {constraint.reason}
@@ -111,7 +132,7 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
           current={current}
           pending={pending}
           options={['inherit', 'auto', 'escalate']}
-          disabled={upsert.isPending || remove.isPending || !!constraint?.disabled}
+          disabled={upsert.isPending || remove.isPending || !!constraint?.disabled || globalBlockLockout}
           onSelect={handleSelect}
         />
       </div>

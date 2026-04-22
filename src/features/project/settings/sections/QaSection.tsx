@@ -17,20 +17,15 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Lock, Bug, Loader2, ShieldAlert, FileWarning } from 'lucide-react'
+import { Loader2, ShieldAlert, FileWarning } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   getStageSettings, updateStageSettings, getProjectDetail, updatePipelineProject,
 } from '@/services/ProjectService'
-import {
-  listAuthorityRules, upsertAuthorityRule, deleteAuthorityRule,
-  type AuthorityRule,
-} from '@/services/DexAuthorityService'
+import { listAuthorityRules } from '@/services/DexAuthorityService'
 import type { StageSettingsMap } from '@/types/project'
 import { SettingRow, SettingSection } from '@/features/dex/settings/SettingRow'
-import { AuthorityPill, type PillState } from '@/features/dex/settings/AuthorityPill'
 import {
-  autoRunQaFixesLockedByForceManual,
   qaBugRoutingOverriddenByAuthority,
   type Constraint,
 } from '../authorityConstraints'
@@ -76,17 +71,11 @@ export function QaSection({ projectId }: Props) {
   const settings = (stageSettingsQuery.data ?? {}) as StageSettingsMap
   const rulesList = rulesQuery.data?.rules ?? []
 
-  // Lock: force_manual stage disables the auto_run_qa_fixes grant.
-  const authorityLock = useMemo(
-    () => autoRunQaFixesLockedByForceManual(settings),
-    [settings],
-  )
   // Override: auto_run_qa_fixes=auto disables per-stage qa_bug_routing.
   const routingOverride = useMemo(
     () => qaBugRoutingOverriddenByAuthority(rulesList, projectId),
     [rulesList, projectId],
   )
-  const hasForceManualStage = authorityLock !== null
 
   if (stageSettingsQuery.isLoading || projectQuery.isLoading) {
     return (
@@ -99,14 +88,6 @@ export function QaSection({ projectId }: Props) {
 
   const project = projectQuery.data?.project ?? null
   const qaBlockMode = ((project as { qa_block_mode?: QaBlockMode } | null)?.qa_block_mode ?? null) as QaBlockMode | null
-
-  const autoRunRule = (rulesQuery.data?.rules ?? []).find(
-    (r: AuthorityRule) =>
-      r.scope === 'project' &&
-      r.project_id === projectId &&
-      r.role === 'dex' &&
-      r.action === 'auto_run_qa_fixes',
-  ) ?? null
 
   return (
     <div className="space-y-6">
@@ -121,12 +102,9 @@ export function QaSection({ projectId }: Props) {
         mode={qaBlockMode}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ['project-detail', projectId] })}
       />
-      <AuthorityGrantBlock
-        projectId={projectId}
-        rule={autoRunRule}
-        locked={hasForceManualStage}
-        onChanged={() => queryClient.invalidateQueries({ queryKey: ['authority-rules-all'] })}
-      />
+      {/* Authority grant for auto_run_qa_fixes lives on the General pill's
+          authority overrides list (7th row, 'qa' group). Removed from the
+          QA pill per CEO direction 2026-04-22 — no duplication. */}
     </div>
   )
 }
@@ -245,89 +223,3 @@ function QaBlockModeBlock({ projectId, mode, onChanged }: {
   )
 }
 
-// ─── auto_run_qa_fixes authority grant ────────────────────────────────────
-
-function AuthorityGrantBlock({ projectId, rule, locked, onChanged }: {
-  projectId: string
-  rule: AuthorityRule | null
-  locked: boolean
-  onChanged: () => void
-}) {
-  const [optimistic, setOptimistic] = useState<PillState | null>(null)
-  const current: PillState = optimistic ?? (rule ? (rule.resolution === 'auto' ? 'auto' : 'escalate') : 'inherit')
-
-  useEffect(() => {
-    const fresh: PillState = rule ? (rule.resolution === 'auto' ? 'auto' : 'escalate') : 'inherit'
-    if (optimistic && optimistic === fresh) setOptimistic(null)
-  }, [rule, optimistic])
-
-  const upsert = useMutation({
-    mutationFn: (resolution: 'auto' | 'escalate') => upsertAuthorityRule({
-      scope: 'project', project_id: projectId, role: 'dex', action: 'auto_run_qa_fixes', resolution,
-    }),
-    onSuccess: () => onChanged(),
-    onError: () => setOptimistic(null),
-  })
-  const remove = useMutation({
-    mutationFn: (id: string) => deleteAuthorityRule(id),
-    onSuccess: () => onChanged(),
-    onError: () => setOptimistic(null),
-  })
-
-  const handleSelect = (next: PillState) => {
-    if (locked || next === current) return
-    setOptimistic(next)
-    if (next === 'inherit') {
-      if (rule) remove.mutate(rule.id); else setOptimistic(null)
-    } else {
-      upsert.mutate(next as 'auto' | 'escalate')
-    }
-  }
-
-  return (
-    <div>
-      <SettingSection title="Authority grant — new CEO surface">
-        <SettingRow
-          label={
-            <span className="inline-flex items-center gap-1.5">
-              Auto-run QA fixes
-              {locked && <Lock className="w-3 h-3 text-accent-amber" aria-label="force_manual lock" />}
-            </span>
-          }
-          description="When granted, Dex materialises fix + re-test tasks on QA Fix Required without pausing for CEO approval. Inherit falls back to the global authority_rules default (escalate)."
-        >
-          <AuthorityPill
-            current={current}
-            pending={null}
-            options={['inherit', 'auto', 'escalate']}
-            disabled={locked || upsert.isPending || remove.isPending}
-            onSelect={handleSelect}
-          />
-        </SettingRow>
-      </SettingSection>
-      {locked ? (
-        <div className="mt-2 rounded-md border border-accent-amber/30 bg-accent-amber/5 px-3 py-2 flex items-start gap-2 text-[10px] text-accent-amber leading-relaxed">
-          <Lock className="w-3 h-3 shrink-0 mt-0.5" />
-          <span>
-            <strong>force_manual stage detected.</strong> Authority grants cannot override a force_manual stage
-            (L5a #015 — hard lock). Lift the stage's approval mode on the Engine pins pill to activate this grant.
-          </span>
-        </div>
-      ) : (
-        <div className="mt-2 rounded-md border border-accent-cyan/20 bg-accent-cyan/5 px-3 py-2 flex items-start gap-2 text-[10px] text-accent-cyan/90 leading-relaxed">
-          <ShieldAlert className="w-3 h-3 shrink-0 mt-0.5" />
-          <span>
-            <code>auto_run_qa_fixes</code> is an existing backend action (consulted by{' '}
-            <code>qaRouting.js</code>) that wasn't previously editable from the UI. Phase 2 promotes it.
-          </span>
-        </div>
-      )}
-      <p className="text-[10px] text-text-quaternary mt-1 leading-relaxed flex items-start gap-1.5 px-1">
-        <Bug className="w-3 h-3 mt-0.5 shrink-0" />
-        <span>
-          Scoped to this project only — global defaults stay on their seed.
-        </span>
-      </p>
-    </div>
-  )
-}
