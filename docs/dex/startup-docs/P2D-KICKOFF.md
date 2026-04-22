@@ -26,7 +26,7 @@ For open questions you cannot resolve from docs + repo alone, provide recommenda
 
 THE SLICE TO PICK UP:
 
-**P2d** — Soft-deprecate Dex HQ > Projects tab + remove the `StageSettingsDialog` mount at `ProjectCard.tsx:116-122` (site #2). Rewrite the tab as a read-only "Projects overview" (name + autonomy badge + last-activity + deep-link into the new `ProjectSettingsPanel`). Keep a `?legacy=1` escape URL for regression rollback. Prune orphaned sub-components whose only consumer was the old card.
+**P2d** — Soft-deprecate Dex HQ > Projects tab + remove the `StageSettingsDialog` mount at `ProjectCard.tsx:113-119` (site #2). Rewrite the tab as a read-only "Projects overview" (name + autonomy badge + last-activity + deep-link into the new `ProjectSettingsPanel`). Keep a `?legacy=1` escape URL for regression rollback. Prune orphaned sub-components whose only consumer was the old card.
 
 Per-slice ceremony (locked 2026-04-22):
 - P2a = full plan-mode cycle       (shipped)
@@ -81,7 +81,7 @@ P2d rewrites the Dex HQ > Projects tab. The panel exists (P2a) and works via two
 Frontend:
 - `src/features/dex/settings/ProjectsTab.tsx` — **the file you rewrite.** Today it renders a `<ProjectCard>` per project with full editing (autonomy + authority + scheduling + tool allowlist + nested `StageSettingsDialog` mount at site #2). Target: read-only overview + deep-link to `ProjectSettingsPanel`.
 - `src/features/dex/settings/ProjectCard.tsx` — **today's per-project card.** Renders `AuthoritySection` (now uses shared `AuthorityRow` + `autoRunQaFixesLockedByForceManual` constraint — P2a follow-up `c77dfb4`), `ToolPermissionsSection` (extracted to shared at `c77dfb4`), `SchedulingSectionWrapper`, `AutonomySelect`, `CardHeader` with the `StageSettingsDialog` mount site #2 at lines 116-122. **Two options for P2d:** (a) delete ProjectCard + render the new overview inline in ProjectsTab; (b) keep ProjectCard reachable behind `?legacy=1` as rollback insurance per the design. 05-migration.md §P2d says option (b) — keep as insurance, delete at P2e. Read both paths.
-- `src/features/project/StageSettingsDialog.tsx` — 858 lines, still on disk. P2d removes its mount at `ProjectCard.tsx:116-122` (site #2). Site #1 was swapped in P2a; site #3 (the P2a panel footer "Open legacy dialog" escape hatch) stays until P2e. `rg 'StageSettingsDialog' src/features/dex/` must return zero after P2d.
+- `src/features/project/StageSettingsDialog.tsx` — 857 lines, still on disk. P2d removes its mount at `ProjectCard.tsx:113-119` (site #2). Site #1 was swapped in P2a; site #3 (the P2a panel footer "Open legacy dialog" escape hatch) stays until P2e. `rg 'StageSettingsDialog' src/features/dex/` must return zero after P2d.
 - `src/features/project/settings/ProjectSettingsPanel.tsx` — the replacement. Takes `projectId` + `onClose` props. P2d's deep-link URL should route to `/projects/:id` and optionally pre-open the panel via a URL param (design suggests `?settings=open` but that's a proposal, not locked — confirm with CEO or pick one).
 - `src/features/dex/settings/authorityActions.ts` — `AUTHORITY_ACTIONS` + `AUTHORITY_GROUPS` now include the 7th action (`auto_run_qa_fixes` in `qa` group — 2026-04-22 per CEO direction).
 - `src/features/dex/settings/AuthorityRow.tsx` — shared authority row with `constraint` prop (P2a follow-up `c77dfb4`) + `globalBlockLockout` + `projectRowIgnored` states (`234b0b4`, `7ef3924`). Don't reimplement; reuse.
@@ -106,7 +106,7 @@ Backend:
 
 Spot-check:
 - `ProjectsTab.tsx` line count + shape — confirm the file still imports from `ProjectCard` as design expects.
-- `ProjectCard.tsx:116-122` (site #2) still exists — `grep -n 'StageSettingsDialog' src/features/dex/settings/ProjectCard.tsx`. Post-P2d this grep must return zero.
+- `ProjectCard.tsx:113-119` (site #2) still exists — `grep -n 'StageSettingsDialog' src/features/dex/settings/ProjectCard.tsx`. Post-P2d this grep must return zero.
 - `/dex/read/projects` endpoint — used by today's ProjectsTab for project listing. Confirm shape includes `dex_autonomy_mode` + `updated_at` or similar "last activity" signal for the new overview.
 - `AuthorityRow` + `ToolPermissionsSection` + `authorityConstraints.ts` — all shared (P2a follow-ups). P2d should NOT duplicate their logic. If you end up with an orphaned authority pill in the new overview, revisit.
 - How to open the panel from the overview — is there a `/projects/:id?settings=open` convention today, or will P2d invent one? Check `ProjectDetailPage.tsx` for any `searchParams.get('settings')` lookup; if absent, P2d either:
@@ -154,7 +154,7 @@ Wait for me to confirm before coding.
   - **Standardised UI constraint pattern** via `authorityConstraints.ts` + `Constraint` prop on `AuthorityRow`. If P2d renders any authority/stage state, use the helpers; don't invent.
 - **StageSettingsDialog mount sites tracked for retirement:**
   - Site #1 — `ProjectDetailPage.tsx:568-570` — retired in P2a (now `ProjectSettingsPanel` in a Modal).
-  - Site #2 — `ProjectCard.tsx:116-122` — **retires in P2d**.
+  - Site #2 — `ProjectCard.tsx:113-119` — **retires in P2d**.
   - Site #3 — `ProjectSettingsPanel` footer "Open legacy dialog" escape hatch — retires in P2e.
   - `rg 'StageSettingsDialog' src/` must return zero at P2e acceptance.
 - **Shared primitives to reuse (P2a follow-ups):**
