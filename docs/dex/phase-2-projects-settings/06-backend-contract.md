@@ -31,7 +31,7 @@ Two nullable columns. Notifications are handled by writing `notification_prefere
 | `PUT` | `/api/pipeline/projects/:id/build-engine` | Write project engine + default model | `setBuildEngine()` |
 | `GET` | `/api/pipeline/projects/:id/execution-settings` | Read timeout + auto-retry | `getExecutionSettings()` |
 | `PUT` | `/api/pipeline/projects/:id/execution-settings` | Write timeout + auto-retry | `updateExecutionSettings()` |
-| `PATCH` | `/api/pipeline/projects/:id` | Write project fields (name/status/archived/autonomy). **Phase 2 extends the allowlist** to accept `reports_mode`, `qa_block_mode` | `updateProject()` in `projectService.js` |
+| `PATCH` | `/api/pipeline/projects/:id` | Write project fields. **Actual allowlist** at `projectService.js:258-263` covers `name, stage, status, token_budget, token_spent, slug, path, runtime_type, service_name, port, github_repo, github_push_enabled, github_push_pending, default_branch, tech_stack, ports, description, published_url, runtime_config`. Archive state mutates via the dedicated `POST /archive` + `POST /unarchive` endpoints (not this PATCH); autonomy mutates via `invokeTool('set_autonomy_mode')` (also not this PATCH). **Phase 2 extends the allowlist** to accept `reports_mode`, `qa_block_mode` — no other additions. | `updateProject()` in `projectService.js` |
 | `GET` | `/api/dex/authority-rules` | List rules | `authorityService.list()` |
 | `PUT` | `/api/dex/authority-rules` | Upsert by composite (ledgered) | `authorityService.upsertByCompositeKey()` |
 | `DELETE` | `/api/dex/authority-rules/:id` | Remove rule (ledgered) | `authorityService.remove()` |

@@ -33,7 +33,7 @@ import { ImpactBanner } from '@/features/project/ImpactBanner'
 import { CostsFooter } from '@/features/project/CostsFooter'
 import { FileExplorerDialog } from '@/features/project/FileExplorerDialog'
 import { ProjectReport } from '@/features/project/ProjectReport'
-import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
+import { ProjectSettingsPanel } from '@/features/project/settings/ProjectSettingsPanel'
 import { PipelineLogDialog } from '@/features/project/PipelineLogDialog'
 import { GitHubSection } from '@/features/project/GitHubSection'
 import { ProjectInfoTab } from '@/features/project/ProjectInfoTab'
@@ -49,7 +49,7 @@ export default function ProjectDetail() {
   const navigate = useNavigate()
   const [selectedStage, setSelectedStage] = useState<string | null>(initialStage)
   const [showFileExplorer, setShowFileExplorer] = useState(false)
-  const [showStageSettings, setShowStageSettings] = useState(false)
+  const [showProjectSettings, setShowProjectSettings] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const queryClient = useQueryClient()
@@ -381,7 +381,7 @@ export default function ProjectDetail() {
             <span className={cn(viewportClass === 'desktop' ? 'text-xs' : isNarrowMobile ? 'text-[7px]' : 'text-[8px] sm:text-[9px]', 'font-medium leading-tight text-text-secondary')}>Files</span>
           </button>
           <button
-            onClick={() => setShowStageSettings(true)}
+            onClick={() => setShowProjectSettings(true)}
             className={cn(
               viewportClass === 'desktop'
                 ? 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg transition-all shrink-0'
@@ -565,8 +565,17 @@ export default function ProjectDetail() {
         <FileExplorerDialog projectId={project.id} onClose={() => setShowFileExplorer(false)} />
       )}
 
-      {showStageSettings && (
-        <StageSettingsDialog projectId={project.id} open={showStageSettings} onClose={() => setShowStageSettings(false)} />
+      {showProjectSettings && (
+        <Modal
+          open
+          onClose={() => setShowProjectSettings(false)}
+          className="max-w-3xl max-h-[90dvh] flex flex-col"
+        >
+          <ProjectSettingsPanel
+            projectId={project.id}
+            onClose={() => setShowProjectSettings(false)}
+          />
+        </Modal>
       )}
       {showPipelineLogDialog && (
         <PipelineLogDialog

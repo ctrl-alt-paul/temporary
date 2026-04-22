@@ -66,7 +66,7 @@ Lives under General per CEO decision 5. The **six CEO-governable Dex actions** a
 | `tier_downgrade` | Downgrade to cheaper tiers | `auto` | quality |
 | `override_quality_floor` | Override a quality-floor veto | `escalate` | quality |
 
-**Explicitly NOT CEO-surfaced** per `authorityActions.ts:22-25`: `retry_task_*`, `tier_upgrade`, `switch_provider`, `pause_task`, `budget_*`, `file_proposal`, `veto_quality_floor`. Those are "operational decisions, not governance" and stay on their global seed.
+**Explicitly NOT CEO-surfaced** per `authorityActions.ts:21-26`: `retry_task_*`, `tier_upgrade`, `switch_provider`, `pause_task`, `budget_*`, `file_proposal`, `veto_quality_floor`. Those are "operational decisions, not governance" and stay on their global seed.
 
 Each of the 6 renders as a three-state pill: `auto` / `escalate` / `block` (inherit from global = shown as muted; project override = shown as highlighted). Writes a project-scoped `authority_rules` row. Ledgered via `AUTHORITY_RULE_UPSERTED` at `server/routes/dexAuthority.js:50-64`.
 

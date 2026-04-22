@@ -494,6 +494,30 @@ So setting `approval_mode='manual'` on the design stage + triggering a design ta
 
 ---
 
+### #017 — `max_concurrent_agents` UI surface has no save path (🔵)
+
+**Status:** open
+**Surfaced by:** P2a cross-check 2026-04-22 (ProjectDexSettings legacy component audit).
+**Date:** 2026-04-22
+
+**Symptom.** The old Dex tab inside StageSettingsDialog renders a `Max concurrent sub-agents` number input (`ProjectDexSettings.tsx:85-96`), but the value never persists. The component reads the current value from `/dex/read/projects/:id` via `fetchJson` + `setMaxConcurrent`, yet there is **no mutation** — changes live in component state only and evaporate on close. CEO thinks they've capped concurrency; dispatch is unaffected.
+
+**Root cause.** Half-shipped feature. The column `projects.max_concurrent_agents` may or may not exist (verify on the fix slice); the UI input never had a PUT wired. The component pre-dates the Phase 2 panel; P2a deliberately did not replicate the input because wiring a new save path belongs to a dedicated slice per the plan's Q2 recommendation.
+
+**Recommended fix.** Own slice, small:
+1. Verify `projects.max_concurrent_agents` column exists; if not, add via migration.
+2. Extend `projectService.updateProject` allowlist to accept `max_concurrent_agents`.
+3. Surface the input on the General pill's "Scheduling" block in the new `ProjectSettingsPanel`. Use the existing `updatePipelineProject` service wrapper.
+4. Verify the runtime consumer (scheduler dispatch cap) actually reads the column per-project.
+
+**Why this fix.** Honest UI — when a CEO sets a cap, it should bind. Current behaviour is misleading.
+
+**Blast radius.** New wiring only; no existing callers change. Tests: extend `scheduler-plan-gate.test.ts` with a per-project cap assertion.
+
+**Resolution slice.** Dedicated slice after P2a. Not blocking the Phase 2 implementation.
+
+---
+
 # Known gaps from the 15-concern audit
 
 See [system-concerns/00-index.md](./system-concerns/00-index.md) for the architectural concerns list. The issues above are the correctness bugs derived from those concerns. Other concerns (authority cascade composition, maintain-stage behaviour, CEO↔Dex chat wiring) will get their own entries here as they're investigated.

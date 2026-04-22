@@ -66,7 +66,11 @@ Components that get lifted (not rewritten):
 
 ```tsx
 {showProjectSettings && (
-  <Modal open onClose={() => setShowProjectSettings(false)} size="3xl">
+  <Modal
+    open
+    onClose={() => setShowProjectSettings(false)}
+    className="max-w-3xl max-h-[90dvh] flex flex-col"
+  >
     <ProjectSettingsPanel
       projectId={project.id}
       onClose={() => setShowProjectSettings(false)}
@@ -77,7 +81,7 @@ Components that get lifted (not rewritten):
 
 The breadcrumb button at `ProjectDetailPage.tsx:384` stays unchanged. Only the mounted dialog changes. State variable renames from `showStageSettings` → `showProjectSettings` for clarity.
 
-`<Modal>` wrapper preserves the existing "fullscreen on mobile, max-w-3xl on desktop" behaviour that `StageSettingsDialog` has today.
+**Modal sizing — `className` not `size`:** `src/components/ui/Modal.tsx:9` defines `sm|md|lg|xl|fullscreen`; there is no `3xl`. Today's `StageSettingsDialog.tsx:339` uses no `size` prop (defaults to `md`) plus `className="max-w-3xl max-h-[90dvh] flex flex-col"` — P2a matches that pattern exactly so the panel's visible geometry is identical to the dialog it replaces. Using a `size` preset would apply a conflicting `max-h` clamp.
 
 ## Entry point B — Dex HQ project chat header (new)
 
@@ -87,7 +91,7 @@ The breadcrumb button at `ProjectDetailPage.tsx:384` stays unchanged. Only the m
 
 - Append `<Button icon={Settings} title="Project settings" />` to the end of the flex row.
 - Render it ONLY when `session.type === 'project'` AND `session.project_id` is truthy (guard at render time).
-- Click opens `<Modal size="3xl">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />`.
+- Click opens `<Modal className="max-w-3xl max-h-[90dvh] flex flex-col">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />` — same geometry as the project detail page mount (see Entry point A's note on Modal sizing).
 - Chat messages query at `ChatPanel.tsx:53-58` (keyed on `session.id`) is orthogonal to the panel — it continues streaming in the background. No shared React state.
 
 Closing the modal unmounts the panel. On next open, React Query serves cached data for that projectId if fresh, refetches if stale.

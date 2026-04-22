@@ -72,7 +72,7 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 - Edit `src/features/dex/components/ChatPanel.tsx` header (line 177-202).
 - Append `<Button icon={Settings} title="Project settings" />` after the model selector.
 - Guard: `session.type === 'project' && session.project_id`.
-- Click mounts `<Modal size="3xl">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />`.
+- Click mounts `<Modal className="max-w-3xl max-h-[90dvh] flex flex-col">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />` (Modal has no `3xl` size preset — same className pattern as StageSettingsDialog.tsx:339).
 - Desktop + mobile responsive (matches existing header breakpoints).
 
 **Acceptance:**
