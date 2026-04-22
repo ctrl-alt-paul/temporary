@@ -303,3 +303,147 @@ describe('materialisePlan — audit', () => {
     expect(meta.plan_kind).toBe('completion')
   })
 })
+
+// ─── Dedup + re-home ──────────────────────────────────────────────────────
+
+function seedLiveWorkQueueRow(
+  id: string,
+  projectId: string,
+  taskId: string,
+  opts: { status?: string; plan_id?: string | null; plan_sequence?: number | null } = {},
+) {
+  const db = sqlite.getDb()
+  const now = new Date().toISOString()
+  db.prepare(`
+    INSERT INTO work_queue (
+      id, type, project_id, task_id, title,
+      priority, status, schedule_type, timezone,
+      estimated_duration_min, plan_id, plan_sequence, depends_on_job_id,
+      created_at, updated_at, created_by
+    ) VALUES (
+      ?, 'task', ?, ?, ?,
+      'medium', ?, 'once', 'Australia/Brisbane',
+      30, ?, ?, NULL,
+      ?, ?, 'ceo'
+    )
+  `).run(
+    id,
+    projectId,
+    taskId,
+    `Seeded row for ${taskId}`,
+    opts.status ?? 'queued',
+    opts.plan_id ?? 'old-plan',
+    opts.plan_sequence ?? 0,
+    now,
+    now,
+  )
+}
+
+describe('materialisePlan — dedup + re-home', () => {
+  it('reuses a live queued row and re-homes it into the new plan', () => {
+    insertProject('pR1')
+    insertTask('r1', 'pR1')
+    seedLiveWorkQueueRow('seed-r1', 'pR1', 'r1', { status: 'queued', plan_id: 'old-plan', plan_sequence: 3 })
+
+    const { plan, result } = makeAndMaterialise('pR1', 'approve_execute', ['r1'])
+    expect(result.rows).toBe(1)
+    expect(result.work_queue_ids).toEqual(['seed-r1'])
+
+    // No new row was inserted — the total count for this task is still 1
+    const countForTask = sqlite.getDb().prepare(
+      'SELECT COUNT(*) AS n FROM work_queue WHERE task_id = ?',
+    ).get('r1').n
+    expect(countForTask).toBe(1)
+
+    // Re-home: row now carries the new plan_id / plan_sequence / depends_on_job_id
+    const reused = sqlite.getDb().prepare(
+      'SELECT plan_id, plan_sequence, depends_on_job_id FROM work_queue WHERE id = ?',
+    ).get('seed-r1')
+    expect(reused.plan_id).toBe(plan.id)
+    expect(reused.plan_sequence).toBe(0)
+    expect(reused.depends_on_job_id).toBeNull()
+
+    // Audit metadata flags the reuse
+    const audit = sqlite.getDb().prepare(
+      "SELECT metadata_json FROM audit_log WHERE event_type = 'PLAN_MATERIALISED' AND entity_id = ?",
+    ).get(plan.id)
+    const meta = JSON.parse(audit.metadata_json)
+    expect(meta.rows_inserted).toBe(0)
+    expect(meta.rows_reused).toBe(1)
+    expect(meta.rows).toBe(1)
+    expect(meta.job_count).toBe(1)
+  })
+
+  it('mixed new + reused: chain threads through the reused row id', () => {
+    insertProject('pR2')
+    insertTask('r2a', 'pR2')
+    insertTask('r2b', 'pR2')
+    seedLiveWorkQueueRow('seed-r2a', 'pR2', 'r2a', { status: 'scheduled' })
+
+    const { plan, result } = makeAndMaterialise('pR2', 'approve_execute', ['r2a', 'r2b'])
+    expect(result.rows).toBe(2)
+    expect(result.work_queue_ids[0]).toBe('seed-r2a')
+    expect(result.work_queue_ids[1]).not.toBe('seed-r2a')
+
+    // Both rows now carry the new plan_id
+    const rows = sqlite.getDb().prepare(
+      'SELECT id, plan_id, plan_sequence, depends_on_job_id FROM work_queue WHERE plan_id = ? ORDER BY plan_sequence',
+    ).all(plan.id)
+    expect(rows.map((r: any) => r.id)).toEqual(['seed-r2a', result.work_queue_ids[1]])
+    expect(rows[0].depends_on_job_id).toBeNull()
+    // Crucially: r2b's depends_on_job_id points to the REUSED id, not a fresh uuid
+    expect(rows[1].depends_on_job_id).toBe('seed-r2a')
+
+    const audit = sqlite.getDb().prepare(
+      "SELECT metadata_json FROM audit_log WHERE event_type = 'PLAN_MATERIALISED' AND entity_id = ?",
+    ).get(plan.id)
+    const meta = JSON.parse(audit.metadata_json)
+    expect(meta.rows_inserted).toBe(1)
+    expect(meta.rows_reused).toBe(1)
+  })
+
+  it('cancelled / failed rows do NOT block a new insert', () => {
+    insertProject('pR3')
+    insertTask('r3', 'pR3')
+    seedLiveWorkQueueRow('seed-r3-failed', 'pR3', 'r3', { status: 'failed' })
+    seedLiveWorkQueueRow('seed-r3-cancelled', 'pR3', 'r3', { status: 'cancelled' })
+
+    const { plan, result } = makeAndMaterialise('pR3', 'approve_execute', ['r3'])
+    expect(result.rows).toBe(1)
+    expect(result.work_queue_ids[0]).not.toBe('seed-r3-failed')
+    expect(result.work_queue_ids[0]).not.toBe('seed-r3-cancelled')
+
+    // Three rows total for r3 (failed + cancelled + new)
+    const countForTask = sqlite.getDb().prepare(
+      'SELECT COUNT(*) AS n FROM work_queue WHERE task_id = ?',
+    ).get('r3').n
+    expect(countForTask).toBe(3)
+
+    const audit = sqlite.getDb().prepare(
+      "SELECT metadata_json FROM audit_log WHERE event_type = 'PLAN_MATERIALISED' AND entity_id = ?",
+    ).get(plan.id)
+    const meta = JSON.parse(audit.metadata_json)
+    expect(meta.rows_inserted).toBe(1)
+    expect(meta.rows_reused).toBe(0)
+  })
+
+  it('completed row is reusable — downstream deps thread through it', () => {
+    // Race: predecessor completed in a prior plan; replan proposes it again
+    // alongside a new downstream task. Reusing the completed row keeps the
+    // downstream dep pointing at a legitimate finished predecessor rather
+    // than creating a new row that would then fail the startTask guard.
+    insertProject('pR4')
+    insertTask('r4a', 'pR4')
+    insertTask('r4b', 'pR4')
+    seedLiveWorkQueueRow('seed-r4a', 'pR4', 'r4a', { status: 'completed' })
+
+    const { result } = makeAndMaterialise('pR4', 'approve_execute', ['r4a', 'r4b'])
+    expect(result.rows).toBe(2)
+    expect(result.work_queue_ids[0]).toBe('seed-r4a')
+
+    const r4bRow = sqlite.getDb().prepare(
+      'SELECT depends_on_job_id FROM work_queue WHERE id = ?',
+    ).get(result.work_queue_ids[1])
+    expect(r4bRow.depends_on_job_id).toBe('seed-r4a')
+  })
+})
