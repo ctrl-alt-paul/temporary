@@ -69,7 +69,7 @@ Components that get lifted (not rewritten):
   <Modal
     open
     onClose={() => setShowProjectSettings(false)}
-    className="max-w-3xl max-h-[90dvh] flex flex-col"
+    className="max-w-4xl h-[85dvh] flex flex-col"
   >
     <ProjectSettingsPanel
       projectId={project.id}
@@ -81,7 +81,11 @@ Components that get lifted (not rewritten):
 
 The breadcrumb button at `ProjectDetailPage.tsx:384` stays unchanged. Only the mounted dialog changes. State variable renames from `showStageSettings` → `showProjectSettings` for clarity.
 
-**Modal sizing — `className` not `size`:** `src/components/ui/Modal.tsx:9` defines `sm|md|lg|xl|fullscreen`; there is no `3xl`. Today's `StageSettingsDialog.tsx:339` uses no `size` prop (defaults to `md`) plus `className="max-w-3xl max-h-[90dvh] flex flex-col"` — P2a matches that pattern exactly so the panel's visible geometry is identical to the dialog it replaces. Using a `size` preset would apply a conflicting `max-h` clamp.
+**Modal sizing — `className` not `size`:** `src/components/ui/Modal.tsx:9` defines `sm|md|lg|xl|fullscreen`; there is no `3xl` or `4xl` preset. P2a passes the sizing via `className`:
+
+- `max-w-4xl` — wider than StageSettingsDialog's `max-w-3xl`. Phase 2 has 7 pills vs 5 tabs, plus a wider per-stage table on the Engine pins pill (engine + model + approval + wireframe + min tier columns all on one row). CEO-reported 2026-04-22.
+- `h-[85dvh]` — **fixed** height, not a `max-h` cap. Without this, tabs with few fields (Notifications, Reports) collapse the modal because content-height drives the flex container. Fixed height keeps the panel stable as CEO moves between pills. On narrow-mobile (where `mobileFullscreen` is active), twMerge gives the user className last precedence so the modal is 85dvh tall instead of 100dvh — acceptable trade-off given the fixed-shape requirement.
+- `flex flex-col` — required so the panel's internal `flex-1 min-h-0 overflow-y-auto` tab content region fills and scrolls inside the fixed-height container.
 
 ## Entry point B — Dex HQ project chat header (new)
 
@@ -91,7 +95,7 @@ The breadcrumb button at `ProjectDetailPage.tsx:384` stays unchanged. Only the m
 
 - Append `<Button icon={Settings} title="Project settings" />` to the end of the flex row.
 - Render it ONLY when `session.type === 'project'` AND `session.project_id` is truthy (guard at render time).
-- Click opens `<Modal className="max-w-3xl max-h-[90dvh] flex flex-col">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />` — same geometry as the project detail page mount (see Entry point A's note on Modal sizing).
+- Click opens `<Modal className="max-w-4xl h-[85dvh] flex flex-col">` wrapping `<ProjectSettingsPanel projectId={session.project_id} />` — same geometry as the project detail page mount (see Entry point A's note on Modal sizing).
 - Chat messages query at `ChatPanel.tsx:53-58` (keyed on `session.id`) is orthogonal to the panel — it continues streaming in the background. No shared React state.
 
 Closing the modal unmounts the panel. On next open, React Query serves cached data for that projectId if fresh, refetches if stale.
