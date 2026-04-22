@@ -40,6 +40,24 @@ import * as repo from '../../repos/authorityRulesRepo.js'
 export function resolve({ action, projectId = null, role = null }) {
   if (!action) throw new Error('authorityService.resolve: action is required')
 
+  // Hard floor — a GLOBAL-scope rule with resolution='block' is a governance
+  // floor that more-specific rules CANNOT bypass. This matches the Danger
+  // Zone UX contract: `block` means "never", not "default-block that any
+  // project can opt past". Applied to role-matched globals first, then
+  // role-less globals, to cover both `global+role='dex'+action` rows (what
+  // the Danger Zone tab writes) and any legacy `global+role=null+action`
+  // rows. Auto / escalate / log_only at global stay as soft defaults —
+  // only `block` is hardened.
+  const hardBlock = findGlobalBlock({ action, role })
+  if (hardBlock) {
+    return {
+      resolution: 'block',
+      rule: hardBlock,
+      matched_via: 'global',
+      condition: parseCondition(hardBlock.condition_json),
+    }
+  }
+
   const rule = repo.findMostSpecific({ action, projectId, role })
   if (!rule) {
     return { resolution: 'escalate', rule: null, matched_via: 'default', condition: null }
@@ -51,6 +69,21 @@ export function resolve({ action, projectId = null, role = null }) {
     matched_via: specificityLabel(rule, projectId, role),
     condition: parseCondition(rule.condition_json),
   }
+}
+
+/**
+ * Look up a global-scope block on `action`. Prefers a role-specific global
+ * (e.g. scope='global', role='dex') when a role is supplied, falling back
+ * to a role-less global. Returns null when no global block exists.
+ */
+function findGlobalBlock({ action, role }) {
+  if (role) {
+    const roleGlobal = repo.findByComposite({ scope: 'global', project_id: null, role, action })
+    if (roleGlobal?.resolution === 'block') return roleGlobal
+  }
+  const anyGlobal = repo.findByComposite({ scope: 'global', project_id: null, role: null, action })
+  if (anyGlobal?.resolution === 'block') return anyGlobal
+  return null
 }
 
 /**

@@ -136,11 +136,23 @@ export function DangerZoneTab({ settings }: Props) {
         </div>
       </SettingSection>
 
-      <SettingSection title="Authority — global defaults">
+      <SettingSection title="Authority — global governance">
         <p className="text-[10px] text-text-tertiary leading-relaxed pb-2">
-          Fine-grained per-action governance written to <code className="font-mono">authority_rules</code>. Resolution cascade:
-          project + role + action &gt; project + action &gt; role + action &gt; global. These values are the floor — Projects tab
-          settings override them per project.
+          Per-action governance written to <code className="font-mono">authority_rules</code>. Two contracts:
+        </p>
+        <ul className="text-[10px] text-text-tertiary leading-relaxed pb-2 pl-4 list-disc space-y-1">
+          <li>
+            <strong className="text-accent-red">block</strong> is a hard floor — projects CANNOT bypass. Relax the global
+            rule here before granting per-project autonomy.
+          </li>
+          <li>
+            <strong className="text-text-secondary">auto</strong> and <strong className="text-text-secondary">escalate</strong> are
+            soft defaults — projects may override via the Projects tab or the General pill.
+          </li>
+        </ul>
+        <p className="text-[10px] text-text-tertiary leading-relaxed pb-2">
+          Resolution cascade (backend): global <code className="font-mono">block</code> short-circuits; otherwise most-specific
+          wins (project + role + action &gt; project + action &gt; role + action &gt; global).
         </p>
         {AUTHORITY_GROUPS.map(group => {
           const actionsInGroup = AUTHORITY_ACTIONS.filter(a => a.group === group.id)
@@ -211,7 +223,7 @@ function GlobalAuthorityRow({ meta, rule, onChanged }: {
         <p className="text-xs font-medium text-text-primary">{meta.label}</p>
         <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{meta.description}</p>
         <p className="text-[10px] text-text-quaternary mt-1 italic">
-          Shipped default: {meta.seedDefault}. Change here to move the floor for every project.
+          Shipped default: {meta.seedDefault}. Set to <code className="font-mono">block</code> for a hard floor; <code className="font-mono">auto</code>/<code className="font-mono">escalate</code> act as soft defaults.
         </p>
       </div>
       <AuthorityPill

@@ -102,18 +102,37 @@ describe('resolveApproval — authority-first', () => {
   it("stage='manual' + project-scoped authority auto → decision='auto' with authority_grant reason", () => {
     insertProject('pC')
     setStageApproval('pC', 'build', 'manual')
+    // Phase 2 P2a hard-floor (2026-04-22): the migration-073 seed for
+    // approve_deliverable_when_stage_manual is global=block, which is
+    // now a hard floor. Relax the global first so the project=auto
+    // override can take effect, matching the CEO-facing contract:
+    // "to grant per-project, relax globally first."
+    sqlite.getDb().prepare(
+      "UPDATE authority_rules SET resolution='escalate' WHERE scope='global' AND action='approve_deliverable_when_stage_manual'"
+    ).run()
     insertAuthorityRule('project', 'pC', 'approve_deliverable_when_stage_manual', 'auto')
     const r = stageSettings.resolveApproval({ projectId: 'pC', stage: 'build' })
     expect(r.decision).toBe('auto')
     expect(r.reason).toContain('authority_grant:approve_deliverable_when_stage_manual')
   })
 
-  // Note: we deliberately do NOT test global-scoped overrides here. The global
-  // seed rule (`seed_dex_approve_deliverable_when_stage_manual|global|block`)
-  // is installed at DB init and relying on its presence / absence across tests
-  // is brittle. Project-scoped overrides (test above) prove the authority-first
-  // mechanism. CEO-granted capabilities in the Phase 2 UI will always be
-  // project-scoped, not global.
+  it("stage='manual' + project-scoped authority auto BUT global=block → decision='manual' (hard-floor)", () => {
+    insertProject('pC2')
+    setStageApproval('pC2', 'build', 'manual')
+    // Ensure global is set to 'block' for this action (the prior test may have
+    // relaxed it). This asserts the new hard-floor contract regardless of
+    // test-order side effects.
+    sqlite.getDb().prepare(
+      "UPDATE authority_rules SET resolution='block' WHERE scope='global' AND action='approve_deliverable_when_stage_manual'"
+    ).run()
+    insertAuthorityRule('project', 'pC2', 'approve_deliverable_when_stage_manual', 'auto')
+    const r = stageSettings.resolveApproval({ projectId: 'pC2', stage: 'build' })
+    expect(r.decision).toBe('manual')
+    // stage_manual reason because approval resolver reads the authority
+    // resolution — with global=block short-circuiting, authority returns
+    // 'block' which the resolver treats as "no grant" → stage's manual wins.
+    expect(r.reason).toBe('stage_manual')
+  })
 })
 
 // ─── force_manual strict (#015) ───────────────────────────────────────────

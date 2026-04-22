@@ -56,16 +56,19 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
   const effectiveGlobal: AuthorityResolution = globalRule?.resolution ?? meta.seedDefault
   const inheritHint = `Global default: ${effectiveGlobal} — ${resolutionLabel(effectiveGlobal)}.`
 
-  // Global-block lockout — if the effective global resolution is `block`
-  // and the project isn't already overriding it, disable the pill and
-  // redden the hint. Forces CEO to relax globally before granting per-
-  // project autonomy; prevents accidentally bypassing a hard-block
-  // governance decision with a single click.
+  // Hard-floor contract (Option B, 2026-04-22): when the effective global
+  // resolution is `block`, NO project override can bypass it — the backend
+  // resolver short-circuits to block regardless of any project rule. Two
+  // UI states:
   //
-  // Safety valve: if a project rule already exists (projectRule != null),
-  // keep the pill enabled so CEO can REMOVE the override. Otherwise an
-  // existing override would be bricked the first time this UI ships.
-  const globalBlockLockout = effectiveGlobal === 'block' && !projectRule
+  //  - `globalBlockLockout`  global=block, no project row. Pill disabled,
+  //                          red hint with "relax globally first" guidance.
+  //  - `projectRowIgnored`   global=block, project row exists (e.g. legacy
+  //                          bypass). Pill enabled so CEO can REMOVE the
+  //                          dead row; red warning that the row is ignored.
+  const globalBlocks = effectiveGlobal === 'block'
+  const globalBlockLockout = globalBlocks && !projectRule
+  const projectRowIgnored = globalBlocks && !!projectRule
 
   const upsert = useMutation({
     mutationFn: (resolution: AuthorityResolution) => upsertAuthorityRule({
@@ -113,13 +116,15 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
           <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{meta.description}</p>
           <p
             className={
-              globalBlockLockout
+              globalBlocks
                 ? 'text-[10px] text-accent-red mt-1 font-medium'
                 : 'text-[10px] text-text-quaternary mt-1 italic'
             }
           >
             {globalBlockLockout
               ? `${inheritHint} Relax the global rule on the Danger Zone tab before granting per-project autonomy.`
+              : projectRowIgnored
+              ? `${inheritHint} Your project row (${projectRule?.resolution}) is IGNORED — global block wins. Remove this project override to clean up.`
               : inheritHint}
           </p>
           {constraint && (

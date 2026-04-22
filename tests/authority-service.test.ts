@@ -203,3 +203,106 @@ describe('authorityService validation (pure, no DB)', () => {
     expect(() => svc.resolve({ action: '' })).toThrow(/action is required/)
   })
 })
+
+// ─── Hard-floor: global `block` short-circuits more-specific rules ───────
+
+import { mkdtempSync, rmSync } from 'fs'
+import { tmpdir } from 'node:os'
+import { beforeEach } from 'vitest'
+
+describe('authorityService.resolve() — global block is a hard floor', () => {
+  // Phase 2 P2a follow-up (2026-04-22): global-scope rules with
+  // resolution='block' can NOT be bypassed by project or role rules.
+  // Matches the Danger Zone UX contract. Auto/escalate at global stay
+  // as soft defaults; only block is hardened.
+  let sqlite: any
+  let svc: any
+  let tmpDir: string
+
+  beforeAll(async () => {
+    tmpDir = mkdtempSync(join(tmpdir(), 'authority-hard-floor-'))
+    sqlite = await import('../server/db/sqlite.js')
+    sqlite.initDb(join(tmpDir, 'test.db'), MIGRATIONS_DIR)
+    svc = await import('../server/services/dex/authorityService.js')
+    sqlite.getDb().prepare("INSERT INTO projects (id, name, stage) VALUES ('p1', 'P1', 'spec')").run()
+  })
+
+  afterAll(() => {
+    try { sqlite.closeDb?.() } catch { /* ignore */ }
+    try { rmSync(tmpDir, { recursive: true, force: true }) } catch { /* ignore */ }
+  })
+
+  beforeEach(() => {
+    // Wipe all authority_rules so migration seeds (and prior test leftovers)
+    // don't collide with the composite-unique index when we seed fresh rules.
+    sqlite.getDb().prepare("DELETE FROM authority_rules").run()
+  })
+
+  function seedRule(row: { id: string; scope: string; project_id: string | null; role: string | null; action: string; resolution: string; created_by: string }) {
+    sqlite.getDb().prepare(
+      "INSERT INTO authority_rules (id, scope, project_id, role, action, resolution, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).run(row.id, row.scope, row.project_id, row.role, row.action, row.resolution, row.created_by)
+  }
+
+  function clearRules() {
+    sqlite.getDb().prepare("DELETE FROM authority_rules").run()
+  }
+
+  it('global block beats project auto — project cannot bypass', () => {
+    clearRules()
+    seedRule({ id: 'hf_global_block', scope: 'global', project_id: null, role: 'dex', action: 'tier_downgrade', resolution: 'block', created_by: 'ceo' })
+    seedRule({ id: 'hf_project_auto', scope: 'project', project_id: 'p1', role: 'dex', action: 'tier_downgrade', resolution: 'auto', created_by: 'ceo' })
+
+    const result = svc.resolve({ action: 'tier_downgrade', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('block')
+    expect(result.matched_via).toBe('global')
+    expect(result.rule?.id).toBe('hf_global_block')
+  })
+
+  it('global escalate does NOT short-circuit — project auto wins as before', () => {
+    clearRules()
+    seedRule({ id: 'hf_global_esc', scope: 'global', project_id: null, role: 'dex', action: 'override_quality_floor', resolution: 'escalate', created_by: 'ceo' })
+    seedRule({ id: 'hf_project_auto2', scope: 'project', project_id: 'p1', role: 'dex', action: 'override_quality_floor', resolution: 'auto', created_by: 'ceo' })
+
+    const result = svc.resolve({ action: 'override_quality_floor', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('auto')
+    expect(result.matched_via).toBe('project_role')
+  })
+
+  it('global auto does NOT short-circuit — project escalate wins', () => {
+    clearRules()
+    seedRule({ id: 'hf_global_auto', scope: 'global', project_id: null, role: 'dex', action: 'send_back_stage', resolution: 'auto', created_by: 'ceo' })
+    seedRule({ id: 'hf_project_esc', scope: 'project', project_id: 'p1', role: 'dex', action: 'send_back_stage', resolution: 'escalate', created_by: 'ceo' })
+
+    const result = svc.resolve({ action: 'send_back_stage', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('escalate')
+    expect(result.matched_via).toBe('project_role')
+  })
+
+  it('global block with no project row — returns block', () => {
+    clearRules()
+    seedRule({ id: 'hf_global_block2', scope: 'global', project_id: null, role: 'dex', action: 'approve_deliverable_when_stage_manual', resolution: 'block', created_by: 'ceo' })
+
+    const result = svc.resolve({ action: 'approve_deliverable_when_stage_manual', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('block')
+    expect(result.matched_via).toBe('global')
+  })
+
+  it('no global rule — cascade behaves as before (defaults to escalate when nothing matches)', () => {
+    clearRules()
+    // No rule seeded for this action at all — fail-closed path.
+    const result = svc.resolve({ action: 'hf_never_seen_action', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('escalate')
+    expect(result.matched_via).toBe('default')
+  })
+
+  it('role-less global block (legacy shape) also short-circuits', () => {
+    clearRules()
+    seedRule({ id: 'hf_legacy_block', scope: 'global', project_id: null, role: null, action: 'gate_advance_if_target_stage_queued', resolution: 'block', created_by: 'ceo' })
+    seedRule({ id: 'hf_legacy_project_auto', scope: 'project', project_id: 'p1', role: 'dex', action: 'gate_advance_if_target_stage_queued', resolution: 'auto', created_by: 'ceo' })
+
+    const result = svc.resolve({ action: 'gate_advance_if_target_stage_queued', projectId: 'p1', role: 'dex' })
+    expect(result.resolution).toBe('block')
+    expect(result.matched_via).toBe('global')
+  })
+})
