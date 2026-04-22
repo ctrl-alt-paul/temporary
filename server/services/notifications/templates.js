@@ -147,6 +147,16 @@ export const TEMPLATES = {
       body: evt.message || '',
     }
   },
+  'plan.chain_paused': (evt) => {
+    const m = evt.metadata || {}
+    const pausedClause = Number(m.paused_count) > 0
+      ? `${m.paused_count} downstream task(s) paused.`
+      : 'No downstream tasks; this was the last row in the plan.'
+    return {
+      title: `Chain paused — ${fallback(m.failed_task_title)} failed`,
+      body: `${pausedClause} Last error: ${fallback(m.last_error, '(no message)')}. Reply in Dex HQ to retry or skip.`,
+    }
+  },
   'stage.report_posted': (evt) => {
     const m = evt.metadata || {}
     return {
