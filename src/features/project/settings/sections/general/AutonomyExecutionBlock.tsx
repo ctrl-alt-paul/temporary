@@ -79,6 +79,7 @@ export function AutonomyExecutionBlock({
       <SettingRow
         label="Dex autonomy mode"
         description="How much CEO oversight Dex needs. Manual = CEO drives; continuous = Dex drives end-to-end."
+        controlClassName="w-80"
       >
         <select
           value={mode}
@@ -95,6 +96,7 @@ export function AutonomyExecutionBlock({
       <SettingRow
         label="Task timeout"
         description="Hard limit per task — prevents a hung agent from burning budget. Presets: 30m / 1h / 2h / 4h / 8h."
+        controlClassName="w-64"
       >
         <div className="flex items-center gap-2 justify-end flex-wrap">
           <ToggleSwitch
@@ -119,7 +121,11 @@ export function AutonomyExecutionBlock({
       </SettingRow>
 
       {exec.timeout_enabled && (
-        <SettingRow label="Timeout presets" description="Quick-set buttons. The minutes field above accepts custom values.">
+        <SettingRow
+          label="Timeout presets"
+          description="Quick-set buttons. The minutes field above accepts custom values."
+          controlClassName="w-auto max-w-xs"
+        >
           <div className="flex items-center gap-1 flex-wrap justify-end">
             {TIMEOUT_PRESETS.map(preset => {
               const active = exec.timeout_minutes === preset.minutes
@@ -146,6 +152,7 @@ export function AutonomyExecutionBlock({
       <SettingRow
         label="Auto-retry"
         description="If a task fails (timeout, validation, CLI error), retry this many times. Each retry is a full fresh attempt."
+        controlClassName="w-64"
       >
         <div className="flex items-center gap-2 justify-end flex-wrap">
           <ToggleSwitch

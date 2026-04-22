@@ -58,6 +58,7 @@ export function ReportsSection({ projectId }: Props) {
         <SettingRow
           label={<span className="inline-flex items-center gap-1.5"><FileText className="w-3 h-3 text-accent-cyan" /> Reports mode</span>}
           description="When to fire completion reports (markdown files in docs/reports/)."
+          controlClassName="w-72"
         >
           <select
             value={draft}

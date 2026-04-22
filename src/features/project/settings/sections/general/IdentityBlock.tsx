@@ -33,7 +33,11 @@ export function IdentityBlock({ projectId, name, stage, status, archivedAt, onCh
 
   return (
     <SettingSection title="Identity">
-      <SettingRow label="Project name" description="Rename; propagates to chat, breadcrumbs, and reports.">
+      <SettingRow
+        label="Project name"
+        description="Rename; propagates to chat, breadcrumbs, and reports."
+        controlClassName="w-96"
+      >
         <div className="flex items-center gap-2">
           <input
             type="text"

@@ -187,6 +187,7 @@ function QaBlockModeBlock({ projectId, mode, onChanged }: {
         <SettingRow
           label="When a QA task recommends Fix Required"
           description="Project-wide default. Pause waits for CEO authority; auto_fix materialises fix + re-test tasks immediately."
+          controlClassName="w-80"
         >
           <select
             value={draft}

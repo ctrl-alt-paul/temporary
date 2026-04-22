@@ -17,10 +17,17 @@ interface SettingRowProps {
   className?: string
   /** Whether to use full-width layout (control below label). */
   fullWidth?: boolean
+  /**
+   * Override the right-column width (default `shrink-0 w-48` = 192px).
+   * Pass a Tailwind width class (e.g. `w-80`) to accommodate long option
+   * labels like "Continuous — end-to-end summaries only".
+   * Only applies when `fullWidth` is false.
+   */
+  controlClassName?: string
 }
 
 /** A single setting row with label + description on the left, control on the right. */
-export function SettingRow({ label, description, children, className, fullWidth }: SettingRowProps) {
+export function SettingRow({ label, description, children, className, fullWidth, controlClassName }: SettingRowProps) {
   if (fullWidth) {
     return (
       <div className={cn('py-4 first:pt-0 last:pb-0', className)}>
@@ -39,7 +46,7 @@ export function SettingRow({ label, description, children, className, fullWidth 
         <p className="text-sm font-medium text-text-primary">{label}</p>
         <p className="text-xs text-text-tertiary mt-0.5 leading-relaxed">{description}</p>
       </div>
-      <div className="shrink-0 w-48">{children}</div>
+      <div className={cn('shrink-0 w-48', controlClassName)}>{children}</div>
     </div>
   )
 }

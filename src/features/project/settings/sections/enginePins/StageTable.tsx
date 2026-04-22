@@ -94,7 +94,7 @@ export function StageTable({ projectId, projectEngine, settings, gatewayModels, 
               {isForceManual && <Lock className="w-3 h-3 text-accent-amber" aria-label="force_manual — authority cannot override" />}
               {autoHint && <span className="text-[9px] text-text-quaternary ml-auto">{autoHint}</span>}
             </div>
-            <div className="md:grid md:grid-cols-[80px_140px_1fr_130px_130px_90px] md:gap-3 md:items-center grid grid-cols-2 gap-2">
+            <div className="md:grid md:grid-cols-[90px_160px_1fr_150px_150px_90px] md:gap-3 md:items-center grid grid-cols-2 gap-2">
               <div className="hidden md:flex items-center gap-1.5">
                 <span className="text-base leading-none">{stage.emoji}</span>
                 <span className="text-sm font-medium text-text-primary">{stage.label}</span>
