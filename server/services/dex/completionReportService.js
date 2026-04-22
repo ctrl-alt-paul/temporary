@@ -160,12 +160,17 @@ function hasReportBeenPosted(projectId) {
 
 // ─── Stats gathering ──────────────────────────────────────────────────────
 
-function gatherStats(projectId, project) {
+function gatherStats(projectId, project, { stageFilter } = {}) {
   const db = getDb()
-  const tasks = db.prepare(`
-    SELECT id, title, stage, status, department_id, task_type, completed_at
-    FROM tasks WHERE project_id = ?
-  `).all(projectId)
+  const tasks = stageFilter
+    ? db.prepare(`
+        SELECT id, title, stage, status, department_id, task_type, completed_at
+        FROM tasks WHERE project_id = ? AND stage = ?
+      `).all(projectId, stageFilter)
+    : db.prepare(`
+        SELECT id, title, stage, status, department_id, task_type, completed_at
+        FROM tasks WHERE project_id = ?
+      `).all(projectId)
 
   const engineDist = {}
   const tierDist = { 1: 0, 2: 0, 3: 0 }
@@ -209,7 +214,11 @@ function gatherStats(projectId, project) {
 
   const totalTasks = tasks.length
   const completedTasks = tasks.filter(t => t.status === 'completed').length
-  const totalCost = project.total_cost_usd ?? perTask.reduce((s, t) => s + (t.cost_usd || 0), 0)
+  // When scoped to a stage, project.total_cost_usd would over-report (it's
+  // project-wide). Always sum perTask in that case.
+  const totalCost = stageFilter
+    ? perTask.reduce((s, t) => s + (t.cost_usd || 0), 0)
+    : (project.total_cost_usd ?? perTask.reduce((s, t) => s + (t.cost_usd || 0), 0))
   const openProposals = listOpenProposals(projectId)
 
   return {
@@ -245,11 +254,16 @@ function listOpenProposals(projectId) {
 
 // ─── Render ───────────────────────────────────────────────────────────────
 
-function renderReport(project, stats, { includeOffer = true, expiryHours = 24 } = {}) {
+function renderReport(project, stats, { includeOffer = true, expiryHours = 24, kind = 'project', fromStage, toStage } = {}) {
   const lines = []
   const now = new Date().toISOString()
-  lines.push(`# ${project.name} — Completion Report`)
-  lines.push(`_Generated ${now}_`)
+  if (kind === 'stage') {
+    lines.push(`# ${project.name} — Stage Report (${fromStage} → ${toStage})`)
+    lines.push(`_Generated ${now} · scope: ${fromStage} stage_`)
+  } else {
+    lines.push(`# ${project.name} — Completion Report`)
+    lines.push(`_Generated ${now}_`)
+  }
   lines.push('')
   lines.push('## Summary')
   lines.push(`- Tasks completed: ${stats.completedTasks} / ${stats.totalTasks} (manual: ${stats.manualCount}, orchestrated: ${stats.orchestratedCount})`)
@@ -289,8 +303,9 @@ function renderReport(project, stats, { includeOffer = true, expiryHours = 24 } 
 
   // Slice 06 §5.6 — review offer appended as the last section so it's
   // the final thing in the CEO's view of the report. Short-circuits
-  // when cadence dedup has recently fired a review.
-  if (includeOffer) {
+  // when cadence dedup has recently fired a review. Never appears on
+  // stage reports — those are checkpoints, not project endings.
+  if (includeOffer && kind !== 'stage') {
     const windowText = formatExpiryWindow(expiryHours)
     lines.push('')
     lines.push('---')
@@ -325,7 +340,7 @@ function escapeCell(s) {
 
 // ─── Disk write ───────────────────────────────────────────────────────────
 
-function writeDiskArtefact(projectId, body) {
+function writeDiskArtefact(projectId, body, { prefix = 'completion-' } = {}) {
   const projectPath = findProjectPathById(projectId)
   if (!projectPath) {
     // Without a path we can still deliver the chat + notification — just
@@ -336,7 +351,7 @@ function writeDiskArtefact(projectId, body) {
   const reportsDir = join(absBase, 'docs', 'reports')
   try {
     if (!existsSync(reportsDir)) mkdirSync(reportsDir, { recursive: true })
-    const filename = `completion-${new Date().toISOString().replace(/[:.]/g, '-')}.md`
+    const filename = `${prefix}${new Date().toISOString().replace(/[:.]/g, '-')}.md`
     const fullPath = join(reportsDir, filename)
     writeFileSync(fullPath, body, 'utf8')
     return fullPath
