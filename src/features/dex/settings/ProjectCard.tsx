@@ -26,8 +26,8 @@ import {
 import type { DexAutonomyMode } from '@/types/dex'
 import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
 import { AUTHORITY_ACTIONS, AUTHORITY_GROUPS } from './authorityActions'
-import { AuthorityPill, type PillState } from './AuthorityPill'
 import { AuthorityRow } from './AuthorityRow'
+import { ToolPermissionsSection, type DangerZoneAllowlist } from './ToolPermissionsSection'
 
 export interface ProjectRow {
   id: string
@@ -36,12 +36,6 @@ export interface ProjectRow {
   reschedule_buffer_min?: number | null
   max_reschedule_attempts?: number | null
   scheduling_slot_min?: number | null
-}
-
-interface DangerZoneAllowlist {
-  global: Record<string, boolean>
-  projects: Record<string, Record<string, boolean>>
-  never_allowlistable: string[]
 }
 
 interface Props {
@@ -199,81 +193,6 @@ function AuthoritySection({ projectId, projectRules, globalDexRules, onChanged }
           </div>
         )
       })}
-    </div>
-  )
-}
-
-// ─── Tool permissions section ─────────────────────────────────────────────
-
-function ToolPermissionsSection({ projectId, allowlist, onChange }: {
-  projectId: string
-  allowlist: DangerZoneAllowlist
-  onChange: (next: DangerZoneAllowlist) => Promise<void>
-}) {
-  const neverAllowed = new Set(allowlist.never_allowlistable ?? [])
-  const globalFlags = allowlist.global ?? {}
-  const projectFlags = allowlist.projects?.[projectId] ?? {}
-
-  // Only tools that have a global entry are eligible for per-project overrides —
-  // no point offering an override on a tool we don't govern globally.
-  const toolList = useMemo(
-    () => Object.keys(globalFlags).filter(t => !neverAllowed.has(t)).sort(),
-    [globalFlags, neverAllowed],
-  )
-
-  if (toolList.length === 0) return null
-
-  const handleSelect = async (tool: string, state: PillState) => {
-    const nextProjectOverrides: Record<string, boolean> = { ...projectFlags }
-    if (state === 'inherit') {
-      delete nextProjectOverrides[tool]
-    } else if (state === 'allow') {
-      nextProjectOverrides[tool] = true
-    } else if (state === 'block') {
-      nextProjectOverrides[tool] = false
-    } else {
-      return
-    }
-    const nextProjects = { ...allowlist.projects, [projectId]: nextProjectOverrides }
-    // Tidy empty override blocks so the JSON doesn't grow forever.
-    if (Object.keys(nextProjectOverrides).length === 0) delete nextProjects[projectId]
-    try {
-      await onChange({ ...allowlist, projects: nextProjects })
-    } catch (err) {
-      console.error('[ProjectCard] tool permission change failed:', err)
-    }
-  }
-
-  return (
-    <div className="px-4 py-3 border-b border-border/60 space-y-2">
-      <div>
-        <p className="text-[10px] uppercase tracking-wider text-text-tertiary font-medium">Tool permissions</p>
-        <p className="text-[10px] text-text-quaternary mt-0.5 leading-relaxed">
-          Per-project overrides for dangerous tools. Inherit uses the global default set on the Danger Zone tab.
-        </p>
-      </div>
-      <div className="space-y-1">
-        {toolList.map(tool => {
-          const projectValue = projectFlags[tool]
-          const current: PillState = projectValue === undefined ? 'inherit' : projectValue ? 'allow' : 'block'
-          const globalAllowed = !!globalFlags[tool]
-          const globalHint = `Global default: ${globalAllowed ? 'Allow' : 'Block'}`
-          return (
-            <div key={tool} className="flex items-center justify-between gap-3 rounded-md border border-border/60 bg-bg-primary/30 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-medium text-text-primary font-mono">{tool}</p>
-                <p className="text-[10px] text-text-quaternary mt-0.5">{globalHint}</p>
-              </div>
-              <AuthorityPill
-                current={current}
-                pending={null}
-                options={['inherit', 'allow', 'block']}
-                onSelect={state => handleSelect(tool, state)}
-              />
-            </div>
-          )
-        })}
-      </div>
     </div>
   )
 }
