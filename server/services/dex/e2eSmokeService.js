@@ -228,8 +228,22 @@ async function driveStateMachine({ runId, projectId, runStart }) {
     return abort('decide_plan_threw', { error: err.message })
   }
 
-  // Track which stages we've already advanced so we don't re-fire.
+  // Track which stages the harness has tried to drive an advance OUT of
+  // (so it doesn't re-fire `directAdvance` for the same fromStage). Written
+  // by the harness-wins branch only — see Phase 3a smoke-race fix.
   const gatesAdvanced = new Set()
+
+  // Track which stages we've already fired `replanRemaining` FROM. Separate
+  // from `gatesAdvanced` because an advance can be driven by the orchestrator
+  // (e.g. via authority_rules(approve_gate)=auto) without the harness ever
+  // calling directAdvance, and vice versa. Mixing the two key spaces regresses
+  // the harness-wins path — keep them independent.
+  const replanFiredFor = new Set()
+
+  // Last stage the poll loop observed. Used to detect advances driven by
+  // any actor (orchestrator or harness). Initialised lazily on the first
+  // poll inside `maybeReplanAfterAdvance`.
+  let lastObservedStage = null
 
   // Main loop: drain pending deliverables (event-driven), then check whether
   // the current stage is done and proactively advance the gate. Audit events
@@ -319,8 +333,33 @@ async function driveStateMachine({ runId, projectId, runStart }) {
     // - `directAdvance` skips both layers — it's the "I AM the CEO,
     //   advance now" primitive. Exactly what the harness is.
     if (phase === 'executing') {
-      const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
-      const currentStage = project?.stage
+      // 1. Detect an advance that ANY actor drove (orchestrator auto-advance
+      //    or the harness's own directAdvance below) and fire replan +
+      //    pin-application exactly once per fromStage. The helper reads
+      //    projects.stage fresh, initialises lastObservedStage on the first
+      //    poll, and is keyed on its own replanFiredFor Set.
+      const advance = await maybeReplanAfterAdvance({
+        projectId,
+        lastObservedStage,
+        replanFiredFor,
+        applyPinsFn: applySmokePins,
+        replanFn: replanRemaining,
+      })
+      if (advance.advanced) {
+        lastObservedStage = advance.currentStage
+        lastProgressAt = Date.now()
+      } else if (advance.currentStage && lastObservedStage === null) {
+        // First-poll initialiser — helper returned {advanced:false}, but we
+        // still need to record the current stage so the next poll can detect
+        // a delta.
+        lastObservedStage = advance.currentStage
+      }
+
+      // 2. If no actor has advanced out of the current stage yet AND the
+      //    harness detects all tasks are done, drive the advance ourselves.
+      //    Only fires when the orchestrator's auto-approve chain can't (e.g.,
+      //    stage has approval_mode='manual' or authority_rules deny auto).
+      const currentStage = advance.currentStage
       if (currentStage && currentStage !== 'maintain' && !gatesAdvanced.has(currentStage)) {
         if (allStageTasksDone(projectId, currentStage)) {
           try {
@@ -328,21 +367,12 @@ async function driveStateMachine({ runId, projectId, runStart }) {
             if (result?.ok) {
               gatesAdvanced.add(currentStage)
               lastProgressAt = Date.now()
-              // L6 — pin tasks just created by TASKS_CREATED_FROM_PLAN (fires
-              // from gate advance) BEFORE replanRemaining reads them. Without
-              // this, the new plan shows role-ladder defaults (claude-code/
-              // sonnet) while dispatch later runs the pinned engine (concern
-              // #010). Idempotent — applySmokePins only writes rows where
-              // engine_override IS NULL.
-              applySmokePins(projectId)
-              // After gate advance, the new stage has tasks in `tasks`
-              // (created by TASKS_CREATED_FROM_PLAN when spec parsed) but
-              // ZERO corresponding work_queue rows — materialisePlan only
-              // ran once for the initial spec plan. Without new plan
-              // rows, the scheduler idles and the smoke times out.
-              // Re-propose a completion plan for the remaining tasks,
-              // approve it, let the scheduler dispatch the new stage.
-              await replanRemaining(projectId)
+              // Replan + pin-application fires on the NEXT poll via the
+              // delta block above — no inline call needed here.
+            } else if (result?.raced) {
+              // The orchestrator won the Fix C race guard. Benign — the
+              // delta block will pick up the stage change on the next poll.
+              gatesAdvanced.add(currentStage)
             } else {
               console.warn(`[e2e-smoke] directAdvance not ok:`, result?.reason)
               // Don't add to gatesAdvanced — next loop retries.
