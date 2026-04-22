@@ -1,0 +1,93 @@
+/**
+ * AuthorityRow — one three-state governance control for a single Dex
+ * authority action, scoped to a single project. Shared between the Dex HQ
+ * Projects tab (ProjectCard.tsx, until P2d) and the Phase 2
+ * ProjectSettingsPanel's General pill.
+ *
+ * Pure relocation from ProjectCard.tsx:205-270 — same prop shape, same
+ * mutations, same optimistic + pending logic. Sharing the component
+ * prevents drift between the two surfaces while both exist.
+ *
+ * Spec: docs/dex/phase-e/01-authority-model.md §2,
+ *       docs/dex/phase-2-projects-settings/03-pills.md §1 Authority overrides.
+ * @module features/dex/settings/AuthorityRow
+ */
+import { useEffect, useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import {
+  upsertAuthorityRule,
+  deleteAuthorityRule,
+  type AuthorityRule,
+  type AuthorityResolution,
+} from '@/services/DexAuthorityService'
+import { resolutionLabel, type AuthorityActionMeta } from './authorityActions'
+import { AuthorityPill, type PillState } from './AuthorityPill'
+
+interface Props {
+  projectId: string
+  meta: AuthorityActionMeta
+  projectRule: AuthorityRule | null
+  globalRule: AuthorityRule | null
+  onChanged: () => void
+}
+
+export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChanged }: Props) {
+  const [pending, setPending] = useState<PillState | null>(null)
+  const [optimistic, setOptimistic] = useState<PillState | null>(null)
+
+  const propState: PillState = projectRule
+    ? (projectRule.resolution === 'auto' ? 'auto' : 'escalate')
+    : 'inherit'
+  const current: PillState = optimistic ?? propState
+
+  useEffect(() => {
+    if (optimistic && optimistic === propState) setOptimistic(null)
+  }, [propState, optimistic])
+
+  const effectiveGlobal: AuthorityResolution = globalRule?.resolution ?? meta.seedDefault
+  const inheritHint = `Global default: ${effectiveGlobal} — ${resolutionLabel(effectiveGlobal)}.`
+
+  const upsert = useMutation({
+    mutationFn: (resolution: AuthorityResolution) => upsertAuthorityRule({
+      scope: 'project', project_id: projectId, role: 'dex', action: meta.action, resolution,
+    }),
+    onSuccess: () => { setPending(null); onChanged() },
+    onError: () => { setPending(null); setOptimistic(null) },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteAuthorityRule(id),
+    onSuccess: () => { setPending(null); onChanged() },
+    onError: () => { setPending(null); setOptimistic(null) },
+  })
+
+  const handleSelect = (next: PillState) => {
+    if (next === current) return
+    setOptimistic(next)
+    setPending(next)
+    if (next === 'inherit') {
+      if (projectRule) remove.mutate(projectRule.id)
+      else { setOptimistic(null); setPending(null) }
+    } else {
+      upsert.mutate(next as AuthorityResolution)
+    }
+  }
+
+  return (
+    <div className="rounded-md border border-border/60 bg-bg-primary/30 px-3 py-2.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-text-primary">{meta.label}</p>
+          <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{meta.description}</p>
+          <p className="text-[10px] text-text-quaternary mt-1 italic">{inheritHint}</p>
+        </div>
+        <AuthorityPill
+          current={current}
+          pending={pending}
+          options={['inherit', 'auto', 'escalate']}
+          disabled={upsert.isPending || remove.isPending}
+          onSelect={handleSelect}
+        />
+      </div>
+    </div>
+  )
+}
