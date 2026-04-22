@@ -134,13 +134,28 @@ function afterStageAdvance({ projectId, fromStage, toStage }) {
     console.warn('[Gate] stage standup failed:', e.message)
   }
 
-  // Phase E §04 §7 — completion report at launch → maintain.
-  if (fromStage === 'launch' && toStage === 'maintain') {
-    try {
+  // Phase 3a §012 — completion / stage reports driven by projects.reports_mode.
+  //   null | 'final_only' | unknown → launch → maintain only (legacy default)
+  //   'every_stage'                 → intermediate gates fire a stage report;
+  //                                   launch → maintain fires the final report
+  //   'off'                         → never fire (standup + README still run)
+  try {
+    const project = findProjectById(projectId)
+    const raw = project?.reports_mode
+    const mode = raw === 'every_stage' || raw === 'off' ? raw : 'final_only'
+    const isFinal = fromStage === 'launch' && toStage === 'maintain'
+    if (mode === 'off') {
+      // no-op
+    } else if (mode === 'every_stage') {
+      completionReportService.generateCompletionReport(
+        projectId,
+        isFinal ? undefined : { fromStage, toStage },
+      )
+    } else if (isFinal) {
       completionReportService.generateCompletionReport(projectId)
-    } catch (e) {
-      console.warn('[Gate] completion report failed:', e.message)
     }
+  } catch (e) {
+    console.warn('[Gate] completion/stage report failed:', e.message)
   }
 }
 
