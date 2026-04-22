@@ -66,6 +66,14 @@ export function QaSection({ projectId }: Props) {
     staleTime: 10_000,
   })
 
+  // All hooks must run on every render — keep useMemo ABOVE the loading
+  // early return to satisfy the Rules of Hooks.
+  const settings = (stageSettingsQuery.data ?? {}) as StageSettingsMap
+  const hasForceManualStage = useMemo(
+    () => Object.values(settings).some(s => s?.approval_mode === 'force_manual'),
+    [settings],
+  )
+
   if (stageSettingsQuery.isLoading || projectQuery.isLoading) {
     return (
       <div className="flex items-center justify-center py-xl text-text-tertiary text-xs gap-2">
@@ -75,14 +83,8 @@ export function QaSection({ projectId }: Props) {
     )
   }
 
-  const settings = (stageSettingsQuery.data ?? {}) as StageSettingsMap
   const project = projectQuery.data?.project ?? null
   const qaBlockMode = ((project as { qa_block_mode?: QaBlockMode } | null)?.qa_block_mode ?? null) as QaBlockMode | null
-
-  const hasForceManualStage = useMemo(
-    () => Object.values(settings).some(s => s?.approval_mode === 'force_manual'),
-    [settings],
-  )
 
   const autoRunRule = (rulesQuery.data?.rules ?? []).find(
     (r: AuthorityRule) =>
