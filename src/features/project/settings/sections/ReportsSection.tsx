@@ -1,15 +1,17 @@
 /**
  * Reports pill — per-project reports_mode selector.
- * Column stored today; Phase 3 (#012) extends gateService.js:138 to
- * consult it. NULL/any value preserves current launch→maintain-only
- * behaviour until the resolver lands.
+ * Wired end-to-end at gateService.afterStageAdvance as of Phase 3a (#012):
+ * final_only (or NULL) → launch→maintain only (legacy default)
+ * every_stage          → stage report on every intermediate gate + final
+ *                        report at launch→maintain
+ * off                  → no reports at all
  *
  * Spec: docs/dex/phase-2-projects-settings/03-pills.md §5.
  * @module features/project/settings/sections/ReportsSection
  */
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FileText, Loader2, FileWarning } from 'lucide-react'
+import { FileText, Loader2 } from 'lucide-react'
 import { getProjectDetail, updatePipelineProject } from '@/services/ProjectService'
 import { SettingRow, SettingSection } from '@/features/dex/settings/SettingRow'
 
@@ -76,20 +78,13 @@ export function ReportsSection({ projectId }: Props) {
         </SettingRow>
       </SettingSection>
 
-      <div className="rounded-md border border-accent-amber/30 bg-accent-amber/5 px-3 py-2 flex items-start gap-2 text-[10px] text-accent-amber leading-relaxed">
-        <FileWarning className="w-3 h-3 shrink-0 mt-0.5" />
-        <span>
-          <strong>Phase 3 pending (#012).</strong> reports_mode is stored; <code>gateService.js:138</code> still
-          hardcodes <code>launch → maintain</code>. Until the resolver is extended, final_only semantics remain.
-        </span>
-      </div>
-
       <div className="rounded-md border border-border/60 bg-bg-primary/30 px-3 py-2 text-[10px] text-text-tertiary leading-relaxed space-y-1">
-        <p><strong className="text-text-secondary">Today's behaviour:</strong></p>
+        <p><strong className="text-text-secondary">How each mode behaves:</strong></p>
         <ul className="list-disc list-inside space-y-0.5">
-          <li>Completion reports fire on <code>launch → maintain</code> only.</li>
-          <li>QA round reports written per QA task regardless of this setting.</li>
-          <li>Smoke-run reports land in <code>docs/smoke-reports/</code> (per L7 fix).</li>
+          <li><code>final_only</code> (default): one completion report at <code>launch → maintain</code>. Fires Telegram + app + chat.</li>
+          <li><code>every_stage</code>: a stage report on every intermediate gate (chat-only), plus the completion report at <code>launch → maintain</code>.</li>
+          <li><code>off</code>: no reports. Stage standups + README task still run.</li>
+          <li>QA round reports + smoke-run reports (in <code>docs/smoke-reports/</code>) are unaffected.</li>
         </ul>
       </div>
     </div>
