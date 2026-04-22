@@ -59,7 +59,7 @@ function insertTask(id: string, projectId: string, extras: Record<string, any> =
     department_id: 'engineering',
     title: `Task ${id}`,
     stage: 'build',
-    status: 'completed',
+    status: 'done',
     priority: 'medium',
     task_type: 'feature',
     completed_at: new Date().toISOString(),

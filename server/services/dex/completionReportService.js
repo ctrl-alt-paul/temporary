@@ -294,7 +294,10 @@ function gatherStats(projectId, project, { stageFilter } = {}) {
   }
 
   const totalTasks = tasks.length
-  const completedTasks = tasks.filter(t => t.status === 'completed').length
+  // tasks.status enum set by taskRepo.markDone is 'done' — 'completed'
+  // never actually appears in the wild. Every stage report before this
+  // fix rendered `Tasks completed: 0 / N`. Sibling to concern #006.
+  const completedTasks = tasks.filter(t => t.status === 'done').length
   // When scoped to a stage, project.total_cost_usd would over-report (it's
   // project-wide). Always sum perTask in that case.
   const totalCost = stageFilter
