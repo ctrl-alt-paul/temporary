@@ -92,12 +92,51 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
     )
   `)
 
+  // Dedup query: find a live (non-cancelled, non-failed) work_queue row for
+  // this task. Mirrors hasUnplannedTasks' filter at e2eSmokeService.js:491
+  // so the planner's idempotency guard and the materialiser's dedup agree
+  // on what counts as "already planned". ORDER BY created_at ASC picks the
+  // oldest live row if multiple somehow exist — that's the one already
+  // woven into any downstream dep chain.
+  const findLiveStmt = db.prepare(`
+    SELECT id FROM work_queue
+     WHERE project_id = ?
+       AND task_id = ?
+       AND status NOT IN ('cancelled', 'failed')
+     ORDER BY created_at ASC
+     LIMIT 1
+  `)
+
+  // Re-home: when a live row already exists, move it into the new plan so
+  // the cascade's plan_id + plan_sequence> query finds downstream rows
+  // without needing a cascade-side change.
+  const rehomeStmt = db.prepare(`
+    UPDATE work_queue
+       SET plan_id = ?, plan_sequence = ?, depends_on_job_id = ?, updated_at = ?
+     WHERE id = ?
+  `)
+
   const ids = []
+  let insertedCount = 0
+  let reusedCount = 0
 
   const tx = db.transaction(() => {
     plan.tasks.forEach((task, i) => {
-      const id = randomUUID()
       const prevJobId = i > 0 ? ids[i - 1] : null
+      const existing = findLiveStmt.get(plan.project_id, task.task_id)
+
+      if (existing) {
+        // Re-home the existing row into this plan. Status + next_run_at
+        // stay whatever the scheduler/cascade already set them to — the
+        // row is mid-flight and we don't want to disturb its dispatch
+        // state. Only the plan-chain fields move.
+        rehomeStmt.run(plan.id, i, prevJobId, now, existing.id)
+        ids.push(existing.id)
+        reusedCount++
+        return
+      }
+
+      const id = randomUUID()
       const status = action === 'approve_execute' && i === 0 ? 'queued' : 'scheduled'
       const scheduleType = status === 'queued' ? 'immediate' : 'once'
       // next_run_at respects the schedule: if scheduled_at is set it is a hard
@@ -128,22 +167,28 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
         actor,
       )
       ids.push(id)
+      insertedCount++
     })
   })
   tx()
 
   const startAt = plan.tasks[0]?.scheduled_at ?? (action === 'approve_execute' ? now : null)
+  const message = reusedCount > 0
+    ? `Plan materialised: ${insertedCount} new + ${reusedCount} reused work_queue rows (${action})`
+    : `Plan materialised: ${ids.length} work_queue rows (${action})`
   logAudit(
     db,
     'PLAN_MATERIALISED',
     'dex_plan',
     plan.id,
     plan.project_id,
-    `Plan materialised: ${ids.length} work_queue rows (${action})`,
+    message,
     {
       action,
       job_count: ids.length,
       rows: ids.length,
+      rows_inserted: insertedCount,
+      rows_reused: reusedCount,
       start_at: startAt,
       plan_kind: plan.kind,
     },
