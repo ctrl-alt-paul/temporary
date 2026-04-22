@@ -12,13 +12,14 @@
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Shield } from 'lucide-react'
-import { getProjectDetail, getExecutionSettings } from '@/services/ProjectService'
+import { getProjectDetail, getExecutionSettings, getStageSettings } from '@/services/ProjectService'
 import { listAuthorityRules } from '@/services/DexAuthorityService'
 import type { DexAutonomyMode } from '@/types/dex'
 import { fetchJson } from '@/services/apiClient'
 import { SettingSection } from '@/features/dex/settings/SettingRow'
 import { AUTHORITY_ACTIONS, AUTHORITY_GROUPS } from '@/features/dex/settings/authorityActions'
 import { AuthorityRow } from '@/features/dex/settings/AuthorityRow'
+import { autoRunQaFixesLockedByForceManual } from '../authorityConstraints'
 import { IdentityBlock } from './general/IdentityBlock'
 import { AutonomyExecutionBlock } from './general/AutonomyExecutionBlock'
 import { SchedulingBlock } from './general/SchedulingBlock'
@@ -66,6 +67,15 @@ export function GeneralSection({ projectId }: Props) {
     staleTime: 10_000,
   })
 
+  // Stage settings feed the `auto_run_qa_fixes` lock constraint — read
+  // here once so the General pill can compute the constraint without
+  // coupling its logic to the Engine pins pill's query.
+  const stageSettingsQuery = useQuery({
+    queryKey: ['stage-settings', projectId],
+    queryFn: () => getStageSettings(projectId),
+    staleTime: 5_000,
+  })
+
   const isLoading = detailQuery.isLoading || dexProjectQuery.isLoading || execQuery.isLoading
   if (isLoading || !project) {
     return (
@@ -82,6 +92,9 @@ export function GeneralSection({ projectId }: Props) {
   const globalDexRules = (rulesQuery.data?.rules ?? []).filter(
     r => r.scope === 'global' && r.role === 'dex',
   )
+
+  // Lock constraint for auto_run_qa_fixes — fires when any stage is force_manual.
+  const autoRunQaFixesConstraint = autoRunQaFixesLockedByForceManual(stageSettingsQuery.data ?? {})
 
   return (
     <div className="space-y-6">
@@ -136,6 +149,7 @@ export function GeneralSection({ projectId }: Props) {
                     projectRule={projectRules.find(r => r.action === meta.action) ?? null}
                     globalRule={globalDexRules.find(r => r.action === meta.action) ?? null}
                     onChanged={() => queryClient.invalidateQueries({ queryKey: ['authority-rules-all'] })}
+                    constraint={meta.action === 'auto_run_qa_fixes' ? autoRunQaFixesConstraint : null}
                   />
                 ))}
               </div>

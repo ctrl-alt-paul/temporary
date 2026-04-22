@@ -14,12 +14,14 @@
  */
 import { useEffect, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
+import { Lock, ShieldAlert } from 'lucide-react'
 import {
   upsertAuthorityRule,
   deleteAuthorityRule,
   type AuthorityRule,
   type AuthorityResolution,
 } from '@/services/DexAuthorityService'
+import type { Constraint } from '@/features/project/settings/authorityConstraints'
 import { resolutionLabel, type AuthorityActionMeta } from './authorityActions'
 import { AuthorityPill, type PillState } from './AuthorityPill'
 
@@ -29,9 +31,16 @@ interface Props {
   projectRule: AuthorityRule | null
   globalRule: AuthorityRule | null
   onChanged: () => void
+  /**
+   * Optional cross-cutting constraint from `authorityConstraints.ts`. When
+   * set: the three-state pill is disabled, an icon renders next to the
+   * label, and the constraint reason appears as a tooltip. Backend will
+   * short-circuit or override regardless of selection — matches reality.
+   */
+  constraint?: Constraint | null
 }
 
-export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChanged }: Props) {
+export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChanged, constraint }: Props) {
   const [pending, setPending] = useState<PillState | null>(null)
   const [optimistic, setOptimistic] = useState<PillState | null>(null)
 
@@ -72,19 +81,37 @@ export function AuthorityRow({ projectId, meta, projectRule, globalRule, onChang
     }
   }
 
+  const ConstraintIcon = constraint?.tone === 'lock' ? Lock : ShieldAlert
+
   return (
-    <div className="rounded-md border border-border/60 bg-bg-primary/30 px-3 py-2.5">
+    <div
+      className="rounded-md border border-border/60 bg-bg-primary/30 px-3 py-2.5"
+      title={constraint?.reason}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-text-primary">{meta.label}</p>
+          <p className="text-xs font-medium text-text-primary inline-flex items-center gap-1.5">
+            {meta.label}
+            {constraint && (
+              <ConstraintIcon
+                className={constraint.tone === 'lock' ? 'w-3 h-3 text-accent-amber' : 'w-3 h-3 text-accent-purple'}
+                aria-label={constraint.reason}
+              />
+            )}
+          </p>
           <p className="text-[10px] text-text-tertiary mt-0.5 leading-relaxed">{meta.description}</p>
           <p className="text-[10px] text-text-quaternary mt-1 italic">{inheritHint}</p>
+          {constraint && (
+            <p className={`text-[10px] mt-1 leading-relaxed ${constraint.tone === 'lock' ? 'text-accent-amber' : 'text-accent-purple'}`}>
+              {constraint.reason}
+            </p>
+          )}
         </div>
         <AuthorityPill
           current={current}
           pending={pending}
           options={['inherit', 'auto', 'escalate']}
-          disabled={upsert.isPending || remove.isPending}
+          disabled={upsert.isPending || remove.isPending || !!constraint?.disabled}
           onSelect={handleSelect}
         />
       </div>

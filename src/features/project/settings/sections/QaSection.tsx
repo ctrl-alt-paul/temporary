@@ -29,6 +29,11 @@ import {
 import type { StageSettingsMap } from '@/types/project'
 import { SettingRow, SettingSection } from '@/features/dex/settings/SettingRow'
 import { AuthorityPill, type PillState } from '@/features/dex/settings/AuthorityPill'
+import {
+  autoRunQaFixesLockedByForceManual,
+  qaBugRoutingOverriddenByAuthority,
+  type Constraint,
+} from '../authorityConstraints'
 
 interface Props {
   projectId: string
@@ -69,10 +74,19 @@ export function QaSection({ projectId }: Props) {
   // All hooks must run on every render — keep useMemo ABOVE the loading
   // early return to satisfy the Rules of Hooks.
   const settings = (stageSettingsQuery.data ?? {}) as StageSettingsMap
-  const hasForceManualStage = useMemo(
-    () => Object.values(settings).some(s => s?.approval_mode === 'force_manual'),
+  const rulesList = rulesQuery.data?.rules ?? []
+
+  // Lock: force_manual stage disables the auto_run_qa_fixes grant.
+  const authorityLock = useMemo(
+    () => autoRunQaFixesLockedByForceManual(settings),
     [settings],
   )
+  // Override: auto_run_qa_fixes=auto disables per-stage qa_bug_routing.
+  const routingOverride = useMemo(
+    () => qaBugRoutingOverriddenByAuthority(rulesList, projectId),
+    [rulesList, projectId],
+  )
+  const hasForceManualStage = authorityLock !== null
 
   if (stageSettingsQuery.isLoading || projectQuery.isLoading) {
     return (
@@ -99,6 +113,7 @@ export function QaSection({ projectId }: Props) {
       <PerStageRoutingBlock
         projectId={projectId}
         settings={settings}
+        override={routingOverride}
         onChanged={() => queryClient.invalidateQueries({ queryKey: ['stage-settings', projectId] })}
       />
       <QaBlockModeBlock
@@ -118,9 +133,10 @@ export function QaSection({ projectId }: Props) {
 
 // ─── Per-stage routing table ──────────────────────────────────────────────
 
-function PerStageRoutingBlock({ projectId, settings, onChanged }: {
+function PerStageRoutingBlock({ projectId, settings, override, onChanged }: {
   projectId: string
   settings: StageSettingsMap
+  override: Constraint | null
   onChanged: () => void
 }) {
   const mutation = useMutation({
@@ -135,27 +151,38 @@ function PerStageRoutingBlock({ projectId, settings, onChanged }: {
         should the pipeline pause for CEO review or auto-materialise fix + re-test tasks?
         Today QA only runs at the <code>test</code> stage in practice — other stages are stored but inert.
       </p>
+      {override && (
+        <div
+          className="rounded-md border border-accent-purple/30 bg-accent-purple/5 px-3 py-2 mb-2 flex items-start gap-2 text-[10px] text-accent-purple leading-relaxed"
+          title={override.reason}
+        >
+          <ShieldAlert className="w-3 h-3 shrink-0 mt-0.5" />
+          <span><strong>Authority override in effect.</strong> {override.reason}</span>
+        </div>
+      )}
       <div className="space-y-1">
         {STAGES_WITH_QA.map(stage => {
           const routing = (settings[stage.key]?.qa_bug_routing ?? 'pause') as QaRouting
-          const disabled = !stage.enabled
+          const disabled = !stage.enabled || !!override || mutation.isPending
           return (
             <div
               key={stage.key}
               className={cn(
                 'rounded-md border px-3 py-2 flex items-center gap-3',
-                disabled ? 'border-border/50 opacity-50' : 'border-border/60 bg-bg-primary/30',
+                !stage.enabled ? 'border-border/50 opacity-50' : 'border-border/60 bg-bg-primary/30',
+                override && stage.enabled && 'opacity-60',
               )}
             >
               <span className="text-base leading-none">{stage.emoji}</span>
               <span className="text-xs font-medium text-text-primary flex-1">{stage.label}</span>
               <select
                 value={routing}
-                disabled={disabled || mutation.isPending}
+                disabled={disabled}
+                title={override ? override.reason : undefined}
                 onChange={e => mutation.mutate({
                   [stage.key]: { ...settings[stage.key], qa_bug_routing: e.target.value as QaRouting },
                 } as StageSettingsMap)}
-                className="min-h-[32px] text-[11px] bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-tertiary focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 w-28"
+                className="min-h-[32px] text-[11px] bg-bg-tertiary border border-border rounded-md px-2 py-1 text-text-tertiary focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 w-28 disabled:cursor-not-allowed"
               >
                 <option value="pause">Pause</option>
                 <option value="auto">Auto-fix</option>

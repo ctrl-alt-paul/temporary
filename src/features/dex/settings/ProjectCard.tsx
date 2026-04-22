@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Check, Sliders } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { invokeTool } from '@/services/DexHqService'
@@ -23,8 +23,10 @@ import {
   updateProjectScheduling,
   type AuthorityRule, type ProjectScheduling,
 } from '@/services/DexAuthorityService'
+import { getStageSettings } from '@/services/ProjectService'
 import type { DexAutonomyMode } from '@/types/dex'
 import { StageSettingsDialog } from '@/features/project/StageSettingsDialog'
+import { autoRunQaFixesLockedByForceManual } from '@/features/project/settings/authorityConstraints'
 import { AUTHORITY_ACTIONS, AUTHORITY_GROUPS } from './authorityActions'
 import { AuthorityRow } from './AuthorityRow'
 import { ToolPermissionsSection, type DangerZoneAllowlist } from './ToolPermissionsSection'
@@ -167,6 +169,14 @@ function AuthoritySection({ projectId, projectRules, globalDexRules, onChanged }
   globalDexRules: AuthorityRule[]
   onChanged: () => void
 }) {
+  // Feed the auto_run_qa_fixes lock constraint — consistent with General pill.
+  const stageSettingsQuery = useQuery({
+    queryKey: ['stage-settings', projectId],
+    queryFn: () => getStageSettings(projectId),
+    staleTime: 5_000,
+  })
+  const autoRunQaFixesConstraint = autoRunQaFixesLockedByForceManual(stageSettingsQuery.data ?? {})
+
   return (
     <div className="px-4 py-3 border-b border-border/60 space-y-3">
       <div>
@@ -188,6 +198,7 @@ function AuthoritySection({ projectId, projectRules, globalDexRules, onChanged }
                 projectRule={projectRules.find(r => r.action === meta.action) ?? null}
                 globalRule={globalDexRules.find(r => r.action === meta.action) ?? null}
                 onChanged={onChanged}
+                constraint={meta.action === 'auto_run_qa_fixes' ? autoRunQaFixesConstraint : null}
               />
             ))}
           </div>

@@ -9,12 +9,14 @@
  * @module features/project/settings/sections/enginePins/StageTable
  */
 import { useEffect, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Lock } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Lock, ShieldAlert } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { updateStageSettings, type BuildEngine, type EngineModel, type EngineModelsMap } from '@/services/ProjectService'
+import { listAuthorityRules } from '@/services/DexAuthorityService'
 import type { StageSetting, StageSettingsMap } from '@/types/project'
 import { renderModelOptions, getModelsForEngine, resolveAutoHint } from '@/utils/modelOptions'
+import { stageApprovalOverriddenByAuthority } from '../../authorityConstraints'
 import { SETTABLE_STAGES, ENGINE_OPTIONS, type ApprovalMode, type WireframeMode } from './constants'
 
 interface Props {
@@ -42,6 +44,20 @@ export function StageTable({ projectId, projectEngine, settings, gatewayModels, 
   const [localSettings, setLocalSettings] = useState<StageSettingsMap>(settings)
   useEffect(() => { setLocalSettings(settings) }, [settings])
 
+  const rulesQuery = useQuery({
+    queryKey: ['authority-rules-all'],
+    queryFn: () => listAuthorityRules(),
+    staleTime: 10_000,
+  })
+
+  // Override constraint — when `approve_deliverable_when_stage_manual=auto`
+  // is granted, per-stage 'manual' selections are moot; disable the select
+  // and surface the override reason.
+  const approvalOverride = stageApprovalOverriddenByAuthority(
+    rulesQuery.data?.rules ?? [],
+    projectId,
+  )
+
   const mutation = useMutation({
     mutationFn: (next: StageSettingsMap) => updateStageSettings(projectId, next),
     onSuccess: (fresh) => {
@@ -59,6 +75,18 @@ export function StageTable({ projectId, projectEngine, settings, gatewayModels, 
 
   return (
     <div className="space-y-1">
+      {approvalOverride && (
+        <div
+          className="rounded-md border border-accent-purple/30 bg-accent-purple/5 px-3 py-2 flex items-start gap-2 text-[10px] text-accent-purple leading-relaxed"
+          title={approvalOverride.reason}
+        >
+          <ShieldAlert className="w-3 h-3 shrink-0 mt-0.5" />
+          <span>
+            <strong>Authority override in effect.</strong> {approvalOverride.reason}{' '}
+            <code>force_manual</code> still works as an escape hatch and is not disabled by the grant.
+          </span>
+        </div>
+      )}
       <div className="hidden md:grid grid-cols-[80px_140px_1fr_130px_130px_90px] gap-3 px-2 text-[10px] uppercase tracking-wider text-text-tertiary font-medium">
         <div>Stage</div>
         <div>Engine</div>
@@ -129,12 +157,15 @@ export function StageTable({ projectId, projectEngine, settings, gatewayModels, 
                 {renderModelOptions(stageModels)}
               </select>
 
-              {/* Approval */}
+              {/* Approval — disabled when an authority override is in effect
+                  UNLESS the row is force_manual (CEO can still lift it). */}
               <select
                 value={approval}
                 onChange={e => writeStage(stage.key, { approval_mode: e.target.value as ApprovalMode })}
+                disabled={!!approvalOverride && !isForceManual}
+                title={approvalOverride && !isForceManual ? approvalOverride.reason : undefined}
                 className={cn(
-                  'min-h-[36px] text-[11px] bg-bg-primary border rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                  'min-h-[36px] text-[11px] bg-bg-primary border rounded-md px-2 py-1 focus:outline-none focus:ring-1 focus:ring-accent-cyan/30 disabled:opacity-60 disabled:cursor-not-allowed',
                   isForceManual ? 'border-accent-amber/40 text-accent-amber' : 'border-border text-text-tertiary',
                 )}
               >
