@@ -19,6 +19,7 @@ function normalise(row) {
     wireframe_mode: VALID_WIREFRAME_MODES.includes(row?.wireframe_mode) ? row.wireframe_mode : 'manual',
     engine_override: VALID_ENGINES.includes(row?.engine_override) ? row.engine_override : null,
     model_engine_override: row?.model_engine_override || null,
+    min_tier_override: Number.isInteger(row?.min_tier_override) ? row.min_tier_override : null,
   }
 }
 

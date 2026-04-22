@@ -8,7 +8,7 @@ import { getDb } from '../db/sqlite.js'
 export function findByProjectId(projectId, db = getDb()) {
   return db.prepare(
     `SELECT stage, model_override, approval_mode, qa_bug_routing, wireframe_mode,
-            engine_override, model_engine_override
+            engine_override, model_engine_override, min_tier_override
      FROM project_stage_settings WHERE project_id = ?`
   ).all(projectId)
 }
@@ -16,7 +16,7 @@ export function findByProjectId(projectId, db = getDb()) {
 export function findByProjectAndStage(projectId, stage, db = getDb()) {
   return db.prepare(
     `SELECT model_override, approval_mode, qa_bug_routing, wireframe_mode,
-            engine_override, model_engine_override
+            engine_override, model_engine_override, min_tier_override
      FROM project_stage_settings WHERE project_id = ? AND stage = ?`
   ).get(projectId, stage)
 }

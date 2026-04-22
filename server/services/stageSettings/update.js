@@ -49,6 +49,14 @@ export function updateStageSettings(projectId, settings) {
       const modelEngineOverride = values.model_engine_override !== undefined
         ? (values.model_engine_override || null)
         : (current?.model_engine_override || null)
+      // Phase 2 P2a — surface the existing per-stage min_tier_override column
+      // (added in migration 073; read by tierResolverPhaseE but never writeable
+      // from the UI). Accept integers 1-5; anything else → clear to null.
+      const minTierOverride = values.min_tier_override !== undefined
+        ? (Number.isInteger(values.min_tier_override) && values.min_tier_override >= 1 && values.min_tier_override <= 5
+            ? values.min_tier_override
+            : null)
+        : (Number.isInteger(current?.min_tier_override) ? current.min_tier_override : null)
 
       stageSettingsRepo.upsert({
         id: randomUUID(),
@@ -60,6 +68,7 @@ export function updateStageSettings(projectId, settings) {
         wireframe_mode: wireframeMode,
         engine_override: engineOverride,
         model_engine_override: modelEngineOverride,
+        min_tier_override: minTierOverride,
       })
     }
   })

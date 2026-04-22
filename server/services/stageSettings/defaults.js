@@ -9,5 +9,6 @@ export function defaultStageSetting() {
     wireframe_mode: 'manual',
     engine_override: null,
     model_engine_override: null,
+    min_tier_override: null,
   }
 }

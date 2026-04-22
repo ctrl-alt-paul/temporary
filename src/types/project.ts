@@ -150,6 +150,8 @@ export interface StageSetting {
   wireframe_mode?: 'off' | 'manual' | 'auto'
   engine_override?: string | null
   model_engine_override?: string | null
+  /** Per-stage minimum tier override (1-5). Phase 2 adds UI; column added in migration 073; read by tierResolverPhaseE. */
+  min_tier_override?: number | null
 }
 
 export type StageSettingsMap = Record<string, StageSetting>
