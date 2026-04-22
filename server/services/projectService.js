@@ -259,6 +259,9 @@ export function updateProject(id, updates) {
     'name', 'stage', 'status', 'token_budget', 'token_spent',
     'slug', 'path', 'runtime_type', 'service_name', 'port',
     'github_repo', 'github_push_enabled', 'github_push_pending', 'default_branch', 'tech_stack', 'ports', 'description', 'published_url', 'runtime_config',
+    // Phase 2 P2a — per-project mode columns (reports, QA block). NULL preserves
+    // current behaviour; resolvers wire in Phase 3 (#012, #001b residual).
+    'reports_mode', 'qa_block_mode',
   ]
 
   const filtered = {}
