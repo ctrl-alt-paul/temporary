@@ -5,6 +5,7 @@
 
 import * as projects from '../services/projectService.js'
 import * as stageSettings from '../services/stageSettingsService.js'
+import * as workflowPresets from '../services/dex/workflowPresets.js'
 import { getBuildEngine, setBuildEngine } from '../services/projectService.js'
 import { ENGINE_MODELS, fetchCursorModels } from '../services/modelRegistryService.js'
 import { runDexReview } from '../services/dexReviewService.js'
@@ -150,6 +151,29 @@ export default function register(router) {
   router.post('/api/pipeline/projects/:id/unarchive', (req, res) => {
     const result = projects.unarchiveProject(req.params.id)
     res.json(result.ok ? 200 : 400, result)
+  })
+
+  // ── Workflow presets (Phase 2 P2b) ──────────────────────────────────────
+  //
+  // GET exposes the 4 locked bundles so the preview-diff modal can render
+  // what will change before CEO confirms. Mirrors the dex_settings page
+  // exposure pattern — no auth beyond the shared pipeline route surface.
+  router.get('/api/pipeline/workflow-presets', (_req, res) => {
+    res.json(200, { presets: workflowPresets.getPresets() })
+  })
+
+  // POST applies a named preset. Response is always 200 when the preset
+  // name is valid — body.partial=true signals partial-apply. Keeps the
+  // client's fetchJson 2xx-is-success contract clean.
+  router.post('/api/pipeline/projects/:id/apply-preset', (req, res) => {
+    const preset = req.body?.preset
+    if (!preset) return res.json(400, { error: 'preset required' })
+    try {
+      const result = workflowPresets.applyPreset(req.params.id, preset)
+      res.json(200, result)
+    } catch (err) {
+      res.json(400, { error: err.message })
+    }
   })
 
   // Delete project permanently. Accepts options via query string so the
