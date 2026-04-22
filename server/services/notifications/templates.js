@@ -152,9 +152,12 @@ export const TEMPLATES = {
     const pausedClause = Number(m.paused_count) > 0
       ? `${m.paused_count} downstream task(s) paused.`
       : 'No downstream tasks; this was the last row in the plan.'
+    const engineClause = (m.current_engine || m.current_model)
+      ? ` Was running on ${fallback(m.current_engine)}/${fallback(m.current_model)}${m.current_tier != null ? ` (tier ${m.current_tier})` : ''}.`
+      : ''
     return {
       title: `Chain paused — ${fallback(m.failed_task_title)} failed`,
-      body: `${pausedClause} Last error: ${fallback(m.last_error, '(no message)')}. Reply in Dex HQ to retry or skip.`,
+      body: `${pausedClause}${engineClause} Last error: ${fallback(m.last_error, '(no message)')}. Reply in Dex HQ to retry as-is, pick a different engine/model/tier, skip, or cancel.`,
     }
   },
   'stage.report_posted': (evt) => {

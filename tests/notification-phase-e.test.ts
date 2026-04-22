@@ -283,20 +283,29 @@ describe('plan.chain_paused (Phase 3b)', () => {
     expect(rule.channels).toEqual({ app: true, telegram: true, chat: true })
   })
 
-  it('template renders title + body from PLAN_CHAIN_PAUSED metadata', () => {
+  it('template renders title + body with engine context + full action list', () => {
     const out = templates.applyTemplate('plan.chain_paused', {
       metadata: {
         failed_task_title: 'Write product spec',
         paused_count: 3,
         last_error: 'LLM gateway unreachable',
+        current_engine: 'openclaw',
+        current_model: 'gpt-5.4',
+        current_tier: 2,
       },
     })
     expect(out.title).toContain('Chain paused — Write product spec failed')
     expect(out.body).toContain('3 downstream task(s) paused')
+    expect(out.body).toContain('Was running on openclaw/gpt-5.4 (tier 2)')
     expect(out.body).toContain('LLM gateway unreachable')
+    // CEO must see all four options in the Telegram + app notification body.
+    expect(out.body).toContain('retry as-is')
+    expect(out.body).toContain('different engine/model/tier')
+    expect(out.body).toContain('skip')
+    expect(out.body).toContain('cancel')
   })
 
-  it('template handles zero-downstream case', () => {
+  it('template handles zero-downstream case + missing engine context', () => {
     const out = templates.applyTemplate('plan.chain_paused', {
       metadata: {
         failed_task_title: 'Last task',
@@ -306,6 +315,11 @@ describe('plan.chain_paused (Phase 3b)', () => {
     })
     expect(out.body).toContain('No downstream tasks')
     expect(out.body).toContain('final row died')
+    // No engine clause when metadata omits current_engine/current_model
+    expect(out.body).not.toContain('Was running on')
+    // Options list still present
+    expect(out.body).toContain('retry as-is')
+    expect(out.body).toContain('different engine/model/tier')
   })
 })
 
