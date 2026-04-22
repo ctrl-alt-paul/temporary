@@ -5,10 +5,12 @@
  * Spec: docs/dex/02-dex-hq-ui-spec.md §2.3, docs/dex/10g-chat-core.md
  * @module features/dex/components/ChatPanel
  */
-import { useRef, useEffect } from 'react'
+import { useRef, useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquare, Loader2, Send, StopCircle, X } from 'lucide-react'
+import { MessageSquare, Loader2, Send, StopCircle, X, Settings } from 'lucide-react'
 import { Button } from '@/components/ui'
+import { Modal } from '@/components/ui/Modal'
+import { ProjectSettingsPanel } from '@/features/project/settings/ProjectSettingsPanel'
 import { AssistantMarkdown } from '@/features/chat/AssistantMarkdown'
 import { cn } from '@/lib/utils'
 import { useIsDesktop } from '@/hooks/useMediaQuery'
@@ -46,6 +48,11 @@ export function ChatPanel({ session, className, pendingInsert, onInsertConsumed 
   // already has this via useChatDraft; Dex HQ was missing it).
   const draftKey = session?.id ? `dex:${session.id}` : ''
   const { draft: input, setDraft: setInput, saveDraft: saveDraftNow } = useChatDraft(draftKey)
+  // P2c — project-settings modal, opened via the gear icon in the header.
+  // Guarded on project-scoped sessions only (session.type === 'project'
+  // && session.project_id). Opening the modal is orthogonal to chat
+  // streaming — the messages query keyed on session.id keeps polling.
+  const [showProjectSettings, setShowProjectSettings] = useState(false)
 
   const chat = useDexChat(session)
 
@@ -198,7 +205,35 @@ export function ChatPanel({ session, className, pendingInsert, onInsertConsumed 
               {session.cli_session_id ? 'resumable session' : 'new CLI session'}
             </span>
           )}
+          {session.type === 'project' && session.project_id && (
+            <button
+              type="button"
+              onClick={() => setShowProjectSettings(true)}
+              title="Project settings"
+              aria-label="Open project settings"
+              className={cn(
+                'inline-flex items-center justify-center w-7 h-7 rounded border border-border bg-bg-primary text-text-tertiary hover:text-accent-cyan hover:border-accent-cyan/40 transition-colors focus:outline-none focus:ring-1 focus:ring-accent-cyan/30',
+                currentEngine === 'openclaw' && 'ml-auto',
+              )}
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
+      )}
+
+      {/* P2c — project settings panel (mounted via gear icon above) */}
+      {showProjectSettings && session?.project_id && (
+        <Modal
+          open
+          onClose={() => setShowProjectSettings(false)}
+          className="max-w-6xl h-[85dvh] flex flex-col"
+        >
+          <ProjectSettingsPanel
+            projectId={session.project_id}
+            onClose={() => setShowProjectSettings(false)}
+          />
+        </Modal>
       )}
 
       {/* Messages */}
