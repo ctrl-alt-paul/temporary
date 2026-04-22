@@ -100,6 +100,14 @@ describe('seedSmokeProject', () => {
     expect(project.dex_autonomy_mode).toBe('supervised')
   })
 
+  it('applies e2e_smoke_reports_mode (default every_stage) to projects.reports_mode', () => {
+    const seeded = e2eSmoke.seedSmokeProject()
+    const project = sqlite.getDb().prepare(
+      'SELECT reports_mode FROM projects WHERE id = ?',
+    ).get(seeded.projectId)
+    expect(project.reports_mode).toBe('every_stage')
+  })
+
   it('generates unique slugs across multiple runs', () => {
     const a = e2eSmoke.seedSmokeProject()
     const b = e2eSmoke.seedSmokeProject()

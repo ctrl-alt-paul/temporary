@@ -115,6 +115,15 @@ export function seedSmokeProject() {
   // to fire for deliverable review + gate advance.
   projectRepo.updateField(project.id, 'dex_autonomy_mode', 'supervised')
 
+  // Phase 3a — apply e2e_smoke_reports_mode so the smoke run exercises the
+  // new reports_mode resolver. Default seeded to 'every_stage' in migration
+  // 096 so stage reports fire on every gate advance. Empty/unknown value
+  // falls through to the projects.reports_mode default (NULL → final_only).
+  const reportsMode = settingsService.get('e2e_smoke_reports_mode', '')
+  if (reportsMode === 'final_only' || reportsMode === 'every_stage' || reportsMode === 'off') {
+    projectRepo.updateField(project.id, 'reports_mode', reportsMode)
+  }
+
   // Pin engine + model on every task in the smoke project. See
   // applySmokePins for why task-level override is the right layer (bypasses
   // the plan → scheduler engine-drift bug).
