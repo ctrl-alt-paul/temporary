@@ -1,19 +1,8 @@
 # Backend contract
 
-## Migration (P2a)
+## Migration (P2a) — LOCKED shape
 
-Shape depends on Open Decision A (see [`03-pills.md`](./03-pills.md) §4).
-
-### If A1 or A3 chosen — 3 new columns
-
-```sql
--- migrations/{next}_project_mode_columns.sql
-ALTER TABLE projects ADD COLUMN notification_mode TEXT NULL;
-ALTER TABLE projects ADD COLUMN reports_mode TEXT NULL;
-ALTER TABLE projects ADD COLUMN qa_block_mode TEXT NULL;
-```
-
-### If A2 chosen (recommended) — 2 new columns
+CEO locked Open Decision A → **A2**. Final shape:
 
 ```sql
 -- migrations/{next}_project_mode_columns.sql
@@ -22,9 +11,11 @@ ALTER TABLE projects ADD COLUMN qa_block_mode TEXT NULL;
 -- Notifications use notification_preferences rows with scope='project'; no new column on projects.
 ```
 
-### Invariants (both options)
+Two nullable columns. Notifications are handled by writing `notification_preferences` rows at runtime (see [`03-pills.md`](./03-pills.md) §4 Notifications pill).
 
-- All new columns are nullable.
+### Invariants
+
+- Both new columns are nullable.
 - NULL = current behaviour (back-compat preserved).
 - No column-default changes on existing columns.
 - No new table.
@@ -40,7 +31,7 @@ ALTER TABLE projects ADD COLUMN qa_block_mode TEXT NULL;
 | `PUT` | `/api/pipeline/projects/:id/build-engine` | Write project engine + default model | `setBuildEngine()` |
 | `GET` | `/api/pipeline/projects/:id/execution-settings` | Read timeout + auto-retry | `getExecutionSettings()` |
 | `PUT` | `/api/pipeline/projects/:id/execution-settings` | Write timeout + auto-retry | `updateExecutionSettings()` |
-| `PATCH` | `/api/pipeline/projects/:id` | Write project fields (name/status/archived/autonomy). **Phase 2 extends the allowlist** to accept `notification_mode` (if A1/A3), `reports_mode`, `qa_block_mode` | `updateProject()` in `projectService.js` |
+| `PATCH` | `/api/pipeline/projects/:id` | Write project fields (name/status/archived/autonomy). **Phase 2 extends the allowlist** to accept `reports_mode`, `qa_block_mode` | `updateProject()` in `projectService.js` |
 | `GET` | `/api/dex/authority-rules` | List rules | `authorityService.list()` |
 | `PUT` | `/api/dex/authority-rules` | Upsert by composite (ledgered) | `authorityService.upsertByCompositeKey()` |
 | `DELETE` | `/api/dex/authority-rules/:id` | Remove rule (ledgered) | `authorityService.remove()` |
@@ -95,9 +86,9 @@ or on partial failure:
 }
 ```
 
-## New endpoint (P2a — only if Open Decision A = A2 and existing notification-preferences endpoint is missing)
+## New endpoint (P2a — only if existing notification-preferences endpoint is missing)
 
-Verify first whether a write endpoint for `notification_preferences` already exists. If not:
+Verify first whether a write endpoint for `notification_preferences` already exists. If not, add:
 
 ```
 PUT /api/dex/notification-preferences/project/:projectId
@@ -123,7 +114,7 @@ Handler: upsert on `scope='project', project_id=<id>` (idempotent). Existing dis
 - Phase 3 sub-slices extend specific downstream services (not the resolver itself):
   - `gateService.js:138` reads `reports_mode` (#012).
   - `qaBugRoutingService.routeQaRecommendation` reads `qa_block_mode` (#001b residual).
-  - `notificationDispatcher.resolvePreference` reads `notification_mode` — only if A1/A3 (#004); A2 path needs no resolver change.
+  - `notificationDispatcher.resolvePreference` needs NO change under A2 (locked). It already reads `notification_preferences` scope='project' rows that Phase 2 writes.
 
 Preserves the L5a invariant: the resolver is the chokepoint for dispatch decisions; other decisions that don't affect dispatch (notifications, reports, QA-block routing) stay in their own resolvers.
 

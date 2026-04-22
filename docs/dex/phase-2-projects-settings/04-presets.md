@@ -68,18 +68,18 @@ The preset-preview diff modal includes a visible callout: "*Engine pins unchange
 
 | Field | Value |
 |---|---|
-| Autonomy | `supervised` |
+| Autonomy | `autonomous` |
 | All stage `approval_mode` | `auto` |
 | QA bug routing (test stage) | `auto` |
 | Wireframe mode (design) | `auto` |
 | `auto_run_qa_fixes` authority | `auto` |
-| Timeout | enabled, 30 min |
+| Timeout | enabled, 45 min |
 | Auto-retry | enabled, 2 |
 | Notification mode | `silent_auto_proceed` |
 | Reports mode | `every_stage` |
 | QA block mode | `auto_fix` |
 
-**Intent:** throwaway run; surface at end only; maximum automation. Mirrors today's `e2eSmokeService.seedSmokeProject` knobs.
+**Intent:** throwaway run; surface at end only; maximum automation. `autonomous` matches `auto` approvals (not `supervised`, which would contradict the auto-approval posture). 45-min timeout gives real smoke runs (20-60 min typical) headroom without masking genuine hangs. Mirrors today's `e2eSmokeService.seedSmokeProject` knobs.
 
 ### Background
 

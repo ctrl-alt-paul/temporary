@@ -4,7 +4,8 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 
 ## P2a — Panel shell + migration + field wiring
 
-**Depends on:** Open Decision A locked by CEO.
+**Ceremony:** Full plan-mode cycle (CEO-approved 2026-04-22).
+**Depends on:** nothing — all design decisions locked.
 
 **Ships:**
 
@@ -40,6 +41,7 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 
 ## P2b — Preset bar + apply-preset endpoint
 
+**Ceremony:** Short plan-mode cycle (CEO-approved 2026-04-22) — new endpoint + orchestrator + rollback semantics merits a review pass.
 **Depends on:** P2a shipped.
 
 **Ships:**
@@ -62,6 +64,7 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 
 ## P2c — Gear icon in Dex HQ chat header
 
+**Ceremony:** Skip plan-mode, execute directly from this design doc (CEO-approved 2026-04-22). 30-line ChatPanel edit with a `session.type === 'project'` guard; the design already specifies everything.
 **Depends on:** P2a shipped.
 
 **Ships:**
@@ -80,6 +83,7 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 
 ## P2d — Soft-deprecate Dex HQ > Projects tab + remove site #2
 
+**Ceremony:** Short plan-mode cycle (CEO-approved 2026-04-22) — ProjectsTab rewrite + removal of StageSettingsDialog mount site #2 + URL-param escape hatch are enough moving parts to warrant a plan.
 **Depends on:** P2a shipped. Should follow P2b + P2c so the new panel has full functionality before the old surface loses its editing path.
 
 **Ships:**
@@ -100,6 +104,7 @@ Each slice gets its own plan-mode cycle. The list below is the sequencing spec +
 
 ## P2e — Hard-remove StageSettingsDialog
 
+**Ceremony:** Skip plan-mode, execute directly (CEO-approved 2026-04-22). Deletion sweep; `rg 'StageSettingsDialog' src/` returning zero is the acceptance check.
 **Depends on:** P2a + P2b + P2c + P2d all shipped and in CEO-verified production use for ≥ 2 weeks.
 
 **Ships:**

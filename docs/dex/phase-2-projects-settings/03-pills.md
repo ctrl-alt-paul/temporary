@@ -190,50 +190,31 @@ When the current stage `approval_mode = 'force_manual'`, the `auto_run_qa_fixes`
 
 Any stage-level routing (QA pause, approval gate queued, etc.) still creates audit events as usual. "Notification mode" just controls whether CEO's phone buzzes / chat pings on each of those events.
 
-### ⚠️ Open Decision A — storage strategy (LOCK IN DOC REVIEW)
+### Storage strategy — LOCKED: A2 (reuse `notification_preferences`)
 
-Existing infra already supports per-project notification config via `notification_preferences` table with `scope='project', project_id=<id>`, consulted by `notificationDispatcher.resolvePreference` at `server/services/notificationDispatcher.js:299-334`. The cascade order is `compound_task > task > compound > project > event_type > global`. Adding a new `projects.notification_mode` column **would duplicate this concern**.
+CEO locked Open Decision A on 2026-04-22 → **A2** (reuse the existing `notification_preferences` table; no new `projects.notification_mode` column).
 
-Three options:
-
-### A1 — new column
-
-```sql
-ALTER TABLE projects ADD COLUMN notification_mode TEXT NULL;
-```
-
-- Enum `pause_on_issue` / `notify_auto_proceed` / `silent_auto_proceed`.
-- Phase 3 sub-slice (#004) wires `resolvePreference` to consult the column before falling through to the existing cascade.
-- **Pros:** simple enum, easy to reason about.
-- **Cons:** duplicates `notification_preferences` scope='project'; Phase 3 work needed; eventual cleanup of the fallback.
-
-### A2 — reuse `notification_preferences` *(recommended)*
-
+**How it works:**
 - Pill writes `notification_preferences` rows with `scope='project', project_id=<id>, channels_json=<mode-bundle>`.
-- Existing dispatcher resolver already consults these rows.
-- Mode choices map to `channels_json` bundles:
-  - `notify_auto_proceed` → `{app: true, telegram: true, chat: true}` for all events
-  - `pause_on_issue` → per-event rules that mute info, escalate error/critical to telegram
-  - `silent_auto_proceed` → `{app: true, telegram: false, chat: false}` for all events
-- **Pros:** uses existing infrastructure; Phase 2 delivers full behaviour; no Phase 3 resolver work for notifications; #004 scope shrinks to "clean up the global fallback".
-- **Cons:** Mode → rows expansion is a bit more plumbing; requires verifying the existing write endpoint for `notification_preferences` (add one if missing).
+- `notificationDispatcher.resolvePreference` at `server/services/notificationDispatcher.js:299-334` already consults these rows. Existing cascade: `compound_task > task > compound > project > event_type > global`.
+- Mode choices map to `channels_json` bundles at write time:
+  - `notify_auto_proceed` → `{app: true, telegram: true, chat: true}` across all events
+  - `pause_on_issue` → per-event rules: mute info; escalate error/critical to telegram + app
+  - `silent_auto_proceed` → `{app: true, telegram: false, chat: false}` across all events
+- **Phase 2 ships fully wired.** CEO flips the mode → dispatcher honours the new preference on the next event. No Phase 3 resolver work needed for notifications. Issue #004 shrinks to "clean up the global fallback behaviour".
 
-### A3 — hybrid
+### Fields (locked)
 
-- `projects.notification_mode` as a high-level preset alias.
-- Writing the column expands to `notification_preferences` rows at the handler level.
-- **Pros:** simple CEO UX + existing resolver.
-- **Cons:** dual write paths = dual invalidation; the worst of both worlds unless carefully managed.
+| Field | Endpoint |
+|---|---|
+| Notification mode selector (`pause_on_issue` / `notify_auto_proceed` / `silent_auto_proceed`) | `PUT /api/dex/notification-preferences/project/:id {channels_json}` (verify endpoint exists in P2a; add if missing) |
+| Read-only summary: global channel routing, quiet hours, digest timing live in Dex HQ Settings → Notifications | — |
+| Link to Dex HQ Settings → Notifications tab | — |
 
-### Fields (same under any option)
+### Rejected alternatives (for posterity)
 
-| Field | Endpoint (A1) | Endpoint (A2) |
-|---|---|---|
-| Notification mode (`pause_on_issue` / `notify_auto_proceed` / `silent_auto_proceed`) | `PATCH /api/pipeline/projects/:id {notification_mode}` | `PUT /api/dex/notification-preferences/project/:id {channels_json}` (verify path; add if missing) |
-| Read-only summary: global channel routing, quiet hours, digest timing | — | — |
-| Link to Dex HQ Settings → Notifications tab | — | — |
-
-**My recommendation: A2.** Phase 2 ships fully wired; no Phase-3-pending label on this pill.
+- **A1 — new `projects.notification_mode` column.** Rejected: duplicates the existing `notification_preferences scope='project'` mechanism; would need Phase 3 resolver wiring to be useful.
+- **A3 — hybrid column + rows.** Rejected: dual write paths → dual invalidation, worst of both worlds.
 
 ---
 

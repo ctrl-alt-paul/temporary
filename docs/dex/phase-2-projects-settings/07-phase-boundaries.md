@@ -24,7 +24,7 @@ Everything Phase 2 ships is live-readable by existing resolvers OR sits in nulla
 |---|---|---|
 | **#012 — reports mode** | `gateService.js:138` | Hardcoded `fromStage === 'launch' && toStage === 'maintain'` check becomes a consult of `projects.reports_mode`. Values: `final_only` (current behaviour) / `every_stage` (fire on every gate advance) / `off` (never fire). Idempotency guard at `completionReportService.js:36` extends to a (projectId, stage) composite key. |
 | **#001b residual — QA block mode** | `qaBugRoutingService.routeQaRecommendation` | When QA recommends `Fix Required`, branch on `projects.qa_block_mode`. `pause_until_authority` (current L5 behaviour) vs `auto_fix` (skip the authority gate, materialise fix + re-test tasks directly). |
-| **#004 — notification mode** | *A1/A3 only*: `notificationDispatcher.resolvePreference` consults `projects.notification_mode` before the existing cascade. *A2*: no resolver change — `notification_preferences` rows with `scope='project'` are already consulted at `notificationDispatcher.js:321-325`. |
+| **#004 — notification mode** | **No resolver change needed** under A2 (locked). Phase 2 writes `notification_preferences` rows with `scope='project'`; existing `notificationDispatcher.resolvePreference` cascade at `notificationDispatcher.js:321-325` already consults them. #004's remaining scope: clean up the global fallback that currently forces Telegram on every event. |
 | **#003 — here.now publishing** | Register `publish_static_site` toolbelt tool. Integrations pill's placeholder slot wires to it. Out of Phase 2 scope but lands in the Integrations pill surface. |
 
 ## Column-to-resolver mapping
@@ -35,7 +35,8 @@ When implementation agents work on Phase 3 slices, this table is the contract:
 |---|---|---|---|
 | `projects.reports_mode` | `gateService.js` — completion-report trigger | Fire on launch → maintain only (current default) | Fire per mode: `final_only` (launch→maintain only), `every_stage` (every gate advance), `off` (never) |
 | `projects.qa_block_mode` | `qaBugRoutingService.routeQaRecommendation` | Pause-until-authority-granted (current L5 default) | `pause_until_authority` (same as NULL), `auto_fix` (bypass authority, run fix tasks immediately) |
-| `projects.notification_mode` (A1/A3 only) | `notificationDispatcher.resolvePreference` | Fall through to existing cascade | Mode-to-channels bundle applied before falling through to cascade |
+
+Notifications don't appear here — locked to A2 path, which writes `notification_preferences` rows that the existing dispatcher already consults.
 
 Nullable columns + default-NULL means Phase 3 slices can ship individually and in any order. Each column's resolver change is independent.
 
