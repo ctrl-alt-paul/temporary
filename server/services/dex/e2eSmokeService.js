@@ -409,6 +409,43 @@ async function replanRemaining(projectId) {
 }
 
 /**
+ * Fires replan + pin-application exactly once per (fromStage → toStage)
+ * gate transition, regardless of who drove the advance (orchestrator
+ * auto-advance or the harness's own directAdvance). Keyed on its own
+ * `replanFiredFor` Set so the harness-drives-advance branch's
+ * `gatesAdvanced` writes don't accidentally suppress us — see plan
+ * `/home/paul/.claude/plans/purrfect-finding-hinton.md` § "Key-space
+ * correction — two distinct sets" for why the two dedup sets must
+ * stay decoupled.
+ *
+ * `applyPinsFn` + `replanFn` are injected so tests can stub them.
+ *
+ * @param {object} params
+ * @param {string} params.projectId
+ * @param {string|null} params.lastObservedStage - the stage the caller
+ *   last saw on a prior poll. null = first poll; helper initialises by
+ *   returning advanced:false and the current stage.
+ * @param {Set<string>} params.replanFiredFor - stages we've already
+ *   fired replan FROM. Mutated on a successful advance.
+ * @param {(projectId: string) => void} params.applyPinsFn
+ * @param {(projectId: string) => Promise<void>} params.replanFn
+ * @returns {Promise<{advanced: boolean, currentStage: string|null, fromStage?: string}>}
+ */
+export async function maybeReplanAfterAdvance({ projectId, lastObservedStage, replanFiredFor, applyPinsFn, replanFn }) {
+  const project = getDb().prepare('SELECT stage FROM projects WHERE id = ?').get(projectId)
+  const currentStage = project?.stage
+  if (!currentStage) return { advanced: false, currentStage: null }
+  if (lastObservedStage === null) return { advanced: false, currentStage }
+  if (currentStage === lastObservedStage) return { advanced: false, currentStage }
+  if (replanFiredFor.has(lastObservedStage)) return { advanced: false, currentStage }
+
+  replanFiredFor.add(lastObservedStage)
+  applyPinsFn(projectId)
+  await replanFn(projectId)
+  return { advanced: true, currentStage, fromStage: lastObservedStage }
+}
+
+/**
  * True when the project has at least one queued task that has NO
  * corresponding work_queue row. Answer "yes" means replanRemaining
  * should fire — there are tasks the scheduler can't see yet.
@@ -610,4 +647,4 @@ export function writeReport({ runId, projectId, runStart, outcome, totalCost, ex
 function escapeCell(s) { return String(s ?? '').replace(/\|/g, '\\|') }
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)) }
 
-export const __test__ = { activeRuns, driveStateMachine, seedSmokeProject, sumProjectCost, recentEvents, applySmokePins }
+export const __test__ = { activeRuns, driveStateMachine, seedSmokeProject, sumProjectCost, recentEvents, applySmokePins, maybeReplanAfterAdvance }
