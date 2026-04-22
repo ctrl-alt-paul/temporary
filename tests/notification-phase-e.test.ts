@@ -273,6 +273,42 @@ describe('New Phase E event rules registered (§05 §6)', () => {
   })
 })
 
+describe('plan.chain_paused (Phase 3b)', () => {
+  it('registered with telegram + app + chat channels at warn severity', () => {
+    const rules = dispatcher.getRules()
+    const rule = rules['PLAN_CHAIN_PAUSED']
+    expect(rule).toBeDefined()
+    expect(rule.event_type).toBe('plan.chain_paused')
+    expect(rule.severity).toBe('warn')
+    expect(rule.channels).toEqual({ app: true, telegram: true, chat: true })
+  })
+
+  it('template renders title + body from PLAN_CHAIN_PAUSED metadata', () => {
+    const out = templates.applyTemplate('plan.chain_paused', {
+      metadata: {
+        failed_task_title: 'Write product spec',
+        paused_count: 3,
+        last_error: 'LLM gateway unreachable',
+      },
+    })
+    expect(out.title).toContain('Chain paused — Write product spec failed')
+    expect(out.body).toContain('3 downstream task(s) paused')
+    expect(out.body).toContain('LLM gateway unreachable')
+  })
+
+  it('template handles zero-downstream case', () => {
+    const out = templates.applyTemplate('plan.chain_paused', {
+      metadata: {
+        failed_task_title: 'Last task',
+        paused_count: 0,
+        last_error: 'final row died',
+      },
+    })
+    expect(out.body).toContain('No downstream tasks')
+    expect(out.body).toContain('final row died')
+  })
+})
+
 // ─── L5 #011: heartbeat dispatcher paths produce real notifications ─────
 
 describe('heartbeat dispatcher paths — #011 fix (L5)', () => {
