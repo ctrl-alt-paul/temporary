@@ -7,10 +7,10 @@ import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 interface SettingRowProps {
-  /** Setting name displayed prominently. */
-  label: string
+  /** Setting name displayed prominently. Accepts inline icons alongside text. */
+  label: ReactNode
   /** Brief description of what this setting does. */
-  description: string
+  description: ReactNode
   /** The control element (Input, Select, ToggleSwitch, etc.) */
   children: ReactNode
   /** Optional extra CSS class on the outer container. */
