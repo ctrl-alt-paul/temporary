@@ -29,6 +29,7 @@ import { NotificationsSection } from './sections/NotificationsSection'
 import { ReportsSection } from './sections/ReportsSection'
 import { IntegrationsSection } from './sections/IntegrationsSection'
 import { DangerZoneSection } from './sections/DangerZoneSection'
+import { PresetBar } from './presets/PresetBar'
 
 interface Props {
   projectId: string
@@ -68,6 +69,11 @@ export function ProjectSettingsPanel({ projectId, onClose }: Props) {
           </button>
         )}
       </div>
+
+      {/* Preset bar — P2b sticky row of 4 workflow bundles. Opens a
+          preview-diff modal on click; modal handles the apply + cache
+          invalidation across every pill. */}
+      <PresetBar projectId={projectId} />
 
       {/* Tabs */}
       <Tabs defaultValue="general" className="flex-1 flex flex-col min-h-0 pt-3">
