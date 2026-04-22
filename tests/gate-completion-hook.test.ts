@@ -45,17 +45,34 @@ beforeEach(() => {
   const db = sqlite.getDb()
   db.prepare('DELETE FROM task_deliverables').run()
   db.prepare('DELETE FROM tasks').run()
-  db.prepare("DELETE FROM audit_log WHERE event_type IN ('PROJECT_COMPLETED','COMPLETION_REVIEW_OFFERED','GATE_APPROVED','GATE_ADVANCE_REQUESTED','AUTO_ADVANCED')").run()
+  db.prepare("DELETE FROM audit_log WHERE event_type IN ('PROJECT_COMPLETED','COMPLETION_REVIEW_OFFERED','GATE_APPROVED','GATE_ADVANCE_REQUESTED','AUTO_ADVANCED','STAGE_REPORT_POSTED','STAGE_STANDUP')").run()
   db.prepare('DELETE FROM dex_messages').run()
   db.prepare('DELETE FROM dex_sessions').run()
   db.prepare('DELETE FROM projects').run()
   settings.set('completion_review_cadence_dedup_hours', 0)
 })
 
-function seedProject(id: string, stage: string) {
-  sqlite.getDb().prepare(
-    "INSERT INTO projects (id, name, stage, status) VALUES (?, ?, ?, 'active')",
-  ).run(id, `Project ${id}`, stage)
+function seedProject(id: string, stage: string, reportsMode: string | null = null) {
+  const db = sqlite.getDb()
+  if (reportsMode === null) {
+    db.prepare(
+      "INSERT INTO projects (id, name, stage, status) VALUES (?, ?, ?, 'active')",
+    ).run(id, `Project ${id}`, stage)
+  } else {
+    db.prepare(
+      "INSERT INTO projects (id, name, stage, status, reports_mode) VALUES (?, ?, ?, 'active', ?)",
+    ).run(id, `Project ${id}`, stage, reportsMode)
+  }
+}
+
+function seedDoneTask(projectId: string, stage: string, suffix = '1') {
+  const db = sqlite.getDb()
+  db.prepare(
+    "INSERT INTO tasks (id, project_id, department_id, title, stage, status, priority, task_type) VALUES (?, ?, 'engineering', ?, ?, 'done', 'medium', 'feature')",
+  ).run(`t-${stage}-${suffix}`, projectId, `${stage} task ${suffix}`, stage)
+  db.prepare(
+    "INSERT INTO task_deliverables (id, task_id, project_id, department_id, content, status) VALUES (?, ?, ?, 'engineering', 'x', 'approved')",
+  ).run(`del-${stage}-${suffix}`, `t-${stage}-${suffix}`, projectId)
 }
 
 function countAudit(eventType: string, projectId: string): number {
@@ -126,6 +143,63 @@ describe('completion hook is idempotent across paths', () => {
     expect(result.ok).toBe(true) // maintain → grow is legal
     expect(countAudit('PROJECT_COMPLETED', 'pIdem')).toBe(1)
     expect(countAudit('COMPLETION_REVIEW_OFFERED', 'pIdem')).toBe(1)
+  })
+})
+
+describe("Phase 3a — reports_mode='off'", () => {
+  it('launch → maintain does not fire PROJECT_COMPLETED or STAGE_REPORT_POSTED', async () => {
+    seedProject('pOff', 'launch', 'off')
+
+    const result = await gateService.directAdvance('pOff')
+    expect(result.ok).toBe(true)
+    expect(result.toStage).toBe('maintain')
+
+    expect(countAudit('PROJECT_COMPLETED', 'pOff')).toBe(0)
+    expect(countAudit('COMPLETION_REVIEW_OFFERED', 'pOff')).toBe(0)
+    expect(countAudit('STAGE_REPORT_POSTED', 'pOff')).toBe(0)
+    // Standup + gate-approval side-effects still fire — the mode only
+    // gates the report hook.
+    expect(countAudit('GATE_APPROVED', 'pOff')).toBe(1)
+    expect(countAudit('STAGE_STANDUP', 'pOff')).toBe(1)
+  })
+})
+
+describe("Phase 3a — reports_mode='every_stage'", () => {
+  it('spec → design fires one STAGE_REPORT_POSTED, zero PROJECT_COMPLETED', async () => {
+    seedProject('pEs1', 'spec', 'every_stage')
+    seedDoneTask('pEs1', 'spec')
+
+    const result = await gateService.directAdvance('pEs1')
+    expect(result.ok).toBe(true)
+    expect(result.toStage).toBe('design')
+
+    expect(countAudit('STAGE_REPORT_POSTED', 'pEs1')).toBe(1)
+    expect(countAudit('PROJECT_COMPLETED', 'pEs1')).toBe(0)
+    expect(countAudit('COMPLETION_REVIEW_OFFERED', 'pEs1')).toBe(0)
+
+    const meta = JSON.parse(sqlite.getDb().prepare(
+      "SELECT metadata_json FROM audit_log WHERE event_type = 'STAGE_REPORT_POSTED' AND project_id = 'pEs1'",
+    ).get().metadata_json)
+    expect(meta.from_stage).toBe('spec')
+    expect(meta.to_stage).toBe('design')
+  })
+
+  it('full chain spec→design→build→test→launch→maintain: 4 STAGE_REPORT_POSTED + 1 PROJECT_COMPLETED + 1 COMPLETION_REVIEW_OFFERED', async () => {
+    seedProject('pEs2', 'spec', 'every_stage')
+    // Each non-launch stage needs a done task + approved deliverable to pass
+    // validateAdvancement. Launch has no task requirement.
+    for (const stage of ['spec', 'design', 'build', 'test']) {
+      seedDoneTask('pEs2', stage)
+    }
+
+    for (let i = 0; i < 5; i++) {
+      const result = await gateService.directAdvance('pEs2')
+      expect(result.ok).toBe(true)
+    }
+
+    expect(countAudit('STAGE_REPORT_POSTED', 'pEs2')).toBe(4)
+    expect(countAudit('PROJECT_COMPLETED', 'pEs2')).toBe(1)
+    expect(countAudit('COMPLETION_REVIEW_OFFERED', 'pEs2')).toBe(1)
   })
 })
 
