@@ -181,4 +181,55 @@ export default function register(router) {
 
     res.json(200, { ok: true })
   })
+
+  // ── Notification project-scope preferences (Phase 2 Notifications pill) ──
+  //
+  // Writes notification_preferences rows with scope='project'. Existing
+  // `resolvePreference` cascade at notificationDispatcher.js:321-325 already
+  // consults these rows; P2a adds only the write path (Decision A2).
+  //
+  // Mode selectors in the UI map to channels_json bundles via
+  // src/services/NotificationPreferencesService.ts#modeToChannels.
+
+  /** Read the single per-project preference row (or null). */
+  router.get('/api/dex/notification-preferences/project/:projectId', (req, res) => {
+    const row = getDb().prepare(
+      "SELECT * FROM notification_preferences WHERE scope = 'project' AND project_id = ?"
+    ).get(req.params.projectId)
+    if (!row) return res.json(200, { preference: null })
+    let channels
+    try { channels = JSON.parse(row.channels_json) } catch { channels = {} }
+    res.json(200, { preference: { ...row, channels_json: channels } })
+  })
+
+  /** Idempotent upsert of the per-project preference row. */
+  router.put('/api/dex/notification-preferences/project/:projectId', (req, res) => {
+    const { projectId } = req.params
+    const { channels_json, muted, severity_floor, subscription_level, quiet_hours_json } = req.body || {}
+    if (!channels_json || typeof channels_json !== 'object') {
+      return res.json(400, { error: 'channels_json required (object)' })
+    }
+
+    const existing = getDb().prepare(
+      "SELECT id FROM notification_preferences WHERE scope = 'project' AND project_id = ?"
+    ).get(projectId)
+
+    const channelsStr = JSON.stringify(channels_json)
+    const mutedFlag = muted ? 1 : 0
+    const severity = severity_floor ?? null
+    const subscription = subscription_level ?? null
+    const quietHours = quiet_hours_json ? JSON.stringify(quiet_hours_json) : null
+
+    if (existing) {
+      getDb().prepare(
+        "UPDATE notification_preferences SET channels_json = ?, muted = ?, severity_floor = ?, subscription_level = ?, quiet_hours_json = ?, updated_at = datetime('now') WHERE id = ?"
+      ).run(channelsStr, mutedFlag, severity, subscription, quietHours, existing.id)
+    } else {
+      getDb().prepare(
+        "INSERT INTO notification_preferences (id, scope, project_id, channels_json, muted, severity_floor, subscription_level, quiet_hours_json, updated_at) VALUES (?, 'project', ?, ?, ?, ?, ?, ?, datetime('now'))"
+      ).run(randomUUID(), projectId, channelsStr, mutedFlag, severity, subscription, quietHours)
+    }
+
+    res.json(200, { ok: true })
+  })
 }
