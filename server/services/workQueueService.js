@@ -14,7 +14,7 @@ import { CronExpressionParser } from 'cron-parser'
 const VALID_TYPES = ['task', 'pipeline', 'scan', 'generate_tasks', 'general', 'system', 'block']
 const VALID_SCHEDULE_TYPES = ['immediate', 'once', 'recurring']
 const VALID_PRIORITIES = ['critical', 'high', 'medium', 'low']
-const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused']
+const VALID_STATUSES = ['queued', 'scheduled', 'running', 'completed', 'failed', 'cancelled', 'paused', 'paused_upstream_failed']
 
 const PRIORITY_ORDER = { critical: 0, high: 1, medium: 2, low: 3 }
 
@@ -655,7 +655,51 @@ export function markCompleted(id, resultJson) {
 
 export function markFailed(id, error) {
   const db = getDb()
-  db.prepare("UPDATE work_queue SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?").run(error, id)
+  const tx = db.transaction(() => {
+    // Legacy behaviour: mark the row failed.
+    db.prepare("UPDATE work_queue SET status = 'failed', error = ?, updated_at = datetime('now') WHERE id = ?").run(error, id)
+
+    // Phase 3b — upstream-failure cascade. Pause any downstream rows in the
+    // same plan so the chain stops until CEO decides retry / skip / cancel.
+    // planCascadeService.promoteNextPipelineRow only fires on success, so
+    // without this, downstream rows would sit with scheduled_at/next_run_at
+    // null and be invisible to getDueJobs forever.
+    const failedRow = db.prepare(
+      'SELECT plan_id, plan_sequence, project_id, task_id FROM work_queue WHERE id = ?',
+    ).get(id)
+    if (failedRow?.plan_id) {
+      const pausedCount = db.prepare(`
+        UPDATE work_queue
+           SET status = 'paused_upstream_failed', updated_at = datetime('now')
+         WHERE plan_id = ?
+           AND plan_sequence > ?
+           AND status IN ('queued', 'scheduled')
+      `).run(failedRow.plan_id, failedRow.plan_sequence ?? -1).changes
+
+      // Always emit PLAN_CHAIN_PAUSED when the failed row belongs to a plan —
+      // even when pausedCount=0 (last row of a plan failed; no downstream).
+      // CEO still needs the notification. Lazy import to avoid a circular
+      // dependency with the chainFailureService (same pattern as the
+      // planCascadeService import in markCompleted below).
+      import('./dex/chainFailureService.js')
+        .then(m => {
+          try {
+            m.emitChainPaused({
+              failedRowId: id,
+              failedTaskId: failedRow.task_id,
+              projectId: failedRow.project_id,
+              planId: failedRow.plan_id,
+              lastError: error,
+              pausedCount,
+            })
+          } catch (e) {
+            console.warn('[WQ] chain pause emit failed:', e.message)
+          }
+        })
+        .catch(() => { /* module not loaded during early startup */ })
+    }
+  })
+  tx()
 }
 
 /**
