@@ -6,6 +6,8 @@
 
 **Ceremony.** No code. No commits to `server/` or `src/`. ONLY doc commits that update status / add new entries / close stale ones. Plan-mode optional (the output IS itself a plan). Output goes to a single new file: `docs/audit/backlog-refresh-YYYY-MM-DD.md` + targeted status-row edits across the existing docs.
 
+**Living tracker (added 2026-04-23).** After a refresh, the dated `backlog-refresh-YYYY-MM-DD.md` is the snapshot. The living queue is `docs/audit/outstanding-work.md` — update that as slices ship or new work surfaces. Re-run this kickoff only when `outstanding-work.md` itself feels stale (typically every 2-3 weeks or after a big slice cluster).
+
 ---
 
 ## The prompt — copy-paste below this line

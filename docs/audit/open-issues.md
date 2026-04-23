@@ -429,7 +429,7 @@ The setting goes in the Reports pill of the new ProjectSettingsPanel (Phase 2). 
 
 ### #014 — Execution paths read different subsets of stage settings (🟡)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L5a commit `bac81da`. New `stageSettings/executionContext.js` is the single resolver all four execution paths (pipeline / scheduler / heartbeat / manual) consult. Covered by `tests/stage-settings-resolver.test.ts` (12 cases). Status row stale until 2026-04-23 backlog refresh swept it.
 **Surfaced by:** Settings-architecture investigation 2026-04-21.
 **Date:** 2026-04-21
 
@@ -456,7 +456,7 @@ So setting `approval_mode='manual'` on the design stage + triggering a design ta
 
 ### #015 — `force_manual` escape hatch not consistently honoured (🔵)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-21 — Slice L5a commit `bac81da`. `stageSettings/approval.js:31-33` short-circuits `force_manual` as a hard lock — authority grants cannot override. Comment in code: *"#015 — hard lock. force_manual beats authority."* Tests added in `stage-settings-resolver.test.ts`. Status row stale until 2026-04-23 backlog refresh swept it.
 **Surfaced by:** Settings-architecture investigation 2026-04-21.
 **Date:** 2026-04-21
 
@@ -537,4 +537,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-21 (L7 shipped `b673fbd`; #009 + #007 ✅ resolved. L8 `2be8430`; #013 ✅ resolved. L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da` shipped earlier)._
+_Last updated: 2026-04-23 (backlog refresh; #014 + #015 status flipped to ✅ — were resolved by L5a `bac81da` 2026-04-21 but doc never swept)._

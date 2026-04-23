@@ -47,26 +47,30 @@ Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completi
 |---|---|---|---|---|---|---|
 | L1 | schedulerService split + #002 retry-drift fix | `schedulerService.js` | 696 | 🔴 #002 | ✅ `d674e86` | medium |
 | L2 | heartbeatService split + #005 stop-gap + #006 drive-by | `dex/heartbeatService.js` | 698 | 🟡 #005 (stop-gap), 🟡 #006 (resolved) | ✅ `f986eba` | medium |
-| M5 | projectService.js split | `projectService.js` | 875 | — | open | small-medium |
-| M6 | workQueueService split | `workQueueService.js` | 675 | — | open | small |
+| M5 | projectService.js split | `projectService.js` | 878 | — | open | small-medium |
+| **M6** | **workQueueService split** | `workQueueService.js` | **737 · OVER 700 CAP** (was 675 → +62 lines in Phase 3b markFailed cascade) | — | **open — priority bumped** | small · mandatory |
 | M7 | cliTaskRunner split | `cliTaskRunner.js` | 753 | — | open | medium |
 | M8 | cliEngineService split | `cliEngineService.js` | 656 | — | open | small-medium |
 | M9 | costService split | `costService.js` | 646 | — | open | small |
-| M10 | dex/e2eSmokeService split | `dex/e2eSmokeService.js` | 591 | tracked in open-issues | open | small |
+| M10 | dex/e2eSmokeService split | `dex/e2eSmokeService.js` | **680** (was 591 → +89 lines across smoke race fix + pin fidelity slices) | tracked in open-issues | open | small |
 
 ## Frontend refactors — after backend is clean
 
+**Note (2026-04-23):** F1 / F2 / F4 / F5 statuses updated to reflect Phase 3 CEO↔Chief model decisions. See `docs/dex/phase-3-ceo-chief/07-implementation-phasing.md`.
+
 | # | Slice | File | Lines | Status |
 |---|---|---|---|---|
-| F1 | ChatPage split | `features/chat/ChatPage.tsx` | 1725 | open |
-| F2 | ProjectChatPage split | `features/project/ProjectChatPage.tsx` | 1128 | open |
-| F3 | GitOperationsDialog split | `features/status-bar/GitOperationsDialog.tsx` | 864 | open |
-| F4 | IdeasLabPage split | `features/ideas/IdeasLabPage.tsx` | 862 | open |
-| F5 | StageSettingsDialog split | `features/project/StageSettingsDialog.tsx` | 858 | open |
-| F6 | StageContent split | `features/project/StageContent.tsx` | 850 | open |
-| F7 | ScheduleDialog split | `components/ui/ScheduleDialog.tsx` | 711 | open |
+| F1 | ChatPage split | `features/chat/ChatPage.tsx` | 1725 | **KEEP** — ChatPage is general chat, not Dex HQ. Split later if still warranted |
+| F2 | ProjectChatPage split | `features/project/ProjectChatPage.tsx` | 1128 | **DELETE via B5** — absorbed into Dex HQ scope=project |
+| F3 | GitOperationsDialog split | `features/status-bar/GitOperationsDialog.tsx` | 864 | open (Phase D) |
+| F4 | IdeasLabPage split | `features/ideas/IdeasLabPage.tsx` | 862 | **DELETE via B1** — absorbed into Dex HQ scope=idea |
+| F5 | StageSettingsDialog split | `features/project/StageSettingsDialog.tsx` | 857 | **DELETE via P2e** — drops off queue entirely |
+| F6 | StageContent split | `features/project/StageContent.tsx` | 850 | open (Phase D) |
+| F7 | ScheduleDialog split | `components/ui/ScheduleDialog.tsx` | 711 | open (Phase D) |
 
-Approaching cap (watch list): `features/proposals/ProposalDetail.tsx` (667), `features/dex/components/DexGuidePanel.tsx` (658), `features/calendar/JobDetailPanel.tsx` (642), `features/project/ProjectDetailPage.tsx` (621), `features/workspace/WorkspaceBrowserPage.tsx` (608), `features/project/ProjectChatCanvas.tsx` (600).
+Approaching cap (watch list): `features/proposals/ProposalDetail.tsx` (667), `features/dex/components/DexGuidePanel.tsx` (658), `features/calendar/JobDetailPanel.tsx` (642), `features/project/ProjectDetailPage.tsx` (630), `features/workspace/WorkspaceBrowserPage.tsx` (608), `features/project/ProjectChatCanvas.tsx` (600).
+
+**Backend watch list (added 2026-04-23):** `server/services/qaBugRoutingService.js` (633 · grew in L5 qa_fix_of cascade), `server/services/gateService.js` (591 · grew in `83008b0` directAdvance race guard). Both sub-cap but trending up.
 
 ---
 
@@ -163,4 +167,4 @@ Every slice commit lists: files touched, line-count delta, tests run (at minimum
 
 If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
-_Last updated: 2026-04-21 (Phase 2 design shipped `4ed5730`; L7 `b673fbd`; L8 `2be8430`; L6 `d5a8360`, L5 `c4f9047`, L5a `bac81da`, L2 `f986eba`, L1 `d674e86`)._
+_Last updated: 2026-04-23 (backlog refresh · M6 priority bumped over cap · F1/F2/F4/F5 statuses updated per Phase 3 CEO↔Chief model · backend watch list added)._

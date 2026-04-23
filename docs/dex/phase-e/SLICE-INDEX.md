@@ -59,32 +59,33 @@ This file is the entry point for every fresh session that continues Phase E. **R
 | 1 | Authority wiring + reschedule + plan rationale | — | **DONE** (`1a546be` + `220f6e4`) | — | shipped |
 | 2 | UI + visibility pass | `slice-02-ui-visibility.md` | **DONE** (`359a7df` → `6b1712d`, 8 commits, 2026-04-19) | slice 1 | shipped |
 | 3 | §13 Dex Guide maintenance | `slice-03-dex-guide.md` | pending | slice 2 (prompt storage decision) | medium |
-| 4 | §11-B credits forecast + retention | `slice-04-credits.md` | pending | — (independent, unblocks §09 accuracy) | medium |
-| 5 | Reviews + specialist personas + prompt editor + cadence UI | `slice-05-review-project.md` | pending | — | 2–3 days (combined with ex-slice-5.5) |
-| 5.6 | §10 §6 + §7 Proposals UI pass | `slice-05.6-proposals-ui.md` | pending | slice 5 | medium |
-| 6.5 | End-to-end smoke harness (Flavour B) | `slice-06.5-e2e-harness.md` | pending | slices 1–6 | medium |
-| 6 | §10 §5.6 Completion "Want me to review?" | `slice-06-completion-hook.md` | pending | slice 5 | small |
-| 7 | §10 §5.2 `audit_ps` composite | `slice-07-audit-ps.md` | pending | — | medium |
+| 4 | §11-B credits forecast + retention | `slice-04-credits.md` | **DONE** (`cad1772` → `9aced50`, 7 commits, 2026-04-19) | — (independent, unblocks §09 accuracy) | shipped |
+| 5 | Reviews + specialist personas + prompt editor + cadence UI | `slice-05-review-project.md` | **DONE** (`aa89f5c` → `75f2a3f`, 10 commits, 2026-04-19) | — | shipped |
+| 5.6 | §10 §6 + §7 Proposals UI pass | `slice-05.6-proposals-ui.md` | **DONE** (`e684a25` + 13 more, 2026-04-19) | slice 5 | shipped |
+| 6.5 | End-to-end smoke harness (Flavour B) | `slice-06.5-e2e-harness.md` | **DONE** (`63e72ff` → `98448c3` + 6 post-ship fixes merged via PR #82 `d9d3ffc`) | slices 1–6 | shipped |
+| 6 | §10 §5.6 Completion "Want me to review?" | `slice-06-completion-hook.md` | **DONE** (`619dbdc` → `5e87fcc`, 5 commits, 2026-04-19) | slice 5 | shipped |
+| 7 | §10 §5.2 `audit_ps` composite | `slice-07-audit-ps.md` | pending — scoping investigation before plan mode | — | medium |
 | 8 | §10 §5.5 Autonomous cadence monitor | `slice-08-autonomous-cadence.md` | pending | slices 5 + 7 | small |
 | 9 | §07 UI parity remainder | `slice-09-ui-parity.md` | pending | — (can interleave with others) | medium |
 | 10 | §06 coding-standards validators | `slice-10-coding-validators.md` | pending | — | small |
-| 11 | §05 Notifications & Receipts | _slice doc TBD_ | **placeholder** | — | large |
+| 11 | §05 Notifications & Receipts | _slice doc TBD_ | **placeholder** — may be absorbed by Phase 3 B2/B6 | — | large |
 
 ## Recommended order
 
 Spec dependencies first; user-facing UX before infra polish; non-user-facing validators last.
 
-1. **Slice 2** (UI + visibility) — unlocks the "Gloworm-flow CEO experience" (authority toggles, who ran what, specialist prompts). **Shipped 2026-04-19.**
-2. **Slice 4** (credits forecast) — §09 planner currently runs blind. Makes plan cost estimates real. **Shipped 2026-04-19.**
-3. **Slice 5** (review_project composite + specialist personas + prompt editor + cadence UI — bundled). **Shipped 2026-04-19.**
-4. **Slice 5.6** (Proposals UI pass — §10 §6 + §7). Pulled forward from an orphaned spec section caught during slice-05 audit; CEO's "fix it once" principle means we ship §6.1–§6.6 + §7 before slice 6 adds more review volume.
-5. **Slice 6** (completion hook) — depends on 5; ideally runs AFTER 5.6 so the proposals it surfaces display correctly.
-6. **Slice 7** (`audit_ps`).
-7. **Slice 8** (autonomous cadence) — depends on 5 + 7.
-8. **Slice 11** (§05 Notifications & Receipts) — orphan spec identified 2026-04-19; 13-section scope including event remap + new Phase E events (`credits.low`, `credits.exhausted`, `cost.drift`, `plan.delayed`) + bundling + task-level preferences + decision-records-as-receipts. Needs its own slice doc.
-9. **Slice 3** (Dex Guide maintenance) — deliberately LAST to avoid rewriting Guide copy while features are moving. Populates once everything is real.
-10. **Slice 9** (§07 UI parity remainder) — interleave earlier pieces as they unblock work, finish the rest here.
-11. **Slice 10** (coding-standards validators) — last; self-contained.
+**Shipped 2026-04-19 (pre-`system-audit` branch):** slices 1, 2, 4, 5, 5.6, 6, 6.5.
+
+**Remaining Phase E slices (post-Phase-3 design):**
+
+1. **Slice 7** (`audit_ps`) — needs scoping investigation before plan mode; may expand to cover retry patterns, cost drift, silent failures beyond the 3 signals in the current slice doc.
+2. **Slice 8** (autonomous cadence) — depends on 5 (shipped) + 7.
+3. **Slice 11** (§05 Notifications & Receipts) — scope partially absorbed by Phase 3 CEO Inbox (B2) + four-tier action model (B6). Re-scope after those ship.
+4. **Slice 9** (§07 UI parity remainder) — likely absorbed into Phase 3 B3 (Project Detail redesign).
+5. **Slice 10** (coding-standards validators) — self-contained; ship anytime.
+6. **Slice 3** (Dex Guide maintenance) — deliberately LAST, after Phase 3 surfaces settle.
+
+See `docs/audit/outstanding-work.md` for the living tracker that integrates Phase E remaining slices with `system-audit` branch work (L-series + Phase 3 CEO↔Chief model).
 
 ## Orphan specs (identified 2026-04-19 audit)
 
