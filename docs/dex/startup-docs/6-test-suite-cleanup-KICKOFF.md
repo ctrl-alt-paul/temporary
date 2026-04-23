@@ -1,14 +1,16 @@
-# T01-KICKOFF — test-health cleanup (45 drift failures across 22 files)
+# Step 6 · Test-suite cleanup — fix 45 stale test failures
 
-**What this file is.** Session-start prompt for **T01**. Paste the block below into a new Claude Code session.
+**Internal tag.** T01.
+
+**What this file is.** Copy-paste session starter for **step 6 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** Independent track — can run in parallel with any other step. Tests-only; no production code changes.
+
+**Why.** Today the test suite has 45 failures. They're all drift from previous refactors — tests that grep source text for patterns that moved, tests that hardcode counts that have grown, strings that changed. None of them indicate real production bugs. But they pollute every test run and would hide a genuine regression behind the noise. Cleaning them up lets us wire a CI gate that actually fails the build on new regressions.
 
 **Ceremony.** Short plan-mode cycle — touches 22 files; deserves a plan but is low-risk (test-only changes).
 
 **Branch.** `system-audit` (local only).
-
-**Why.** Today's test suite has 45 failures that are all drift — source-inspection greps that moved, hardcoded counts that grew, string literals that changed. Zero production bugs, but they pollute every test run and would hide a real regression. Cleanup unlocks a CI gate that can fail-the-build on new regressions.
-
-**Can run in parallel** with L9/L10/M6/#001b/Slice 7. Independent track.
 
 ---
 

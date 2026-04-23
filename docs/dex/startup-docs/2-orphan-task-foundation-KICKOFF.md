@@ -1,12 +1,16 @@
-# L10-KICKOFF — orphan task materialisation (foundation slice)
+# Step 2 · Orphan task foundation — auto-materialise tasks the scheduler can't see
 
-**What this file is.** Session-start prompt for **L10**, the foundational slice that must ship before any Phase 3 UI rebuild. Paste the block below into a new Claude Code session.
+**Internal tag.** L10.
 
-**Ceremony.** Full plan-mode cycle — foundational behaviour change; touches heartbeat reconcile tick + new service; cross-project impact.
+**What this file is.** Copy-paste session starter for **step 2 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** THE foundational step. Everything reactive in the UI rebuild (reactive task cards, change-request proposals, review-generated fixes, manually-added tasks) depends on this shipping first. Do NOT start the UI rebuild before this is done.
+
+**Why this one matters.** Today, tasks created outside the plan lifecycle (gate-advance auto-creates like "Update README", manual CEO adds, review findings, approved proposals) land in the `tasks` table but never get a `work_queue` row — so the scheduler can't see them. They sit as queued tasks forever. Your live example: the Weather Widget smoke run on 2026-04-23T01-19 stuck at launch because "Update README" was auto-created but never scheduled. Without this step, the Phase 3 reactive-lane UI would create ghost tasks that never run.
+
+**Ceremony.** Full plan-mode cycle — foundational behaviour change; touches heartbeat reconcile tick + new service; affects every project.
 
 **Branch.** `system-audit` (local only).
-
-**Why this one matters.** L10 is the keystone for reactive work. Today, tasks created outside the plan lifecycle (gate-advance auto-creates like README, manual CEO adds, review findings, approved proposals) land in `tasks` but never get `work_queue` rows — invisible to scheduler forever. Your live example: Weather Widget smoke 2026-04-23T01-19 stuck at launch because "Update README" was auto-created but never materialised. Without L10 the Phase 3 reactive-lane UI will create ghost tasks.
 
 ---
 

@@ -1,12 +1,16 @@
-# M6-KICKOFF — workQueueService.js split (over cap)
+# Step 3 · Work-queue service split — fix the over-cap file
 
-**What this file is.** Session-start prompt for **M6**. Paste the block below into a new Claude Code session.
+**Internal tag.** M6.
 
-**Ceremony.** Short plan-mode cycle — refactor with file-split shape to confirm, plus a drive-by on stuck smoke project.
+**What this file is.** Copy-paste session starter for **step 3 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** Pure cleanup refactor. No behaviour change. Should happen after steps 1 + 2 because those may touch the same file and we want to refactor against a stable version.
+
+**Why this one.** `server/services/workQueueService.js` is 737 lines. The hard cap in workspace rules is 700. It went over after Phase 3b's `markFailed` cascade added ~62 lines. Must split into focused sub-modules to stay under cap.
+
+**Ceremony.** Short plan-mode cycle — refactor with file-split shape to confirm. No drive-by; step 2 handles any stuck-project cleanup.
 
 **Branch.** `system-audit` (local only).
-
-**Why this one.** `workQueueService.js` is 737 lines. Hard cap is 700. Violated after Phase 3b's `markFailed` cascade added ~62 lines. Must split.
 
 ---
 

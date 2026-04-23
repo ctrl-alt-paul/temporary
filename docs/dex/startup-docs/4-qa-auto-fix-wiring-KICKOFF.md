@@ -1,12 +1,16 @@
-# 001B-KICKOFF — QA auto-fix resolver wiring (Phase 2/3 completion)
+# Step 4 · QA auto-fix wiring — make the QA block setting actually work
 
-**What this file is.** Session-start prompt for item #001b. Paste the block below into a new Claude Code session.
+**Internal tag.** #001b residual.
+
+**What this file is.** Copy-paste session starter for **step 4 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** Completes the Phase 2 → Phase 3 settings chain. Phase 2 shipped the `qa_block_mode` column on projects (stored but inert); this step makes it actually drive behaviour.
+
+**Why.** When QA reports "Fix Required" today, Dex always pauses and waits for CEO authority — regardless of what you've set on the project. The Smoke preset declares `qa_block_mode='auto_fix'` but nothing reads it. This step wires the resolver so autonomous runs with auto-fix can handle QA-found bugs without interrupting you.
 
 **Ceremony.** Full plan-mode cycle — resolver behaviour change affecting autonomous QA flows.
 
 **Branch.** `system-audit` (local only).
-
-**Why.** Phase 2 P2a shipped the nullable `projects.qa_block_mode` column + Phase 3a shipped the `reports_mode` resolver wiring. `qa_block_mode` still has no resolver wired — the Smoke preset's value (`auto_fix`) is inert. Until this ships, autonomous QA routing always falls through to pause-until-authority regardless of the preset.
 
 ---
 

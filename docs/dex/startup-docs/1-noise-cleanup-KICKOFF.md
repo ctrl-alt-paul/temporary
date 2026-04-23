@@ -1,6 +1,10 @@
-# L9-KICKOFF — notification + publish + smoke hygiene bundle
+# Step 1 · Noise cleanup — publish tool + notification fixes + smoke hygiene
 
-**What this file is.** A reusable session-start prompt for picking up **L9**, the next slice in the outstanding-work queue after the 2026-04-23 design session. Paste the block below into a new Claude Code session.
+**Internal tag.** L9 bundle.
+
+**What this file is.** Copy-paste session starter for **step 1 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** FIRST step. Small, low-risk, stops daily noise. Gets subsequent steps running in a quieter environment. Closes four bugs (#003 publish tool · #004 global Telegram row · #019 chain-paused chat dupe · #020 smoke autonomy drift) + flips two already-fixed-in-code issue statuses.
 
 **Ceremony.** Full plan-mode cycle — multiple services touched, new toolbelt tool registered, new notification rule, behaviour change on existing notification dispatcher.
 

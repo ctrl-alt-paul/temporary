@@ -1,12 +1,16 @@
-# SLICE-7-KICKOFF — `audit_ps` composite (meta self-audit tool)
+# Step 5 · PS self-audit tool — let Dex audit Project Studio itself
 
-**What this file is.** Session-start prompt for Phase E **Slice 7 (`audit_ps`)**. Paste the block below into a new Claude Code session.
+**Internal tag.** Phase E Slice 7 · tool name `audit_ps`.
 
-**Ceremony.** TWO-step — scoping investigation first, then plan-mode cycle. CEO flagged 2026-04-23 that we should investigate what else might be in scope beyond the 3 signals in the existing slice doc before committing to a plan.
+**What this file is.** Copy-paste session starter for **step 5 of 6** before the UI rebuild. Paste the block below into a new Claude Code session.
+
+**Where this sits in the plan.** Meta capability. Builds a Dex tool that audits PS itself (its own audit_log, validation reports, playbook health, retry patterns, cost drift). Produces improvement proposals into the "Project Studio" meta-project's reactive lane. Makes future backlog audits a tool call instead of a 2-hour manual session like the one we just ran.
+
+**Ceremony.** TWO-step — scoping investigation first, then plan mode. You flagged 2026-04-23 that we should investigate what else might belong beyond the 3 signals in the existing slice doc before committing to a plan.
+
+**Why.** PS is dogfooding itself. The first time you run `audit ps` after this ships, Dex will file proposals like "these 4 error types happened 50 times in the last 7 days" or "Opus is being used for stage X but sonnet matches quality and costs less." You'll approve the ones that matter. Over time PS improves itself.
 
 **Branch.** `system-audit` (local only).
-
-**Why.** audit_ps is PS dogfooding itself. Once shipped, future backlog audits become a tool call instead of a 2-hour manual session. Also produces PS-improvement proposals into the meta-project's reactive lane. This KICKOFF splits the work into **scoping** (output: CEO-approved signal list) + **plan mode** (output: plan doc ready to execute).
 
 ---
 

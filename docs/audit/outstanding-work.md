@@ -216,20 +216,26 @@ Nothing got lost.
 
 ## Kickoff docs — copy-paste session starters
 
-One per upcoming slice. Each is a self-contained fresh-session prompt. Under `docs/dex/startup-docs/`:
+One per upcoming slice before the UI rebuild. Each is a self-contained fresh-session prompt. Folder: `docs/dex/startup-docs/`.
 
-| Item | Kickoff doc | Ceremony |
-|---|---|---|
-| 3 · L9 bundle | `L9-KICKOFF.md` | Full plan-mode |
-| 4 · L10 orphan materialisation | `L10-KICKOFF.md` | Full plan-mode (foundation) |
-| 5 · M6 workQueueService split | `M6-KICKOFF.md` | Short plan-mode |
-| 6 · #001b QA auto-fix resolver | `001B-KICKOFF.md` | Full plan-mode |
-| 7 · Slice 7 audit_ps | `SLICE-7-KICKOFF.md` | Two-step — scoping THEN plan-mode |
-| 8 · T01 test-health cleanup | `T01-KICKOFF.md` | Short plan-mode · tests-only |
+**Numbered in order. Do them in order.**
 
-Sibling kickoffs that pre-date this session (still valid):
-- `P2D-KICKOFF.md` — P2d ProjectsTab rewrite (already shipped, keep for pattern reference)
-- `SESSION-KICKOFF.md` — original P2a template (historical)
-- `BACKLOG-AUDIT-KICKOFF.md` — re-run this audit when the living tracker feels stale
+| Step | File | Plain-English purpose | Internal tag | Ceremony |
+|---|---|---|---|---|
+| 1 | `1-noise-cleanup-KICKOFF.md` | Publish tool + notification fixes + smoke hygiene | L9 | Full plan-mode |
+| 2 | `2-orphan-task-foundation-KICKOFF.md` | Auto-schedule tasks the scheduler can't see (foundation for UI rebuild) | L10 | Full plan-mode |
+| 3 | `3-workqueue-split-KICKOFF.md` | Refactor over-cap work-queue service file | M6 | Short plan-mode |
+| 4 | `4-qa-auto-fix-wiring-KICKOFF.md` | Make the QA "auto-fix" setting actually work | #001b | Full plan-mode |
+| 5 | `5-ps-self-audit-KICKOFF.md` | Let Dex audit Project Studio itself | Phase E Slice 7 | Two-step (scope then plan) |
+| 6 | `6-test-suite-cleanup-KICKOFF.md` | Fix 45 stale test failures | T01 | Short plan-mode · tests-only |
+
+**Step 6 can run in parallel with any of 1-5** — independent track, tests-only.
+
+After step 2 ships, you can begin the Phase 3 UI rebuild (see `docs/dex/phase-3-ceo-chief/07-implementation-phasing.md`).
+
+Sibling kickoffs already in the folder (pre-date this session):
+- `P2D-KICKOFF.md` — reference example of the format (P2d ProjectsTab rewrite, shipped)
+- `SESSION-KICKOFF.md` — the original P2a template (historical)
+- `BACKLOG-AUDIT-KICKOFF.md` — re-run the backlog audit session when the living tracker feels stale
 
 _Living tracker. Updated as slices ship + new work surfaces._
