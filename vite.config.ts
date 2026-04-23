@@ -12,6 +12,12 @@ export default defineConfig({
   },
   server: {
     port: 9090,
+    // Fail loud if 9090 is taken instead of silently drifting to 9092 —
+    // the SPA (served by nginx proxy) assumes the dev server is on the
+    // configured port, and the browser's HMR client reconnects to the
+    // port it was loaded from. A drifted Vite leaves the frontend showing
+    // the "dev server unreachable" overlay with no obvious cause.
+    strictPort: true,
     // Bind to localhost only — nginx handles LAN and Tailscale HTTPS
     host: '127.0.0.1',
     // Allow all hosts — requests arrive via nginx with original Host header
