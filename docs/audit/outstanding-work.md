@@ -209,9 +209,27 @@ Nothing got lost.
 
 ## How to use this doc
 
-- **Before picking a slice:** read this first, then read `docs/dex/phase-3-ceo-chief/00-index.md` for the Phase B/C/D context, then read the specific memory entry if the slice is listed there.
+- **Before picking a slice:** read this first, then open the matching kickoff under `docs/dex/startup-docs/` (see map below), then read `docs/dex/phase-3-ceo-chief/00-index.md` for the Phase B/C/D context.
 - **When closing an issue:** update `open-issues.md` status AND cross off the row here. Keep this doc current — it's the single-page index.
 - **When adding a new slice:** add it to Phase A/B/C/D section, and save the full scoping to memory if it's substantive.
 - **When the queue gets stale:** re-run `BACKLOG-AUDIT-KICKOFF` in a fresh session. That produces a dated refresh doc, which becomes the source for updating this file.
+
+## Kickoff docs — copy-paste session starters
+
+One per upcoming slice. Each is a self-contained fresh-session prompt. Under `docs/dex/startup-docs/`:
+
+| Item | Kickoff doc | Ceremony |
+|---|---|---|
+| 3 · L9 bundle | `L9-KICKOFF.md` | Full plan-mode |
+| 4 · L10 orphan materialisation | `L10-KICKOFF.md` | Full plan-mode (foundation) |
+| 5 · M6 workQueueService split | `M6-KICKOFF.md` | Short plan-mode |
+| 6 · #001b QA auto-fix resolver | `001B-KICKOFF.md` | Full plan-mode |
+| 7 · Slice 7 audit_ps | `SLICE-7-KICKOFF.md` | Two-step — scoping THEN plan-mode |
+| 8 · T01 test-health cleanup | `T01-KICKOFF.md` | Short plan-mode · tests-only |
+
+Sibling kickoffs that pre-date this session (still valid):
+- `P2D-KICKOFF.md` — P2d ProjectsTab rewrite (already shipped, keep for pattern reference)
+- `SESSION-KICKOFF.md` — original P2a template (historical)
+- `BACKLOG-AUDIT-KICKOFF.md` — re-run this audit when the living tracker feels stale
 
 _Living tracker. Updated as slices ship + new work surfaces._
