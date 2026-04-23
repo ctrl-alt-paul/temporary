@@ -82,10 +82,11 @@ Call `ExitPlanMode` to present scoping. CEO approves the signal list. Ultraplan 
 ## STEP 1 — AFTER SCOPING APPROVED, FULL PLAN MODE
 
 Once CEO approves the signal list, enter `EnterPlanMode` again and write the actual implementation plan to `/home/paul/.claude/plans/slice-7-audit-ps-impl.md` covering:
-- New `server/services/dex/auditPsService.js`
-- New `server/services/dex/toolRegistry/audit.js` (`audit_ps` tool registration)
-- New intentParser rule for "audit ps" / "audit project studio"
-- Mission-control project_id resolution (`project-mission-control` verified)
+- New `server/services/dex/auditPsService.js` — core audit logic per signal
+- New `server/services/dex/toolRegistry/audit.js` — `audit_ps` tool registration (tool does NOT exist today; confirmed via grep)
+- **intentParser rule already exists** at `server/services/dex/intentParser.js:115` matching `audit (ps|project studio)` → `intent='audit_ps'`. No new rule needed; just ensure the tool hooks into the existing intent.
+- Mission-control project_id resolution — **verified: `project-mission-control` exists in DB with slug `mission-control`**. Use this literal as `target_project_id` for all ps_improvement proposals.
+- `proposals` table accepts `type='ps_improvement'` — migration 078 shipped this kind (verified).
 - Tests: `tests/audit-ps-service.test.ts` (per-signal) + `tests/dex-audit-ps-tool.test.ts` (integration)
 - UI: post-summary message to Dex HQ global session via `post_message` — "Audited PS. Filed N proposals, skipped M duplicates. See Proposals tab."
 

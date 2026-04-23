@@ -28,7 +28,7 @@ THE SLICE TO PICK UP:
 - `supervised` → Dex proposes a replan, CEO approves
 - `autonomous` / `continuous` → Dex auto-replans (Tier 2 announce + undo for reactive tasks; Tier 1 silent for pipeline tasks in an approved plan)
 
-Also includes: one-shot cleanup of stuck project `a9b2a847-7ac4-4eea-8767-6515d75a1301` (smoke 2026-04-23T01-19) — use the new replan path to give its 4 invisible scheduled-NULL work_queue rows timing values so they dispatch.
+Also includes: one-shot cleanup of stuck project `a9b2a847-7ac4-4eea-8767-6515d75a1301` (smoke 2026-04-23T01-19). Current state (verified 2026-04-23 evening): 8 work_queue rows for earlier tasks are `completed`, but the auto-created "Update README" task (`fe2ea992-be15-4a54-bf87-24e20e20765c`) has NO work_queue row. That's the exact orphan case L10 detects. Running L10's reconcile once should materialise the README task + dispatch it, proving the fix end-to-end on real bad state.
 
 Do not write any code, run any test, or make any commit until plan-mode is approved. Per-concern commits only. Never bundle multiple acceptance criteria into one commit.
 
@@ -53,9 +53,10 @@ Code entry points (grep before citing):
 - `server/services/taskService.js:39-75` — `createTask` (the central insert; all task-creation paths go through here).
 - `server/services/qaBugRoutingService.js` — `materialiseQaFixes` (existing materialisation helper; pattern reference).
 
-Stuck project state:
-- `sqlite3 server/data/project-studio.db "SELECT task_id, status, scheduled_at, next_run_at FROM work_queue WHERE project_id='a9b2a847-7ac4-4eea-8767-6515d75a1301';"` — 4 rows with NULL/NULL timing.
-- `sqlite3 server/data/project-studio.db "SELECT id, title, stage, status FROM tasks WHERE project_id='a9b2a847-7ac4-4eea-8767-6515d75a1301' AND status='queued';"` — README task (`fe2ea992-…`).
+Stuck project state (verified 2026-04-23 evening — re-verify when session starts):
+- `sqlite3 server/data/project-studio.db "SELECT id, title, stage, status FROM tasks WHERE project_id='a9b2a847-7ac4-4eea-8767-6515d75a1301';"` — shows 8 done tasks + 1 `queued` task ("Update README" · `fe2ea992-be15-4a54-bf87-24e20e20765c`).
+- `sqlite3 server/data/project-studio.db "SELECT COUNT(*) FROM work_queue WHERE task_id='fe2ea992-be15-4a54-bf87-24e20e20765c';"` — expect 0 (no work_queue row → orphan).
+- `sqlite3 server/data/project-studio.db "SELECT status, COUNT(*) FROM work_queue WHERE project_id='a9b2a847-7ac4-4eea-8767-6515d75a1301' GROUP BY status;"` — expect 8 completed, nothing else.
 
 ---
 
@@ -78,9 +79,10 @@ Key questions to resolve via repo + DB, not by asking CEO:
 5. **What about tasks from approved proposals (Phase 3 flow)?** Recommend: proposal approval calls the shared materialiser directly; it doesn't wait for the reconcile tick. The reconcile tick is the SAFETY NET that catches anything missed.
 
 End-to-end flow trace (must include in plan):
-- Scenario A: `afterStageAdvance` auto-creates README at launch. Next reconcile tick fires → detector finds orphan → materialiser re-plans → work_queue row with valid timing → scheduler picks up. Verify on stuck project `a9b2a847`.
-- Scenario B: CEO approves a change-request proposal (Phase 3 flow). Proposal-approval handler calls materialiser directly → no wait for tick. Reconcile tick sees no orphans → no-op.
-- Scenario C: Manual project, orphan exists. Reconcile detector finds it, but autonomy=manual → notifies CEO, no auto-replan. Verify no action fires without CEO click.
+- **Scenario A — live orphan.** Project `a9b2a847`'s "Update README" task (fe2ea992, stage=launch, status=queued) has no work_queue row. Next reconcile tick after L10 ships → detector finds orphan → materialiser plans → work_queue row with valid `scheduled_at` + `next_run_at` → scheduler picks up → task runs → project reaches maintain. Verify by triggering a reconcile tick manually + watching the task dispatch.
+- **Scenario B — proposal approval path.** CEO approves a change-request proposal (Phase 3 flow; not yet implemented but structure it for). Proposal-approval handler calls materialiser directly → no wait for tick. Reconcile tick sees no orphans → no-op. Proves the direct-call path doesn't double-materialise.
+- **Scenario C — manual autonomy mode.** Project with `dex_autonomy_mode='manual'` has an orphan. Reconcile detector finds it but autonomy=manual → notifies CEO (Tier 3), no auto-replan. Verify no action fires without CEO click.
+- **Scenario D — autonomous with undo.** Autonomous project has an orphan created from a review finding. Reconcile materialises (Tier 2) + writes undo-queue row with 15-min window. Verify row exists + revert works if CEO undoes.
 
 ---
 
@@ -127,7 +129,7 @@ Service restart required; real smoke run on a fresh project deliberately skippin
 
 - `server/services/orchestrator/replan.js` (or chosen location) exists with `detectOrphans`, `materialiseOrphans`, `resumeChain` etc.
 - `heartbeat/reconcile.js` includes `reconcileOrphanTasks` tick.
-- Scenario A verified: stuck project `a9b2a847` has 4 work_queue rows with valid `scheduled_at` after cleanup; README task dispatches.
+- Scenario A verified: stuck project `a9b2a847`'s "Update README" task materialises into work_queue with valid `scheduled_at` + `next_run_at` via the reconcile tick; task dispatches + completes; project reaches maintain.
 - Scenario B verified: proposal-approval path materialises without waiting.
 - Scenario C verified: manual-mode project does NOT auto-replan.
 - Tier 2 announce + undo fires with `undo_queue` row (if undo mechanism exists; if not, defer to B6 and use silent Tier 1 in autonomous mode with a best-effort audit log entry).

@@ -23,13 +23,13 @@ For open questions you cannot resolve from docs + repo alone, provide recommenda
 
 THE SLICE TO PICK UP:
 
-**#001b residual** — wire `qaBugRoutingService.routeQaRecommendation` (or successor) to consult `projects.qa_block_mode`. Mode values + behaviour:
-- `NULL` / `pause_until_authority` (default) — current behaviour (pause + escalate unless authority grants `auto_run_qa_fixes`)
-- `auto_fix` — materialiseQaFixes runs without waiting on authority (Smoke preset value)
-- `ship_with_bugs` — ship regardless; log warnings; CEO gets summary notification
-- `stop_and_alert` — hard stop + escalation regardless of authority
+**#001b residual** — wire `qaBugRoutingService.routeQaRecommendation` (or successor) to consult `projects.qa_block_mode`. Mode values per Phase 2 locked design (only 2 values; verify in `docs/dex/phase-2-projects-settings/07-phase-boundaries.md` + `03-pills.md`):
+- `NULL` / `pause_until_authority` (default) — current L5 behaviour: pause + escalate unless authority grants `auto_run_qa_fixes`.
+- `auto_fix` — skip the authority gate; `materialiseQaFixes` runs immediately (fix tasks + re-test task). Smoke preset value.
 
-The Smoke preset already declares `qa_block_mode: 'auto_fix'`; this slice makes it fire.
+The Smoke preset already declares `qa_block_mode: 'auto_fix'`; this slice makes it fire. UI in `src/features/project/settings/sections/QaSection.tsx` already surfaces both modes in the dropdown (today it's stored but inert — banner says "Phase 3 pending").
+
+**Out of scope.** Additional modes (e.g. `ship_with_bugs`, `stop_and_alert`) were considered during design session but are NOT in the Phase 2 locked spec. Don't add them in this slice; propose via a separate change-request if CEO wants them later.
 
 Do not write any code until plan-mode is approved.
 
@@ -67,15 +67,17 @@ Tests to read:
 
 Questions:
 
-1. **Which of the 4 modes are CEO-facing today?** Check `QaSection.tsx` in project settings panel. Confirm UI exposes all 4 or only a subset.
-2. **Authority interaction.** `auto_fix` should bypass authority checks for QA routing but still respect `force_manual` on the stage approval_mode per L5a's hard-lock rule. Recommend: read `resolveExecutionContext` first; mirror its precedence.
-3. **`ship_with_bugs` safety.** Does CEO definitely want a mode that ships known-broken code? Recommend: surface as CEO-inbox warning (Tier 3 severity), not silent ship. Flag for CEO confirmation before implementing.
-4. **Test-coverage additions.** Each new mode path needs 2-3 cases minimum (happy path + edge). Total new tests probably 10-14.
+1. **Authority interaction.** `auto_fix` should bypass authority checks for QA routing but still respect `force_manual` on the stage approval_mode per L5a's hard-lock rule. Recommend: read `stageSettings/approval.js` first; mirror its precedence in the qa_block_mode branch.
+2. **NULL fallback.** `qa_block_mode=NULL` must preserve the current L5 behaviour exactly. Verify via existing `qa-block-flow.test.ts` suite — no test should need modification beyond new auto_fix cases.
+3. **Smoke path.** Confirm the Smoke workflow preset sets `qa_block_mode='auto_fix'` at preset-apply time (via `workflowPresets.js`) — not just in the preset definition. Trace from `applyPreset` endpoint.
+4. **Test-coverage additions.** Each path (NULL / auto_fix) × (authority granted / not granted) × (force_manual set / not set) needs coverage. Roughly 6-8 new cases.
+5. **Banner removal.** `QaSection.tsx` line ~217 has a "Phase 3 pending" banner explaining that qa_block_mode isn't yet consumed. Strip it as part of this slice once the resolver is live.
 
 End-to-end trace (must be in plan):
 - Autonomous project · `qa_block_mode='auto_fix'` · QA recommends Fix Required → fix tasks materialise → run → re-test → project advances without CEO touch.
 - Supervised project · `qa_block_mode='auto_fix'` · same recommendation → same behaviour (auto_fix is stronger than supervised default).
-- Autonomous project · `qa_block_mode='stop_and_alert'` · same recommendation → pause + Telegram + chat escalation regardless of autonomy.
+- Autonomous project · `qa_block_mode='auto_fix'` · stage `approval_mode='force_manual'` → pause anyway (force_manual wins per L5a hard lock).
+- Any project · `qa_block_mode=NULL` · same recommendation → unchanged L5 behaviour (pause unless authority granted).
 
 ---
 
@@ -107,12 +109,12 @@ Smoke run on a fresh project with Smoke preset applied; force a QA fix_required;
 
 ## Acceptance criteria
 
-- `routeQaRecommendation` reads `projects.qa_block_mode` and branches.
-- All 4 modes behave as specified.
-- Authority + force_manual precedence preserved.
-- `qa-block-flow` gains auto_fix-path test cases.
+- `routeQaRecommendation` reads `projects.qa_block_mode` and branches on the 2 locked values.
+- `auto_fix` path bypasses authority but respects `force_manual` per L5a hard-lock rule.
+- `qa-block-flow` gains auto_fix-path test cases (6-8 new).
 - Smoke run with `qa_block_mode='auto_fix'` completes without pause.
-- No regression on default (NULL) behaviour.
+- No regression on default (NULL / `pause_until_authority`) behaviour.
+- QaSection "Phase 3 pending" banner removed.
 
 ---
 

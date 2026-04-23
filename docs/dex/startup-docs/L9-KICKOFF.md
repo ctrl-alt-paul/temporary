@@ -40,12 +40,14 @@ Session context:
 3. `docs/audit/open-issues.md` — entries #003, #004, #019 (line ~850ish), #020 for full blast-radius notes.
 
 Code entry points (grep before citing):
-- `server/services/dex/chainFailureService.js` — emitChainPaused (~line 80-100).
-- `server/services/notificationDispatcher.js` — plan.chain_paused rule + deliverChat.
-- `server/services/notifications/templates.js` — chain_paused template.
-- `server/services/dex/e2eSmokeService.js:113-120` — seedSmokeProject autonomy hardcode.
-- `server/services/dex/toolRegistry/` — folder for the new `publish_static_site` tool.
+- `server/services/dex/chainFailureService.js:39` — `emitChainPaused` function start; read through ~line 115 (where the dex-role `sessionService.addMessage(session.id, { role: 'dex', body, … })` fires at line ~90).
+- `server/services/notificationDispatcher.js` — `plan.chain_paused` rule in NOTIFICATION_RULES (grep it); `deliverChat` function; `resolvePreference` at line 301.
+- `server/services/notifications/templates.js` — `chain_paused` / `plan.chain_paused` template.
+- `server/services/dex/e2eSmokeService.js:116` — `projectRepo.updateField(project.id, 'dex_autonomy_mode', 'supervised')` — the hardcode to replace.
+- `server/services/dex/toolRegistry/` — folder for the new `publish_static_site` tool; inspect `post_message` or another existing tool for the registration pattern; `index.js` is the barrel.
+- `src/features/project/settings/sections/IntegrationsSection.tsx:88` — the UI stub already references `publish_static_site` by name (placeholder copy).
 - `sqlite3 server/data/project-studio.db ".schema notification_preferences"` — confirm row structure.
+- `sqlite3 server/data/project-studio.db "SELECT scope, project_id, event_type, channels_json FROM notification_preferences WHERE scope='global';"` — confirm the catch-all row + its channels_json.
 
 Phase 3 context (may touch preset mechanics):
 - `docs/dex/phase-3-ceo-chief/00-index.md`
@@ -70,8 +72,13 @@ For #003:
 
 For #004:
 - `sqlite3 server/data/project-studio.db "SELECT id, scope, project_id, event_type, channels_json FROM notification_preferences;"` — confirm current rows + which one is the catch-all.
-- Trace `notificationDispatcher.resolvePreference(...)` fall-through logic — at `notificationDispatcher.js:~300`.
-- Verify no existing code DEPENDS on the catch-all row.
+- Trace `notificationDispatcher.resolvePreference(...)` fall-through logic at `notificationDispatcher.js:301`.
+- **Seed source.** `server/db/migrations/068_notification_preferences.sql:19-21` seeds the global row `{"app":true,"telegram":true}`. Delete at runtime alone is insufficient — a fresh install would re-seed. Options:
+  1. New migration (095+) that deletes the row.
+  2. Modify migration 068 seed to `{"app":true,"telegram":false}` + deletion migration for existing DBs.
+  3. Keep the row but change `notificationDispatcher.resolvePreference` to NOT fall back to the global row — let per-event rule defaults win.
+  Recommend option 3 — preserves the row for future opt-in semantics, changes code behaviour only.
+- Verify no existing code DEPENDS on the global catch-all. Grep `scope='global'` in `server/` excluding tests + migrations.
 
 For #019:
 - Confirm `notificationDispatcher` rules map — `plan.chain_paused` entry with `chat: true`.

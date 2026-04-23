@@ -25,7 +25,10 @@ THE SLICE TO PICK UP:
 
 **M6** — split `server/services/workQueueService.js` (737 lines) into a barrel + focused sub-modules under `server/services/workQueue/`. Mirror the L1 `scheduler/` + L2 `dex/heartbeat/` + L5a `stageSettings/` patterns: barrel re-exports public API; sub-modules group by concern. No functional regressions.
 
-Drive-by: **use the new retry/skip tools (Phase 3b) on stuck smoke project `a9b2a847-7ac4-4eea-8767-6515d75a1301` while in this area** to unstick its 4 NULL-timing work_queue rows. Proves Phase 3b works on real bad state. If L10 shipped before M6, this may no longer be needed — confirm via `SELECT * FROM work_queue WHERE project_id='a9b2a847...' AND status='scheduled' AND scheduled_at IS NULL;`.
+**No drive-by needed if L10 ships first** — L10 handles the project `a9b2a847` orphan-README case. If L10 has NOT shipped by the time M6 starts, the stuck-project cleanup should go through L10's plan, not M6.
+
+Verify live state at session start:
+`sqlite3 server/data/project-studio.db "SELECT COUNT(*) FROM tasks WHERE project_id='a9b2a847-7ac4-4eea-8767-6515d75a1301' AND status='queued';"` — expect 1 (README task) if L10 hasn't shipped, 0 after.
 
 Do not write any code until plan-mode is approved. Per-concern commits only.
 
@@ -67,9 +70,7 @@ Questions to resolve:
 
 2. **Public API preservation.** Grep callers across `server/` and `tests/`. Every imported symbol must stay exported via the barrel with identical signature.
 
-3. **Stuck project `a9b2a847` drive-by method.**
-   - If L10 shipped: project probably already unstuck; verify.
-   - Else: use `chainFailureService.resumeDownstream` or manually set `scheduled_at` on the 4 rows. Recommend: let L10 handle; don't hand-fix state here.
+3. **Stuck project `a9b2a847`** — as of 2026-04-23 evening, 8 of 9 tasks done + 1 orphan README task without work_queue row. Keep this under L10's scope; do NOT hand-fix in M6.
 
 ---
 
@@ -106,7 +107,7 @@ Critical suites:
 - Public API unchanged — zero caller edits.
 - All critical suites green.
 - Smoke boot clean.
-- (If not already done via L10) stuck project `a9b2a847` has no NULL-timing scheduled rows.
+- Stuck project `a9b2a847` state unchanged by M6 (handled under L10).
 
 ---
 
