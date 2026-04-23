@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dex HQ · scope=project:Gloworm — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html" class="active">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <!-- Scope switcher left rail -->
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Scope</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Global</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Projects</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Gloworm</span><span class="rail-count">2</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span><span class="rail-count">1</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Ideas</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Task deps visualizer</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Credits-aware suggester</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Proposals · pending</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-cyan);"></span><span>Add decision stream UI</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-cyan);"></span><span>Activity rings in header</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <div class="dexhq-body">
+
+        <!-- Conversation -->
+        <div class="conv">
+
+          <div class="conv-breadcrumb">
+            <span>Dex HQ</span>
+            <span style="opacity:0.4;">/</span>
+            <span>Project</span>
+            <span style="opacity:0.4;">/</span>
+            <span class="crumb-current">Gloworm</span>
+            <span style="opacity:0.4;">·</span>
+            <span class="text-muted fs-sm">stage: maintain · autonomy: supervised</span>
+            <div style="margin-left:auto;display:flex;gap:8px;">
+              <a href="project-detail.html" class="btn ghost sm">Open dashboard →</a>
+            </div>
+          </div>
+
+          <div class="conv-messages">
+
+            <div class="msg sys-msg">
+              <div class="msg-avatar sys">i</div>
+              <div class="msg-body">
+                <div class="msg-text">
+                  <p>Scope set to <strong>project:Gloworm</strong>. Loaded: brief summary · stage (maintain) · recent 5 audit events · 1 pending proposal · 1 running reactive task. Tools available: project CRUD · plan · tasks · deliverables · proposals · change-requests · investigation · market analysis. Context loads on-demand via tools.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Paul</span>
+                  <span class="msg-time">· 3 min ago</span>
+                </div>
+                <div class="msg-text">
+                  <p>I want Gloworm to support ghost mode as a power-up. Not a new level — existing levels gain a ghost variant. What's involved?</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· 3 min ago · Chief of Staff</span>
+                </div>
+                <div class="msg-text">
+                  <p>Ran <code>analyse_change_impact</code>. Gloworm is currently <strong>maintain</strong>. Adding ghost variants touches three areas:</p>
+                  <p><strong>Scope.</strong> 12 existing levels · 1 sprite sheet · 1 game-state machine.</p>
+                  <p><strong>Changes needed.</strong> Sprite assets for 4 enemy types (reactive · Pixel · tier-2 · ~45 min). Level JSON schema extension (+2 fields). Game loop ghost-collision branch. 3 new QA cases. README update.</p>
+                  <p><strong>Risk.</strong> Medium — touches the collision path. Worth running the existing test suite before merging.</p>
+                  <p>Drafting as a <strong>change-request proposal</strong>. You'll see it in your Inbox once the specialist fan-out returns.</p>
+                </div>
+                <div class="chip-row">
+                  <button class="chip primary">Draft the change proposal</button>
+                  <button class="chip">Deeper impact analysis</button>
+                  <button class="chip">Ask for alternatives</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Paul</span>
+                  <span class="msg-time">· just now</span>
+                </div>
+                <div class="msg-text">
+                  <p>Draft it. Show me the impact on budget too.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· just now · Chief of Staff</span>
+                  <span class="msg-state">working</span>
+                </div>
+                <div class="msg-text">
+                  <p>Drafting. Fanning to <strong>Stitch</strong> (code impl) · <strong>Pixel</strong> (sprite assets) · <strong>Rift</strong> (QA set). Expected <strong>~3 min</strong>. Canvas updating live →</p>
+                </div>
+                <div class="card accent-cyan" style="margin-top: 14px; padding: 12px 16px;">
+                  <div class="fs-sm">
+                    <strong style="color:var(--neon-cyan);">Budget projection</strong> · ~$1.40 total
+                  </div>
+                  <div class="fs-sm text-muted" style="margin-top:4px;">
+                    Pixel $0.80 (4 sprites tier-2) · Stitch $0.30 (impl) · Rift $0.30 (QA). Well within Gloworm budget headroom ($47 remaining this week).
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Composer -->
+          <div class="composer">
+            <div class="slash-helper">
+              <div class="slash-cmd"><span class="cmd">/plan</span><span class="cmd-desc">Propose a task plan for this project</span></div>
+              <div class="slash-cmd"><span class="cmd">/propose</span><span class="cmd-desc">File a feature / change / fix proposal</span></div>
+              <div class="slash-cmd"><span class="cmd">/review</span><span class="cmd-desc">Run a project review · files findings</span></div>
+              <div class="slash-cmd"><span class="cmd">/investigate</span><span class="cmd-desc">Dig into a failed task or paused chain</span></div>
+              <div class="slash-cmd"><span class="cmd">/discover</span><span class="cmd-desc">Scan the web for feature / gap ideas</span></div>
+              <div class="slash-cmd"><span class="cmd">/market-analysis</span><span class="cmd-desc">Validate this project against the market</span></div>
+            </div>
+            <div class="composer-input-wrap">
+              <textarea class="composer-input" rows="1" placeholder="Ask Dex anything about Gloworm… · type / for commands"></textarea>
+              <button class="btn primary">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas -->
+        <aside class="canvas">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-4);">
+            <div>
+              <div class="rail-label" style="padding:0;">Canvas</div>
+              <div style="font-size:15px;font-weight:700;">scope: project</div>
+            </div>
+            <button class="chip">⋯</button>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title">Summary</div>
+              <div class="live-dot">live</div>
+            </div>
+            <p>CEO directed new feature: <strong>ghost-mode power-up</strong> — variants of existing enemies rather than new levels. Dex performing impact analysis and drafting a change-request proposal via specialist fan-out.</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Decisions (locked this turn)</div></div>
+            <p>· Implementation as reactive work in maintain stage — no pipeline rewind.</p>
+            <p>· Pixel specialist for sprite generation at tier 2.</p>
+            <p>· Run existing game-loop tests pre-merge (collision risk).</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Open questions</div></div>
+            <p>· Ghost variants unlockable (progression) or always available?</p>
+            <p>· Colour palette driven by level theme, or uniform ghost shader?</p>
+          </div>
+
+          <div class="canvas-section" style="border-color:rgba(0,240,255,0.3);">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title" style="color:var(--neon-cyan);">Change-request draft</div>
+              <div class="live-dot">drafting</div>
+            </div>
+            <p><strong>What.</strong> Ghost variants for existing enemies across all 12 levels.</p>
+            <p><strong>Why.</strong> CEO-directed feature add post-maintain. Reactive lane. Won't regress pipeline stages.</p>
+            <p><strong>Impact.</strong> 4 sprite generations · 1 schema migration · 1 game-loop change · 3 QA tests · 1 README update.</p>
+            <p><strong>Effort.</strong> ~$1.40 projected · ~2 hours wall-time.</p>
+            <p class="text-accent fs-sm" style="margin-top:12px;">→ Will appear in your Inbox as <strong>Tier 3 · Change request</strong> when drafting completes.</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

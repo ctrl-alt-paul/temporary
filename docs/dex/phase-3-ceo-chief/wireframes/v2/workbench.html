@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>v2 Workbench — Dex-always-present · PS Phase 3</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  /* v2-specific overrides */
+  :root { --dex-panel-w: 420px; }
+  .workbench {
+    flex: 1;
+    display: grid;
+    grid-template-columns: var(--dex-panel-w) 1fr;
+    overflow: hidden;
+    height: calc(100vh - var(--statusbar-h) - var(--topbar-h));
+  }
+  /* Dex is on the LEFT in v2, always visible */
+  .dex-panel {
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-default);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .dex-panel-head {
+    padding: var(--sp-3) var(--sp-4);
+    border-bottom: 1px solid var(--border-default);
+    display: flex;
+    align-items: center;
+    gap: var(--sp-2);
+    background: var(--bg-tertiary);
+  }
+  .dex-avatar-large {
+    width: 28px; height: 28px;
+    border-radius: var(--r-md);
+    background: var(--neon-cyan);
+    color: var(--bg-primary);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 800; font-size: 13px;
+    box-shadow: var(--glow-cyan);
+  }
+  .dex-panel-title { font-size: 13px; font-weight: 700; }
+  .dex-scope-chip {
+    margin-left: auto;
+    padding: 3px 10px;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-default);
+    border-radius: var(--r-pill);
+    font-size: 11px;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+  .dex-scope-chip strong { color: var(--neon-cyan); }
+
+  .workbench-main {
+    overflow-y: auto;
+  }
+  .wb-hero {
+    padding: var(--sp-5) var(--sp-6);
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .wb-hero-top {
+    display: flex; align-items: center; gap: var(--sp-3);
+    margin-bottom: var(--sp-4);
+  }
+  .wb-hero-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+  .wb-body { padding: var(--sp-5) var(--sp-6); }
+  .wb-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 var(--sp-6);
+    background: var(--bg-primary);
+    border-bottom: 1px solid var(--border-default);
+  }
+  .wb-tab {
+    padding: 12px 16px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+  }
+  .wb-tab.active { color: var(--neon-cyan); border-bottom-color: var(--neon-cyan); }
+  .dex-msgs { flex: 1; overflow-y: auto; padding: var(--sp-3) var(--sp-4); }
+  .dex-msgs .msg { max-width: 100%; margin-bottom: var(--sp-3); padding: var(--sp-3); }
+  .dex-msgs .msg.ceo-msg { margin-left: 20px; }
+  .dex-msgs .msg-text p { font-size: 13.5px; }
+  .dex-composer { padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--border-default); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio · v2</span></div>
+    <nav class="nav">
+      <a href="#" class="active">Workbench</a>
+      <a href="#">Dashboard</a>
+      <a href="#">Inbox<span class="pill-count">4</span></a>
+      <a href="#">Projects</a>
+      <a href="#">Ideas</a>
+      <a href="#">Settings</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search or type / for commands…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="workbench">
+
+    <!-- PERSISTENT Dex panel — left side, always there, scope auto-follows -->
+    <aside class="dex-panel">
+      <div class="dex-panel-head">
+        <div class="dex-avatar-large">D</div>
+        <div>
+          <div class="dex-panel-title">Dex</div>
+          <div style="font-size:11px;color:var(--text-tertiary);">Chief of Staff</div>
+        </div>
+        <span class="dex-scope-chip">scope · <strong>Gloworm</strong> ▾</span>
+      </div>
+
+      <div class="dex-msgs">
+        <div class="msg sys-msg">
+          <div class="msg-avatar sys">i</div>
+          <div class="msg-body">
+            <div class="msg-text">
+              <p>Scope auto-set to <strong>Gloworm</strong> (you're viewing this project). Tools scoped accordingly.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="msg ceo-msg">
+          <div class="msg-avatar ceo">P</div>
+          <div class="msg-body">
+            <div class="msg-head"><span class="msg-name">Paul</span><span class="msg-time">· 3m</span></div>
+            <div class="msg-text"><p>I want ghost-mode variants across existing levels. What's involved?</p></div>
+          </div>
+        </div>
+
+        <div class="msg dex-msg">
+          <div class="msg-avatar dex">D</div>
+          <div class="msg-body">
+            <div class="msg-head">
+              <span class="msg-name">Dex</span>
+              <span class="msg-time">· 3m · working</span>
+            </div>
+            <div class="msg-text">
+              <p>Running <code>analyse_change_impact</code>. Touches: 12 levels · 1 sprite sheet · 1 game-loop.</p>
+              <p>Drafting a Tier-3 change-request. Budget est $1.40. You'll see it in Inbox.</p>
+            </div>
+            <div class="chip-row">
+              <button class="chip primary">Draft it</button>
+              <button class="chip">Ask specialists</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="msg sys-msg">
+          <div class="msg-avatar sys">i</div>
+          <div class="msg-body">
+            <div class="msg-text">
+              <p style="color:var(--neon-cyan);">⚡ Quick tip: click any row on the right to scope Dex to that entity. Canvas opens as an overlay when structured editing is needed.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dex-composer">
+        <div class="composer-input-wrap">
+          <textarea class="composer-input" rows="1" placeholder="Ask Dex anything about Gloworm…"></textarea>
+          <button class="btn primary">Send</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main workbench area — adapts to what you're viewing -->
+    <main class="workbench-main">
+
+      <div class="wb-hero">
+        <div class="wb-hero-top">
+          <h1 class="wb-hero-title">Gloworm</h1>
+          <span class="badge purple">Maintain</span>
+          <span class="badge cyan">Supervised</span>
+          <div style="margin-left:auto;display:flex;gap:8px;">
+            <button class="btn ghost sm">⚙ Settings</button>
+          </div>
+        </div>
+        <div class="kpis">
+          <div class="kpi">
+            <div class="kpi-label">Spend · week</div>
+            <div class="kpi-value">$12.60</div>
+            <div class="kpi-sub">21% of $60</div>
+            <div class="kpi-bar"><div class="kpi-bar-fill green" style="width:21%;"></div></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Last activity</div>
+            <div class="kpi-value" style="font-size:16px;">2 min</div>
+            <div class="kpi-sub">Change-request drafting</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Running</div>
+            <div class="kpi-value" style="font-size:14px;">Dex + 3 specialists</div>
+            <div class="kpi-sub">Impact analysis</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Needs attention</div>
+            <div class="kpi-value warn">2</div>
+            <div class="kpi-sub">Open inbox →</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wb-tabs">
+        <div class="wb-tab active">Reactive</div>
+        <div class="wb-tab">Pipeline</div>
+        <div class="wb-tab">Decisions</div>
+        <div class="wb-tab">Engines</div>
+        <div class="wb-tab">Reports</div>
+        <div class="wb-tab">Proposals</div>
+      </div>
+
+      <div class="wb-body">
+
+        <!-- Full-width reactive board -->
+        <div class="board-head">
+          <div class="board-title-group">
+            <h2 class="board-title" style="font-size:16px;">Reactive work</h2>
+            <span class="board-meta">7 items · 1 needs attention · <span class="text-link"><a href="#">click any to scope Dex →</a></span></span>
+          </div>
+          <div class="view-switch">
+            <button class="active">Board</button>
+            <button>List</button>
+            <button>Timeline</button>
+          </div>
+        </div>
+
+        <div class="board" style="grid-template-columns: repeat(3, minmax(220px, 1fr));">
+
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot running"></span>Running</div>
+              <span class="board-col-count">1</span>
+            </div>
+            <div class="bcard running">
+              <div class="bcard-title">Impact analysis · ghost-mode change-request</div>
+              <div class="bcard-props">
+                <span class="badge green">CEO request</span>
+                <span class="badge cyan">Tier 3</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">D</span>
+                <span>Dex + 3 specialists</span>
+                <span class="sep">·</span>
+                <span>2m</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot queued"></span>Queued</div>
+              <span class="board-col-count">3</span>
+            </div>
+            <div class="bcard">
+              <div class="bcard-title">Generate ghost-variant sprites</div>
+              <div class="bcard-props"><span class="badge cyan">Proposal</span><span class="badge neutral">High</span></div>
+              <div class="bcard-meta"><span class="avatar">PX</span><span>Pixel</span></div>
+            </div>
+            <div class="bcard">
+              <div class="bcard-title">Extend level JSON schema</div>
+              <div class="bcard-props"><span class="badge cyan">Proposal</span><span class="badge neutral">Med</span></div>
+              <div class="bcard-meta"><span class="avatar">ST</span><span>Stitch</span></div>
+            </div>
+            <div class="bcard">
+              <div class="bcard-title">Audio dropout investigation</div>
+              <div class="bcard-props"><span class="badge amber">Review</span><span class="badge neutral">Low</span></div>
+              <div class="bcard-meta"><span class="avatar">ST</span><span>Stitch</span></div>
+            </div>
+          </div>
+
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot paused"></span>Paused</div>
+              <span class="board-col-count">1</span>
+            </div>
+            <div class="bcard paused">
+              <div class="bcard-title">Fix collision edge case · level 7</div>
+              <div class="bcard-props"><span class="badge red">Fix required</span><span class="badge amber">Needs you</span></div>
+              <div class="bcard-meta"><span class="avatar">ST</span><span>Stitch</span></div>
+            </div>
+          </div>
+
+        </div>
+
+        <div style="margin-top: 32px; padding: 20px; background: var(--bg-secondary); border: 1px dashed var(--neon-magenta); border-left: 3px solid var(--neon-magenta); border-radius: 8px;">
+          <div style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--neon-magenta); font-weight: 700; margin-bottom: 8px;">v2 · The architectural bet</div>
+          <p style="margin: 0 0 10px 0; font-size: 13.5px; color: var(--text-primary); line-height: 1.6;">
+            <strong>Dex is always on the left.</strong> Not a separate destination. When you're on project detail, Dex is already scoped to that project — no navigation step. Click any reactive task on the right → Dex reselects to that task's context. Click a proposal in the Inbox → Dex re-scopes to the proposal.
+          </p>
+          <p style="margin: 0 0 10px 0; font-size: 13.5px; color: var(--text-secondary); line-height: 1.6;">
+            <strong>Fewer page switches.</strong> No "go to Dex HQ" round trip. Conversation flows alongside whatever you're looking at. Canvas opens as an overlay modal when structured editing is needed (not persistent).
+          </p>
+          <p style="margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.55;">
+            <strong>Tradeoff.</strong> Less horizontal real estate for dashboards + boards. Might feel cramped for visual/data-heavy views. Top nav has to be leaner (no "Dex HQ" link needed). Inbox + Dashboard + Projects + Ideas are pages; Dex is a pane, not a page.
+          </p>
+          <div style="display:flex;gap:8px;margin-top:14px;">
+            <a href="../index.html" class="btn ghost sm">← Back to v1</a>
+            <button class="btn secondary sm">Dex panel · collapse</button>
+            <button class="btn secondary sm">Dex panel · expand to full</button>
+          </div>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

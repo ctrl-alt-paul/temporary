@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather Widget · Active Build — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html" class="active">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Views</div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Overview</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Decision Stream</span><span class="rail-count">8</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Engine Allocation</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Deliverables &amp; Reports</span><span class="rail-count">3</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Proposals</span><span class="rail-count">1</span></div>
+        <div class="rail-item"><span class="rail-dot" style="opacity:0.4;"></span><span style="color:var(--text-tertiary);">Assets (L13)</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Related</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Chat about Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Settings panel</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Switch project</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Gloworm</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <div class="pdetail-head">
+        <div class="pdetail-title-row">
+          <h1 class="pdetail-title">Weather Widget</h1>
+          <span class="badge cyan">Build</span>
+          <span class="badge green">Autonomous</span>
+          <div class="pdetail-head-actions">
+            <a href="dex-hq.html" class="btn primary">💬 Chat with Dex</a>
+            <button class="btn ghost">⚙ Settings</button>
+          </div>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi">
+            <div class="kpi-label">Spend this week</div>
+            <div class="kpi-value">$8.90</div>
+            <div class="kpi-sub">of $40 cap · 22%</div>
+            <div class="kpi-bar"><div class="kpi-bar-fill green" style="width:22%;"></div></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Stage ETA</div>
+            <div class="kpi-value" style="font-size:18px;">~48 min</div>
+            <div class="kpi-sub">Build → Test · 4 tasks remaining</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Active now</div>
+            <div class="kpi-value" style="font-size:16px;">Stitch</div>
+            <div class="kpi-sub">claude-code · sonnet-4.6 · tier-2</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Needs your attention</div>
+            <div class="kpi-value" style="color:var(--neon-green);">0 items</div>
+            <div class="kpi-sub">Running clean</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pdetail-tabs">
+        <div class="pd-tab active">Overview</div>
+        <div class="pd-tab">Decision Stream</div>
+        <div class="pd-tab">Engine Allocation</div>
+        <div class="pd-tab">Deliverables &amp; Reports</div>
+        <div class="pd-tab">Proposals</div>
+        <div class="pd-tab disabled">Assets (L13)</div>
+      </div>
+
+      <div class="page-body">
+
+        <!-- Stage ladder — build stage active -->
+        <div class="stage-ladder">
+          <div class="stage-node done"><div class="stage-dot"></div>Spec</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node done"><div class="stage-dot"></div>Design</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node current"><div class="stage-dot"></div>Build</div>
+          <div class="stage-line"></div>
+          <div class="stage-node"><div class="stage-dot"></div>Test</div>
+          <div class="stage-line"></div>
+          <div class="stage-node"><div class="stage-dot"></div>Launch</div>
+          <div class="stage-line"></div>
+          <div class="stage-node"><div class="stage-dot"></div>Maintain</div>
+          <div class="stage-line"></div>
+          <div class="stage-node"><div class="stage-dot"></div>Grow</div>
+        </div>
+
+        <!-- What's running -->
+        <div class="now-ribbon">
+          <div class="now-ribbon-label">Running now</div>
+          <div class="now-ribbon-content">
+            <div class="now-ribbon-title"><span class="now-running-dot"></span>Implement city search + current weather display</div>
+            <div class="now-ribbon-meta">Stitch specialist · claude-code/sonnet-4.6 · 4 min elapsed · OpenWeather API integration + caching layer</div>
+          </div>
+          <a href="dex-hq.html" class="btn secondary sm">Follow along →</a>
+        </div>
+
+        <!-- Pipeline FULL view for active build stage -->
+        <div class="pipeline-full">
+          <div class="pipeline-full-head">
+            <div class="pipeline-full-title">Pipeline lane · <span style="color:var(--neon-cyan);">build stage active</span></div>
+            <span class="badge neutral">5 of 8 tasks complete · next stage: test</span>
+          </div>
+          <div class="pipeline-columns">
+            <div class="pc-stage done">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Spec</span>
+                <span class="pc-head-count">1/1</span>
+              </div>
+              <div class="pc-task done">Product spec</div>
+            </div>
+            <div class="pc-stage done">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Design</span>
+                <span class="pc-head-count">2/2</span>
+              </div>
+              <div class="pc-task done">Visual system</div>
+              <div class="pc-task done">Interactive wireframe</div>
+            </div>
+            <div class="pc-stage current">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Build</span>
+                <span class="pc-head-count">1/4 · 3 queued</span>
+              </div>
+              <div class="pc-task done">Static scaffold</div>
+              <div class="pc-task running">
+                City search + weather display
+                <div class="pc-meta">Stitch · 4m</div>
+              </div>
+              <div class="pc-task">Saved cities state</div>
+              <div class="pc-task">Polish + integration</div>
+            </div>
+            <div class="pc-stage">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Test</span>
+                <span class="pc-head-count">0/2</span>
+              </div>
+              <div class="pc-task">E2E smoke + responsive QA</div>
+              <div class="pc-task">Final QA round</div>
+            </div>
+            <div class="pc-stage">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Launch</span>
+                <span class="pc-head-count">0/2</span>
+              </div>
+              <div class="pc-task">Publish static site</div>
+              <div class="pc-task">Update README</div>
+            </div>
+            <div class="pc-stage">
+              <div class="pc-head">
+                <span class="pc-head-dot"></span>
+                <span class="pc-head-label">Maintain</span>
+                <span class="pc-head-count">—</span>
+              </div>
+              <div style="padding:8px;color:var(--text-tertiary);font-size:11px;text-align:center;">Reactive lane activates here</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Reactive — smaller here since pipeline is the primary view in build stage -->
+        <div class="board-head">
+          <div class="board-title-group">
+            <h2 class="board-title">Reactive work</h2>
+            <span class="board-meta">2 items · alongside the pipeline</span>
+          </div>
+          <div class="view-switch">
+            <a href="project-detail.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">Board</a>
+            <a href="project-detail-build.html" style="padding:5px 12px;font-size:12px;color:var(--text-primary);background:var(--bg-active);border-radius:5px;">List</a>
+            <a href="project-detail-timeline.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">Timeline</a>
+          </div>
+        </div>
+
+        <!-- List view demo -->
+        <div class="rlist">
+          <div class="rlist-head">
+            <div></div>
+            <div>Title</div>
+            <div>Source</div>
+            <div>Specialist</div>
+            <div>Priority</div>
+            <div>Status</div>
+            <div>Age</div>
+          </div>
+
+          <div class="rlist-group">Running <span class="gcount">0</span></div>
+          <div style="padding: 12px 16px; color: var(--text-tertiary); font-size: 12.5px; background: var(--bg-secondary);">Nothing running in the reactive lane.</div>
+
+          <div class="rlist-group">Queued <span class="gcount">2</span></div>
+          <div class="rlist-row">
+            <span class="r-status queued"></span>
+            <div>
+              <div class="r-title">Add loading skeletons for weather cards</div>
+              <div class="r-meta">Auto-detected pattern · accessibility review</div>
+            </div>
+            <div><span class="badge amber">Review finding</span></div>
+            <div class="r-meta">Stitch</div>
+            <div><span class="badge neutral">Low</span></div>
+            <div class="r-meta">Queued</div>
+            <div class="r-age">2h</div>
+          </div>
+          <div class="rlist-row">
+            <span class="r-status queued"></span>
+            <div>
+              <div class="r-title">Add "clear saved cities" action to settings</div>
+              <div class="r-meta">Source: CEO chat 4h ago</div>
+            </div>
+            <div><span class="badge green">CEO request</span></div>
+            <div class="r-meta">Stitch</div>
+            <div><span class="badge neutral">Medium</span></div>
+            <div class="r-meta">Queued</div>
+            <div class="r-age">4h</div>
+          </div>
+        </div>
+
+        <div style="margin-top: 40px; padding: 20px; background: var(--bg-secondary); border: 1px dashed var(--border-default); border-radius: 8px; text-align: center; font-size: 12.5px; color: var(--text-tertiary);">
+          This variant shows an <strong>active-build-stage</strong> project. Pipeline is full-width with per-stage task columns (the dominant view during first-build). Reactive lane shown underneath as a compact list. Compare to <a class="text-link" href="project-detail.html">maintain-stage Gloworm</a> where pipeline is dormant strip and reactive takes over.
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

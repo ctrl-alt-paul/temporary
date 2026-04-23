@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PS Phase 3 — CEO↔Chief Model</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <!-- Status bar — thin row above nav -->
+  <div class="statusbar">
+    <span class="sb-item" title="Gateway connection"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item" title="Today's spend"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item" title="Session count"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn" title="Credits headroom"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item" title="Cursor credits"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item" title="Codex credits"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item" title="MiniMax credits"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item" title="Git state"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item" title="Notifications">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item" title="Settings">⚙</span>
+  </div>
+
+  <!-- Nav bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">PS</div>
+      <span>Project Studio</span>
+    </div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="#">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <div class="admin-menu-wrap open">
+        <a href="#" class="admin-trigger">Admin ▾</a>
+        <div class="admin-dropdown">
+          <div class="admin-section-label">Dev / system</div>
+          <div class="admin-item"><span class="adm-icon">▶</span>CLI</div>
+          <div class="admin-item"><span class="adm-icon">⚙</span>DevOps</div>
+          <div class="admin-item"><span class="adm-icon">▤</span>Prompts</div>
+          <div class="admin-item"><span class="adm-icon">⟲</span>Workflows</div>
+          <div class="admin-item"><span class="adm-icon">◇</span>Playbooks</div>
+          <div class="admin-section-label">Data / analytics</div>
+          <div class="admin-item"><span class="adm-icon">▣</span>Analytics</div>
+          <div class="admin-item"><span class="adm-icon">◈</span>Memory</div>
+          <div class="admin-item"><span class="adm-icon">≡</span>Sessions</div>
+          <div class="admin-item"><span class="adm-icon">⊞</span>Org chart</div>
+          <div class="admin-item"><span class="adm-icon">⌂</span>Workspace</div>
+        </div>
+      </div>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search anything…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <main class="main" style="overflow-y: auto;">
+    <div class="landing">
+
+      <span class="landing-eyebrow">Phase 3 Wireframe · 2026-04-23</span>
+
+      <h1>One conversation with your Chief of Staff.</h1>
+      <p class="subtitle">
+        PS is a conversation with Dex (primary). Visibility surfaces show what's happening and what Dex has decided (secondary). A short list of high-frequency controls has direct shortcuts — but every one has a matching Dex tool. Four surfaces, four scopes, two lanes, four action tiers.
+      </p>
+
+      <div class="section-eyebrow">Click any surface to explore</div>
+      <div class="surfaces">
+
+        <a class="surface-card" href="dex-hq.html">
+          <span class="num">Surface 01</span>
+          <h3>Dex HQ — the conversation</h3>
+          <p>The primary surface. Talk to Dex at any scope — global, project, idea, proposal. Scope switcher on the left. Chat in the middle. Canvas on the right with scope-specific schema. Inline action chips for frequent approvals.</p>
+          <div class="features">
+            <span>4 scopes</span>
+            <span>Canvas per scope</span>
+            <span>Context-via-tools</span>
+            <span>Inline chips</span>
+          </div>
+        </a>
+
+        <a class="surface-card" href="ceo-inbox.html">
+          <span class="num">Surface 02</span>
+          <h3>CEO Inbox — the decision queue</h3>
+          <p>Everything that needs your attention or is within an undo window. Pills filter by type: Proposals, Gates, Deliverables, Escalations, Paused, Undo Window. Click a row to drop into Dex HQ with the right scope pre-selected.</p>
+          <div class="features">
+            <span>6 pills</span>
+            <span>Coloured left-borders</span>
+            <span>Undo countdown</span>
+            <span>Cross-project</span>
+          </div>
+        </a>
+
+        <a class="surface-card" href="project-detail.html">
+          <span class="num">Surface 03</span>
+          <h3>Project Detail — visibility that drives decisions</h3>
+          <p>Six targeted views per project. Overview with full-width reactive board (Notion-style). Decision stream. Engine allocation. Deliverables + reports. Proposals history. Assets gallery placeholder. Pipeline shows when relevant.</p>
+          <div class="features">
+            <span>6 views</span>
+            <span>Full-width board</span>
+            <span>Decision stream</span>
+            <span>Cost-aware</span>
+          </div>
+        </a>
+
+        <a class="surface-card" href="#">
+          <span class="num">Surface 04 · placeholder</span>
+          <h3>Global Dashboard — all projects at a glance</h3>
+          <p>Cross-project grid. Each card shows stage, autonomy, active specialist, credits/budget, pending decisions. Filter pills: Active / Maintain / Meta / Paused / Archived. Any row is a deep-link.</p>
+          <div class="features">
+            <span>Cross-project</span>
+            <span>Credits summary</span>
+            <span>Pending count</span>
+            <span>Click-through</span>
+          </div>
+        </a>
+
+      </div>
+
+      <div class="section-eyebrow">Wireframe states · click to explore</div>
+      <div class="surfaces">
+        <a class="surface-card" href="dashboard.html">
+          <span class="num">Surface · Dashboard</span>
+          <h3>Global Dashboard</h3>
+          <p>All-projects grid. Portfolio summary row (spend, active count, pending, scans). 4 filter pills. Each project card shows stage · autonomy · spend bar · pending count · running state. Click-through into project detail.</p>
+          <div class="features"><span>Portfolio view</span><span>Filter pills</span><span>Deep-link cards</span></div>
+        </a>
+        <a class="surface-card" href="project-detail-build.html">
+          <span class="num">Variant · Active pipeline</span>
+          <h3>Project detail · build stage</h3>
+          <p>Weather Widget mid-build. Pipeline full-width with per-stage columns. Reactive shown as List view. Contrast to maintain-stage Gloworm.</p>
+          <div class="features"><span>Full pipeline</span><span>List view reactive</span><span>Stage-contextual</span></div>
+        </a>
+        <a class="surface-card" href="project-detail-timeline.html">
+          <span class="num">View · Timeline</span>
+          <h3>Reactive timeline / calendar</h3>
+          <p>Reactive work on a horizontal date axis · lanes by status. 2-week default range. Items occupy the days they're scheduled. Click block to expand. Lane dimension switchable (status / source / specialist / priority).</p>
+          <div class="features"><span>Calendar layout</span><span>Horizontal dates</span><span>Multi-lane</span></div>
+        </a>
+        <a class="surface-card" href="dex-hq-global.html">
+          <span class="num">Scope · Global</span>
+          <h3>Dex HQ · global scope</h3>
+          <p>Cross-project conversation, PS-level operations, Discover open/competitive scans. Portfolio canvas. Different slash commands (/audit-ps, /burn, /switch).</p>
+          <div class="features"><span>Global tools</span><span>Portfolio canvas</span><span>Scope-aware</span></div>
+        </a>
+        <a class="surface-card" href="dex-hq-idea.html">
+          <span class="num">Scope · Idea</span>
+          <h3>Dex HQ · idea scope</h3>
+          <p>Fleshing out a new idea. Ideas Lab schema in canvas (Problem · User · Alternatives · Solution · Metric · Brief draft). Graduation to project button.</p>
+          <div class="features"><span>Ideas Lab absorbed</span><span>Graduate to project</span><span>Market validation</span></div>
+        </a>
+        <a class="surface-card" href="v2/workbench.html" style="border-color:var(--neon-magenta);">
+          <span class="num" style="color:var(--neon-magenta);">v2 · Alternative layout</span>
+          <h3>Workbench · Dex-always-present</h3>
+          <p>A different architecture to consider. Dex lives as a persistent right panel on every page — not a separate destination. Scope auto-follows. No "switch to Dex HQ" step. Compare with v1 above.</p>
+          <div class="features"><span>Persistent Dex panel</span><span>Scope auto-follow</span><span>Fewer page switches</span></div>
+        </a>
+      </div>
+
+      <div class="section-eyebrow">Six principles locking the architecture</div>
+      <div class="principles">
+        <div class="principle">
+          <h4>Conversation primary, not pages</h4>
+          <p>You drive by talking to Dex. Ideas Lab, Project Chat, Project Review collapse into scoped conversations in Dex HQ. Four surfaces total.</p>
+        </div>
+        <div class="principle magenta">
+          <h4>Every UI control has a Dex tool</h4>
+          <p>Engine pin, notifications, GitHub, autonomy — all UI-controllable AND tool-callable. Dex is never blind to what the UI can do.</p>
+        </div>
+        <div class="principle green">
+          <h4>Two lanes per project</h4>
+          <p>Pipeline lane for first-build (linear, gated). Reactive lane for reviews, proposals, feature-adds, fixes, CEO change-requests (concurrent).</p>
+        </div>
+        <div class="principle amber">
+          <h4>Four action tiers</h4>
+          <p>Auto · Announce-with-undo · Propose-and-approve · Refuse-and-escalate. Autonomy mode shifts tiers. Every tool declares its tier.</p>
+        </div>
+        <div class="principle purple">
+          <h4>Decision Stream first-class</h4>
+          <p>Every Dex decision is visible with rationale. What was decided, what else was considered, why this won. Oversight without log-reading.</p>
+        </div>
+        <div class="principle blue">
+          <h4>PS is just another project</h4>
+          <p>PS itself is a meta-project, pinned with a badge, non-deletable. audit_ps files PS-improvement proposals into PS's reactive lane.</p>
+        </div>
+      </div>
+
+      <div style="margin-top: 48px; background: var(--bg-secondary); border: 1px solid var(--border-default); border-radius: 12px; padding: 24px;">
+        <div class="section-eyebrow" style="margin-bottom: 8px;">Why this wireframe</div>
+        <p style="font-size: 14px; color: var(--text-secondary); line-height: 1.7; margin: 0 0 12px 0;">
+          PS has real backend capability — authority cascades, autonomy modes, toolbelt ledger, plan materialisation, QA routing, scheduler upstream-failure handling. Frontend grew organically: Ideas Lab, Project Chat, Project Review, Proposals page, Notification Center, Dex HQ, Project Detail — each solving a specific problem, never composed into a coherent CEO mental model.
+        </p>
+        <p style="font-size: 14px; color: var(--text-secondary); line-height: 1.7; margin: 0;">
+          This phase is the rearchitecture. Four surfaces. One conversation model. Two project lanes. Four action tiers. A single way to think about "how do I work with PS." Backend stays largely as-is; frontend collapses into the primitives above.
+        </p>
+      </div>
+
+      <div style="margin-top: 40px; padding-top: 32px; border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--text-tertiary);">
+        Design session · 2026-04-23 · CEO + Claude · <span class="mono">docs/dex/phase-3-ceo-chief/</span>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

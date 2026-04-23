@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gloworm · Project Detail — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html" class="active">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <!-- Contextual left rail — jump between views -->
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Views</div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Overview</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Decision Stream</span><span class="rail-count">23</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Engine Allocation</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Deliverables &amp; Reports</span><span class="rail-count">12</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Proposals</span><span class="rail-count">5</span></div>
+        <div class="rail-item"><span class="rail-dot" style="opacity:0.4;"></span><span style="color:var(--text-tertiary);">Assets (L13)</span></div>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-label">Related</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Chat about Gloworm</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Calendar for Gloworm</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Settings panel</span></div>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-label">Switch project</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <!-- Header with KPI row -->
+      <div class="pdetail-head">
+        <div class="pdetail-title-row">
+          <h1 class="pdetail-title">Gloworm</h1>
+          <span class="badge purple">Maintain</span>
+          <span class="badge cyan">Supervised</span>
+          <div class="pdetail-head-actions">
+            <a href="dex-hq.html" class="btn primary">💬 Chat with Dex</a>
+            <button class="btn ghost">⚙ Settings</button>
+          </div>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi">
+            <div class="kpi-label">Spend this week</div>
+            <div class="kpi-value">$12.60</div>
+            <div class="kpi-sub">of $60 weekly cap · 21%</div>
+            <div class="kpi-bar"><div class="kpi-bar-fill green" style="width:21%;"></div></div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Last activity</div>
+            <div class="kpi-value" style="font-size:18px;">2 min ago</div>
+            <div class="kpi-sub">Dex · change-request impact analysis</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Active specialists</div>
+            <div class="kpi-value" style="font-size:16px;">Stitch · Pixel · Rift</div>
+            <div class="kpi-sub">Fan-out for proposal draft</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-label">Needs your attention</div>
+            <div class="kpi-value warn">2 items</div>
+            <div class="kpi-sub"><a href="ceo-inbox.html">Open Inbox →</a></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <div class="pdetail-tabs">
+        <div class="pd-tab active">Overview</div>
+        <div class="pd-tab">Decision Stream</div>
+        <div class="pd-tab">Engine Allocation</div>
+        <div class="pd-tab">Deliverables &amp; Reports</div>
+        <div class="pd-tab">Proposals</div>
+        <div class="pd-tab disabled">Assets (L13)</div>
+      </div>
+
+      <div class="page-body">
+
+        <!-- Stage ladder -->
+        <div class="stage-ladder">
+          <div class="stage-node done"><div class="stage-dot"></div>Spec</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node done"><div class="stage-dot"></div>Design</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node done"><div class="stage-dot"></div>Build</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node done"><div class="stage-dot"></div>Test</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node done"><div class="stage-dot"></div>Launch</div>
+          <div class="stage-line done"></div>
+          <div class="stage-node current"><div class="stage-dot"></div>Maintain</div>
+          <div class="stage-line"></div>
+          <div class="stage-node"><div class="stage-dot"></div>Grow</div>
+        </div>
+
+        <!-- What's running now -->
+        <div class="now-ribbon">
+          <div class="now-ribbon-label">Running now</div>
+          <div class="now-ribbon-content">
+            <div class="now-ribbon-title"><span class="now-running-dot"></span>Impact analysis · ghost-mode change-request</div>
+            <div class="now-ribbon-meta">Dex fanning to Stitch + Pixel + Rift · ~2 min elapsed · estimated $1.40 · Tier 3 proposal landing in your Inbox shortly</div>
+          </div>
+          <a href="dex-hq.html" class="btn secondary sm">Follow along →</a>
+        </div>
+
+        <!-- Pipeline compact strip (dormant since maintain) -->
+        <div class="pipeline-strip">
+          <div class="pipeline-strip-head">
+            <div class="pipeline-strip-title">
+              <span style="color:var(--neon-green);">●</span>
+              Pipeline lane · complete
+            </div>
+            <span class="badge neutral">Launched 2h ago · all stages done</span>
+          </div>
+          <div class="pipeline-strip-body">
+            Pipeline lane is dormant in maintain stage. Reactive lane below drives ongoing work. Re-enter pipeline only if CEO rolls back a stage via a change-request proposal.
+          </div>
+        </div>
+
+        <!-- Reactive board — FULL WIDTH -->
+        <div class="board-head">
+          <div class="board-title-group">
+            <h2 class="board-title">Reactive work</h2>
+            <span class="board-meta">7 items · 1 needs attention</span>
+          </div>
+          <div class="view-switch">
+            <a href="project-detail.html" style="padding:5px 12px;font-size:12px;color:var(--text-primary);background:var(--bg-active);border-radius:5px;">Board</a>
+            <a href="project-detail-build.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">List</a>
+            <a href="project-detail-timeline.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">Timeline</a>
+          </div>
+        </div>
+
+        <div class="board-filters">
+          <span class="board-filter">Group · <strong style="color:var(--text-primary);">Status</strong> ▾</span>
+          <span class="board-filter">Source: <strong style="color:var(--text-primary);">All</strong> ▾</span>
+          <span class="board-filter">Priority: <strong style="color:var(--text-primary);">All</strong> ▾</span>
+          <span class="board-filter">Specialist: <strong style="color:var(--text-primary);">All</strong> ▾</span>
+          <div style="flex:1;"></div>
+          <span class="board-filter">+ Add filter</span>
+          <span class="board-filter">⋯</span>
+        </div>
+
+        <div class="board">
+
+          <!-- Queued -->
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot queued"></span>Queued</div>
+              <span class="board-col-count">3</span>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Generate ghost-variant sprites · 4 enemy types</div>
+              <div class="bcard-props">
+                <span class="badge cyan">Proposal</span>
+                <span class="badge neutral">Priority high</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">PX</span>
+                <span>Pixel</span>
+                <span class="sep">·</span>
+                <span>depends on proposal approval</span>
+              </div>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Extend level JSON schema · ghost + glow fields</div>
+              <div class="bcard-props">
+                <span class="badge cyan">Proposal</span>
+                <span class="badge neutral">Priority med</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>est. 25 min</span>
+              </div>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Investigate occasional audio dropout on level transitions</div>
+              <div class="bcard-props">
+                <span class="badge amber">Review finding</span>
+                <span class="badge neutral">Priority low</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>3 days ago</span>
+              </div>
+            </div>
+
+            <div class="board-add">+ Add reactive task</div>
+          </div>
+
+          <!-- Running -->
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot running"></span>Running</div>
+              <span class="board-col-count">1</span>
+            </div>
+
+            <div class="bcard running">
+              <div class="bcard-title">Impact analysis · ghost-mode change-request</div>
+              <div class="bcard-props">
+                <span class="badge green">CEO request</span>
+                <span class="badge cyan">Tier 3 · drafting proposal</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar" style="background:linear-gradient(135deg,var(--neon-cyan),var(--neon-purple));color:var(--bg-primary);">D</span>
+                <span>Dex + Stitch + Pixel + Rift</span>
+                <span class="sep">·</span>
+                <span>2 min elapsed</span>
+              </div>
+            </div>
+
+            <div class="board-add">+ Add reactive task</div>
+          </div>
+
+          <!-- Paused -->
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot paused"></span>Paused</div>
+              <span class="board-col-count">1</span>
+            </div>
+
+            <div class="bcard paused">
+              <div class="bcard-title">Fix collision edge case · level 7 enemy spawn</div>
+              <div class="bcard-props">
+                <span class="badge red">Fix required</span>
+                <span class="badge amber">Needs you</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>awaiting CEO direction</span>
+              </div>
+            </div>
+
+            <div class="board-add">+ Add reactive task</div>
+          </div>
+
+          <!-- Done -->
+          <div class="board-col">
+            <div class="board-col-head">
+              <div class="board-col-title"><span class="dot done"></span>Done · 7 days</div>
+              <span class="board-col-count">3</span>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Update credits-pressure copy</div>
+              <div class="bcard-props">
+                <span class="badge amber">Review</span>
+                <span class="badge neutral">Shipped</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>2 days ago</span>
+              </div>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Fix level-3 enemy spawn regression</div>
+              <div class="bcard-props">
+                <span class="badge red">QA round-2 fix</span>
+                <span class="badge green">Shipped</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>4 days ago</span>
+              </div>
+            </div>
+
+            <div class="bcard">
+              <div class="bcard-title">Add pause-menu hotkey</div>
+              <div class="bcard-props">
+                <span class="badge green">CEO request</span>
+                <span class="badge neutral">Shipped</span>
+              </div>
+              <div class="bcard-meta">
+                <span class="avatar">ST</span>
+                <span>Stitch</span>
+                <span class="sep">·</span>
+                <span>5 days ago</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Two-col summary below -->
+        <div style="margin-top: 40px;">
+          <div class="split-2">
+
+            <!-- Recent decisions -->
+            <div>
+              <div class="board-head" style="margin-bottom:12px;">
+                <div class="board-title-group">
+                  <h3 class="board-title" style="font-size:15px;">Recent decisions</h3>
+                </div>
+                <a href="#" class="fs-sm">Open full stream →</a>
+              </div>
+              <div class="ds-list">
+                <div class="ds-row">
+                  <span class="ds-time">2m</span>
+                  <span class="badge cyan">Proposal draft</span>
+                  <span>Fanning to 3 specialists · ghost-mode change-request</span>
+                  <span class="badge neutral">T3</span>
+                </div>
+                <div class="ds-row">
+                  <span class="ds-time">12m</span>
+                  <span class="badge cyan">Engine pin</span>
+                  <span>test stage → openclaw/gpt-5.4 (credits-pressure)</span>
+                  <span class="badge magenta">T2</span>
+                </div>
+                <div class="ds-row">
+                  <span class="ds-time">1h</span>
+                  <span class="badge amber">Retry</span>
+                  <span>Polish task succeeded attempt 2 after timeout</span>
+                  <span class="badge neutral">T1</span>
+                </div>
+                <div class="ds-row">
+                  <span class="ds-time">2h</span>
+                  <span class="badge green">Gate</span>
+                  <span>Launch → Maintain · authority-auto</span>
+                  <span class="badge neutral">T1</span>
+                </div>
+                <div class="ds-row">
+                  <span class="ds-time">3h</span>
+                  <span class="badge purple">Fix filed</span>
+                  <span>Review finding → reactive task · Stitch</span>
+                  <span class="badge magenta">T2</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pending attention snapshot -->
+            <div>
+              <div class="board-head" style="margin-bottom:12px;">
+                <div class="board-title-group">
+                  <h3 class="board-title" style="font-size:15px;">Pending for you</h3>
+                </div>
+                <a href="ceo-inbox.html" class="fs-sm">Open inbox →</a>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="card accent-amber" style="padding:14px 16px;">
+                  <div class="inbox-eyebrow"><span class="badge amber">Paused</span></div>
+                  <div style="font-size:13.5px;font-weight:500;">Fix collision edge case · awaiting your direction</div>
+                  <div class="inbox-meta" style="margin-top:6px;">3 days ago · Stitch specialist</div>
+                </div>
+                <div class="card accent-cyan" style="padding:14px 16px;">
+                  <div class="inbox-eyebrow"><span class="badge cyan">Proposal drafting</span></div>
+                  <div style="font-size:13.5px;font-weight:500;">Ghost-mode change-request lands soon</div>
+                  <div class="inbox-meta" style="margin-top:6px;">ETA ~1 minute · will appear as Tier 3</div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <div style="margin-top: 48px; padding: 20px; background: var(--bg-secondary); border: 1px dashed var(--border-default); border-radius: 8px; text-align: center; font-size: 12.5px; color: var(--text-tertiary);">
+          Other tabs — <strong>Decision Stream</strong>, <strong>Engine Allocation</strong>, <strong>Deliverables &amp; Reports</strong>, <strong>Proposals</strong>, <strong>Assets</strong> — follow the same visual language. Full Decision Stream would expand this preview into a filterable chronological log. Engine Allocation shows per-stage engine + rationale + cost with click-to-change.
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

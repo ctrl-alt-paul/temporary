@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Global Dashboard — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="dashboard.html" class="active">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <main class="main">
+
+    <div class="page-head">
+      <h1 class="page-title">Dashboard</h1>
+      <p class="page-subtitle">All projects at a glance · 4 active · 1 paused · portfolio spend $74.50 of $200 this week</p>
+    </div>
+
+    <div class="page-body">
+
+      <!-- Portfolio summary row -->
+      <div class="kpis" style="margin-bottom: var(--sp-5);">
+        <div class="kpi">
+          <div class="kpi-label">Portfolio spend · week</div>
+          <div class="kpi-value">$74.50</div>
+          <div class="kpi-sub">of $200 cap · 37%</div>
+          <div class="kpi-bar"><div class="kpi-bar-fill green" style="width:37%;"></div></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Active projects</div>
+          <div class="kpi-value">3</div>
+          <div class="kpi-sub">+ 1 paused · 1 meta</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Pending decisions</div>
+          <div class="kpi-value warn">4</div>
+          <div class="kpi-sub"><a href="ceo-inbox.html" class="text-link">Open Inbox →</a></div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Discover scans running</div>
+          <div class="kpi-value">1</div>
+          <div class="kpi-sub">open scan · AI dev tools · ~2 proposals</div>
+        </div>
+      </div>
+
+      <!-- Filter bar -->
+      <div class="filter-bar">
+        <span class="filter-pill active">All <span class="count">4</span></span>
+        <span class="filter-pill">Active <span class="count">2</span></span>
+        <span class="filter-pill">Maintain <span class="count">1</span></span>
+        <span class="filter-pill">Meta <span class="count">1</span></span>
+        <span class="filter-pill">Paused <span class="count">1</span></span>
+        <span class="filter-pill">Archived <span class="count">0</span></span>
+        <div style="flex:1;"></div>
+        <span class="filter-pill">Sort: Last activity ▾</span>
+      </div>
+
+      <!-- Project cards grid -->
+      <div style="display:grid;grid-template-columns:repeat(2, 1fr);gap:var(--sp-4);">
+
+        <!-- Meta project -->
+        <a href="#" class="card accent-purple" style="padding:var(--sp-5);display:block;">
+          <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:var(--sp-3);">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span class="badge purple">Meta</span>
+                <span class="badge neutral">Grow</span>
+              </div>
+              <h3 style="margin:0 0 4px 0;font-size:18px;letter-spacing:-0.02em;">Project Studio</h3>
+              <div class="fs-sm text-muted">PS itself · audit_ps pending · pinned</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="fs-sm text-muted">Last</div>
+              <div class="fs-sm" style="color:var(--text-primary);font-weight:500;">12 min ago</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);margin-bottom:var(--sp-3);">
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Spend</div>
+              <div class="mono fs-sm" style="color:var(--text-primary);">$0.60 / $50</div>
+              <div class="kpi-bar" style="margin-top:4px;"><div class="kpi-bar-fill green" style="width:1%;"></div></div>
+            </div>
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Pending</div>
+              <div class="fs-sm" style="color:var(--text-primary);">1 proposal</div>
+              <div class="fs-xs text-muted" style="margin-top:4px;">Add Decision Stream UI</div>
+            </div>
+          </div>
+          <div class="fs-sm" style="padding-top:var(--sp-3);border-top:1px solid var(--border-subtle);color:var(--text-secondary);">
+            Autonomy · <span style="color:var(--text-primary);">supervised</span> · No active work
+          </div>
+        </a>
+
+        <!-- Gloworm -->
+        <a href="project-detail.html" class="card accent-cyan" style="padding:var(--sp-5);display:block;">
+          <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:var(--sp-3);">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span class="badge purple">Maintain</span>
+                <span class="badge cyan">Supervised</span>
+              </div>
+              <h3 style="margin:0 0 4px 0;font-size:18px;letter-spacing:-0.02em;">Gloworm</h3>
+              <div class="fs-sm text-muted">HTML snake-style game · launched · reactive mode</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="fs-sm text-muted">Last</div>
+              <div class="fs-sm" style="color:var(--neon-cyan);font-weight:500;">2 min ago</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);margin-bottom:var(--sp-3);">
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Spend</div>
+              <div class="mono fs-sm" style="color:var(--text-primary);">$12.60 / $60</div>
+              <div class="kpi-bar" style="margin-top:4px;"><div class="kpi-bar-fill green" style="width:21%;"></div></div>
+            </div>
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Pending</div>
+              <div class="fs-sm" style="color:var(--text-primary);">2 items</div>
+              <div class="fs-xs text-muted" style="margin-top:4px;">Ghost-mode proposal + paused fix</div>
+            </div>
+          </div>
+          <div class="fs-sm" style="padding-top:var(--sp-3);border-top:1px solid var(--border-subtle);color:var(--text-secondary);">
+            Running · <span style="color:var(--text-primary);">Impact analysis</span> · Dex + Stitch + Pixel + Rift
+          </div>
+        </a>
+
+        <!-- Weather Widget -->
+        <a href="project-detail-build.html" class="card accent-green" style="padding:var(--sp-5);display:block;">
+          <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:var(--sp-3);">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span class="badge cyan">Build</span>
+                <span class="badge green">Autonomous</span>
+              </div>
+              <h3 style="margin:0 0 4px 0;font-size:18px;letter-spacing:-0.02em;">Weather Widget</h3>
+              <div class="fs-sm text-muted">Static weather widget · first-build · pipeline active</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="fs-sm text-muted">Last</div>
+              <div class="fs-sm" style="color:var(--neon-green);font-weight:500;">Running</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);margin-bottom:var(--sp-3);">
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Spend</div>
+              <div class="mono fs-sm" style="color:var(--text-primary);">$8.90 / $40</div>
+              <div class="kpi-bar" style="margin-top:4px;"><div class="kpi-bar-fill green" style="width:22%;"></div></div>
+            </div>
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Pending</div>
+              <div class="fs-sm" style="color:var(--text-primary);">0 · running clean</div>
+              <div class="fs-xs text-muted" style="margin-top:4px;">ETA build → test: ~48m</div>
+            </div>
+          </div>
+          <div class="fs-sm" style="padding-top:var(--sp-3);border-top:1px solid var(--border-subtle);color:var(--text-secondary);">
+            Running · <span style="color:var(--text-primary);">City search + weather display</span> · Stitch · 4m elapsed
+          </div>
+        </a>
+
+        <!-- PLYNK-IO -->
+        <a href="#" class="card accent-red" style="padding:var(--sp-5);display:block;">
+          <div style="display:flex;align-items:start;justify-content:space-between;margin-bottom:var(--sp-3);">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                <span class="badge red">Paused</span>
+                <span class="badge amber">Escalation</span>
+                <span class="badge neutral">Test</span>
+              </div>
+              <h3 style="margin:0 0 4px 0;font-size:18px;letter-spacing:-0.02em;">PLYNK-IO</h3>
+              <div class="fs-sm text-muted">Dev-productivity app · over weekly cap · awaiting CEO</div>
+            </div>
+            <div style="text-align:right;">
+              <div class="fs-sm text-muted">Last</div>
+              <div class="fs-sm" style="color:var(--neon-red);font-weight:500;">Paused 8m ago</div>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);margin-bottom:var(--sp-3);">
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Spend</div>
+              <div class="mono fs-sm" style="color:var(--neon-red);">$52.40 / $50</div>
+              <div class="kpi-bar" style="margin-top:4px;"><div class="kpi-bar-fill red" style="width:100%;"></div></div>
+            </div>
+            <div>
+              <div class="fs-xs text-muted" style="text-transform:uppercase;letter-spacing:0.06em;">Pending</div>
+              <div class="fs-sm" style="color:var(--neon-red);font-weight:500;">1 escalation</div>
+              <div class="fs-xs text-muted" style="margin-top:4px;">Budget ceiling hit</div>
+            </div>
+          </div>
+          <div class="fs-sm" style="padding-top:var(--sp-3);border-top:1px solid var(--border-subtle);color:var(--text-secondary);">
+            Paused · Opus burning 68% of spend · <span class="text-link"><a href="ceo-inbox.html">Resolve in Inbox →</a></span>
+          </div>
+        </a>
+
+      </div>
+
+      <div style="margin-top: 40px; padding: 20px; background: var(--bg-secondary); border: 1px dashed var(--border-default); border-radius: 8px; text-align: center; font-size: 12.5px; color: var(--text-tertiary);">
+        Each card is a deep-link. Click the project → Project Detail surface. Click Pending → CEO Inbox filtered to that project. Click Running → Dex HQ scoped to that project. Filter pills at top narrow the grid.
+      </div>
+
+    </div>
+  </main>
+
+</div>
+</body>
+</html>

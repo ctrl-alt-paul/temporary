@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gloworm · Timeline view — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html" class="active">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Views</div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Overview</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Decision Stream</span><span class="rail-count">23</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Engine Allocation</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Deliverables &amp; Reports</span><span class="rail-count">12</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Proposals</span><span class="rail-count">5</span></div>
+        <div class="rail-item"><span class="rail-dot" style="opacity:0.4;"></span><span style="color:var(--text-tertiary);">Assets (L13)</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Switch project</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <div class="pdetail-head">
+        <div class="pdetail-title-row">
+          <h1 class="pdetail-title">Gloworm</h1>
+          <span class="badge purple">Maintain</span>
+          <span class="badge cyan">Supervised</span>
+          <div class="pdetail-head-actions">
+            <a href="dex-hq.html" class="btn primary">💬 Chat with Dex</a>
+            <button class="btn ghost">⚙ Settings</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pdetail-tabs">
+        <div class="pd-tab active">Overview</div>
+        <div class="pd-tab">Decision Stream</div>
+        <div class="pd-tab">Engine Allocation</div>
+        <div class="pd-tab">Deliverables &amp; Reports</div>
+        <div class="pd-tab">Proposals</div>
+        <div class="pd-tab disabled">Assets (L13)</div>
+      </div>
+
+      <div class="page-body">
+
+        <div class="board-head">
+          <div class="board-title-group">
+            <h2 class="board-title">Reactive work</h2>
+            <span class="board-meta">Timeline view · 2 weeks forward · today highlighted</span>
+          </div>
+          <div class="view-switch">
+            <a href="project-detail.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">Board</a>
+            <a href="project-detail-build.html" style="padding:5px 12px;font-size:12px;color:var(--text-secondary);border-radius:5px;">List</a>
+            <a href="project-detail-timeline.html" class="active" style="padding:5px 12px;font-size:12px;color:var(--text-primary);background:var(--bg-active);border-radius:5px;">Timeline</a>
+          </div>
+        </div>
+
+        <div class="board-filters">
+          <span class="board-filter">Lane · <strong style="color:var(--text-primary);">Status</strong> ▾</span>
+          <span class="board-filter">Range: <strong style="color:var(--text-primary);">2 weeks</strong> ▾</span>
+          <span class="board-filter">Source: <strong style="color:var(--text-primary);">All</strong> ▾</span>
+          <div style="flex:1;"></div>
+          <span class="board-filter">&larr; Prev</span>
+          <span class="board-filter" style="color:var(--neon-cyan);border-color:var(--neon-cyan);">Today</span>
+          <span class="board-filter">Next &rarr;</span>
+        </div>
+
+        <!-- Calendar / Timeline -->
+        <div class="cal-grid">
+          <!-- Header: 14 days -->
+          <div class="cal-head">
+            <div class="cal-head-label">Lane</div>
+            <div class="cal-day today">Wed<span class="cd-num">23</span></div>
+            <div class="cal-day">Thu<span class="cd-num">24</span></div>
+            <div class="cal-day weekend">Fri<span class="cd-num">25</span></div>
+            <div class="cal-day weekend">Sat<span class="cd-num">26</span></div>
+            <div class="cal-day">Sun<span class="cd-num">27</span></div>
+            <div class="cal-day">Mon<span class="cd-num">28</span></div>
+            <div class="cal-day">Tue<span class="cd-num">29</span></div>
+            <div class="cal-day">Wed<span class="cd-num">30</span></div>
+            <div class="cal-day">Thu<span class="cd-num">01</span></div>
+            <div class="cal-day weekend">Fri<span class="cd-num">02</span></div>
+            <div class="cal-day weekend">Sat<span class="cd-num">03</span></div>
+            <div class="cal-day">Sun<span class="cd-num">04</span></div>
+            <div class="cal-day">Mon<span class="cd-num">05</span></div>
+            <div class="cal-day">Tue<span class="cd-num">06</span></div>
+          </div>
+
+          <!-- Lane: Running -->
+          <div class="cal-row">
+            <div class="cal-lane-label" style="color:var(--neon-cyan);">Running</div>
+            <div class="cal-cell" style="grid-column: 2 / span 1;">
+              <div class="cal-block running">
+                <div class="cb-title">Impact analysis · ghost-mode</div>
+                <div class="cb-meta">Dex · 2m elapsed</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div><div class="cal-cell weekend"></div><div class="cal-cell weekend"></div>
+            <div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+            <div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell weekend"></div>
+            <div class="cal-cell weekend"></div><div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+          </div>
+
+          <!-- Lane: Queued -->
+          <div class="cal-row">
+            <div class="cal-lane-label">Queued</div>
+            <div class="cal-cell"></div>
+            <div class="cal-cell" style="grid-column: 3 / span 2;">
+              <div class="cal-block proposal">
+                <div class="cb-title">Generate ghost-variant sprites · 4 enemies</div>
+                <div class="cb-meta">Pixel · pending proposal approval</div>
+              </div>
+            </div>
+            <div class="cal-cell weekend"></div><div class="cal-cell weekend"></div>
+            <div class="cal-cell" style="grid-column: 7 / span 1;">
+              <div class="cal-block proposal">
+                <div class="cb-title">Extend level JSON schema</div>
+                <div class="cb-meta">Stitch · 25m</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div>
+            <div class="cal-cell" style="grid-column: 9 / span 2;">
+              <div class="cal-block review">
+                <div class="cb-title">Audio dropout investigation</div>
+                <div class="cb-meta">Stitch · low priority</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div>
+            <div class="cal-cell weekend"></div><div class="cal-cell weekend"></div><div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+          </div>
+
+          <!-- Lane: Paused -->
+          <div class="cal-row">
+            <div class="cal-lane-label" style="color:var(--neon-amber);">Paused</div>
+            <div class="cal-cell" style="grid-column: 2 / span 1;">
+              <div class="cal-block paused">
+                <div class="cb-title">Fix collision edge case · level 7</div>
+                <div class="cb-meta">Awaiting CEO</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell weekend"></div><div class="cal-cell weekend"></div>
+            <div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+            <div class="cal-cell"></div><div class="cal-cell weekend"></div><div class="cal-cell weekend"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+          </div>
+
+          <!-- Lane: Done -->
+          <div class="cal-row">
+            <div class="cal-lane-label" style="color:var(--neon-green);">Done</div>
+            <div class="cal-cell"></div><div class="cal-cell"></div>
+            <div class="cal-cell" style="grid-column: 4 / span 1;">
+              <div class="cal-block done">
+                <div class="cb-title">Pause-menu hotkey</div>
+                <div class="cb-meta">5d ago · Stitch</div>
+              </div>
+            </div>
+            <div class="cal-cell weekend"></div>
+            <div class="cal-cell" style="grid-column: 6 / span 1;">
+              <div class="cal-block done">
+                <div class="cb-title">Fix level-3 enemy spawn</div>
+                <div class="cb-meta">4d ago · QA R2</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div>
+            <div class="cal-cell" style="grid-column: 8 / span 1;">
+              <div class="cal-block done">
+                <div class="cb-title">Update credits copy</div>
+                <div class="cb-meta">2d ago · Stitch</div>
+              </div>
+            </div>
+            <div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell weekend"></div><div class="cal-cell weekend"></div><div class="cal-cell"></div><div class="cal-cell"></div><div class="cal-cell"></div>
+          </div>
+
+        </div>
+
+        <div style="margin-top: 24px; padding: 16px 20px; background: var(--bg-secondary); border-left: 3px solid var(--neon-cyan); border-radius: var(--r-sm); font-size: 12.5px; color: var(--text-secondary);">
+          <strong style="color:var(--text-primary);">Timeline view</strong> — horizontal dates, vertical lanes by status. Items occupy the days they're scheduled / running / complete. Click any block to expand. Lanes can be switched (Status · Source · Specialist · Priority) via the dropdown. 2-week default range · pageable.
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

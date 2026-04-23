@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CEO Inbox — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html">Dex HQ</a>
+      <a href="ceo-inbox.html" class="active">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page">
+    <main class="main">
+
+      <div class="page-head">
+        <h1 class="page-title">Inbox</h1>
+        <p class="page-subtitle">Everything needing your attention · 4 pending · 2 in undo window</p>
+      </div>
+
+      <div class="page-body">
+
+        <!-- Filter bar -->
+        <div class="filter-bar">
+          <span class="filter-pill active">All <span class="count">8</span></span>
+          <span class="filter-pill">Proposals <span class="count">2</span></span>
+          <span class="filter-pill">Gates <span class="count">1</span></span>
+          <span class="filter-pill">Deliverables <span class="count">1</span></span>
+          <span class="filter-pill">Escalations <span class="count">1</span></span>
+          <span class="filter-pill">Paused <span class="count">1</span></span>
+          <span class="filter-pill">Undo Window <span class="count">2</span></span>
+          <div style="flex: 1;"></div>
+          <span class="filter-pill">All projects ▾</span>
+        </div>
+
+        <div class="inbox-section-head"><span>Needs your decision</span><span class="line"></span></div>
+
+        <div class="inbox-list">
+
+          <!-- Escalation -->
+          <a href="dex-hq.html" class="inbox-card escalation">
+            <div class="inbox-icon-slot">⚠</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge red">Escalation</span>
+                <span class="badge neutral">Severity · high</span>
+              </div>
+              <h3 class="inbox-card-title">Budget ceiling hit · autonomous work paused on PLYNK-IO</h3>
+              <div class="inbox-meta">
+                <span class="project">PLYNK-IO</span>
+                <span class="dot">·</span>
+                <span>spent <span class="mono">$52.40</span> of <span class="mono">$50.00</span> weekly cap</span>
+                <span class="dot">·</span>
+                <span>openclaw/opus-4.7 burning 68% of spend</span>
+                <span class="dot">·</span>
+                <span>8 min ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip danger">Discuss</button>
+              <button class="chip">Raise cap</button>
+            </div>
+          </a>
+
+          <!-- Paused chain -->
+          <a href="dex-hq.html" class="inbox-card paused">
+            <div class="inbox-icon-slot">⏸</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge amber">Paused chain</span>
+                <span class="badge neutral">4 downstream waiting</span>
+              </div>
+              <h3 class="inbox-card-title">Generate logo variants failed after 3 retries</h3>
+              <div class="inbox-meta">
+                <span class="project">Weather Widget</span>
+                <span class="dot">·</span>
+                <span>image-gen API 500</span>
+                <span class="dot">·</span>
+                <span>was on openclaw/gpt-5.4 tier-2</span>
+                <span class="dot">·</span>
+                <span>Pixel specialist</span>
+                <span class="dot">·</span>
+                <span>22 min ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip warn">Investigate</button>
+              <button class="chip">Retry</button>
+            </div>
+          </a>
+
+          <!-- Gate -->
+          <a href="dex-hq.html" class="inbox-card gate">
+            <div class="inbox-icon-slot">→</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge green">Gate approval</span>
+                <span class="badge neutral">design → build</span>
+              </div>
+              <h3 class="inbox-card-title">Advance Gloworm to build stage</h3>
+              <div class="inbox-meta">
+                <span class="project">Gloworm</span>
+                <span class="dot">·</span>
+                <span>3 design deliverables approved</span>
+                <span class="dot">·</span>
+                <span>wireframe · visual system · component spec</span>
+                <span class="dot">·</span>
+                <span>18 min ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip approve">Approve</button>
+              <button class="chip">Review first</button>
+            </div>
+          </a>
+
+          <!-- Proposal 1 -->
+          <a href="dex-hq.html" class="inbox-card proposal">
+            <div class="inbox-icon-slot">P</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge cyan">Change request</span>
+                <span class="badge neutral">Reactive · new work</span>
+                <span class="badge neutral">Est <span class="mono">$1.40</span></span>
+              </div>
+              <h3 class="inbox-card-title">Ghost-mode variants across all Gloworm levels</h3>
+              <div class="inbox-meta">
+                <span class="project">Gloworm</span>
+                <span class="dot">·</span>
+                <span>4 sprites · 1 game-loop change · 3 QA cases · 1 README</span>
+                <span class="dot">·</span>
+                <span>source: CEO conversation</span>
+                <span class="dot">·</span>
+                <span>1 min ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip primary">Open proposal</button>
+            </div>
+          </a>
+
+          <!-- Proposal 2 -->
+          <a href="dex-hq.html" class="inbox-card proposal">
+            <div class="inbox-icon-slot">P</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge cyan">PS improvement</span>
+                <span class="badge purple">Meta project</span>
+                <span class="badge green">Validated · pursue</span>
+              </div>
+              <h3 class="inbox-card-title">Add Decision Stream UI to project detail page</h3>
+              <div class="inbox-meta">
+                <span class="project">Project Studio</span>
+                <span class="dot">·</span>
+                <span>source: audit_ps</span>
+                <span class="dot">·</span>
+                <span>effort ~ medium</span>
+                <span class="dot">·</span>
+                <span>research + implementation + alternatives filled</span>
+                <span class="dot">·</span>
+                <span>2 hr ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip primary">Open proposal</button>
+            </div>
+          </a>
+
+          <!-- Deliverable -->
+          <a href="dex-hq.html" class="inbox-card deliverable">
+            <div class="inbox-icon-slot">✓</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge purple">Deliverable</span>
+                <span class="badge green">QA recommends ship</span>
+                <span class="badge neutral">6 bugs · all low</span>
+              </div>
+              <h3 class="inbox-card-title">QA round-1 report on PLYNK-IO</h3>
+              <div class="inbox-meta">
+                <span class="project">PLYNK-IO</span>
+                <span class="dot">·</span>
+                <span>Rift specialist</span>
+                <span class="dot">·</span>
+                <span>test stage</span>
+                <span class="dot">·</span>
+                <span>35 min ago</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <button class="chip approve">Approve</button>
+              <button class="chip">Read report</button>
+            </div>
+          </a>
+        </div>
+
+        <!-- Undo window section -->
+        <div class="inbox-section-head"><span>Dex did this · undo available</span><span class="line"></span></div>
+
+        <div class="inbox-list">
+
+          <a href="#" class="inbox-card undo">
+            <div class="inbox-icon-slot">↶</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge magenta">Tier 2 · Announce</span>
+                <span class="badge neutral">Autonomous mode · known-safe</span>
+              </div>
+              <h3 class="inbox-card-title">Auto-materialised 4 reactive tasks from approved proposal</h3>
+              <div class="inbox-meta">
+                <span class="project">Weather Widget</span>
+                <span class="dot">·</span>
+                <span>proposal: retina-aware hero banners</span>
+                <span class="dot">·</span>
+                <span>tasks queued for Pixel + Stitch</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <span class="inbox-countdown">07:42</span>
+              <button class="chip danger">Undo</button>
+              <button class="chip">Keep</button>
+            </div>
+          </a>
+
+          <a href="#" class="inbox-card undo">
+            <div class="inbox-icon-slot">↶</div>
+            <div class="inbox-content">
+              <div class="inbox-eyebrow">
+                <span class="badge magenta">Tier 2 · Announce</span>
+                <span class="badge amber">Saved ~<span class="mono">$3.20</span>/run</span>
+              </div>
+              <h3 class="inbox-card-title">Pinned openclaw/gpt-5.4 for test stage · credits-pressure heuristic</h3>
+              <div class="inbox-meta">
+                <span class="project">Gloworm</span>
+                <span class="dot">·</span>
+                <span>was openclaw/opus-4.7 tier-3</span>
+                <span class="dot">·</span>
+                <span>Dex reasoning in Decision Stream</span>
+              </div>
+            </div>
+            <div class="inbox-actions">
+              <span class="inbox-countdown">12:15</span>
+              <button class="chip danger">Undo</button>
+              <button class="chip">Keep</button>
+            </div>
+          </a>
+        </div>
+
+        <div class="inbox-empty">
+          <h3>That's everything pending.</h3>
+          <p>Empty state example · when the Inbox clears, you'll see recent activity here with quick links into Dex HQ.</p>
+        </div>
+
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

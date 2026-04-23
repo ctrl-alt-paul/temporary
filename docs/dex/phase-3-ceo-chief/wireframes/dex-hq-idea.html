@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dex HQ · scope=idea — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="dashboard.html">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html" class="active">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Scope</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Global</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Projects</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Gloworm</span><span class="rail-count">2</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span><span class="rail-count">1</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Ideas</div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Task deps visualizer</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Credits-aware suggester</span></div>
+        <div style="padding: 8px 12px; font-size: 12px; color: var(--text-tertiary); cursor: pointer;">+ New idea</div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Proposals · pending</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-cyan);"></span><span>Add decision stream UI</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <div class="dexhq-body">
+
+        <div class="conv">
+
+          <div class="conv-breadcrumb">
+            <span>Dex HQ</span>
+            <span style="opacity:0.4;">/</span>
+            <span>Idea</span>
+            <span style="opacity:0.4;">/</span>
+            <span class="crumb-current">Task dependencies visualizer</span>
+            <span style="opacity:0.4;">·</span>
+            <span class="text-muted fs-sm">status: drafting · not yet a project</span>
+            <div style="margin-left:auto;display:flex;gap:8px;">
+              <button class="btn ghost sm">Delete</button>
+              <button class="btn secondary sm">📦 Graduate to project →</button>
+            </div>
+          </div>
+
+          <div class="conv-messages">
+
+            <div class="msg sys-msg">
+              <div class="msg-avatar sys">i</div>
+              <div class="msg-body">
+                <div class="msg-text">
+                  <p>Scope set to <strong>idea: Task dependencies visualizer</strong>. This is an exploration space — no project exists yet. Tools available: brief_builder · validate_idea · graduate_to_project · market research · refine. On graduation, selected canvas content transfers to project scope.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head"><span class="msg-name">Paul</span><span class="msg-time">· 10 min ago</span></div>
+                <div class="msg-text">
+                  <p>I keep losing track of which task in PS depends on which. The Overview shows it but only at a glance. I want a dedicated visualization — maybe a graph view where I can see the full chain and click any node to dig in.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· 10 min ago · Chief of Staff</span>
+                </div>
+                <div class="msg-text">
+                  <p>Good starting point. A few clarifying questions to lock the problem before we think about solution:</p>
+                  <p><strong>1. Who else uses this?</strong> Just you for now, or could this be a feature other PS users would want?</p>
+                  <p><strong>2. When do you actually need it?</strong> Debugging a stuck project, planning a complex change, or general awareness?</p>
+                  <p><strong>3. What's missing from the current Overview?</strong> Depth · interactivity · layout · something else?</p>
+                </div>
+                <div class="chip-row">
+                  <button class="chip primary">Answer these one at a time</button>
+                  <button class="chip">Skip questions · draft solution</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head"><span class="msg-name">Paul</span><span class="msg-time">· 5 min ago</span></div>
+                <div class="msg-text">
+                  <p>Just me. I need it when debugging — a task failed and I want to see what else breaks. The Overview shows status but doesn't show the dependency tree visually.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· 5 min ago · Chief of Staff</span>
+                </div>
+                <div class="msg-text">
+                  <p>Clear problem. Canvas updated · I've sketched a solution + scoped effort. Worth validating market fit before committing: Linear / Asana / Jira have dependency-graph plug-ins. What differentiates yours is that it ties to Dex's Decision Stream — you click a node and see not just "why it depends" but "which decisions routed around it."</p>
+                  <p>Ready to either <strong>graduate to project</strong> (new build-cycle · ~8-10 tasks estimated) or <strong>file as a feature proposal against PS</strong> (reactive work in the meta-project) depending on whether you want it as a separate product or as a PS feature.</p>
+                </div>
+                <div class="chip-row">
+                  <button class="chip primary">File as PS feature proposal</button>
+                  <button class="chip">Graduate to new project</button>
+                  <button class="chip">Run /market-analysis first</button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="composer">
+            <div class="slash-helper">
+              <div class="slash-cmd"><span class="cmd">/graduate</span><span class="cmd-desc">Convert idea → project (new pipeline)</span></div>
+              <div class="slash-cmd"><span class="cmd">/file-proposal</span><span class="cmd-desc">File as feature against existing project</span></div>
+              <div class="slash-cmd"><span class="cmd">/market-analysis</span><span class="cmd-desc">Validate idea against market · Deep scan</span></div>
+              <div class="slash-cmd"><span class="cmd">/research</span><span class="cmd-desc">Pull specialist research on feasibility</span></div>
+              <div class="slash-cmd"><span class="cmd">/brief</span><span class="cmd-desc">Draft a formal brief from this conversation</span></div>
+              <div class="slash-cmd"><span class="cmd">/archive</span><span class="cmd-desc">Shelve this idea · keeps conversation</span></div>
+            </div>
+            <div class="composer-input-wrap">
+              <textarea class="composer-input" rows="1" placeholder="Flesh out the idea with Dex…"></textarea>
+              <button class="btn primary">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas for idea scope — Ideas Lab schema -->
+        <aside class="canvas">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-4);">
+            <div>
+              <div class="rail-label" style="padding:0;">Canvas</div>
+              <div style="font-size:15px;font-weight:700;">scope: idea</div>
+            </div>
+            <button class="chip">⋯</button>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title">Problem</div>
+              <div class="live-dot">live</div>
+            </div>
+            <p>CEO can't visualise task dependencies when debugging a failed / paused chain. Current Overview shows stage + status but not the dependency graph · can't click a node to trace decision history.</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Target user</div></div>
+            <p>Self-only (CEO Paul) initially. Could become a PS feature for any CEO running complex projects with branching dependencies.</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Current alternatives</div></div>
+            <p>· Linear / Asana dependency plug-ins · require manual graph setup</p>
+            <p>· Eyeballing the Overview lane's `depends_on_job_id` column · no interaction</p>
+            <p>· Running SQL queries against `work_queue` · not visual</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Solution sketch</div></div>
+            <p>Interactive node-graph rendering of task + plan dependencies. Click a node → shows the Decision Stream entries related to it. Colour-coded by status. Zoom + pan. Filter by stage / specialist / source.</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Success metric</div></div>
+            <p>CEO never has to ask "what's blocking this" for a paused chain — visible at a glance within 2 clicks of the project detail page.</p>
+          </div>
+
+          <div class="canvas-section" style="border-color:rgba(0,240,255,0.3);">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title" style="color:var(--neon-cyan);">Brief draft</div>
+              <div class="live-dot">assembling</div>
+            </div>
+            <p>Dex has assembled a handoff brief. Click <strong>Graduate to project</strong> above and this becomes the project's initial brief · the spec task runs against it.</p>
+            <p class="text-accent fs-sm" style="margin-top:10px;">→ Or file as feature proposal against PS and skip the build-cycle.</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>

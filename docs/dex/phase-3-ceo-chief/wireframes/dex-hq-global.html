@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dex HQ · scope=global — PS Phase 3</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+
+  <div class="statusbar">
+    <span class="sb-item"><span class="sb-dot green"></span><span class="sb-label">Gateway</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-label">Today</span><span class="sb-value">$4.20</span></span>
+    <span class="sb-item"><span class="sb-label">Sessions</span><span class="sb-value">12</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item warn"><span class="sb-label">Claude</span><span class="sb-value">68%</span></span>
+    <span class="sb-item"><span class="sb-label">Cursor</span><span class="sb-value">91%</span></span>
+    <span class="sb-item"><span class="sb-label">Codex</span><span class="sb-value">OK</span></span>
+    <span class="sb-item"><span class="sb-label">MiniMax</span><span class="sb-value">OK</span></span>
+    <span class="sb-divider"></span>
+    <span class="sb-item"><span class="sb-dot amber"></span><span class="sb-label">Branch</span><span class="sb-value">system-audit</span></span>
+    <div class="sb-spacer"></div>
+    <span class="sb-item">🔔 <span class="sb-value" style="color:var(--neon-red);">4</span></span>
+    <span class="sb-item">⚙</span>
+  </div>
+  <header class="topbar">
+    <div class="brand"><div class="brand-logo">PS</div><span>Project Studio</span></div>
+    <nav class="nav">
+      <a href="#">Dashboard</a>
+      <a href="#">Chat</a>
+      <a href="dex-hq.html" class="active">Dex HQ</a>
+      <a href="ceo-inbox.html">Inbox<span class="pill-count">4</span></a>
+      <a href="project-detail.html">Projects</a>
+      <a href="#">Calendar</a>
+      <a href="#">Settings</a>
+      <a href="#">Admin ▾</a>
+    </nav>
+    <div class="topbar-spacer"></div>
+    <div class="topbar-actions">
+      <div class="topbar-search"><span>🔎 Search…</span><kbd>⌘K</kbd></div>
+    </div>
+  </header>
+
+  <div class="page with-rail">
+
+    <aside class="ctx-rail">
+      <div class="rail-section">
+        <div class="rail-label">Scope</div>
+        <div class="rail-item active"><span class="rail-dot"></span><span>Global</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Projects</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-purple);"></span><span>Project Studio</span><span class="rail-badge meta">Meta</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Gloworm</span><span class="rail-count">2</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Weather Widget</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-amber);"></span><span>PLYNK-IO</span><span class="rail-count">1</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Ideas</div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Task deps visualizer</span></div>
+        <div class="rail-item"><span class="rail-dot"></span><span>Credits-aware suggester</span></div>
+      </div>
+      <div class="rail-section">
+        <div class="rail-label">Proposals · pending</div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-cyan);"></span><span>Add decision stream UI</span></div>
+        <div class="rail-item"><span class="rail-dot" style="background:var(--neon-cyan);"></span><span>Activity rings in header</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <div class="dexhq-body">
+
+        <div class="conv">
+
+          <div class="conv-breadcrumb">
+            <span class="crumb-current">Dex HQ · Global</span>
+            <span style="opacity:0.4;">·</span>
+            <span class="text-muted fs-sm">cross-project conversation · PS-level operations · Discover new ideas · audit_ps</span>
+          </div>
+
+          <div class="conv-messages">
+
+            <div class="msg sys-msg">
+              <div class="msg-avatar sys">i</div>
+              <div class="msg-body">
+                <div class="msg-text">
+                  <p>Global scope. No project context loaded. Tools available: cross-project read · audit_ps · run_discover_scan (open / competitive modes) · graduate_to_project · global settings mutations. Type a project name to switch scope.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Paul</span>
+                  <span class="msg-time">· 8 min ago</span>
+                </div>
+                <div class="msg-text">
+                  <p>What's the total burn this week across all projects, and which one should I worry about?</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· 8 min ago · Chief of Staff</span>
+                </div>
+                <div class="msg-text">
+                  <p>This week across all projects: <strong>$74.50</strong> of $200 total weekly budget. Breakdown:</p>
+                </div>
+                <div class="card accent-cyan" style="margin-top:12px;padding:14px 16px;">
+                  <table style="width:100%;border-collapse:collapse;font-size:13px;">
+                    <tr style="color:var(--text-tertiary);font-size:11px;text-transform:uppercase;letter-spacing:0.06em;">
+                      <td style="padding:6px 0;">Project</td>
+                      <td style="text-align:right;">Spend</td>
+                      <td style="text-align:right;">Cap</td>
+                      <td style="text-align:right;">Status</td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border-subtle);">
+                      <td style="padding:8px 0;"><strong>PLYNK-IO</strong></td>
+                      <td style="text-align:right;" class="mono">$52.40</td>
+                      <td style="text-align:right;" class="mono text-muted">$50.00</td>
+                      <td style="text-align:right;"><span class="badge red">Over · paused</span></td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border-subtle);">
+                      <td style="padding:8px 0;"><strong>Gloworm</strong></td>
+                      <td style="text-align:right;" class="mono">$12.60</td>
+                      <td style="text-align:right;" class="mono text-muted">$60.00</td>
+                      <td style="text-align:right;"><span class="badge green">21%</span></td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border-subtle);">
+                      <td style="padding:8px 0;"><strong>Weather Widget</strong></td>
+                      <td style="text-align:right;" class="mono">$8.90</td>
+                      <td style="text-align:right;" class="mono text-muted">$40.00</td>
+                      <td style="text-align:right;"><span class="badge green">22%</span></td>
+                    </tr>
+                    <tr style="border-top:1px solid var(--border-subtle);">
+                      <td style="padding:8px 0;"><strong>Project Studio</strong> <span class="badge purple">Meta</span></td>
+                      <td style="text-align:right;" class="mono">$0.60</td>
+                      <td style="text-align:right;" class="mono text-muted">$50.00</td>
+                      <td style="text-align:right;"><span class="badge green">1%</span></td>
+                    </tr>
+                  </table>
+                </div>
+                <div class="msg-text" style="margin-top:12px;">
+                  <p><strong>PLYNK-IO is the worry.</strong> Already hit its weekly cap. Work is paused. Opus-4.7 burning 68% of its spend — I can propose demoting test-stage tasks to sonnet-4.6 for ~40% savings next week.</p>
+                </div>
+                <div class="chip-row">
+                  <button class="chip primary">Draft a PLYNK-IO engine-retune proposal</button>
+                  <button class="chip">Raise PLYNK-IO cap to $80</button>
+                  <button class="chip">Leave paused</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg ceo-msg">
+              <div class="msg-avatar ceo">P</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Paul</span>
+                  <span class="msg-time">· 2 min ago</span>
+                </div>
+                <div class="msg-text">
+                  <p>Draft the engine retune. Also — run an open Discover scan on AI-powered dev productivity tools. Not for any existing project, I'm looking for new ideas.</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="msg dex-msg">
+              <div class="msg-avatar dex">D</div>
+              <div class="msg-body">
+                <div class="msg-head">
+                  <span class="msg-name">Dex</span>
+                  <span class="msg-time">· 2 min ago · Chief of Staff</span>
+                  <span class="msg-state">working</span>
+                </div>
+                <div class="msg-text">
+                  <p>Two tools running in parallel:</p>
+                  <p>1. <code>propose_project_change</code> on PLYNK-IO — demote test stage to sonnet-4.6 + tier-2. Drafting the proposal now. You'll see it in Inbox as <strong>Tier 3</strong>.</p>
+                  <p>2. <code>run_discover_scan</code> in <strong>open</strong> mode · topic: "AI-powered dev productivity tools" · depth: quick · budget cap: $3.00 · cadence: one-shot. Sources enabled: Reddit, HN, Product Hunt, Google Trends. Est. <strong>2-4 proposals</strong> over ~5 min. Each fills the L11 template (what/why/research/impl/alternatives). They'll land in Inbox with kind=<code>new_idea</code> + no target_project.</p>
+                </div>
+                <div class="card accent-cyan" style="margin-top:12px;padding:14px 16px;">
+                  <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:var(--neon-cyan);font-weight:700;">Discover scan · running</div>
+                  <div style="margin-top:6px;font-size:13px;">
+                    Phase 1 — gathering sources (Reddit 23 posts · HN 8 threads · Product Hunt 14 launches · trends 3 queries)…
+                  </div>
+                  <div style="margin-top:6px;font-size:11.5px;color:var(--text-tertiary);">
+                    Phase 2 — specialist synthesis · Stitch + Knox + Nova. Phase 3 — dedupe vs existing proposals.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+          </div>
+
+          <div class="composer">
+            <div class="slash-helper">
+              <div class="slash-cmd"><span class="cmd">/audit-ps</span><span class="cmd-desc">Run PS self-audit · files meta proposals</span></div>
+              <div class="slash-cmd"><span class="cmd">/discover</span><span class="cmd-desc">Open / competitive scan for new ideas</span></div>
+              <div class="slash-cmd"><span class="cmd">/new-idea</span><span class="cmd-desc">Start a new idea session (scope=idea)</span></div>
+              <div class="slash-cmd"><span class="cmd">/burn</span><span class="cmd-desc">Show spend / budget across all projects</span></div>
+              <div class="slash-cmd"><span class="cmd">/switch</span><span class="cmd-desc">Switch scope to a specific project</span></div>
+              <div class="slash-cmd"><span class="cmd">/settings</span><span class="cmd-desc">Global preferences · Dex persona · Discovery</span></div>
+            </div>
+            <div class="composer-input-wrap">
+              <textarea class="composer-input" rows="1" placeholder="Ask Dex anything · global scope · type / for commands"></textarea>
+              <button class="btn primary">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Canvas for global scope -->
+        <aside class="canvas">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--sp-4);">
+            <div>
+              <div class="rail-label" style="padding:0;">Canvas</div>
+              <div style="font-size:15px;font-weight:700;">scope: global</div>
+            </div>
+            <button class="chip">⋯</button>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Session notes</div></div>
+            <p>Global conversation · free-form. Pin anything here; Dex can update sections via tools.</p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title">Portfolio snapshot</div>
+              <div class="live-dot">live</div>
+            </div>
+            <p><strong>4 projects</strong> · 3 active · 1 paused (PLYNK-IO)</p>
+            <p><strong>$74.50</strong> this week · on track to $180 / $200 cap</p>
+            <p><strong>3 proposals pending</strong> (2 feature · 1 PS improvement)</p>
+            <p><strong>1 escalation</strong> (PLYNK-IO budget)</p>
+          </div>
+
+          <div class="canvas-section" style="border-color:rgba(0,240,255,0.3);">
+            <div class="canvas-section-head">
+              <div class="canvas-section-title" style="color:var(--neon-cyan);">Discover scan · in flight</div>
+              <div class="live-dot">running</div>
+            </div>
+            <p><strong>Mode.</strong> open · topic "AI dev productivity" · depth quick · budget $3.00</p>
+            <p><strong>Status.</strong> Phase 1 · gathering sources · 48 items so far</p>
+            <p><strong>Est complete.</strong> ~4 min · 2-4 proposals expected</p>
+            <p class="text-accent fs-sm" style="margin-top:12px;">→ Proposals will land in Inbox as <strong>kind=new_idea · target_project=null</strong></p>
+          </div>
+
+          <div class="canvas-section">
+            <div class="canvas-section-head"><div class="canvas-section-title">Pending from this session</div></div>
+            <p>· PLYNK-IO engine retune proposal (Tier 3) — drafting</p>
+            <p>· Discover scan — running</p>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+
+</div>
+</body>
+</html>
