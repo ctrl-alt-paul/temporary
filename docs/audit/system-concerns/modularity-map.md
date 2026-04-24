@@ -37,6 +37,7 @@
 | **P2b** — Workflow preset bar + apply-preset endpoint + orchestrator | `85ec9c5` → `906eb23` (3 commits) | New migration `095_workflow_presets_seed.sql` seeds 4 CEO-locked bundles (Production / Smoke / Background / Off-hours) into `dex_settings.workflow_presets`. New `server/services/dex/workflowPresets.js` orchestrator — best-effort fan-out to stageSettings + projectService + authorityService + notification_preferences inline upsert, ledgers `PRESET_APPLIED` / `PRESET_PARTIAL`. New endpoints: `GET /api/pipeline/workflow-presets` (preview data source) + `POST /api/pipeline/projects/:id/apply-preset` (200 on valid input; body.partial signals partial-apply, not 207). Frontend: `PresetService.ts` wrapper, `PresetBar` sticky row (4 colour-coded buttons), `PresetDiffModal` two-column Current → After diff with "Engine pins unchanged" callout + green/amber banners. Invalidates 7 React Query cache keys on success. Idempotent — re-apply yields identical state (2 ledger rows). Engine pins deliberately never written. Tests added: `tests/workflow-presets.test.ts` (11 cases covering seeded/defaults load, 4 bundles, engine-pin invariant, idempotency, partial failure via vi.spyOn, unknown-preset rejection); `tests/apply-preset-route.test.ts` (5 cases). All 9 regression suites green post-slice. |
 | **P2d** — Soft-deprecate Dex HQ Projects tab + remove StageSettingsDialog site #2 | `07da362` → `bff6011` (2 code commits) | `07da362` — removed StageSettingsDialog mount site #2 from `src/features/dex/settings/ProjectCard.tsx`. Dropped `Sliders` + `StageSettingsDialog` imports + `showStageDialog` state + the `{showStageDialog && <StageSettingsDialog …/>}` block. Collapsed CardHeader's two trailing controls ("Project" link + "Stage Settings" button) into one cyan-pill `<Link to="/projects/:id">Open settings</Link>` using the already-imported `ExternalLink` icon. Extended exported `ProjectRow` interface with `stage?: string` + `updated_at?: string` (both on the wire via `SELECT * FROM projects` at `projectService.listProjects`; just un-typed before). Post-commit grep confirms `rg 'StageSettingsDialog' src/features/dex/` → 0. `bff6011` — rewrote `src/features/dex/settings/ProjectsTab.tsx` as a read-only overview. Default render is a divided row list with `<ProjectOverviewRow>` per project: name (truncate), `stage / autonomy / updated {formatDateTime}` joined by `·` separators, right-aligned cyan-pill "Open settings" deep-link to `/projects/:id`. `?legacy=1` URL param reads via `useSearchParams()` and renders the existing `<ProjectCard>` list unchanged, fronted by an amber "legacy layout" banner. Both modes share the same `['dex-projects-with-scheduling']` + `['authority-rules-all']` React Query keys so flipping `?legacy=1` is free (warm cache). No backend change. No test additions (thin layout; data paths covered by existing suites). Regression sweep green: authority-rules-route (9), authority-service (19), workflow-presets (11), apply-preset-route (5), stage-settings-resolver (12), qa-block-flow (6), notification-phase-e (24), project-delete (5), heartbeat-service (9). P2e will delete `ProjectCard.tsx` + its sub-components + `StageSettingsDialog.tsx` + the panel footer escape hatch + the `?legacy=1` path. |
 | **P2a follow-ups (CEO-directed 2026-04-22)** | `ae2f458` → `7ef3924` (5 commits) | (1) `ae2f458` — `auto_run_qa_fixes` promoted to 7th General-pill authority row (new `qa` group in `AUTHORITY_ACTIONS`). Now appears on General + Dex HQ Projects tab + Danger Zone global defaults — all backed by the same `authority_rules` row. (2) `16c2638` — Rules of Hooks fix in QaSection: `useMemo` moved ABOVE the loading early-return to stop the render-count mismatch crash. (3) `c77dfb4` — **Standardised UI constraint pattern** via new `src/features/project/settings/authorityConstraints.ts` + `Constraint` prop on `AuthorityRow`. Three helper functions surface cross-cutting constraints: `autoRunQaFixesLockedByForceManual` (lock: force_manual blocks authority grant), `stageApprovalOverriddenByAuthority` (override: authority=auto disables per-stage manual), `qaBugRoutingOverriddenByAuthority` (override: authority=auto disables per-stage qa_bug_routing). Rendered on General + ProjectCard + EnginePins StageTable + QaSection. Principle: primitive stays dumb, domain helpers compute constraint, callers pass through. (4) `234b0b4` — Removed QA-pill duplicate `AuthorityGrantBlock` (auto_run_qa_fixes now lives only in the General pill's authority list, not both). Added UI `globalBlockLockout` to AuthorityRow — red hint + disabled pill when global=block + no project row. (5) `7ef3924` — **Global block hard-floor backend enforcement (Option B)**: `authorityService.resolve()` short-circuits when a global-scope rule with resolution='block' exists for the action, regardless of project override. Matches Danger Zone UX contract. Only `block` is hardened; `auto` + `escalate` at global stay as soft defaults. AuthorityRow now also surfaces "projectRowIgnored" state (legacy bypass rows marked IGNORED in red). DangerZoneTab retitled "Authority — global governance" with two-bullet contract explainer. Tests added: 6 hard-floor cases in `authority-service.test.ts` (total 19 passing), +1 updated `stage-settings-resolver.test.ts` test + 1 new hard-floor sibling (12/12). |
+| **M6** — workQueueService.js split | `80f0834` → `ed28ed7` (2 commits) | 737 → 49-line barrel + 8 sub-modules under `workQueue/` (constants · helpers · validate · insert · mutate · state · read · reports). Largest sub-module is `read.js` at 195 lines; all others ≤ 180. `scheduleNextRun` lives in `state.js` (dispatch-side hook, not CEO mutate). No public-API change, zero caller edits; `markFailed` transaction + cascade + `chainFailureService` lazy-import behaviour byte-identical. Critical suites green: work-queue (58), work-queue-api (22), work-queue-mark-failed-cascade (6), scheduler (9), scheduler-plan-gate (10), dex-plan-materialiser (18), chain-failure-service (8), e2e-smoke-service (23), job-run-log (5), dex-plan-tools (24); `tsc --noEmit` clean. Follow-up flagged: **L14** — consolidate the three raw-SQL work_queue writers (`planMaterialiser.js`, `planControlService.js`, `qaBugRoutingService.js`) that still bypass this service. |
 | (audit scaffolding) | `4ae82a7`, `3dbf891`, `8e7d59a` | index + modularity-map + open-issues.md + coding-standards update |
 
 Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completion-hook fix, smoke engine/model pin, and delete/archive UI.
@@ -48,7 +49,7 @@ Plus an earlier merged slice (`#82`, commit `d9d3ffc`) that shipped the completi
 | L1 | schedulerService split + #002 retry-drift fix | `schedulerService.js` | 696 | 🔴 #002 | ✅ `d674e86` | medium |
 | L2 | heartbeatService split + #005 stop-gap + #006 drive-by | `dex/heartbeatService.js` | 698 | 🟡 #005 (stop-gap), 🟡 #006 (resolved) | ✅ `f986eba` | medium |
 | M5 | projectService.js split | `projectService.js` | 878 | — | open | small-medium |
-| **M6** | **workQueueService split** | `workQueueService.js` | **737 · OVER 700 CAP** (was 675 → +62 lines in Phase 3b markFailed cascade) | — | **open — priority bumped** | small · mandatory |
+| M6 | workQueueService.js split | `workQueueService.js` | 737 → 49 barrel + 8 sub-modules | — | ✅ `80f0834` → `ed28ed7` | small |
 | M7 | cliTaskRunner split | `cliTaskRunner.js` | 753 | — | open | medium |
 | M8 | cliEngineService split | `cliEngineService.js` | 656 | — | open | small-medium |
 | M9 | costService split | `costService.js` | 646 | — | open | small |
@@ -139,10 +140,6 @@ Pure modularity, no correctness fix bundled. Proposed:
 
 (Earlier slice `0321f57` already expanded the FK cleanup in `deleteProjectRecords` — pick up from there.)
 
-## M6 — `workQueueService.js` (675 lines)
-
-Inspect current sections first (the split shape depends on what's inside). Likely pairs with L1 because L1's retry fix will add a method here.
-
 ## M7–M10 — follow the same pattern as M1/M2
 
 Read sections, group by concern, extract into subfolder, preserve public API via barrel re-export.
@@ -154,10 +151,9 @@ Read sections, group by concern, extract into subfolder, preserve public API via
 1. **L1** (scheduler + retry fix) — highest correctness value, touches concern #002.
 2. **L2** (heartbeat + chat fix) — hygiene win, touches concern #005.
 3. **M5** (projectService) — low-risk modularity.
-4. **M6** (workQueueService) — pair with L1 if the retry fix needs a new repo method.
-5. **M7–M10** — roll through.
-6. **F1** (ChatPage) — biggest frontend offender. Fresh session recommended.
-7. **F2–F7** — in line-count order.
+4. **M7–M10** — roll through.
+5. **F1** (ChatPage) — biggest frontend offender. Fresh session recommended.
+6. **F2–F7** — in line-count order.
 
 ---
 
@@ -167,4 +163,4 @@ Every slice commit lists: files touched, line-count delta, tests run (at minimum
 
 If a slice doesn't need a correctness fix, label `refactor(slice-mN):`. If it bundles a fix, label `fix(slice-lN):`.
 
-_Last updated: 2026-04-23 (backlog refresh · M6 priority bumped over cap · F1/F2/F4/F5 statuses updated per Phase 3 CEO↔Chief model · backend watch list added)._
+_Last updated: 2026-04-24 (M6 workQueueService split shipped · L14 raw-SQL writer consolidation flagged as follow-up)._

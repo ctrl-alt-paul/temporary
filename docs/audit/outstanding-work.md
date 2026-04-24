@@ -1,6 +1,6 @@
 # Outstanding work — living tracker
 
-**Last updated:** 2026-04-24 (L9 shipped — #003 / #004 / #019 / #020 resolved).
+**Last updated:** 2026-04-24 (M6 workQueueService split shipped · A3 flipped · L14 raw-SQL writer consolidation surfaced).
 **Supersedes:** `backlog-refresh-2026-04-23.md` for ordering; open issues status still sourced from `open-issues.md`.
 
 This is the single place to see "what's left to do" in plain English. Three sections:
@@ -23,7 +23,7 @@ Unaffected by UX direction. Unblocks everything else.
 |---|---|---|---|
 | ~~**A1**~~ | ~~**L9 bundle**~~ | ✅ Shipped 2026-04-24 — commits `2e8cee9` (#003), `5a19e92` (#004), `5572efd` (#019), and the final commit on this row (#020 + doc flips). Four correctness + noise fixes landed. | ~~small-medium~~ done |
 | ~~**A2**~~ | ~~**L10 — orphan task materialisation**~~ | ✅ Shipped 2026-04-24 — `dex/replanService.js` lift + `heartbeat/reconcile.js::reconcileOrphanTasks` tick + autonomy-gated dispatch (manual notify / supervised propose-only with actor-scoped cooldown / autonomous full auto-materialise). 24-h resurface TTL + ORPHAN_RECONCILE_FAILED audit row on per-project catch. Two new `dex_settings` exposed on Heartbeat tab. Foundation for reactive work + templates + CEO manual adds + failed-task fixes is in place. | ~~medium~~ done |
-| **A3** | **M6 — workQueueService.js split** | 737 lines, over the 700-line cap. Split into barrel + insert / dispatch / markFailed / sync sub-modules. Drive-by: use new retry/skip tools on stuck project `a9b2a847` (#018) to unstick it in-place. | small |
+| ~~**A3**~~ | ~~**M6 — workQueueService.js split**~~ | ✅ Shipped 2026-04-24 — commits `80f0834` (leaves) + `ed28ed7` (insert/mutate/state + barrel). 737 → 49-line barrel + 8 sub-modules under `workQueue/`. No public-API change. `#018` stuck project left for L10's reconciler (not bundled per revised plan). Follow-up L14 flagged: three raw-SQL writers (`planMaterialiser.js`, `planControlService.js`, `qaBugRoutingService.js`) still bypass the service. | ~~small~~ done |
 | **A4** | **Slice 7 — `audit_ps`** | Dex tool that audits PS itself + files ps_improvement proposals into the meta-project. Makes future backlog audits a single tool call instead of a 2-hour manual pass. | medium |
 
 **Parallel tracks (ship anytime in Phase A window):**
@@ -87,7 +87,7 @@ After foundation stable. Each is its own plan-mode cycle.
 | **#008** | 🔵 | Project detail polling stops between tasks | **B3 (absorbed; likely SSE)** |
 | **#016** | 🔵 | `parseIntent` has zero production callers — chat intent shortcuts die | **B1 (absorbed)** |
 | **#017** | 🔵 | `max_concurrent_agents` UI input has no save path | **D1 (closed by P2e deletion)** |
-| **#018** | 🟡 | Stuck smoke project `a9b2a847` — 4 work_queue rows NULL/NULL timing. **L10 (A2) adds the reconcile tick that now surfaces this class of orphan via the supervised propose-plan path.** The original 4 NULL/NULL rows are still present; A3 drive-by (M6) will retry/skip them. L10 covers the forward-looking case (any future orphan, not just this project) + will autosurface a proposal for the remaining "Update README" launch task on the next tick post-ship. | **A3 drive-by (M6)** for the pre-existing rows; **L10 (A2) shipped 2026-04-24** for the detector |
+| **#018** | 🟡 | Stuck smoke project `a9b2a847` — 4 work_queue rows NULL/NULL timing. **L10 (A2) adds the reconcile tick that now surfaces this class of orphan via the supervised propose-plan path.** M6 shipped without the A3 drive-by (scope reduced per revised plan 2026-04-24); the original 4 NULL/NULL rows remain and L10's reconcile tick is expected to surface them as supervised proposals. | **L10 (A2) shipped 2026-04-24**; await reconciler surfacing |
 | ~~**#019**~~ | ✅ | ~~`PLAN_CHAIN_PAUSED` duplicates chat messages~~ — L9 `5572efd` | resolved 2026-04-24 |
 | ~~**#020**~~ | ✅ | ~~Smoke harness hardcodes `supervised`~~ — L9 final commit | resolved 2026-04-24 |
 | **#021** | ⚪ | `draftPlanBuilder.js:283` reads `task.role_override` — column doesn't exist | cosmetic; bundle when touching planBuilder |
@@ -223,8 +223,8 @@ One per slice · numbered in order · do them in order. Folder: `docs/dex/startu
 | Step | File | Plain-English purpose | Internal tag | Status |
 |---|---|---|---|---|
 | 1 | `1-noise-cleanup-KICKOFF.md` | Publish tool + notification fixes + smoke hygiene | L9 | ✅ shipped 2026-04-24 |
-| 2 | `2-orphan-task-foundation-KICKOFF.md` | Auto-schedule tasks the scheduler can't see (foundation for UI rebuild) | L10 | pending — NEXT |
-| 3 | `3-workqueue-split-KICKOFF.md` | Refactor over-cap work-queue service file | M6 | pending |
+| 2 | `2-orphan-task-foundation-KICKOFF.md` | Auto-schedule tasks the scheduler can't see (foundation for UI rebuild) | L10 | ✅ shipped 2026-04-24 |
+| 3 | `3-workqueue-split-KICKOFF.md` | Refactor over-cap work-queue service file | M6 | ✅ shipped 2026-04-24 |
 | 4 | `4-qa-auto-fix-wiring-KICKOFF.md` | Make the QA "auto-fix" setting actually work | #001b | pending |
 | 5 | `5-ps-self-audit-KICKOFF.md` | Let Dex audit Project Studio itself | Phase E Slice 7 | pending |
 | 6 | `6-test-suite-cleanup-KICKOFF.md` | Fix 45 stale test failures | T01 | pending (parallel-track) |
