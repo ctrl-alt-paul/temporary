@@ -29,6 +29,7 @@ import * as ideasService from '../ideasService.js'
 import * as toolbelt from './toolbelt.js'
 import * as gateService from '../gateService.js'
 import * as workflowPresets from './workflowPresets.js'
+import { proposeAndApproveReplan } from './replanService.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = join(__dirname, '..', '..', '..', 'tests', 'fixtures')
@@ -236,7 +237,7 @@ async function driveStateMachine({ runId, projectId, runStart }) {
   // by the harness-wins branch only — see Phase 3a smoke-race fix.
   const gatesAdvanced = new Set()
 
-  // Track which stages we've already fired `replanRemaining` FROM. Separate
+  // Track which stages we've already fired replan FROM. Separate
   // from `gatesAdvanced` because an advance can be driven by the orchestrator
   // (e.g. via authority_rules(approve_gate)=auto) without the harness ever
   // calling directAdvance, and vice versa. Mixing the two key spaces regresses
@@ -273,8 +274,8 @@ async function driveStateMachine({ runId, projectId, runStart }) {
     }
 
     // Step 0 — pin newly-created tasks to the smoke engine/model. Mid-flight
-    // task creation (TASK_PLAN_PARSED after spec, replanRemaining after each
-    // gate) produces rows with engine_override=NULL; the pin catches them
+    // task creation (TASK_PLAN_PARSED after spec, proposeAndApproveReplan after
+    // each gate) produces rows with engine_override=NULL; the pin catches them
     // before the scheduler dispatches. Idempotent on already-pinned rows.
     applySmokePins(projectId)
 
@@ -346,7 +347,11 @@ async function driveStateMachine({ runId, projectId, runStart }) {
         lastObservedStage,
         replanFiredFor,
         applyPinsFn: applySmokePins,
-        replanFn: replanRemaining,
+        replanFn: (pid) => proposeAndApproveReplan(pid, {
+          actor: 'e2e-smoke',
+          mode: 'autonomous',
+          statuses: ['queued', 'blocked'],
+        }),
       })
       if (advance.advanced) {
         lastObservedStage = advance.currentStage
@@ -392,56 +397,6 @@ async function driveStateMachine({ runId, projectId, runStart }) {
 }
 
 /**
- * Propose + approve a completion plan for the project's UNPLANNED queued
- * tasks. Skipped when every queued task is already referenced by a
- * work_queue row — otherwise subsequent gate advances would create
- * duplicate work_queue entries for the same task (one per plan_id),
- * and the scheduler dispatches each duplicate separately: you'd see the
- * same build task run twice, once fails, calendar shows a ghost.
- *
- * Real-world sequence where this matters:
- *   spec completes → TASK_PLAN_PARSED creates 6 new task rows →
- *   gate advance → replanRemaining MUST plan (none in work_queue yet) →
- *   plan includes design+build+test+launch tasks →
- *   design tasks complete → gate advance → replanRemaining MUST SKIP
- *   (build/test/launch are already materialised in work_queue from
- *   the previous plan).
- */
-async function replanRemaining(projectId) {
-  try {
-    if (!hasUnplannedTasks(projectId)) return // idempotent — nothing new to plan
-
-    const proposal = await toolbelt.invoke('propose_plan', {
-      kind: 'completion',
-      project_id: projectId,
-      intent: { intent: 'complete_project', params: { project_id: projectId } },
-    }, { actor: 'e2e-smoke', mode: 'autonomous', projectId })
-
-    if (!proposal?.ok) {
-      console.warn(`[e2e-smoke] replan propose_plan not ok:`, proposal?.error)
-      return
-    }
-    const planId = proposal.output?.id
-    const taskCount = proposal.output?.tasks?.length ?? 0
-    if (!planId || taskCount === 0) {
-      // Nothing left to plan — project is either already done or the next
-      // stage has no queued tasks. Either way, no harm.
-      return
-    }
-
-    const approval = await toolbelt.invoke('decide_plan', {
-      plan_id: planId, action: 'approve_execute',
-    }, { actor: 'e2e-smoke', mode: 'autonomous', projectId })
-
-    if (!approval?.ok) {
-      console.warn(`[e2e-smoke] replan decide_plan not ok:`, approval?.error)
-    }
-  } catch (err) {
-    console.warn(`[e2e-smoke] replan threw:`, err.message)
-  }
-}
-
-/**
  * Fires replan + pin-application exactly once per (fromStage → toStage)
  * gate transition, regardless of who drove the advance (orchestrator
  * auto-advance or the harness's own directAdvance). Keyed on its own
@@ -476,25 +431,6 @@ export async function maybeReplanAfterAdvance({ projectId, lastObservedStage, re
   applyPinsFn(projectId)
   await replanFn(projectId)
   return { advanced: true, currentStage, fromStage: lastObservedStage }
-}
-
-/**
- * True when the project has at least one queued task that has NO
- * corresponding work_queue row. Answer "yes" means replanRemaining
- * should fire — there are tasks the scheduler can't see yet.
- */
-function hasUnplannedTasks(projectId) {
-  const row = getDb().prepare(
-    `SELECT COUNT(*) AS n FROM tasks t
-      WHERE t.project_id = ?
-        AND t.status IN ('queued', 'blocked')
-        AND NOT EXISTS (
-          SELECT 1 FROM work_queue wq
-           WHERE wq.task_id = t.id
-             AND wq.status NOT IN ('cancelled', 'failed')
-        )`,
-  ).get(projectId)
-  return (row?.n || 0) > 0
 }
 
 /** True when every task at the given stage for the project is done/skipped. */
