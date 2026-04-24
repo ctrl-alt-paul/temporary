@@ -46,9 +46,9 @@ Do not write any code until plan-mode is approved.
 2. `docs/dex/phase-3-ceo-chief/07-implementation-phasing.md` · Phase B.
 
 Code to read:
-- `src/features/project/ProjectChatPage.tsx` — identify all queries + mutations + canvas behaviour.
-- `src/features/ideas/IdeasLabPage.tsx` — same.
-- `src/App.tsx` (or equivalent router) — the route definitions to redirect.
+- `src/features/project/ProjectChatPage.tsx` — 1128 lines; identify all queries + mutations + canvas behaviour.
+- `src/features/ideas/IdeasLabPage.tsx` — 862 lines; same.
+- `src/app/App.tsx` — actual router file (NOT `src/App.tsx`). Route definitions to redirect live here; grep for `/projects/:id/chat` and `/ideas` Route entries.
 - `server/services/dex/sessionService.js` — verify scope filtering works for all data.
 - `server/repos/` — data-model inventory · does `dex_messages` cover both project-chat + idea-lab content?
 

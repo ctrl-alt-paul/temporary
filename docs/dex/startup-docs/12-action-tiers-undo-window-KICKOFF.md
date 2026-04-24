@@ -46,10 +46,10 @@ Do not write any code until plan-mode is approved.
 2. `docs/dex/phase-3-ceo-chief/wireframes/ceo-inbox.html` — visual for undo-window rows.
 
 Code to read:
-- `server/services/toolbelt/` (or wherever toolbelt invoke lives) — central dispatch point.
-- `server/services/dex/toolRegistry/` — per-tool metadata; add tier fields.
-- `server/services/authorityService.js` — authority-cascade overlay.
-- `server/services/dangerZone*.js` (if separate) — danger-zone allowlist.
+- `server/services/dex/toolbelt.js` — central dispatch point (single file, not a folder).
+- `server/services/dex/toolRegistry/` — per-tool metadata; add tier fields. 20+ tool files under this folder.
+- `server/services/dex/authorityService.js` — authority-cascade overlay.
+- `server/services/dex/gates/dangerZoneGate.js` — danger-zone allowlist enforcement.
 - `server/services/notificationDispatcher.js` — may integrate Tier-4 escalation emission.
 - Phase B previous slice references (B2 Inbox) — undo-window pill binds to this table.
 

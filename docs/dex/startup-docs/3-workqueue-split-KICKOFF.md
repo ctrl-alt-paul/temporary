@@ -47,7 +47,7 @@ Code to read + map:
 - `server/services/workQueueService.js` — full file. Identify section boundaries (CRUD / dispatch / markFailed cascade / sync / read helpers).
 - `server/services/schedulerService.js` barrel (post-L1) — sibling refactor pattern.
 - `server/services/dex/heartbeatService.js` barrel (post-L2) — another sibling.
-- `server/services/stageSettings/index.js` — newest barrel pattern post-L5a.
+- `server/services/stageSettingsService.js` — newest barrel pattern post-L5a (barrel file alongside the `stageSettings/` folder containing 12 sub-modules).
 
 ---
 
