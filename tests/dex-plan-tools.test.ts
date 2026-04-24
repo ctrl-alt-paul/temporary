@@ -36,12 +36,16 @@ afterAll(() => {
 
 function resetWorld() {
   const db = sqlite.getDb()
+  // Disable FKs for cleanup so we don't have to sequence every child table
+  // (audit_log references dex_sessions + projects + parent_action_id, etc).
+  db.prepare('PRAGMA foreign_keys = OFF').run()
   db.prepare('DELETE FROM work_queue').run()
   db.prepare('DELETE FROM dex_messages').run()
   db.prepare('DELETE FROM dex_sessions').run()
   db.prepare('DELETE FROM tasks').run()
   db.prepare('DELETE FROM projects').run()
   db.prepare('DELETE FROM audit_log').run()
+  db.prepare('PRAGMA foreign_keys = ON').run()
   const session = sessionService.ensureGlobalSession()
   sessionId = session.id
 }
