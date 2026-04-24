@@ -216,24 +216,42 @@ Nothing got lost.
 
 ## Kickoff docs — copy-paste session starters
 
-One per upcoming slice before the UI rebuild. Each is a self-contained fresh-session prompt. Folder: `docs/dex/startup-docs/`.
+One per slice · numbered in order · do them in order. Folder: `docs/dex/startup-docs/`.
 
-**Numbered in order. Do them in order.**
+### Steps 1-6 · Backend foundation (before UI rebuild)
 
-| Step | File | Plain-English purpose | Internal tag | Ceremony |
+| Step | File | Plain-English purpose | Internal tag | Status |
 |---|---|---|---|---|
-| 1 | `1-noise-cleanup-KICKOFF.md` | Publish tool + notification fixes + smoke hygiene | L9 | Full plan-mode |
-| 2 | `2-orphan-task-foundation-KICKOFF.md` | Auto-schedule tasks the scheduler can't see (foundation for UI rebuild) | L10 | Full plan-mode |
-| 3 | `3-workqueue-split-KICKOFF.md` | Refactor over-cap work-queue service file | M6 | Short plan-mode |
-| 4 | `4-qa-auto-fix-wiring-KICKOFF.md` | Make the QA "auto-fix" setting actually work | #001b | Full plan-mode |
-| 5 | `5-ps-self-audit-KICKOFF.md` | Let Dex audit Project Studio itself | Phase E Slice 7 | Two-step (scope then plan) |
-| 6 | `6-test-suite-cleanup-KICKOFF.md` | Fix 45 stale test failures | T01 | Short plan-mode · tests-only |
+| 1 | `1-noise-cleanup-KICKOFF.md` | Publish tool + notification fixes + smoke hygiene | L9 | ✅ shipped 2026-04-24 |
+| 2 | `2-orphan-task-foundation-KICKOFF.md` | Auto-schedule tasks the scheduler can't see (foundation for UI rebuild) | L10 | pending — NEXT |
+| 3 | `3-workqueue-split-KICKOFF.md` | Refactor over-cap work-queue service file | M6 | pending |
+| 4 | `4-qa-auto-fix-wiring-KICKOFF.md` | Make the QA "auto-fix" setting actually work | #001b | pending |
+| 5 | `5-ps-self-audit-KICKOFF.md` | Let Dex audit Project Studio itself | Phase E Slice 7 | pending |
+| 6 | `6-test-suite-cleanup-KICKOFF.md` | Fix 45 stale test failures | T01 | pending (parallel-track) |
 
-**Step 6 can run in parallel with any of 1-5** — independent track, tests-only.
+**Step 6 can run in parallel with any of 2-5** — independent track, tests-only.
 
-After step 2 ships, you can begin the Phase 3 UI rebuild (see `docs/dex/phase-3-ceo-chief/07-implementation-phasing.md`).
+### Steps 7-12 · UI rebuild (Phase 3 CEO↔Chief model)
 
-Sibling kickoffs already in the folder (pre-date this session):
+Only start AFTER step 2 has shipped (the UI rebuild depends on orphan-task materialisation).
+
+| Step | File | Plain-English purpose | Internal tag | Status |
+|---|---|---|---|---|
+| 7 | `7-dex-hq-rebuild-KICKOFF.md` | New Dex HQ with scope switcher + canvas | Phase 3 · B1 | pending |
+| 8 | `8-ceo-inbox-KICKOFF.md` | Unified decision queue with pills | Phase 3 · B2 | pending |
+| 9 | `9-project-detail-redesign-KICKOFF.md` | Six visibility views + two-lane project work | Phase 3 · B3 | pending |
+| 10 | `10-global-dashboard-KICKOFF.md` | All-projects-at-a-glance grid | Phase 3 · B4 | pending |
+| 11 | `11-absorb-old-chat-pages-KICKOFF.md` | Delete ProjectChatPage + IdeasLabPage + Project Review (ChatPage stays) | Phase 3 · B5 | pending |
+| 12 | `12-action-tiers-undo-window-KICKOFF.md` | Four-tier action model + undo-window | Phase 3 · B6 | pending |
+
+### After step 12
+
+Phase 3 UI rebuild complete. Next queue:
+- **Phase C · capability upgrades** — L11 proposal quality · L12 Discover refinement · L13 asset generation domain · Slice 8 autonomous cadence · Slice 11 Notifications rework. Kickoffs to be created when you get to them.
+- **Phase D · polish + remaining modularity** — P2e deletion · remaining M5/M7-M10 backend splits · Slice 3 Dex Guide · small frontend splits.
+
+### Sibling kickoffs already in the folder
+
 - `P2D-KICKOFF.md` — reference example of the format (P2d ProjectsTab rewrite, shipped)
 - `SESSION-KICKOFF.md` — the original P2a template (historical)
 - `BACKLOG-AUDIT-KICKOFF.md` — re-run the backlog audit session when the living tracker feels stale

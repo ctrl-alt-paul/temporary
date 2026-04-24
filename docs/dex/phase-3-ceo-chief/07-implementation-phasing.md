@@ -14,7 +14,7 @@ Unblocks noise + enables the architecture. Unaffected by UX direction.
 
 | Slice | Purpose | Size |
 |---|---|---|
-| **L9** | Notification + publish + smoke hygiene bundle. Closes #003, #004, #019, #020. Flips #014, #015 doc status. | small-medium |
+| ~~**L9**~~ | ✅ Shipped 2026-04-24 (4 commits `2e8cee9`, `5a19e92`, `5572efd`, final). Notification + publish + smoke hygiene. Closed #003, #004, #019, #020. | ~~small-medium~~ done |
 | **L10** | Orphan task materialisation — heartbeat reconcile scans for orphan tasks; autonomy mode drives behaviour; Tier 2 with undo-window for autonomous mode. **Foundation for everything reactive.** | medium |
 | **M6** | workQueueService split — now over 700-line cap. Mandatory. | small |
 | **Slice 7 audit_ps** | PS self-audit tool — enables meta-project proposals. Accelerates future audits. | medium |
@@ -113,10 +113,10 @@ From the 2026-04-23 backlog refresh:
 
 **Weeks 1-2 (NOW):**
 
-1. Ship **L9 bundle** (lowest friction, big noise reduction).
-2. Ship **L10 orphan materialisation** (foundation for everything reactive).
-3. Ship **M6 split** (cap violation, fast).
-4. In parallel: **Slice 7 audit_ps**, **T01 test-health**, **#001b**.
+1. ~~Ship **L9 bundle**~~ ✅ shipped 2026-04-24.
+2. Ship **L10 orphan materialisation** (foundation for everything reactive) — kickoff at `docs/dex/startup-docs/2-orphan-task-foundation-KICKOFF.md`.
+3. Ship **M6 split** (cap violation, fast) — kickoff at `3-workqueue-split-KICKOFF.md`.
+4. In parallel: **Slice 7 audit_ps** (`5-ps-self-audit-KICKOFF.md`), **T01 test-health** (`6-test-suite-cleanup-KICKOFF.md`), **#001b** (`4-qa-auto-fix-wiring-KICKOFF.md`).
 5. Design work: close any design questions that emerge during Phase A implementation.
 
 **Weeks 3-5:**
