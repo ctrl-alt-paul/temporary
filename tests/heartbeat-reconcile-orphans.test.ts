@@ -296,6 +296,30 @@ describe('reconcileOrphanTasks — autonomous mode', () => {
     expect(invokeMock.mock.calls[1][1]).toEqual({ plan_id: 'plan-a1', action: 'approve_execute' })
   })
 
+  it('compensating_action shape — decide_plan tool definition derives to cancel_plan(plan_id) for this input', async () => {
+    // Plan §6 spec: "Autonomous revert shape (unit-level simplified): just
+    // assert the compensating_action JSON shape; defer 'invoking queues
+    // approval' to existing danger-zone gate tests or B6".
+    //
+    // The toolbelt auto-attaches compensating_action to audit_log per
+    // toolbelt.js:150-162, by calling the tool definition's function against
+    // the input. Verify the tool's derivation matches what we expect for the
+    // exact input reconcile produces.
+    const toolRegistry = await import('../server/services/dex/toolRegistry/index.js')
+    const decidePlan = toolRegistry.findTool('decide_plan')
+    expect(decidePlan).toBeDefined()
+    const compAction = decidePlan.compensating_action(
+      { plan_id: 'plan-a1', action: 'approve_execute' },
+      null,
+      null,
+    )
+    expect(compAction).toEqual({
+      type: 'invoke_tool',
+      tool: 'cancel_plan',
+      input: { plan_id: 'plan-a1' },
+    })
+  })
+
   it('continuous mode behaves like autonomous (both toolbelt calls)', async () => {
     seedProject('pC', 'continuous')
     seedTask('pC', 'queued')
