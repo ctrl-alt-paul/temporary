@@ -22,7 +22,7 @@ Unaffected by UX direction. Unblocks everything else.
 | # | Slice | Why | Size |
 |---|---|---|---|
 | ~~**A1**~~ | ~~**L9 bundle**~~ | ✅ Shipped 2026-04-24 — commits `2e8cee9` (#003), `5a19e92` (#004), `5572efd` (#019), and the final commit on this row (#020 + doc flips). Four correctness + noise fixes landed. | ~~small-medium~~ done |
-| **A2** | **L10 — orphan task materialisation** | Heartbeat reconcile tick detects tasks without work_queue rows; autonomy mode drives behaviour; Tier 2 (undo window) for autonomous. **Foundation for reactive work + templates + CEO manual adds + failed-task fixes.** Every reactive pattern depends on this. | medium |
+| ~~**A2**~~ | ~~**L10 — orphan task materialisation**~~ | ✅ Shipped 2026-04-24 — `dex/replanService.js` lift + `heartbeat/reconcile.js::reconcileOrphanTasks` tick + autonomy-gated dispatch (manual notify / supervised propose-only with actor-scoped cooldown / autonomous full auto-materialise). 24-h resurface TTL + ORPHAN_RECONCILE_FAILED audit row on per-project catch. Two new `dex_settings` exposed on Heartbeat tab. Foundation for reactive work + templates + CEO manual adds + failed-task fixes is in place. | ~~medium~~ done |
 | **A3** | **M6 — workQueueService.js split** | 737 lines, over the 700-line cap. Split into barrel + insert / dispatch / markFailed / sync sub-modules. Drive-by: use new retry/skip tools on stuck project `a9b2a847` (#018) to unstick it in-place. | small |
 | **A4** | **Slice 7 — `audit_ps`** | Dex tool that audits PS itself + files ps_improvement proposals into the meta-project. Makes future backlog audits a single tool call instead of a 2-hour manual pass. | medium |
 
@@ -87,7 +87,7 @@ After foundation stable. Each is its own plan-mode cycle.
 | **#008** | 🔵 | Project detail polling stops between tasks | **B3 (absorbed; likely SSE)** |
 | **#016** | 🔵 | `parseIntent` has zero production callers — chat intent shortcuts die | **B1 (absorbed)** |
 | **#017** | 🔵 | `max_concurrent_agents` UI input has no save path | **D1 (closed by P2e deletion)** |
-| **#018** | 🟡 | Stuck smoke project `a9b2a847` — 4 work_queue rows NULL/NULL timing | **A3 drive-by (M6)** |
+| **#018** | 🟡 | Stuck smoke project `a9b2a847` — 4 work_queue rows NULL/NULL timing. **L10 (A2) adds the reconcile tick that now surfaces this class of orphan via the supervised propose-plan path.** The original 4 NULL/NULL rows are still present; A3 drive-by (M6) will retry/skip them. L10 covers the forward-looking case (any future orphan, not just this project) + will autosurface a proposal for the remaining "Update README" launch task on the next tick post-ship. | **A3 drive-by (M6)** for the pre-existing rows; **L10 (A2) shipped 2026-04-24** for the detector |
 | ~~**#019**~~ | ✅ | ~~`PLAN_CHAIN_PAUSED` duplicates chat messages~~ — L9 `5572efd` | resolved 2026-04-24 |
 | ~~**#020**~~ | ✅ | ~~Smoke harness hardcodes `supervised`~~ — L9 final commit | resolved 2026-04-24 |
 | **#021** | ⚪ | `draftPlanBuilder.js:283` reads `task.role_override` — column doesn't exist | cosmetic; bundle when touching planBuilder |

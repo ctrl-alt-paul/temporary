@@ -569,4 +569,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-24 (Slice L9 shipped — #003 / #004 / #019 / #020 resolved; #019 + #020 entries newly logged here for historical record)._
+_Last updated: 2026-04-24 (Slice L10 shipped — orphan-task reconcile tick + autonomy-gated dispatch now catches any task lacking a work_queue row, surfacing the weather-widget (#018, tracked in outstanding-work.md) class of stuck state and any future equivalent. Per-project reconcile failures write `ORPHAN_RECONCILE_FAILED` audit rows so broken projects can't rot silently. Separately, Slice L9 shipped earlier the same day — #003 / #004 / #019 / #020 resolved.)_
