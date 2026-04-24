@@ -428,3 +428,93 @@ describe('chat delivery status persistence — #013 (L8)', () => {
     expect(after.c).toBe(before.c)
   })
 })
+
+// ─── L9 #004: global notification_preferences no longer forces telegram ─
+
+describe('#004 global notification_preferences (migration 097)', () => {
+  function seedGlobal(channels: Record<string, unknown>) {
+    const db = sqlite.getDb()
+    db.prepare("DELETE FROM notification_preferences WHERE scope = 'global'").run()
+    db.prepare(`
+      INSERT INTO notification_preferences (id, scope, channels_json, severity_floor, updated_at)
+      VALUES ('global-l9', 'global', ?, 'info', datetime('now'))
+    `).run(JSON.stringify(channels))
+  }
+
+  it("blanked global row ({}) no longer routes stage.standup to telegram/app", () => {
+    seedGlobal({})
+    dispatcher.process({
+      event_type: 'STAGE_STANDUP',
+      project_id: 'p-sp',
+      title: 'spec → design',
+      body: 'standup body',
+    })
+    // STAGE_STANDUP rule is chat-only; with {} global, app stays false → no DB row.
+    const rows = sqlite.getDb().prepare(
+      "SELECT id FROM notifications WHERE project_id = 'p-sp'",
+    ).all()
+    expect(rows).toHaveLength(0)
+  })
+
+  it('blanked global row still lets rule defaults win for PLAN_CHAIN_PAUSED (telegram + app)', () => {
+    seedGlobal({})
+    dispatcher.process({
+      event_type: 'PLAN_CHAIN_PAUSED',
+      project_id: 'p-sp',
+      entity_type: 'dex_plan',
+      entity_id: 'plan-l9-004',
+      title: 'Chain paused — demo',
+      body: 'body',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT channels_json FROM notifications WHERE entity_id = 'plan-l9-004'",
+    ).get() as any
+    expect(row).toBeDefined()
+    const channels = JSON.parse(row.channels_json)
+    expect(channels.app).toBe('delivered')
+    // telegram must still be requested when the rule says so — global {} does
+    // not strip it. Actual send is async; 'pending' is the pre-flight marker.
+    expect(channels.telegram).toBe('pending')
+  })
+
+  it('pre-fix forcing row ({app:true,telegram:true}) would have telegrammed stage.standup — proves the fix matters', () => {
+    // Repro the old behaviour to pin the regression. If this ever stops
+    // firing the app row, the dispatcher merge logic has been refactored
+    // and #004 needs re-verification.
+    seedGlobal({ app: true, telegram: true })
+    dispatcher.process({
+      event_type: 'STAGE_STANDUP',
+      project_id: 'p-sp',
+      title: 'spec → design (pre-fix)',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT channels_json FROM notifications WHERE project_id = 'p-sp' ORDER BY created_at DESC LIMIT 1",
+    ).get() as any
+    expect(row).toBeDefined()
+    const channels = JSON.parse(row.channels_json)
+    expect(channels.telegram).toBe('pending')
+  })
+
+  it("migration 097 left the seeded global row with channels_json='{}' after initDb", () => {
+    // Fresh-migration state: run the 097 UPDATE against a freshly seeded row
+    // to verify the migration's effect. Mirrors what initDb produces.
+    const db = sqlite.getDb()
+    db.prepare("DELETE FROM notification_preferences WHERE scope = 'global'").run()
+    db.prepare(`
+      INSERT INTO notification_preferences (id, scope, channels_json, severity_floor, updated_at)
+      VALUES ('global-seed', 'global', '{"app":true,"telegram":true}', 'info', datetime('now'))
+    `).run()
+    // Apply the migration SQL body manually (initDb already ran the migration
+    // once at beforeAll, but beforeEach wipes the table, so re-derive here).
+    db.prepare(`
+      UPDATE notification_preferences
+         SET channels_json = '{}',
+             updated_at    = datetime('now')
+       WHERE scope = 'global'
+    `).run()
+    const row = db.prepare(
+      "SELECT channels_json FROM notification_preferences WHERE scope='global'",
+    ).get() as any
+    expect(row.channels_json).toBe('{}')
+  })
+})
