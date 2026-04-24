@@ -42,8 +42,11 @@ export function emitChainPaused({ failedRowId, failedTaskId, projectId, planId, 
   }
 
   const db = getDb()
+  // tasks has no role_override column — it's a runtime property on
+  // synthesised review-plan tasks only. For persisted tasks the role
+  // always comes from roleForDepartment(department_id).
   const task = db.prepare(
-    'SELECT id, title, department_id, role_override, stage, engine_override, model_override FROM tasks WHERE id = ?',
+    'SELECT id, title, department_id, stage, engine_override, model_override FROM tasks WHERE id = ?',
   ).get(failedTaskId)
   if (!task) {
     return { status: 'skipped', reason: 'task_not_found' }
@@ -52,7 +55,7 @@ export function emitChainPaused({ failedRowId, failedTaskId, projectId, planId, 
   const project = db.prepare('SELECT id, name, stage FROM projects WHERE id = ?').get(projectId)
   const projectName = project?.name || projectId
 
-  const role = task.role_override || roleForDepartment(task.department_id)
+  const role = roleForDepartment(task.department_id)
   const latestAttempt = db.prepare(`
     SELECT engine_used, model_used, decision_json
       FROM task_run_attempts
@@ -280,7 +283,7 @@ export function retryFailedTask(taskId, opts = {}) {
 
   const db = getDb()
   const task = db.prepare(
-    'SELECT id, project_id, department_id, role_override, engine_override, model_override, title, description, stage, priority, task_type FROM tasks WHERE id = ?',
+    'SELECT id, project_id, department_id, engine_override, model_override, title, description, stage, priority, task_type FROM tasks WHERE id = ?',
   ).get(taskId)
   if (!task) throw new Error(`retryFailedTask: task not found: ${taskId}`)
 
@@ -294,7 +297,7 @@ export function retryFailedTask(taskId, opts = {}) {
   // Validate engine/model combo against the specialist's tier ladder.
   if (engine || model) {
     if (!engine || !model) throw new Error('retryFailedTask: engine and model must be provided together')
-    const role = task.role_override || roleForDepartment(task.department_id)
+    const role = roleForDepartment(task.department_id)
     const ladder = role ? (agentConfigService.getTiers(role) || []) : []
     const valid = ladder.some(entry => entry.engine === engine && (entry.model ?? null) === (model ?? null))
     if (!valid) {
