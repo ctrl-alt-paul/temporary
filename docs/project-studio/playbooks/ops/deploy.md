@@ -2,7 +2,7 @@
 
 ## Static Projects (here.now)
 1. Verify build output exists (dist/ or project root files)
-2. Run: `here-now {build-or-project-dir} --client openclaw`
+2. Publish via the toolbelt: `publish_static_site(project_id="<this project's id>", dir="<relative build or project dir>")`. The tool returns `{ url, stdout }` — use `url` as the live URL.
 3. Verify the deployment is live: `curl -s -o /dev/null -w '%{http_code}' {URL}` → 200
 4. Smoke test: confirm app loads and key features work
 5. Include `### Published URL` in your report

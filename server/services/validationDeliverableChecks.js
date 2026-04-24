@@ -146,7 +146,7 @@ export function checkPublishedUrl(content) {
     passed: !!url,
     detail: url
       ? `Published URL found: ${url}`
-      : 'No here.now URL found in deliverable. Run: `here-now <dir> --client openclaw`, then include the returned URL in your response as **Wireframe:** https://xxx.here.now/',
+      : 'No here.now URL found in deliverable. Call the `publish_static_site` toolbelt tool to publish; it returns the URL. Include it in your response as **Wireframe:** https://xxx.here.now/',
     required: true,
   }
 }

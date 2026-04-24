@@ -4,7 +4,7 @@ Only applies to tasks in the **launch** stage. Do NOT deploy during build or tes
 
 ## Static Projects (here.now)
 1. Build the project if applicable (run build/bundle command)
-2. Run: `here-now {dist-or-project-dir} --client openclaw`
+2. Publish via the toolbelt: `publish_static_site(project_id="<this project's id>", dir="<relative dist or project dir>")`. The tool returns `{ url, stdout }` — use `url` as the live URL.
 3. Verify the deployment is live and accessible
 4. Smoke test: confirm the app loads and key features work at the live URL
 5. Include the published URL in your report under `### Published URL`

@@ -109,20 +109,22 @@ The `index.html` must link to `styles.css` via `<link rel="stylesheet" href="sty
 
 ## Publishing
 
-After writing all wireframe files, publish the **wireframes directory only** to here.now:
+After writing all wireframe files, publish the **wireframes directory only** via the `publish_static_site` toolbelt tool:
 
-```bash
-here-now {PROJECT_DIRECTORY}/docs/design/wireframes/ --client openclaw
+```
+publish_static_site(project_id="<this project's id>", dir="docs/design/wireframes")
 ```
 
-⚠️ **Publish ONLY `docs/design/wireframes/`** — never the project root or any parent directory. The publish tool uploads the entire directory you point it at.
+The tool returns `{ url, stdout }` — use the `url` value as the published preview link.
+
+⚠️ **Publish ONLY `docs/design/wireframes/`** — never the project root or any parent directory. The tool uploads the entire directory you point it at and rejects absolute paths or any path that escapes the project root.
 
 Include the published URL in your response summary as:
 ```
 **Wireframe:** https://xxx.here.now/
 ```
 
-If the publish command fails (network issue, etc.), note the failure but do not retry. The local files are the primary deliverable.
+If the tool returns an error (network issue, missing binary, etc.), note the failure but do not retry. The local files are the primary deliverable.
 
 ## Do NOT
 - Use any frameworks (React, Vue, Tailwind CDN, etc.) — pure HTML/CSS/JS only

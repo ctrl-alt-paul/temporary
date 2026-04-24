@@ -26,6 +26,7 @@ import { NOTIFICATION_TOOLS } from './notifications.js'
 import { PLAN_TOOLS } from './plan.js'
 import { REVIEW_TOOLS } from './review.js'
 import { SMOKE_TOOLS } from './smoke.js'
+import { PUBLISHING_TOOLS } from './publishing.js'
 
 /**
  * @typedef {Object} CompensatingAction
@@ -74,6 +75,7 @@ export const TOOLS_REGISTRY = [
   ...PLAN_TOOLS,
   ...REVIEW_TOOLS,
   ...SMOKE_TOOLS,
+  ...PUBLISHING_TOOLS,
 ]
 
 /** Lookup map for O(1) access by name. */
