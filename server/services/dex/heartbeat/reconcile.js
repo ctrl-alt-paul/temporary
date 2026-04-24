@@ -308,16 +308,22 @@ export async function reconcileOrphanTasks() {
         // Actor-scoped cooldown — only L10's own PLAN_PROPOSED rows count.
         // Keeps CEO-driven / QA-routing / future proposal-approval flows
         // from accidentally suppressing the detector.
-        const lastPropose = db.prepare(
-          `SELECT created_at FROM audit_log
+        //
+        // Comparison happens in SQL (datetime('now','-Nm')) rather than JS
+        // to avoid the `new Date("YYYY-MM-DD HH:MM:SS")` local-vs-UTC parse
+        // trap — SQLite writes UTC, but JS parses that ISO-ish string as
+        // local time, so math across the two spaces is wrong by the TZ
+        // offset.
+        const cooldownRow = db.prepare(
+          `SELECT 1 AS hit FROM audit_log
             WHERE event_type = 'PLAN_PROPOSED'
               AND entity_type = 'dex_plan'
               AND project_id = ?
               AND actor = 'dex-reconcile'
-            ORDER BY created_at DESC LIMIT 1`,
-        ).get(proj.id)
-        const withinCooldown = lastPropose
-          && (Date.now() - new Date(lastPropose.created_at).getTime()) < cooldownMin * 60 * 1000
+              AND created_at > datetime('now', ?)
+            LIMIT 1`,
+        ).get(proj.id, `-${cooldownMin} minutes`)
+        const withinCooldown = !!cooldownRow
 
         if (withinCooldown) {
           if (shouldEmit) {
