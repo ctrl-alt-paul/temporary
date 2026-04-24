@@ -58,7 +58,12 @@ const NOTIFICATION_RULES = {
   'PLAN_DRIFT':          { event_type: 'plan.drift',          severity: 'warn',     channels: { app: true, chat: true } },
   'PLAN_DELAYED':        { event_type: 'plan.delayed',        severity: 'warn',     channels: { app: true, chat: true } },
   'PLAN_PACKED':         { event_type: 'plan.packed',         severity: 'info',     channels: { app: true } },
-  'PLAN_CHAIN_PAUSED':   { event_type: 'plan.chain_paused',   severity: 'warn',     channels: { app: true, telegram: true, chat: true } },
+  // chat channel intentionally omitted — chainFailureService.emitChainPaused
+  // already posts a dex-role brief (alternatives table + 4 action buttons) via
+  // sessionService.addMessage, which is the single chat surface for this event.
+  // Leaving chat:true here would duplicate the message as an assistant-role
+  // template with no actions. #019.
+  'PLAN_CHAIN_PAUSED':   { event_type: 'plan.chain_paused',   severity: 'warn',     channels: { app: true, telegram: true } },
   'COST_DRIFT':          { event_type: 'cost.drift',          severity: 'warn',     channels: { app: true, chat: true } },
   'STAGE_STANDUP':       { event_type: 'stage.standup',       severity: 'info',     channels: { chat: true } },
   'STAGE_REPORT_POSTED': { event_type: 'stage.report_posted', severity: 'info',     channels: { chat: true } },

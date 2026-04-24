@@ -273,14 +273,42 @@ describe('New Phase E event rules registered (§05 §6)', () => {
   })
 })
 
-describe('plan.chain_paused (Phase 3b)', () => {
-  it('registered with telegram + app + chat channels at warn severity', () => {
+describe('plan.chain_paused (Phase 3b; #019 dedup)', () => {
+  it('registered with telegram + app channels at warn severity (chat dropped by #019)', () => {
     const rules = dispatcher.getRules()
     const rule = rules['PLAN_CHAIN_PAUSED']
     expect(rule).toBeDefined()
     expect(rule.event_type).toBe('plan.chain_paused')
     expect(rule.severity).toBe('warn')
-    expect(rule.channels).toEqual({ app: true, telegram: true, chat: true })
+    // #019 — chat surface is owned by chainFailureService.emitChainPaused
+    // (dex-role brief). Leaving chat:true here would duplicate the message.
+    expect(rule.channels).toEqual({ app: true, telegram: true })
+  })
+
+  it('process() does NOT invoke deliverChat for plan.chain_paused (#019)', async () => {
+    // If chat: true were still on the rule, process() would call deliverChat
+    // once. Spy on the module's deliverChat export by overriding it via the
+    // invoke-seam contract — easier: count assistant-role dex_messages before
+    // + after process(). Today deliverChat posts via the toolbelt's real
+    // post_message which would fail in this test env (no session seeded);
+    // what we really want to lock is that process() flows `channels.chat=false`.
+    // Inspect the notification row's channels_json: 'chat' key must be absent.
+    dispatcher.process({
+      event_type: 'PLAN_CHAIN_PAUSED',
+      project_id: 'p-sp',
+      entity_type: 'dex_plan',
+      entity_id: 'plan-l9-019',
+      title: 'Chain paused — demo',
+      body: 'body',
+    })
+    const row = sqlite.getDb().prepare(
+      "SELECT channels_json FROM notifications WHERE entity_id = 'plan-l9-019'",
+    ).get() as any
+    expect(row).toBeDefined()
+    const channels = JSON.parse(row.channels_json)
+    expect(channels.chat).toBeUndefined()
+    expect(channels.app).toBe('delivered')
+    expect(channels.telegram).toBe('pending')
   })
 
   it('template renders title + body with engine context + full action list', () => {
