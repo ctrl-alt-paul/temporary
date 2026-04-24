@@ -273,10 +273,14 @@ export async function reconcileOrphanTasks() {
   const resurfaceMs = resurfaceH * 3600 * 1000
 
   for (const proj of active) {
+    // Declared outside the try so the catch's audit metadata can include
+    // the mode at the time of failure (undefined if we threw before
+    // getProjectMode ran).
+    let mode = null
     try {
       if (!hasOrphanTasks(proj.id)) continue
 
-      const mode = getProjectMode(proj.id)
+      mode = getProjectMode(proj.id)
       const orphans = listOrphanTasks(proj.id)
       const currentHash = orphans.map(o => o.id).sort().join(',')
       const prev = lastOrphanHash.get(proj.id)
@@ -390,6 +394,7 @@ export async function reconcileOrphanTasks() {
           {
             error_message: err.message,
             error_stack: err.stack?.slice(0, 500) ?? null,
+            mode,
           },
           'dex-reconcile',
         )
