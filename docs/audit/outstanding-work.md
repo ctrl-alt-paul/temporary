@@ -1,6 +1,6 @@
 # Outstanding work — living tracker
 
-**Last updated:** 2026-04-23 (Phase 3 design session).
+**Last updated:** 2026-04-24 (L9 shipped — #003 / #004 / #019 / #020 resolved).
 **Supersedes:** `backlog-refresh-2026-04-23.md` for ordering; open issues status still sourced from `open-issues.md`.
 
 This is the single place to see "what's left to do" in plain English. Three sections:
@@ -21,7 +21,7 @@ Unaffected by UX direction. Unblocks everything else.
 
 | # | Slice | Why | Size |
 |---|---|---|---|
-| **A1** | **L9 bundle** — notification + publish + smoke hygiene | Closes active noise: here.now CLI replaced with `publish_static_site` tool (#003), global Telegram-forcing row removed (#004), PLAN_CHAIN_PAUSED chat deduplicated (#019), smoke harness autonomy aligned to Smoke preset (#020), doc flips for #014/#015 which are already fixed in code but still show "open." | small-medium |
+| ~~**A1**~~ | ~~**L9 bundle**~~ | ✅ Shipped 2026-04-24 — commits `2e8cee9` (#003), `5a19e92` (#004), `5572efd` (#019), and the final commit on this row (#020 + doc flips). Four correctness + noise fixes landed. | ~~small-medium~~ done |
 | **A2** | **L10 — orphan task materialisation** | Heartbeat reconcile tick detects tasks without work_queue rows; autonomy mode drives behaviour; Tier 2 (undo window) for autonomous. **Foundation for reactive work + templates + CEO manual adds + failed-task fixes.** Every reactive pattern depends on this. | medium |
 | **A3** | **M6 — workQueueService.js split** | 737 lines, over the 700-line cap. Split into barrel + insert / dispatch / markFailed / sync sub-modules. Drive-by: use new retry/skip tools on stuck project `a9b2a847` (#018) to unstick it in-place. | small |
 | **A4** | **Slice 7 — `audit_ps`** | Dex tool that audits PS itself + files ps_improvement proposals into the meta-project. Makes future backlog audits a single tool call instead of a 2-hour manual pass. | medium |
@@ -82,14 +82,14 @@ After foundation stable. Each is its own plan-mode cycle.
 
 | Issue | Severity | One-line | Lands in |
 |---|---|---|---|
-| **#003** | 🔴 | `here.now` CLI shell-out fails silently; no `publish_static_site` tool | **A1 (L9 bundle)** |
-| **#004** | 🟡 | Global `notification_preferences` row forces Telegram on unmasked events | **A1 (L9 bundle)** |
+| ~~**#003**~~ | ✅ | ~~`here.now` CLI shell-out fails silently~~ — L9 `2e8cee9` | resolved 2026-04-24 |
+| ~~**#004**~~ | ✅ | ~~Global `notification_preferences` forces Telegram~~ — L9 `5a19e92` | resolved 2026-04-24 |
 | **#008** | 🔵 | Project detail polling stops between tasks | **B3 (absorbed; likely SSE)** |
 | **#016** | 🔵 | `parseIntent` has zero production callers — chat intent shortcuts die | **B1 (absorbed)** |
 | **#017** | 🔵 | `max_concurrent_agents` UI input has no save path | **D1 (closed by P2e deletion)** |
 | **#018** | 🟡 | Stuck smoke project `a9b2a847` — 4 work_queue rows NULL/NULL timing | **A3 drive-by (M6)** |
-| **#019** | 🔵 | `PLAN_CHAIN_PAUSED` duplicates chat messages (dex-role + assistant-role) | **A1 (L9 bundle)** |
-| **#020** | 🔵 | Smoke harness hardcodes `supervised`; Smoke preset says `autonomous` | **A1 (L9 bundle)** |
+| ~~**#019**~~ | ✅ | ~~`PLAN_CHAIN_PAUSED` duplicates chat messages~~ — L9 `5572efd` | resolved 2026-04-24 |
+| ~~**#020**~~ | ✅ | ~~Smoke harness hardcodes `supervised`~~ — L9 final commit | resolved 2026-04-24 |
 | **#021** | ⚪ | `draftPlanBuilder.js:283` reads `task.role_override` — column doesn't exist | cosmetic; bundle when touching planBuilder |
 | **#022** | 🔵 | `gatherStats` tier distribution empty (`decision_json.chosen.tier=null`) | small follow-up to Phase 3a |
 | **#023** | ⚪ | Watch-list: `qaBugRoutingService.js` (633), `gateService.js` (591) near cap | modularity-map update only |

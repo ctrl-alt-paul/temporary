@@ -28,6 +28,7 @@ import * as projectRepo from '../../repos/projectRepo.js'
 import * as ideasService from '../ideasService.js'
 import * as toolbelt from './toolbelt.js'
 import * as gateService from '../gateService.js'
+import * as workflowPresets from './workflowPresets.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const FIXTURES_DIR = join(__dirname, '..', '..', '..', 'tests', 'fixtures')
@@ -110,10 +111,12 @@ export function seedSmokeProject() {
 
   const project = projectService.createProjectFromBrief(briefId)
 
-  // Switch autonomy to supervised so the approval chain runs. Default is
-  // 'manual' (per the projects-table default); the harness needs events
-  // to fire for deliverable review + gate advance.
-  projectRepo.updateField(project.id, 'dex_autonomy_mode', 'supervised')
+  // #020 — pull autonomy from the Smoke workflow preset so dex_settings is
+  // the single source of truth. Fallback to 'supervised' only if the preset
+  // row is missing (fresh install before migration 095 ran, or wiped).
+  const smokePreset = workflowPresets.getPreset('smoke')
+  const autonomy = smokePreset?.autonomy || 'supervised'
+  projectRepo.updateField(project.id, 'dex_autonomy_mode', autonomy)
 
   // Phase 3a — apply e2e_smoke_reports_mode so the smoke run exercises the
   // new reports_mode resolver. Default seeded to 'every_stage' in migration

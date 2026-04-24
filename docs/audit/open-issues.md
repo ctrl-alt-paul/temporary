@@ -165,7 +165,7 @@ Orchestrator at `orchestratorService.js:~686` auto-fires `directAdvance` on QA d
 
 ### #003 — `here.now` CLI shell-out fails silently, causes task retries (🔴)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-24 — Slice L9 commit `2e8cee9`. New `publish_static_site` toolbelt tool at `server/services/dex/toolRegistry/publishing.js` wraps `execFile('here-now', …)` through the ledger + danger-zone pipeline. Three playbooks (design/wireframe, engineering/launch, ops/deploy) + the validation error message at `validationDeliverableChecks.js:149` now point at the tool. Binary name / default client / timeout live in `dex_settings` (seeded by migration 097 in commit `5a19e92`). 16 regression cases in `tests/publish-static-site-tool.test.ts` cover registry integration, validateInput, dispatch happy path, settings overrides, path traversal, missing dir, URL-parse failure, ENOENT propagation.
 **Surfaced by:** Smoke project 2026-04-20. Wireframe + Publish tasks each had two attempts. Deliverable summary quotes: *"I hit a missing CLI before. I'm checking the skill's bundled publish script path and using that directly."*
 **Date:** 2026-04-20
 
@@ -194,7 +194,7 @@ Update playbooks that instruct agents to "publish to here.now" — they should r
 
 ### #004 — Global `notification_preferences` row forces Telegram on every event (🟡)
 
-**Status:** open
+**Status:** ✅ resolved 2026-04-24 — Slice L9 commit `5a19e92` (migration 097). `UPDATE notification_preferences SET channels_json='{}' WHERE scope='global'`. Row preserved because `notificationDispatcher.js:342` + `notifications/quietHoursUtil.js:53` still read `quiet_hours_json` from it. With channels blanked, the `notificationDispatcher.js:164-170` merge (`prefChannels.telegram ?? rule.channels.telegram ?? false`) resolves to the rule default — chat-only events stop getting Telegram. 4 regression cases in `tests/notification-phase-e.test.ts` lock the new behaviour + repro the pre-fix forcing row to pin the regression.
 **Surfaced by:** Smoke investigation 2026-04-20 — CEO received a Telegram notification for a stage standup that shouldn't route to Telegram by default.
 **Date:** 2026-04-20
 
@@ -518,6 +518,38 @@ So setting `approval_mode='manual'` on the design stage + triggering a design ta
 
 ---
 
+### #019 — `PLAN_CHAIN_PAUSED` duplicates chat messages (🔵)
+
+**Status:** ✅ resolved 2026-04-24 — Slice L9 commit `5572efd`. `chainFailureService.emitChainPaused` posted a rich dex-role brief (alternatives + action buttons); the `PLAN_CHAIN_PAUSED` notification rule also had `chat: true`, so `notificationDispatcher.deliverChat` posted a second assistant-role template summary — CEO saw two chat messages per pause. Fix dropped `chat: true` from the rule at `notificationDispatcher.js:61`. Telegram + app notifications unchanged. Test at `notification-phase-e.test.ts:283` flipped to match + new case asserts `channels_json.chat` is undefined post-dispatch.
+**Surfaced by:** Backlog refresh 2026-04-23.
+**Date:** 2026-04-23 → resolved 2026-04-24
+
+**Symptom.** Two chat messages per `PLAN_CHAIN_PAUSED`: (1) dex-role brief with alternatives table + 4 action buttons; (2) assistant-role template summary with no actions.
+
+**Root cause.** `chainFailureService.js:88-102` posts the dex-role message via `sessionService.addMessage`, then `logAudit('PLAN_CHAIN_PAUSED', …)` fires the notification dispatcher which had `channels: { app:true, telegram:true, chat:true }` — the `chat:true` branch invoked `deliverChat` at `notificationDispatcher.js:239`, producing the assistant-role dupe.
+
+**Recommended fix.** Strip `chat: true` from the `PLAN_CHAIN_PAUSED` rule. Dex-role brief is the single chat surface (has actions; CEO acts on it). Telegram template remains.
+
+**Blast radius.** One chat message per event; telegram + app paths untouched.
+
+---
+
+### #020 — Smoke harness hardcodes `supervised`; Smoke preset says `autonomous` (🔵)
+
+**Status:** ✅ resolved 2026-04-24 — Slice L9 commit (final, this one). `e2eSmokeService.js:113-116` previously called `projectRepo.updateField(project.id, 'dex_autonomy_mode', 'supervised')`. Migration 095 seeds `workflow_presets.smoke.autonomy = 'autonomous'` — the hardcode ignored its own preset. Fix reads `workflowPresets.getPreset('smoke')?.autonomy || 'supervised'`. `dex_settings.workflow_presets` is now the single source of truth for smoke autonomy. 4 regression cases in `tests/e2e-smoke-service.test.ts` cover preset-present happy path, preset-row-missing fallback, 'smoke'-key-missing fallback, and CEO-edited preset value honoured.
+**Surfaced by:** Backlog refresh 2026-04-23.
+**Date:** 2026-04-23 → resolved 2026-04-24
+
+**Symptom.** Smoke runs behaved inconsistently with the Smoke preset CEO had configured — preset said `autonomous`, harness forced `supervised`.
+
+**Root cause.** Harness predated the workflow-presets seed; the inline assignment at `e2eSmokeService.js:116` was never revisited when migration 095 landed.
+
+**Recommended fix.** Pull `autonomy` from `workflowPresets.getPreset('smoke')`. Keep `'supervised'` as the fallback only when the preset is missing (fresh-install ordering / wiped dex_settings).
+
+**Blast radius.** Smoke harness only. Race conditions under `autonomous` already mitigated by Fix A (`maybeReplanAfterAdvance`) + Fix C (`updateStageIfMatches`) from the 2026-04-22 smoke-race slice.
+
+---
+
 # Known gaps from the 15-concern audit
 
 See [system-concerns/00-index.md](./system-concerns/00-index.md) for the architectural concerns list. The issues above are the correctness bugs derived from those concerns. Other concerns (authority cascade composition, maintain-stage behaviour, CEO↔Dex chat wiring) will get their own entries here as they're investigated.
@@ -537,4 +569,4 @@ Test-only failures (zero production impact) live in a separate doc so this file 
 - When you close an issue: change status to `✅ resolved (YYYY-MM-DD)`. Leave the entry for 30 days for context, then delete.
 - This document IS the todo list. No in-code TODOs.
 
-_Last updated: 2026-04-23 (backlog refresh; #014 + #015 status flipped to ✅ — were resolved by L5a `bac81da` 2026-04-21 but doc never swept)._
+_Last updated: 2026-04-24 (Slice L9 shipped — #003 / #004 / #019 / #020 resolved; #019 + #020 entries newly logged here for historical record)._
