@@ -117,6 +117,9 @@ const NOTIFICATION_RULES = {
   'SERVER_RESTARTED':    { event_type: 'system.server_restarted', severity: 'info', channels: { app: true } },
   'DAILY_DIGEST':        { event_type: 'system.daily_digest', severity: 'info',    channels: { app: true, telegram: true } },
   'OS_DEFINITION_REVERTED': { event_type: 'os.definition_reverted', severity: 'warn', channels: { app: true, telegram: true } },
+  // L10 — orphan task detector (heartbeat reconcile tick).
+  'ORPHAN_TASKS_DETECTED': { event_type: 'orphan.tasks_detected',   severity: 'warn', channels: { app: true, telegram: true } },
+  'ORPHAN_RECONCILE_FAILED': { event_type: 'orphan.reconcile_failed', severity: 'warn', channels: { app: true } },
 }
 
 // ─── Deep-link templates ───────────────────────────────────────────────────

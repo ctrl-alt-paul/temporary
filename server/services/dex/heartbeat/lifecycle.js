@@ -11,7 +11,7 @@ import * as settings from '../settingsService.js'
 import * as summarisationService from '../summarisationService.js'
 import { state, refreshCounts, resolveStatus, isSleeping } from './state.js'
 import { fastTick, initLastEventCheck } from './fastTick.js'
-import { reconcileSystemMonitors, repairBrokenProjects } from './reconcile.js'
+import { reconcileSystemMonitors, repairBrokenProjects, reconcileOrphanTasks } from './reconcile.js'
 
 function getFastTickMs() { return settings.get('heartbeat_event_poll_sec', 5) * 1000 }
 function getReconcileMs() { return settings.get('heartbeat_reconcile_min', 5) * 60 * 1000 }
@@ -40,6 +40,14 @@ export function start() {
   reconcileHandle = setInterval(() => {
     try { reconcileSystemMonitors() } catch (err) { console.error('[Heartbeat] reconcile error:', err.message) }
     try { repairBrokenProjects() } catch (err) { console.error('[Heartbeat] repair check error:', err.message) }
+    // L10: orphan materialisation tick. Async → IIFE so it doesn't block
+    // the sibling ticks if propose_plan hangs on a slow project. Not called
+    // from start() deliberately — avoids amplifying a startup bug into
+    // mass-materialisation before the service is fully warm.
+    ;(async () => {
+      try { await reconcileOrphanTasks() }
+      catch (err) { console.error('[Heartbeat] orphan reconcile error:', err.message) }
+    })()
   }, getReconcileMs())
   if (reconcileHandle.unref) reconcileHandle.unref()
 

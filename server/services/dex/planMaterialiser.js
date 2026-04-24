@@ -93,11 +93,11 @@ export function materialisePlan(plan, { action, actor = 'ceo' } = {}) {
   `)
 
   // Dedup query: find a live (non-cancelled, non-failed) work_queue row for
-  // this task. Mirrors hasUnplannedTasks' filter at e2eSmokeService.js:491
-  // so the planner's idempotency guard and the materialiser's dedup agree
-  // on what counts as "already planned". ORDER BY created_at ASC picks the
-  // oldest live row if multiple somehow exist — that's the one already
-  // woven into any downstream dep chain.
+  // this task. Mirrors hasOrphanTasks' filter at dex/replanService.js so the
+  // planner's idempotency guard and the materialiser's dedup agree on what
+  // counts as "already planned". ORDER BY created_at ASC picks the oldest
+  // live row if multiple somehow exist — that's the one already woven into
+  // any downstream dep chain.
   const findLiveStmt = db.prepare(`
     SELECT id FROM work_queue
      WHERE project_id = ?

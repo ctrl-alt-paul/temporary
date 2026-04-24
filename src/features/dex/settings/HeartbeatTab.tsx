@@ -70,6 +70,40 @@ export function HeartbeatTab({ settings }: Props) {
         </SettingRow>
 
         <SettingRow
+          label="Orphan reconcile — supervised cooldown"
+          description="After Dex proposes a completion plan for a supervised project's orphan tasks, wait this many minutes before proposing again. Scoped to Dex's own proposals — CEO-driven proposals don't reset the cooldown."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              value={settings.get('orphan_reconcile_supervised_cooldown_min', 60)}
+              onChange={e => settings.set('orphan_reconcile_supervised_cooldown_min', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">minutes</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          label="Orphan reconcile — resurface interval"
+          description="When a project has persistent orphan tasks CEO hasn't acted on yet, re-surface the notification every N hours so they don't decay into silence. Fresh orphans always notify immediately regardless."
+        >
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={168}
+              value={settings.get('orphan_reconcile_resurface_h', 24)}
+              onChange={e => settings.set('orphan_reconcile_resurface_h', Number(e.target.value))}
+              className="w-full min-h-[36px] bg-bg-tertiary border border-border rounded-md px-3 py-2 text-sm text-text-primary"
+            />
+            <span className="text-xs text-text-tertiary shrink-0">hours</span>
+          </div>
+        </SettingRow>
+
+        <SettingRow
           label="Credits snapshot cadence"
           description="How often Dex captures a credits snapshot for spend tracking and budget forecasting. Lower values give more granular cost data."
         >

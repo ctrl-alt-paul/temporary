@@ -11,7 +11,16 @@
 import { getDb } from '../../../db/sqlite.js'
 import * as settings from '../settingsService.js'
 import * as monitorService from '../monitorService.js'
+import * as notificationDispatcher from '../../notificationDispatcher.js'
+import { logAudit } from '../../../utils/audit.js'
 import { emitHeartbeatNote, invokeForProject, getProjectMode } from './eventHandlers.js'
+import { isSleeping } from './state.js'
+import {
+  hasOrphanTasks,
+  listOrphanTasks,
+  proposeAndApproveReplan,
+  proposeReplanOnly,
+} from '../replanService.js'
 
 function getStallThresholdMin() { return settings.get('heartbeat_stall_scan_min', 60) }
 
@@ -203,4 +212,184 @@ export function reconcileSystemMonitors() {
   }
 
   if (created > 0) console.log(`[Heartbeat] Reconciled: created ${created} system monitors`)
+}
+
+// ─── Orphan task reconciliation (L10) ─────────────────────────────────────
+//
+// Safety net for tasks that didn't get a work_queue row at creation time.
+// Runs every reconcile tick (5 min). Iterates ALL active projects —
+// deliberate deviation from repairBrokenProjects / reconcileSystemMonitors
+// which filter `!= 'manual'`. Manual mode still needs the detector to run
+// so it can notify the CEO.
+//
+// Autonomy routing:
+//   manual                  → heartbeat note + ORPHAN_TASKS_DETECTED
+//                             notification; no plan invocation.
+//   supervised              → actor-scoped cooldown check; if cooled,
+//                             propose_plan (posts DraftPlan to chat) +
+//                             notification. CEO drives approval.
+//   autonomous | continuous → propose_plan + decide_plan(approve_execute).
+//                             PLAN_MATERIALISED fires via audit-hook.
+//                             Compensating action metadata (cancel_plan)
+//                             attached by toolbelt — revert is danger-zone
+//                             gated (queues CEO approval in autonomous).
+//
+// Per-project try/catch is net-new belt-and-braces (siblings lack it).
+// Failures write ORPHAN_RECONCILE_FAILED audit rows so no project rots
+// silently.
+//
+// The lastOrphanHash Map suppresses tick-over-tick re-shouting for
+// unchanged orphan sets (emitHeartbeatNote's 10s TTL doesn't cover 5m
+// ticks), with a resurface TTL (default 24h) so genuinely stuck orphans
+// keep pinging periodically. Map is process-local — service restart
+// re-shouts once per manual project with orphans. Accepted as rare +
+// bounded; persisting would add state complexity to a safety net.
+//
+// Spec: /home/paul/.claude/plans/nested-jumping-feather.md §3.4.
+
+const SUPERVISED_COOLDOWN_KEY = 'orphan_reconcile_supervised_cooldown_min'
+const RESURFACE_TTL_KEY = 'orphan_reconcile_resurface_h'
+
+/** @type {Map<string, { hash: string, lastEmitMs: number }>} */
+const lastOrphanHash = new Map()
+
+/** Test-only reset of the dedup Map so tests see predictable state. */
+export function __resetOrphanReconcileDedupForTest() {
+  lastOrphanHash.clear()
+}
+
+/**
+ * Orphan detector + materialiser. See module header for full semantics.
+ */
+export async function reconcileOrphanTasks() {
+  if (isSleeping()) return
+
+  const db = getDb()
+  const active = db.prepare(
+    "SELECT id, name FROM projects WHERE status = 'active'",
+  ).all()
+  const cooldownMin = Number(settings.get(SUPERVISED_COOLDOWN_KEY, 60)) || 60
+  const resurfaceH = Number(settings.get(RESURFACE_TTL_KEY, 24)) || 24
+  const resurfaceMs = resurfaceH * 3600 * 1000
+
+  for (const proj of active) {
+    try {
+      if (!hasOrphanTasks(proj.id)) continue
+
+      const mode = getProjectMode(proj.id)
+      const orphans = listOrphanTasks(proj.id)
+      const currentHash = orphans.map(o => o.id).sort().join(',')
+      const prev = lastOrphanHash.get(proj.id)
+      const hashChanged = !prev || prev.hash !== currentHash
+      const resurfaceDue = prev && (Date.now() - prev.lastEmitMs) >= resurfaceMs
+      const shouldEmit = hashChanged || resurfaceDue
+      const dedupKey = `${proj.id}:ORPHAN_TASKS:${currentHash}`
+
+      if (mode === 'manual') {
+        if (!shouldEmit) continue
+        emitHeartbeatNote(
+          proj.id,
+          `${orphans.length} orphan task(s) detected — awaiting CEO action`,
+          dedupKey,
+        )
+        notificationDispatcher.process({
+          event_type: 'ORPHAN_TASKS_DETECTED',
+          project_id: proj.id,
+          entity_type: 'project',
+          entity_id: proj.id,
+          title: `${orphans.length} orphan task(s) in "${proj.name}"`,
+          body: `Tasks created outside a plan. Review and approve materialisation.\n\n${orphans.map(o => `• ${o.title} (${o.stage}, ${o.status})`).join('\n')}`,
+        })
+        lastOrphanHash.set(proj.id, { hash: currentHash, lastEmitMs: Date.now() })
+        continue
+      }
+
+      if (mode === 'supervised') {
+        // Actor-scoped cooldown — only L10's own PLAN_PROPOSED rows count.
+        // Keeps CEO-driven / QA-routing / future proposal-approval flows
+        // from accidentally suppressing the detector.
+        const lastPropose = db.prepare(
+          `SELECT created_at FROM audit_log
+            WHERE event_type = 'PLAN_PROPOSED'
+              AND entity_type = 'dex_plan'
+              AND project_id = ?
+              AND actor = 'dex-reconcile'
+            ORDER BY created_at DESC LIMIT 1`,
+        ).get(proj.id)
+        const withinCooldown = lastPropose
+          && (Date.now() - new Date(lastPropose.created_at).getTime()) < cooldownMin * 60 * 1000
+
+        if (withinCooldown) {
+          if (shouldEmit) {
+            emitHeartbeatNote(
+              proj.id,
+              `${orphans.length} orphan task(s) — proposal pending (cooldown)`,
+              dedupKey,
+            )
+            lastOrphanHash.set(proj.id, { hash: currentHash, lastEmitMs: Date.now() })
+          }
+          continue
+        }
+
+        const result = await proposeReplanOnly(proj.id, { actor: 'dex-reconcile', mode })
+        if (!result.ok) {
+          console.warn(`[Heartbeat] orphan reconcile propose failed for ${proj.id}: ${result.reason}`)
+          continue
+        }
+        emitHeartbeatNote(
+          proj.id,
+          `Plan proposed for ${orphans.length} orphan task(s) — awaiting CEO approval`,
+          dedupKey,
+        )
+        notificationDispatcher.process({
+          event_type: 'ORPHAN_TASKS_DETECTED',
+          project_id: proj.id,
+          entity_type: 'dex_plan',
+          entity_id: result.plan_id,
+          title: `Plan ready to approve in "${proj.name}"`,
+          body: `Dex proposed a completion plan for ${orphans.length} orphan task(s). Review and approve in the project chat.`,
+        })
+        lastOrphanHash.set(proj.id, { hash: currentHash, lastEmitMs: Date.now() })
+        continue
+      }
+
+      // autonomous | continuous
+      if (!shouldEmit) continue
+      const result = await proposeAndApproveReplan(proj.id, { actor: 'dex-reconcile', mode })
+      if (!result.ok) {
+        console.warn(`[Heartbeat] orphan reconcile replan failed for ${proj.id}: ${result.reason}`)
+        continue
+      }
+      emitHeartbeatNote(
+        proj.id,
+        `Auto-materialised ${result.rows} orphan task(s) — revert = cancel_plan (queued approval in autonomous)`,
+        dedupKey,
+      )
+      lastOrphanHash.set(proj.id, { hash: currentHash, lastEmitMs: Date.now() })
+      // PLAN_MATERIALISED notification fires via audit→dispatcher hook
+      // (planMaterialiser.js:46-56, notificationDispatcher.js:56).
+      // Compensating action (cancel_plan) attached by toolbelt.js:150-162;
+      // cancel_plan is danger_zone in autonomous (toolRegistry/plan.js:364-365)
+      // so invoking it queues approval rather than silent flip.
+    } catch (err) {
+      console.error(`[Heartbeat] reconcileOrphanTasks error for ${proj.id}: ${err.message}`)
+      try {
+        logAudit(
+          db,
+          'ORPHAN_RECONCILE_FAILED',
+          'project',
+          proj.id,
+          proj.id,
+          `Orphan reconcile threw for project "${proj.name}": ${err.message}`,
+          {
+            error_message: err.message,
+            error_stack: err.stack?.slice(0, 500) ?? null,
+          },
+          'dex-reconcile',
+        )
+      } catch (auditErr) {
+        console.error(`[Heartbeat] ORPHAN_RECONCILE_FAILED audit write also threw: ${auditErr.message}`)
+      }
+    }
+  }
 }

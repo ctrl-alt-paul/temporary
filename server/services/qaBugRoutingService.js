@@ -548,7 +548,7 @@ export async function processQaCompletion(projectId, taskId, projectPath) {
 /**
  * Materialise QA-generated fix tasks + the new re-test task into work_queue
  * so the scheduler can dispatch them. Wraps propose_plan + decide_plan
- * (approve_execute) — same pattern as the e2e smoke harness's replanRemaining.
+ * (approve_execute) — same pattern as dex/replanService.js proposeAndApproveReplan.
  *
  * Preamble (L5): cancels every non-terminal wq row for tasks about to be
  * re-planned — the exact overlap set with draftPlanBuilder.listRemainingTasks.

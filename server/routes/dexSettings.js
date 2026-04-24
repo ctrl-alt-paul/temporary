@@ -32,6 +32,9 @@ const SETTINGS_SCHEMA = {
   heartbeat_event_poll_sec: { type: 'integer', min: 1, max: 300 },
   heartbeat_stall_scan_min: { type: 'integer', min: 5, max: 1440 },
   heartbeat_reconcile_min: { type: 'integer', min: 1, max: 60 },
+  // L10 — orphan reconcile tick knobs
+  orphan_reconcile_supervised_cooldown_min: { type: 'integer', min: 1, max: 1440 },
+  orphan_reconcile_resurface_h: { type: 'integer', min: 1, max: 168 },
   // Memory
   session_summarisation_threshold: { type: 'integer', min: 1000, max: 200000 },
   notes_compaction_cadence_hours: { type: 'integer', min: 1, max: 168 },
