@@ -116,6 +116,22 @@ describe('planService.createPlan', () => {
     expect(typeof meta.total_duration_min).toBe('number')
   })
 
+  it('actor passthrough — caller-supplied actor lands on the PLAN_PROPOSED audit row (L10 cooldown fix)', () => {
+    insertProject('pA2')
+    insertTask('ta2', 'pA2')
+    const plan = planService.createPlan({
+      kind: 'completion',
+      projectId: 'pA2',
+      intent: { intent: 'complete_project', params: {} },
+      sessionId,
+      actor: 'dex-reconcile',
+    })
+    const audit = sqlite.getDb().prepare(
+      "SELECT actor FROM audit_log WHERE event_type = 'PLAN_PROPOSED' AND entity_id = ?",
+    ).get(plan.id)
+    expect(audit.actor).toBe('dex-reconcile')
+  })
+
   it('throws when session_id is unknown', () => {
     expect(() => planService.createPlan({
       kind: 'completion',

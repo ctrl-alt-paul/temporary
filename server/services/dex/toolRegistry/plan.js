@@ -80,6 +80,7 @@ export const PLAN_TOOLS = [
             ? { engine: input.engine_pin.engine, model: input.engine_pin.model }
             : undefined,
         },
+        actor: ctx?.actor ?? 'dex',
       })
     },
     captureAfter: (output) => snapPlan(output),
@@ -113,6 +114,10 @@ export const PLAN_TOOLS = [
         intent: input.intent,
         sessionId,
         ctx: input.ctx ?? {},
+        // Thread actor through so the PLAN_PROPOSED audit row reflects who
+        // proposed (e.g. 'dex-reconcile' for L10's tick). Without this the
+        // cooldown query at reconcile.js can never match its own proposals.
+        actor: ctx?.actor ?? 'dex',
       })
     },
     captureAfter: (output) => snapPlan(output),
@@ -144,6 +149,7 @@ export const PLAN_TOOLS = [
         projectId: input.project_id,
         intent: input.intent || { intent: 'feasibility_check', params: { project_id: input.project_id } },
         sessionId,
+        actor: ctx?.actor ?? 'dex',
       })
     },
     captureAfter: (output) => snapPlan(output),

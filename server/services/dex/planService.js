@@ -36,9 +36,15 @@ const VALID_ACTIONS = ['approve_execute', 'approve_hold', 'propose_cheapest', 'p
  * @param {{intent: string, params: object}} input.intent
  * @param {string} input.sessionId                      dex_sessions.id to post to
  * @param {Object} [input.ctx]                          passed into the builder (role, pinnedOverride, optimize)
+ * @param {string} [input.actor='dex']                  audit-log actor for the PLAN_PROPOSED row.
+ *   Default 'dex' preserves existing behaviour for callers that don't set it.
+ *   L10's reconcile tick passes 'dex-reconcile' so the cooldown query (which
+ *   filters on actor) only sees its own proposals. Without this, the hardcoded
+ *   'dex' made the cooldown match any plan proposed by anyone — a lurking
+ *   suppression bug.
  * @returns {Object}                                    DraftPlan
  */
-export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {} }) {
+export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}, actor = 'dex' }) {
   if (!sessionId) throw new Error('sessionId required')
   const session = sessionService.getSession(sessionId)
   if (!session) throw new Error('session_not_found')
@@ -109,7 +115,7 @@ export function createPlan({ kind, projectId = null, intent, sessionId, ctx = {}
       total_duration_min: plan.aggregates?.total_duration_min ?? 0,
       session_id: sessionId,
     },
-    'dex',
+    actor,
   )
   return plan
 }
